@@ -23,7 +23,7 @@ uint32_t strip_sig(const StripIn &s, const runview::Strip &sl) {
 void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::Strip &sl) {
     gfx_fill(c, 0, y, c.w, kStripH, kBg);   // the clock's box too: a tier change moves it and changes its font
     StrBuf<16> t;
-    t.put_u32(s.done).put_char('/').put_u32(s.total);
+    t.fmt<"%u/%u">(s.done, s.total);
     gfx_text(c, sl.tier == 3 ? kLabelFont : kSmall, runlay::kMargin, static_cast<int16_t>(y + (sl.tier == 3 ? 3 : 0)), t.view(), kText, kBg);
     const kit::Verdict glyphs[runview::kStripSlots] = {kit::Verdict::Pass, s.mid_v, kit::Verdict::Fail, kit::Verdict::Skip};
     static constexpr uint16_t kInks[runview::kStripSlots] = {kOk, kCaution, kError, kDim};
@@ -31,14 +31,13 @@ void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::S
     for (int i = 0; i < runview::kStripSlots; ++i) {
         if (sl.glyph_x[i] < 0) continue;
         kit::draw_verdict(c, sl.glyph_x[i], static_cast<int16_t>(y + 2), 12, 12, glyphs[i], {}, kBg);
-        t.clear();
-        t.put_u32(s.n[i]);
+        t.set<"%u">(s.n[i]);
         gfx_text(c, f, sl.num_x[i], static_cast<int16_t>(y + (sl.tier ? 3 : 0)), t.view(), s.n[i] ? kInks[i] : kDim, kBg);
     }
 }
 
 namespace {
-constexpr const char *kKeys[] = {K2_P("Step"), K2_P("Phase"), "VBUS", K2_P("Window"), K2_P("Error")};
+constexpr auto kKeys = strpack::texts<"Step", "Phase", "VBUS", "Window", "Error">;
 constexpr int16_t kKeyY[] = {runlay::kStepY + 3, runlay::kPhaseY + 3, runlay::kHeroY + 2, runlay::kSetY + 3, runlay::kErrY + 3};
 static_assert(all_fit_p(kKeys, 6, runlay::kKeyCells * 6), "a Running key is wider than its column");
 constexpr unsigned kStepBig = runlay::kStepBigCells;
@@ -154,7 +153,7 @@ bool paint_wait(const UiContext &ctx, Field &hero, uint32_t *sig, const WaitIn &
     // VBUS: amber between 0.5 V and the start threshold, faint at 0
     const uint16_t color = vbus >= pd::kStartVbusMv ? kVolt : vbus > 500 ? kCaution : kFaint;
     StrBuf<12> s;
-    if (vbus < 0) s.put("--");
+    if (vbus < 0) s.fmt<"--">();
     else s.put_fixed(vbus, 2);
     const uint32_t hsig = mix_u32(pg::mix_str(s.view()), color) | 1u;
     if (hsig != sig[0]) {
@@ -174,15 +173,15 @@ bool paint_wait(const UiContext &ctx, Field &hero, uint32_t *sig, const WaitIn &
         s.clear();
         if (i < 2) {
             if (ctx.plus_key && vals[i] >= 0) {
-                s.put_u32(static_cast<uint32_t>(vals[i])).put("mV");
+                s.fmt<"%umV">(static_cast<uint32_t>(vals[i]));
                 sv = s.view();
             } else {
                 sv = cc_word(vals[i]);
                 if (vals[i] < 0 || waitplus::cc_open(vals[i])) ink = kFaint;
             }
         } else {
-            if (dv) s.put_fixed(std::max(vals[i], 0), 2).put_char('V');
-            else { s.put("n/a"); ink = kFaint; }
+            if (dv) s.fmt<"%2V">(std::max(vals[i], 0));
+            else { s.fmt<"n/a">(); ink = kFaint; }
             sv = s.view();
         }
         const uint32_t ls = mix_u32(pg::mix_str(sv), ink) | 1u;

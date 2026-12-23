@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Pure helpers for the UI: energy integration and number formatting. No hardware access.
 #pragma once
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -9,6 +10,7 @@
 
 #include "k2/core/bss_zero.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/text_fmt.hpp"
 
 namespace k2 {
 
@@ -176,15 +178,29 @@ public:
     [[gnu::noinline]] void clear();
     [[gnu::noinline]] StrBufBase &put(std::string_view s);  // appends what fits into the first cap-1 characters, keeps the text NUL-terminated
     [[gnu::noinline]] StrBufBase &put(const char *s);       // the same for a NUL-terminated string (a literal: one pointer at the call site)
+    [[gnu::noinline]] StrBufBase &put(strpack::detail::Ref s);   // a literal: K2_R("...")
     [[gnu::noinline]] StrBufBase &put_char(char c);
     [[gnu::noinline]] StrBufBase &put_u32(uint32_t v, int width = 0);
     [[gnu::noinline]] StrBufBase &put_u32_compact(uint32_t v);
     [[gnu::noinline]] StrBufBase &put_count_capped(uint32_t v);
     [[gnu::noinline]] StrBufBase &put_fixed(int32_t milli, int decimals, int width = 0);
     [[gnu::noinline]] StrBufBase &put_abs_fixed(int32_t milli, int decimals, int width = 0);
+    [[gnu::noinline]] StrBufBase &put_exact(uint32_t milli);   // thousandths with the decimals they have: 5, 9.5, 3.25, 21.125
     [[gnu::noinline]] StrBufBase &put_hex(uint32_t v, int digits);
     [[gnu::noinline]] StrBufBase &put_hms(uint32_t seconds);
     [[gnu::noinline]] StrBufBase &put_age(uint32_t seconds);
+    // Several pieces in one call: b.fmt<"PD %u.%u %s">(maj, min, name). The conversions: k2/core/text_fmt.hpp.
+    template <strpack::detail::Lit F, class... A>
+    [[gnu::always_inline]] StrBufBase &fmt(A... a) {
+        return putf(strpack::detail::ref<textfmt::coded<false, F, A...>()>(), textfmt::arg(a)...);
+    }
+    // clear(), then fmt<>: the whole text. An argument must not point into this buffer.
+    template <strpack::detail::Lit F, class... A>
+    [[gnu::always_inline]] StrBufBase &set(A... a) {
+        return putf(strpack::detail::ref<textfmt::coded<true, F, A...>()>(), textfmt::arg(a)...);
+    }
+    // The rest of a coded format, for a builder that reads its own codes first (ui_connection_page.cpp Rows::rowf).
+    StrBufBase &vputf(strpack::Reader &r, std::va_list ap);
     std::string_view view() const { return {data(), n_}; }
     const char *c_str() const { return data(); }
     uint16_t size() const { return n_; }
@@ -199,6 +215,7 @@ protected:
     [[gnu::noinline]] void init(uint16_t cap);
 
 private:
+    [[gnu::noinline]] StrBufBase &putf(strpack::detail::Ref coded, ...);
     // The characters follow the header in the derived StrBuf<N> (its only member, char-aligned: offset sizeof(StrBufBase)).
     char *data() { return reinterpret_cast<char *>(this) + sizeof(StrBufBase); }
     const char *data() const { return reinterpret_cast<const char *>(this) + sizeof(StrBufBase); }

@@ -65,13 +65,9 @@ constexpr Topology start_topology(Topology read, bool vbus_pulsing) { return vbu
 constexpr bool spoof_allowed(Topology t) { return t == Topology::DirectReceptacle || t == Topology::Unknown; }
 
 constexpr const char* name(Topology t) {
-    switch (t) {
-        case Topology::Unknown: return K2_P("unknown");
-        case Topology::NoSource: return "none";
-        case Topology::CableSingleCc: return K2_P("cable");
-        case Topology::DirectReceptacle: return K2_P("direct");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Topology::Unknown, "unknown">, strpack::Of<Topology::NoSource, "none">,
+        strpack::Of<Topology::CableSingleCc, "cable">, strpack::Of<Topology::DirectReceptacle, "direct">>(t);
 }
 
 // Peak of the last kSamples readings per line. A PLUS press (or any other coupling) sags a line for a few samples; the

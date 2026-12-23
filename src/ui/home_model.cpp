@@ -31,7 +31,8 @@ int fit_trimmed(std::span<char> out, int32_t milli, int width, int max_decimals)
     return put_text(out, {t + lead, static_cast<size_t>(n - lead)});
 }
 
-void put_2d(StrBuf<10> &s, uint32_t v) { s.put_char(static_cast<char>('0' + v / 10)).put_char(static_cast<char>('0' + v % 10)); }
+void put_2d(StrBuf<10> &s, uint32_t v) { s.fmt<"%c%c">(static_cast<char>('0' + v / 10),
+    static_cast<char>('0' + v % 10)); }
 
 }  // namespace
 
@@ -58,45 +59,37 @@ int fmt_elapsed(std::span<char> out, uint32_t secs) {
         uint32_t m = (secs / 60) % 60;
         if (h > 99) { h = 99; m = 59; }
         if (h >= 10) {   // "10h05": the field is five characters wide
-            s.put_u32(h).put_char('h');
+            s.fmt<"%uh">(h);
             put_2d(s, m);
         } else {
-            s.put_u32(h).put_char(':');
+            s.fmt<"%u:">(h);
             put_2d(s, m);
             s.put_char('h');
         }
     } else {
-        s.put_u32(secs / 60).put_char(':');
+        s.fmt<"%u:">(secs / 60);
         put_2d(s, secs % 60);
     }
     return put_text(out, s.view());
 }
 
 int fmt_level(std::span<char> out, uint32_t milli) {
-    const uint32_t h = round::milli_to_hundredths(milli);   // hundredths
     StrBuf<12> s;
-    s.put_u32(h / 100);
-    if (h % 100 != 0) {
-        s.put_char('.').put_char(static_cast<char>('0' + (h % 100) / 10));
-        if (h % 10 != 0) s.put_char(static_cast<char>('0' + h % 10));
-    }
+    s.fmt<"%l">(milli);
     return put_text(out, s.view());
 }
 
 void put_level(StrBufBase &s, uint32_t milli, char unit) {
-    char t[12];
-    const int n = fmt_level(t, milli);
-    s.put({t, static_cast<size_t>(n)});
+    s.fmt<"%l">(milli);
     if (unit) s.put_char(unit);
 }
 
 namespace {
 
-void level(StrBuf<20> &s, uint32_t milli, char unit) { put_level(s, milli, unit); }
 // A live reading at 0.1 resolution, always one decimal: "9.0", "10.0".
 void tenths(StrBuf<20> &s, uint32_t milli, char unit) {
     const uint32_t t = round::milli_to_tenths(milli);
-    s.put_u32(t / 10).put_char('.').put_char(static_cast<char>('0' + t % 10)).put_char(unit);
+    s.fmt<"%u.%c%c">(t / 10, static_cast<char>('0' + t % 10), unit);
 }
 // "20V", "20V 5A": the voltage, then the current when the rating is known. A measured pair: "9.0V 3.6A".
 void fixed(StrBuf<20> &s, const ProtoInfo &p) {
@@ -106,30 +99,15 @@ void fixed(StrBuf<20> &s, const ProtoInfo &p) {
         tenths(s, p.shown_ma, 'A');
         return;
     }
-    level(s, p.mv, 'V');
-    if (const uint32_t ma = p.used_ma ? p.used_ma : p.ma) {
-        s.put_char(' ');
-        level(s, ma, 'A');
-    }
+    s.fmt<"%lV">(p.mv);
+    if (const uint32_t ma = p.used_ma ? p.used_ma : p.ma) s.fmt<" %lA">(ma);
 }
 // "3.3-21V", "3.3-21V 5A": a range, then one space and the current when known. Equal bounds are one
 // level ("9V"): a PPS keep-alive labelled from the measured VBUS has no range without caps.
 void range(StrBuf<20> &s, const ProtoInfo &p) {
-    if (p.lo_mv == p.hi_mv) {
-        level(s, p.hi_mv, 'V');
-        if (p.ma) {
-            s.put_char(' ');
-            level(s, p.ma, 'A');
-        }
-        return;
-    }
-    level(s, p.lo_mv, 0);
-    s.put_char('-');
-    level(s, p.hi_mv, 'V');
-    if (p.ma) {
-        s.put_char(' ');
-        level(s, p.ma, 'A');
-    }
+    if (p.lo_mv != p.hi_mv) s.fmt<"%l-">(p.lo_mv);
+    s.fmt<"%lV">(p.hi_mv);
+    if (p.ma) s.fmt<" %lA">(p.ma);
 }
 
 }  // namespace
@@ -159,33 +137,28 @@ void format_proto(const ProtoInfo &p, ProtoText &out) {
     out.tag.clear();
     out.value.clear();
     switch (p.kind) {
-    case ProtoKind::PdFixed: out.tag.put("PD"); fixed(out.value, p); break;
-    case ProtoKind::PdEpr: out.tag.put("EPR"); fixed(out.value, p); break;
-    case ProtoKind::Pps: out.tag.put("PPS"); range(out.value, p); break;
+    case ProtoKind::PdFixed: out.tag.fmt<"PD">(); fixed(out.value, p); break;
+    case ProtoKind::PdEpr: out.tag.fmt<"EPR">(); fixed(out.value, p); break;
+    case ProtoKind::Pps: out.tag.fmt<"PPS">(); range(out.value, p); break;
     case ProtoKind::Avs:
-        out.tag.put("AVS");
-        if (p.lo_mv == p.hi_mv) level(out.value, p.hi_mv, 'V');   // one level (an own contract): "AVS 12.6V"
-        else {
-            level(out.value, p.lo_mv, 0);
-            out.value.put_char('-');
-            level(out.value, p.hi_mv, 'V');
-        }
+        out.tag.fmt<"AVS">();
+        if (p.lo_mv != p.hi_mv) out.value.fmt<"%l-">(p.lo_mv);   // one level (an own contract): "AVS 12.6V"
+        out.value.fmt<"%lV">(p.hi_mv);
         if (p.mw) {
-            out.value.put_char(' ');
-            out.value.put_u32(p.mw / 1000).put_char('W');
+            out.value.fmt<" %uW">(p.mw / 1000);
         }
         break;
-    case ProtoKind::Qc2: out.tag.put("QC2"); fixed(out.value, p); break;
-    case ProtoKind::Qc3: out.tag.put("QC3"); range(out.value, p); break;
-    case ProtoKind::Fcp: out.tag.put("FCP"); fixed(out.value, p); break;
-    case ProtoKind::Scp: out.tag.put("SCP"); fixed(out.value, p); break;
-    case ProtoKind::Ufcs: out.tag.put("UFCS"); range(out.value, p); break;
-    case ProtoKind::Svooc: out.tag.put(K2_P("SVOOC")); fixed(out.value, p); break;
-    case ProtoKind::TypeC: out.tag.put("CC"); fixed(out.value, p); break;
-    case ProtoKind::Dcp: out.tag.put("DCP"); fixed(out.value, p); break;
-    case ProtoKind::Detecting: out.tag.put(".."); out.value.put(K2_P("Detecting")); break;
-    case ProtoKind::Unknown: out.value.put(K2_P("No source info")); break;   // a head word, no tag
-    case ProtoKind::None: out.value.put(K2_P("No source")); break;   // the word alone, no "--" tag
+    case ProtoKind::Qc2: out.tag.fmt<"QC2">(); fixed(out.value, p); break;
+    case ProtoKind::Qc3: out.tag.fmt<"QC3">(); range(out.value, p); break;
+    case ProtoKind::Fcp: out.tag.fmt<"FCP">(); fixed(out.value, p); break;
+    case ProtoKind::Scp: out.tag.fmt<"SCP">(); fixed(out.value, p); break;
+    case ProtoKind::Ufcs: out.tag.fmt<"UFCS">(); range(out.value, p); break;
+    case ProtoKind::Svooc: out.tag.fmt<"SVOOC">(); fixed(out.value, p); break;
+    case ProtoKind::TypeC: out.tag.fmt<"CC">(); fixed(out.value, p); break;
+    case ProtoKind::Dcp: out.tag.fmt<"DCP">(); fixed(out.value, p); break;
+    case ProtoKind::Detecting: out.tag.fmt<"..">(); out.value.fmt<"Detecting">(); break;
+    case ProtoKind::Unknown: out.value.fmt<"No source info">(); break;   // a head word, no tag
+    case ProtoKind::None: out.value.fmt<"No source">(); break;   // the word alone, no "--" tag
     }
 }
 
@@ -193,20 +166,20 @@ void format_idle_wait(raguard::WaitKind wait, ProtoText &out) {
     out.tag.clear();
     out.value.clear();
     switch (wait) {
-    case raguard::WaitKind::ChargerWaiting: out.value.put(K2_P("Charger waiting")); break;
-    case raguard::WaitKind::DualRolePort:   out.value.put(K2_P("Dual-role port")); break;
+    case raguard::WaitKind::ChargerWaiting: out.value.fmt<"Charger waiting">(); break;
+    case raguard::WaitKind::DualRolePort:   out.value.fmt<"Dual-role port">(); break;
     case raguard::WaitKind::NoSource:
-    case raguard::WaitKind::Unknown:        out.value.put(K2_P("No source")); break;
+    case raguard::WaitKind::Unknown:        out.value.fmt<"No source">(); break;
     }
 }
 
 void format_lines(bool data_lines, int32_t a_mv, int32_t b_mv, LinesText &out) {
     out.tag.clear();
     out.value.clear();
-    out.tag.put(data_lines ? K2_P("D+/D-") : K2_P("CC1/2"));
+    out.tag.put(data_lines ? K2_R("D+/D-") : K2_R("CC1/2"));
     for (int i = 0; i < 2; i++) {
         const int32_t mv = i ? b_mv : a_mv;
-        if (mv < 0) out.value.put("-.--");
+        if (mv < 0) out.value.fmt<"-.--">();
         else out.value.put_fixed(mv, 2);
         if (!i) out.value.put_char('/');
     }
@@ -270,9 +243,7 @@ std::uint16_t DiagDwell::update(const pd::diag::Report &r, uint32_t now_ms) {
 bool max_text(Mode m, uint32_t milli, char unit, StrBuf<12> &out) {
     out.clear();
     if (m != Mode::Live || milli == 0) return false;
-    char t[12];
-    const int n = fmt_level(t, milli);
-    out.put("max ").put({t, static_cast<size_t>(n)}).put_char(unit);
+    out.fmt<"max %l%c">(milli, unit);
     return true;
 }
 
@@ -283,18 +254,12 @@ void alarm_text(Alarm a, uint32_t abs, uint32_t max, StrBuf<20> &out, char unit,
     out.clear();
     if (a == Alarm::None) return;
     if (brief) {
-        if (a == Alarm::Over) out.put("OVER");
-        else out.put_u32(pct_of(abs, max)).put_char('%');
+        if (a == Alarm::Over) out.fmt<"OVER">();
+        else out.fmt<"%u%%">(pct_of(abs, max));
         return;
     }
-    char t[12];
-    const int n = fmt_level(t, max);
-    const std::string_view lim{t, static_cast<size_t>(n)};
-    if (a == Alarm::Over) {
-        out.put(K2_P("OVER ")).put(lim).put_char(unit).put(K2_P(" LIMIT"));
-    } else {
-        out.put_u32(pct_of(abs, max)).put(K2_P("% OF ")).put(lim).put_char(unit);
-    }
+    if (a == Alarm::Over) out.fmt<"OVER %l%c LIMIT">(max, unit);
+    else out.fmt<"%u%% OF %l%c">(pct_of(abs, max), max, unit);
 }
 
 }  // namespace k2::home

@@ -99,7 +99,7 @@ void put_vendor(StrBufBase &out, const rc::Card &c) {
     if (!pd::real_vid(c.id.vid)) return;
     const pd::VendorName vn = pd::vendor_find(c.id.vid);
     if (!vn.empty()) out.put(vn.view());
-    else out.put_hex(c.id.vid, 4).put_char(':').put_hex(c.id.pid, 4);
+    else out.fmt<"%x4:%x4">(c.id.vid, c.id.pid);
 }
 bool toast_fits(std::size_t cells) { return cells <= std::size_t(kToastCells); }
 // A reason longer than a toast keeps its lead clause ("No answer to either wake, unloaded" -> "No answer to either wake"), else its
@@ -133,29 +133,28 @@ void cards_title_text(const rc::Card &c, StrBuf<32> &out) {
         put_vendor(out, c);
         if (c.id.pdp_w) {
             if (out.size() > at) out.put_char(' ');
-            out.put_u32(c.id.pdp_w).put_char('W');
+            out.fmt<"%uW">(c.id.pdp_w);
         }
     }
-    if (out.size() == at) out.put(K2_P("Charger"));
-    out.put(" N").put_u32(c.card_no);
+    if (out.size() == at) out.fmt<"Charger">();
+    out.fmt<" N%u">(c.card_no);
 }
 
 // The Library's name of one list of a charger that has several: the lists share the card's name, so a user-named one adds its card
 // number ("Desk brick N4"); an auto name reads "Anker 65W N4" already.
 void cards_list_title_text(const rc::Card &c, bool multi, StrBuf<32> &out) {
     cards_title_text(c, out);
-    if (multi && c.name[0] && !c.name_auto) out.put(" N").put_u32(c.card_no);
+    if (multi && c.name[0] && !c.name_auto) out.fmt<" N%u">(c.card_no);
 }
 
 void cards_range_text(const rc::Range &r, StrBuf<32> &out) {
     out.put_u32(r.lo_dv / 10);
-    if (r.lo_dv % 10) out.put_char('.').put_u32(r.lo_dv % 10);
-    out.put_char('-');
-    put_volts(out, r.hi_dv);
+    if (r.lo_dv % 10) out.fmt<".%u">(r.lo_dv % 10);
+    out.fmt<"-%dV">(r.hi_dv);
 }
 
 void cards_amps_text(unsigned ma, StrBuf<8> &out) {
-    if (ma) put_amps(out, ma);
+    if (ma) out.fmt<"%lA">(ma);
 }
 
 void cards_fold_text(const rc::Card &c, const rc::Range &r, StrBuf<32> &out) {
@@ -163,30 +162,25 @@ void cards_fold_text(const rc::Card &c, const rc::Range &r, StrBuf<32> &out) {
     if (i >= c.n_ranges || i >= c.sweep.size() || !c.sweep[i].fold_dv) return;
     // "folds to 19.4V above 19.9V": the level it fell to, the last good setpoint (one 0.1 V step under the first folded one); the
     // device's note (ctsweep::format_fold) reads the same, both at the nearest 0.1 V
-    out.put(K2_P("folds to "));
-    put_volts(out, c.sweep[i].fold_dv);
-    out.put(K2_P(" above "));
-    put_volts(out, unsigned(c.sweep[i].fold_from_dv > 1 ? c.sweep[i].fold_from_dv - 1 : 0));
+    out.fmt<"folds to ">();
+    out.fmt<"%dV above %dV">(c.sweep[i].fold_dv,
+        unsigned(c.sweep[i].fold_from_dv > 1 ? c.sweep[i].fold_from_dv - 1 : 0));
 }
 
 void cards_range_status_text(const rc::Card &c, const rc::Range &r, StrBuf<16> &out) {
     if (tone::folded(c, r)) {   // a fold is a caution: the row says what it fell to ("folds to 19.4V"), the sheet the whole note
-        out.put(K2_P("folds to "));
-        put_volts(out, c.sweep[std::size_t(&r - c.range.data())].fold_dv);
+        out.fmt<"folds to %dV">(c.sweep[std::size_t(&r - c.range.data())].fold_dv);
         return;
     }
-    if (tone::deviates(c, r)) { out.put(K2_P("off >100mV")); return; }   // a sweep that tracked worse than the pass window: a caution
+    if (tone::deviates(c, r)) { out.fmt<"off >100mV">(); return; }   // a sweep that tracked worse than the pass window: a caution
     if (r.fail_dv) {
         if (r.max_dv && tone::capped(c)) {
-            out.put(K2_P("caps "));
-            put_volts(out, r.max_dv);
+            out.fmt<"caps %dV">(r.max_dv);
         } else {
-            out.put("at ");
-            put_volts(out, r.fail_dv);
+            out.fmt<"at %dV">(r.fail_dv);
         }
     } else if (tone::range(c, r) == tone::Tone::Partial) {
-        out.put(K2_P("reached "));
-        put_volts(out, r.max_dv);
+        out.fmt<"reached %dV">(r.max_dv);
     }
 }
 
@@ -232,11 +226,12 @@ void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::siz
 // The focused row's note: "Scan 3/6 pass, spec 30/37" (the protocol scan, then PD Spec: what passed of what ran; a missing side is left
 // out, the other leads). test / spec: {passed, ran}, or null for a side that never ran.
 static void put_tally(const unsigned (*test)[2], const unsigned (*spec)[2], StrBuf<32> &out) {
-    if (test) out.put(K2_P("Scan ")).put_u32(std::min((*test)[0], 99u)).put_char('/').put_u32(std::min((*test)[1], 99u)).put(K2_P(" pass"));
+    if (test) out.fmt<"Scan %u/%u pass">(std::min((*test)[0], 99u), std::min((*test)[1], 99u));
     if (spec) {
         const bool lead = !out.size();
-        out.put(lead ? K2_P("Spec ") : K2_P(", spec ")).put_u32(std::min((*spec)[0], 99u)).put_char('/').put_u32(std::min((*spec)[1], 99u));
-        if (lead) out.put(K2_P(" pass"));
+        out.fmt<"%s%u/%u">(lead ? K2_R("Spec ") : K2_R(", spec "), std::min((*spec)[0], 99u),
+            std::min((*spec)[1], 99u));
+        if (lead) out.fmt<" pass">();
     }
 }
 
@@ -247,20 +242,20 @@ static void test_tally(const rc::Card &c, unsigned (&n)[2]) {
 }
 
 void cards_seen_text(const rc::RunSeen *seen, uint16_t now_boots, uint32_t now_uptime_s, StrBuf<32> &out) {
-    if (!seen) { out.put(K2_P("Full run not kept")); return; }
-    if (seen->times <= 1) { out.put(K2_P("Seen once")); return; }
-    out.put(K2_P("Seen ")).put_u32(seen->times).put(K2_P("x, last "));
+    if (!seen) { out.fmt<"Full run not kept">(); return; }
+    if (seen->times <= 1) { out.fmt<"Seen once">(); return; }
+    out.fmt<"Seen %ux, last ">(seen->times);
     const uint16_t boots = static_cast<uint16_t>(now_boots - seen->boots);
     if (boots == 0) {   // this boot: the age from the uptimes (a stamp ahead of now reads as fresh)
         const uint32_t s = now_uptime_s > seen->uptime_s ? now_uptime_s - seen->uptime_s : 0;
-        if (s < 60) out.put(K2_P("<1m"));
-        else if (s < 3600) out.put_u32(s / 60).put_char('m');
-        else out.put_u32(s / 3600).put_char('h');
-        out.put(K2_P(" ago"));
+        if (s < 60) out.fmt<"<1m">();
+        else if (s < 3600) out.fmt<"%um">(s / 60);
+        else out.fmt<"%uh">(s / 3600);
+        out.fmt<" ago">();
     } else if (boots > 99) {
-        out.put(K2_P(">99 boots ago"));
+        out.fmt<">99 boots ago">();
     } else {
-        out.put_u32(boots).put(boots == 1 ? K2_P(" boot ago") : K2_P(" boots ago"));
+        out.fmt<"%u%s">(boots, boots == 1 ? K2_R(" boot ago") : K2_R(" boots ago"));
     }
 }
 
@@ -282,13 +277,13 @@ static tone::Tone spec_tone(const rc::Card &c, bool test, const unsigned (&n)[3]
 }
 
 void cards_id_text(const rc::Card &c, StrBuf<32> &out) {
-    if (c.id.pdp_w) out.put_u32(c.id.pdp_w).put_char('W');
+    if (c.id.pdp_w) out.fmt<"%uW">(c.id.pdp_w);
     const std::size_t at = out.size();
-    if (at) out.put("  ");
+    if (at) out.fmt<"  ">();
     const std::size_t v = out.size();
     put_vendor(out, c);
     if (out.size() == v) out.truncate(uint16_t(at));
-    if (!out.size()) out.put(K2_P("No PD identity"));
+    if (!out.size()) out.fmt<"No PD identity">();
 }
 
 // ---- notes: the facts that are not a protocol's result -----------------------------------------------------------------
@@ -342,7 +337,7 @@ rc::deep::MiSection read_card_mi(std::uint16_t card_no) {
         K2LOG("[CARD] Xiaomi section not read: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
         return rc::deep::read_mi({});
     }
-    const scratch::Lease lease(K2_P("card.mi"));
+    const scratch::Lease lease(K2_R("card.mi"));
     return rc::deep::read_mi(rc::hw::ext(card_no));
 }
 bool mi_done(const rc::deep::MiSection &m) { return m.chain == mi_unlock::kCodeVerified || m.chain == mi_unlock::kCodeFinished; }
@@ -368,16 +363,16 @@ FooterTone cards_range_toast(const rc::Card &c, unsigned i, StrBuf<48> &out) {
         cap_from(out, 0);
         return FooterTone::Caution;
     }
-    if (tone::deviates(c, r)) { out.put(K2_P("Sweep off >100mV on ")).put(span.view()); return FooterTone::Caution; }
-    if (r.fail_dv && r.max_dv && tone::capped(c)) { out.put(K2_P("Caps at ")); put_volts(out, r.max_dv); out.put(K2_P(" of ")); }
-    else if (r.fail_dv) { out.put(K2_P("Failed at ")); put_volts(out, r.fail_dv); out.put(K2_P(" of ")); }
-    else if (r.max_dv) { put_volts(out, r.max_dv); out.put(K2_P(" max of ")); }
-    else if (tone::range(c, r) == tone::Tone::Pass || c.level == charger_test::Level::Light) out.put(K2_P("Advertised "));
-    else out.put(K2_P("Not run: "));
+    if (tone::deviates(c, r)) { out.fmt<"Sweep off >100mV on %s">(span.c_str()); return FooterTone::Caution; }
+    if (r.fail_dv && r.max_dv && tone::capped(c)) { out.fmt<"Caps at %dV of ">(r.max_dv); }
+    else if (r.fail_dv) { out.fmt<"Failed at %dV of ">(r.fail_dv); }
+    else if (r.max_dv) { out.fmt<"%dV max of ">(r.max_dv); }
+    else if (tone::range(c, r) == tone::Tone::Pass || c.level == charger_test::Level::Light) out.fmt<"Advertised ">();
+    else out.fmt<"Not run: ">();
     out.put(span.view());
     StrBuf<8> a;
     cards_amps_text(r.ma, a);
-    if (a.size() && toast_fits(out.size() + 1u + a.size())) out.put_char(' ').put(a.view());
+    if (a.size() && toast_fits(out.size() + 1u + a.size())) out.fmt<" %s">(a.c_str());
     return verdict_tone(v);
 }
 
@@ -388,23 +383,21 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
     const kit::Verdict v = to_kit(tone::group(c, g));
     const FooterTone tn = verdict_tone(v);
     const unsigned top = rc::detail::dv_round(r.max_mv), fail = rc::detail::dv_round(r.fail_mv);
-    if (rc::group_handshake_ok(r)) { out.put(K2_P("Handshake ok at 5V")); return tn; }
-    if (rc::group_detected(r)) { out.put(K2_P("Detected at 5V")); return tn; }
+    if (rc::group_handshake_ok(r)) { out.fmt<"Handshake ok at 5V">(); return tn; }
+    if (rc::group_detected(r)) { out.fmt<"Detected at 5V">(); return tn; }
     // The cause, for a fail or skip of the group's own levels (a PD group that failed only through a range reads as passed).
     const bool own = (r.verdict == rc::GV::Fail || r.verdict == rc::GV::Skip) && !(g == 0 && tone::fixed_ok_despite_group(c));
     if (own) {
         StrBuf<48> why;
         why.put(rc::group_why(g, r));
-        if (!why.size()) why.put(r.verdict == rc::GV::Fail ? K2_P("failed") : K2_P("skipped"));
+        if (!why.size()) why.put(r.verdict == rc::GV::Fail ? K2_R("failed") : K2_R("skipped"));
         if (top) {   // answered, then a higher level failed: "12V max, failed at 20V", else the reason
-            put_volts(out, top);
-            out.put(K2_P(" max"));
-            if (fail) { out.put(K2_P(", failed at ")); put_volts(out, fail); }
+            out.fmt<"%dV max">(top);
+            if (fail) { out.fmt<", failed at %dV">(fail); }
             return tn;
         }
         if (fail) {   // "20V: no PS_RDY", else the words alone
-            put_volts(out, fail);
-            out.put(": ").put(why.view());
+            out.fmt<"%dV: %s">(fail, why.c_str());
             if (toast_fits(out.size())) return tn;
             out.clear();
         }
@@ -418,21 +411,20 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
         for (unsigned i = 0, n = rc::ufcs_modes(c); i < n; ++i) {
             const auto t = step_label::range(c.ufcs[i].lo_dv * 100u, c.ufcs[i].hi_dv * 100u, c.ufcs[i].ma);
             if (!toast_fits(out.size() + (i ? 2u : 0u) + t.view().size())) break;
-            if (i) out.put(", ");
+            if (i) out.fmt<", ">();
             out.put(t.view());
         }
         return tn;
     }
-    if (g == 0 && c.level == charger_test::Level::Light && !top) { out.put(K2_P("Advertised")); return tn; }
+    if (g == 0 && c.level == charger_test::Level::Light && !top) { out.fmt<"Advertised">(); return tn; }
     if (top) {
-        out.put(K2_P("Max "));
-        put_volts(out, top);
+        out.fmt<"Max %dV">(top);
         StrBuf<8> a;
         if (g == 0) cards_amps_text(c.pd_ma, a);
-        if (a.size()) out.put(K2_P(" at ")).put(a.view());
+        if (a.size()) out.fmt<" at %s">(a.c_str());
         return tn;
     }
-    out.put(r.verdict == rc::GV::Pass ? "Pass" : K2_P("Not run"));
+    out.put(r.verdict == rc::GV::Pass ? K2_R("Pass") : K2_R("Not run"));
     return tn;
 }
 
@@ -444,14 +436,14 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
         if (prov) {
             std::size_t n = provenance::fw_long(prov->fw, t, sizeof t);
             if (!toast_fits(n)) n = provenance::fw_short(prov->fw, t, sizeof t);
-            if (toast_fits(n + 10u)) out.put(K2_P("Made with "));
+            if (toast_fits(n + 10u)) out.fmt<"Made with ">();
             out.put(std::string_view(t, n));
         }
         return FooterTone::Info;
     case NoteKind::Cable:      // "Cable 5A 50V EPR", "Cable Spoof Xiaomi 6A"
         if (prov) {
             const std::size_t n = provenance::cable_short(*prov, t, sizeof t);
-            if (toast_fits(n + 6u)) out.put(K2_P("Cable "));
+            if (toast_fits(n + 6u)) out.fmt<"Cable ">();
             out.put(std::string_view(t, n));
         }
         return FooterTone::Info;
@@ -459,9 +451,9 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
         out.put(twin::present::avs_late_text(true));
         return FooterTone::Caution;
     case NoteKind::Mi: {
-        out.put(K2_P("Xiaomi "));
+        out.fmt<"Xiaomi ">();
         if (!mi_done(mi)) { out.put(mi_unlock::chain_text(mi.chain).view()); return FooterTone::Caution; }
-        if (!mi.n) { out.put(K2_P("done, no new modes")); return FooterTone::Info; }
+        if (!mi.n) { out.fmt<"done, no new modes">(); return FooterTone::Info; }
         unsigned pass = 0, fail = 0;
         StrBuf<64> w;   // every mode's words; four of them do not fit a toast
         w.put(out.view());
@@ -469,15 +461,14 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
             const kit::Verdict v = mi_mode_verdict(mi.mode[i]);
             pass += v == kit::Verdict::Pass;
             fail += v == kit::Verdict::Fail;
-            if (i) w.put(", ");
-            w.put_u32(rc::deep::mi_watts(mi.mode[i])).put_char('W').put_char(' ');
-            w.put(v == kit::Verdict::Pass ? "pass" : v == kit::Verdict::Fail ? "fail" : "skip");
+            if (i) w.fmt<", ">();
+            w.fmt<"%uW %s">(rc::deep::mi_watts(mi.mode[i]),
+                v == kit::Verdict::Pass ? K2_R("pass") : v == kit::Verdict::Fail ? K2_R("fail") : K2_R("skip"));
         }
-        if (toast_fits(w.size())) { out.clear(); out.put(w.view()); }
+        if (toast_fits(w.size())) { out.set<"%s">(w.view()); }
         else {   // the counts
-            out.clear();
-            out.put(K2_P("Xiaomi ")).put_u32(mi.n).put(K2_P(" modes, ")).put_u32(pass).put(K2_P(" pass"));
-            if (fail) out.put(", ").put_u32(fail).put(K2_P(" fail"));
+            out.set<"Xiaomi %u modes, %u pass">(mi.n, pass);
+            if (fail) out.fmt<", %u fail">(fail);
         }
         return fail ? FooterTone::Error : pass ? FooterTone::Ok : FooterTone::Info;
     }
@@ -529,7 +520,7 @@ struct GridBuild {
     }
     GridCell *add_dv(kit::Verdict v, unsigned dv) {
         StrBuf<12> t;
-        put_volts(t, dv);
+        t.fmt<"%dV">(dv);
         return add(v, t.view());
     }
     // A unit that never ran, or ran with no level to show: one cell, its words (or `fallback` when they are wider than the line).
@@ -645,7 +636,7 @@ int note_cells(GridBuild &b, NoteKind k, const rc::deep::MiSection &mi) {
         if (mi_done(mi) && mi.n) {
             for (unsigned i = 0; i < mi.n; ++i) {
                 StrBuf<8> w;
-                w.put_u32(rc::deep::mi_watts(mi.mode[i])).put_char('W');
+                w.fmt<"%uW">(rc::deep::mi_watts(mi.mode[i]));
                 b.add(mi_mode_verdict(mi.mode[i]), w.view());
             }
         } else {
@@ -692,8 +683,8 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
             StrBuf<24> r;
             std::string_view label(t, k == NoteKind::Firmware ? provenance::fw_short(p.fw, t, sizeof t) : provenance::cable_short(p, t, sizeof t));
             if (text_width(kSmall, label) + 4 > cell_room(width, 1, 0)) {   // a long spoof label: its rating, "Spoof 5A 20V"
-                r.put(K2_P("Spoof"));
-                if (p.max_a) r.put_char(' ').put_u32(p.max_a).put(K2_P("A ")).put_u32(p.max_v).put_char('V');
+                r.fmt<"Spoof">();
+                if (p.max_a) r.fmt<" %uA %uV">(p.max_a, p.max_v);
                 label = r.view();
             }
             b.add(kit::Verdict::None, label);
@@ -800,7 +791,7 @@ void CardsPage::share_cur() {
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
-        const scratch::Lease lease(K2_P("card.share"));
+        const scratch::Lease lease(K2_R("card.share"));
         const auto ext = rc::hw::ext(cur_.card_no);
         std::span<const std::uint8_t> blk;
         if (steps_n_ > 0) {
@@ -958,8 +949,7 @@ bool CardsPage::on_event(Event e) {
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
             from_spec_ = from_ct_ = false;
-            note_.clear();
-            note_.put(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
+            note_.set<"%s">(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
             note_until_ = ctx_.now + 2500;
             return go(Mode::List);
@@ -1058,7 +1048,7 @@ static constexpr std::uint8_t kRowCard = 1, kRowTest = 2, kRowSpec = 4;
 // Everything comes from the row records (fill_rows): no store read per row or per cursor move.
 void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     if (index < 0 || index >= p.n_ || !p.fill_rows()) return;   // refused: draw nothing
     const std::uint8_t *r = p.row_rec(index);
     if (!(r[2] & kRowCard)) return;   // the store gave no card for this number
@@ -1243,7 +1233,7 @@ void CardsPage::paint_detail() {
     // card's section header too: no other K2 screen says it.
     const char *warn = charger_test::handover_warning(cd.handover);
     if (warn) id.put(warn);
-    else if (cur_has_spec_) id.put(K2_P("PROTOCOLS"));   // the protocol scan's section header (a card with a PD SPEC section too)
+    else if (cur_has_spec_) id.fmt<"PROTOCOLS">();   // the protocol scan's section header (a card with a PD SPEC section too)
     else cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, !cur_has_spec_ && !warn, warn ? kError : kDim);   // a vendor name is data
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
@@ -1276,7 +1266,7 @@ bool CardsPage::spec_only() {
 // Two checks of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
 void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = {};
+    kit::reset(out);
     spectext::pair_head(index, out);
     for (int h = 0; h < 2; h++) {
         const int v = spectext::pair_item(index, h, false);
@@ -1300,9 +1290,9 @@ void CardsPage::paint_spec() {
     StrBuf<32> t;
     cur_title(t);
     StrBuf<32> sub;
-    sub.put(K2_P("PD SPEC  ")).put_u32(n[0]).put_char('P');
-    if (n[1]) sub.put_char(' ').put_u32(n[1]).put_char('F');
-    if (n[2]) sub.put_char(' ').put_u32(n[2]).put_char('S');
+    sub.fmt<"PD SPEC  %uP">(n[0]);
+    if (n[1]) sub.fmt<" %uF">(n[1]);
+    if (n[2]) sub.fmt<" %uS">(n[2]);
     paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
     StrBuf<32> seen;   // a fixed third head line on every card's section (static layout), the grid under it
     cards_seen_text(spec_no_ && spec_run_ ? &spec_seen_ : nullptr, std::uint16_t(spec_now_.boots), spec_now_.uptime_s, seen);
@@ -1341,7 +1331,7 @@ namespace {
         if (!tk.text[0]) continue;
         s.put(sep);
         sep = " ";
-        if (tk.kind) s.put(result_layout::kind_word(tk.kind)).put_char(' ');
+        if (tk.kind) s.fmt<"%s ">(result_layout::kind_word(tk.kind));
         s.put(tk.text);
     }
     clause_fit(s);

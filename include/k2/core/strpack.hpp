@@ -8,10 +8,12 @@
 // 3 instructions via the section bounds `[__start_k2_strpack, __stop_k2_strpack)` and decode on the fly with zero
 // type/struct/callsite overhead.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 #include "k2/core/strpack_table.hpp"
 
@@ -405,15 +407,140 @@ struct Store {
 };
 }  // namespace
 
+// A packed literal passed by value to a function that decodes it: on ARM the low half of its address, one movw instead of a
+// literal-pool load and its word (2 B less a call). The section is far below 64 KB, so the low half finds the string.
+struct Ref {
+#ifdef __arm__
+    std::uint32_t lo;
+    const char *get() const {
+        const auto base = reinterpret_cast<std::uintptr_t>(__start_k2_strpack);
+        return __start_k2_strpack + static_cast<std::uint16_t>(lo - base);
+    }
+#else
+    const char *p;
+    const char *get() const { return p; }
+#endif
+};
+template <class Text>
+[[gnu::always_inline]] inline Ref ref() {
+#ifdef __arm__
+    Ref r;
+    asm("movw %0, #:lower16:%c1" : "=r"(r.lo) : "i"(Text::bytes.data()));
+    return r;
+#else
+    return {Text::bytes.data()};
+#endif
+}
+template <Lit S>
+[[gnu::always_inline]] inline Ref ref() { return ref<Store<S>>(); }
+
+// A Ref through a "%s" that also takes a real pointer: no string lives below 64 KB on ARM.
+inline const char *as_arg(Ref r) {
+#ifdef __arm__
+    return reinterpret_cast<const char *>(r.lo);
+#else
+    return r.p;
+#endif
+}
+inline const char *from_arg(const char *p) {
+#ifdef __arm__
+    const auto a = reinterpret_cast<std::uintptr_t>(p);
+    return a < 0x10000u ? Ref{a}.get() : p;
+#else
+    return p;
+#endif
+}
+
+// names<>: the texts of the values lo..hi in one packed run, NUL after each, then the fallback. No pointer per text.
+template <Lit S>
+inline constexpr auto kPacked = pack_exact<S>();
+template <Lit Else, class... N>
+struct Run {
+    static constexpr int lo = std::min({N::v...}), hi = std::max({N::v...});
+    static constexpr unsigned n = static_cast<unsigned>(hi - lo) + 1;
+    static_assert(n <= 2 * sizeof...(N) + 8, "names<>: a sparse list, use a switch");
+    template <class F>
+    static constexpr void each(F &&f) {   // f(packed bytes with their NUL), in order
+        for (int v = lo; v <= hi; v++) {
+            static_cast<void>(((N::v == v && (f(kPacked<N::s>), true)) || ...) || (f(kPacked<Else>), true));
+        }
+        f(kPacked<Else>);
+    }
+    static constexpr std::size_t size = [] { std::size_t k = 0; each([&k](const auto &a) { k += a.size(); }); return k; }();
+    static consteval std::array<char, size> make() {
+        std::array<char, size> out{};
+        std::size_t k = 0;
+        each([&](const auto &a) { for (const char c : a) out[k++] = c; });
+        return out;
+    }
+};
+namespace {
+template <Lit Else, class... N>
+struct RunStore {
+#ifdef __arm__
+    [[gnu::section("k2_strpack.run"), gnu::aligned(1)]] static constexpr auto bytes = Run<Else, N...>::make();
+#else
+    [[gnu::section("k2_strpack")]] static constexpr auto bytes = Run<Else, N...>::make();
+#endif
+};
+}  // namespace
+[[gnu::noinline]] constexpr const char *nth(const char *s, unsigned i, unsigned n) {   // text i of a run, past n the last
+    for (i = i < n ? i : n; i; i--)
+        while (*s++) {}
+    return s;
+}
+const char *nth_ref(Ref s, unsigned i, unsigned n);
+
 template <Lit S>
 constexpr std::string_view packed_sv() noexcept {
     return {Store<S>::bytes.data(), Store<S>::bytes.size() - 1};
 }
 
 }  // namespace detail
+
+// A value's text: names<"?", Of<Err::Ok, "ok">, Of<Err::Full, "library full">>(e). The first argument is for every other
+// value. Same result as a switch that returns K2_P texts, without the pointer (4 B) per case.
+template <auto V, detail::Lit S>
+struct Of {
+    static constexpr int v = static_cast<int>(V);
+    static constexpr detail::Lit s = S;
+};
+template <detail::Lit Else, class... N>
+constexpr const char *names(auto value) {
+    using R = detail::Run<Else, N...>;
+    using Text = detail::RunStore<Else, N...>;
+    const unsigned i = static_cast<unsigned>(static_cast<int>(value) - R::lo);
+    if consteval { return detail::nth(Text::bytes.data(), i, R::n); }
+    return detail::nth_ref(detail::ref<Text>(), i, R::n);
+}
+// A fixed list of texts, indexed like an array: constexpr auto kNotes = texts<"one", "two">; kNotes[i]. An index past the end
+// gives "".
+template <class Seq, detail::Lit... S>
+struct TextList;
+template <int... I, detail::Lit... S>
+struct TextList<std::integer_sequence<int, I...>, S...> {
+    static constexpr std::size_t size() { return sizeof...(S); }
+    constexpr const char *operator[](auto i) const {
+        if (__builtin_constant_p(i) && static_cast<unsigned>(i) < size())
+            return detail::RunStore<"", Of<I, S>...>::bytes.data() + kAt[static_cast<unsigned>(i)];
+        return names<"", Of<I, S>...>(i);
+    }
+
+private:
+    static constexpr auto kAt = [] {   // where each text starts: for a constant index only, so never stored
+        std::array<std::uint16_t, sizeof...(S)> at{};
+        std::size_t k = 0, n = 0;
+        ((at[n++] = static_cast<std::uint16_t>(k), k += detail::kPacked<S>.size()), ...);
+        return at;
+    }();
+};
+template <detail::Lit... S>
+inline constexpr TextList<std::make_integer_sequence<int, sizeof...(S)>, S...> texts{};
 }  // namespace k2::strpack
 
 // Pack an ASCII string literal into section `k2_strpack`, returning a plain `const char*`.
 #define K2_P(lit) (::k2::strpack::detail::Store<::k2::strpack::detail::Lit(lit)>::bytes.data())
+// The same text by its 16-bit reference, for a function that takes a strpack::detail::Ref and for a "%s" of fmt<>.
+#define K2_R(lit) (::k2::strpack::detail::ref<::k2::strpack::detail::Lit(lit)>())
 // Same, returning a compile-time sized `std::string_view` with zero runtime `strlen`.
 #define K2_PSV(lit) (::k2::strpack::detail::packed_sv<::k2::strpack::detail::Lit(lit)>())

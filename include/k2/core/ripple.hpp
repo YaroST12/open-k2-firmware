@@ -76,8 +76,8 @@ inline constexpr std::uint8_t kTimebaseSettingCount = kTimebaseCount + 1;   // 0
 // Vertical scales: 0 = Auto, 1..6 = fixed mV/div (+-2 divs = +-2*mv_per_div full scale).
 inline constexpr std::uint8_t kScaleCount = 7;
 inline constexpr std::uint16_t kScaleMv[kScaleCount] = {0, 10, 20, 50, 100, 200, 500};
-inline constexpr const char *kScaleLabel[kScaleCount] = {"AUTO", "10mV", "20mV", "50mV", K2_P("100mV"), K2_P("200mV"), K2_P("500mV")};
-inline constexpr const char *kScaleMenu[kScaleCount] = {"Auto", K2_P("10 mV/div"), K2_P("20 mV/div"), K2_P("50 mV/div"), K2_P("100 mV/div"), K2_P("200 mV/div"), K2_P("500 mV/div")};
+inline constexpr auto kScaleLabel = strpack::texts<"AUTO", "10mV", "20mV", "50mV", "100mV", "200mV", "500mV">;
+inline constexpr auto kScaleMenu = strpack::texts<"Auto", "10 mV/div", "20 mV/div", "50 mV/div", "100 mV/div", "200 mV/div", "500 mV/div">;
 
 enum class Trigger : std::uint8_t { Auto = 0, Free = 1 };
 

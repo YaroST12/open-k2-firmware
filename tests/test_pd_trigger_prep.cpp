@@ -71,7 +71,7 @@ int main() {
         CHECK_EQ(int(p.tick(1400, 4)), int(TriggerPrep::Act::None));            // no caps yet
         CHECK_EQ(int(p.tick(1500, 5)), int(TriggerPrep::Act::None));            // caps arrive: wait 5 ms
         CHECK_EQ(int(p.tick(1504, 5)), int(TriggerPrep::Act::None));
-        CHECK_EQ(int(p.tick(1505, 5)), int(TriggerPrep::Act::Send));
+        CHECK_EQ(int(p.tick(1505, 5)), int(TriggerPrep::Act::Answer));
         CHECK_EQ(int(p.active()), 0);
         CHECK_EQ(int(p.tick(1600, 6)), int(TriggerPrep::Act::None));
     }
@@ -84,7 +84,7 @@ int main() {
         p.tick(kPrepOpenMs, 1);
         CHECK_EQ(int(p.tick(kPrepOpenMs + 1500, 1)), int(TriggerPrep::Act::None));
         CHECK_EQ(int(p.tick(kPrepOpenMs + 2000, 2)), int(TriggerPrep::Act::None));   // caps arrive late
-        CHECK_EQ(int(p.tick(kPrepOpenMs + 2005, 2)), int(TriggerPrep::Act::Send));
+        CHECK_EQ(int(p.tick(kPrepOpenMs + 2005, 2)), int(TriggerPrep::Act::Answer));
     }
     // Auto-CRC stays off while the lines are open and until they are closed (the Anker A2343 never re-announced when
     // the chip was switched to Auto-CRC before the CC cycle); it is wanted from the close on, to ACK the first caps.

@@ -237,7 +237,7 @@ inline uint32_t mix_str(std::string_view s) { return k2::mix(s); }
 [[gnu::noinline]] void put_unit_or_dash(StrBufBase &out, bool ok, int32_t val, int dec, char unit, bool abs_val = false);
 [[gnu::noinline]] std::string_view trim_left(std::string_view s);
 inline void put_dv(StrBufBase &out, unsigned dv) { put_exact_unit(out, dv * 100u, 'V'); }
-inline void put_volts_trim(StrBufBase &out, int32_t mv) { put_exact_unit(out, mv < 0 ? 0u : static_cast<uint32_t>(mv), 0); }
+inline void put_volts_trim(StrBufBase &out, int32_t mv) { out.put_exact(mv < 0 ? 0u : static_cast<uint32_t>(mv)); }
 }  // namespace pg
 
 // "20V 3A" for the negotiated PD contract (home_contract_text without the "PD " tag), "QC3 9V" for legacy.
@@ -974,11 +974,11 @@ public:
     kit::OppRailSpec opp_rail() const override { return {rail::kNum, 0, 0, kit::OppTelemetry::PeakSag}; }
     void invalidate() override;
 private:
-    struct CellState { uint16_t fg = kText; bool valid = false; char cur[10] = {}; };
+    struct CellState { uint16_t fg = kText; bool valid = false; char cur[16] = {}; };   // the widest cell: Alt
     void reset_cells();
     [[gnu::noinline]] bool put(int slot, std::string_view sv, uint16_t color);
     void paint_flow(bool live, power::Flow flow);
-    static constexpr int kFields = 15;   // V, A, W, then 6 rows x 2 receipt cells (Flow paints itself)
+    static constexpr int kFields = 15;   // V, A, W, then the 12 receipt cells (Flow paints itself)
     CellState f_[kFields];
     uint8_t flow_sig_ = 0xFF;
     uint8_t static_step_ K2_BSS_INIT(0);
@@ -1075,6 +1075,7 @@ private:
     void exit_actions();
     void activate(const conn::Item &it, uint32_t now_ms);
     void set_op(const char *text, uint32_t now_ms, uint32_t ms = kToastDefaultMs);
+    void set_op(strpack::detail::Ref text, uint32_t now_ms, uint32_t ms = kToastDefaultMs) { set_op(text.get(), now_ms, ms); }
     void share_caps(uint32_t now_ms);
     void share_cable(uint32_t now_ms);
     void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; a good read opens the chip details
@@ -1336,6 +1337,7 @@ private:
     uint32_t armed_at_ K2_BSS_INIT(0);    // PD: when the second-OK window opened (drains the CONFIRM bar)
     uint32_t bsig_ K2_BSS_INIT(0), ysig_ K2_BSS_INIT(0); // the stage's static part; the scan summary
     uint32_t session_ K2_BSS_INIT(0);
+    uint32_t wake_at_ K2_BSS_INIT(0);     // when waking_ was set
     std::size_t scan_step_ K2_BSS_INIT(0);
     std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)

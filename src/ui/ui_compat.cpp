@@ -42,8 +42,8 @@ static_assert(kResListY == 74, "Result PDO RowList starts at y=74 with 166 px he
 // Width-checked static copy tables.
 constexpr const char *kSlotTags[3] = {K2_P("SOURCE"), K2_P("CABLE"), "SINK"};
 constexpr const char *kEmptyHints[2] = {K2_P("Pick charger"), K2_P("Pick sink")};
-constexpr const char *kVerdictWords[] = {"FULL", K2_P("LIMITED"), K2_P("5V ONLY"), K2_P("MISMATCH"), K2_P("NO MATCH")};
-constexpr const char *kLimitWords[4] = {"Full", "Sink", K2_P("Charger"), K2_P("Cable")};   // by twin::Limiter
+constexpr auto kVerdictWords = strpack::texts<"FULL", "LIMITED", "5V ONLY", "MISMATCH", "NO MATCH">;
+constexpr auto kLimitWords = strpack::texts<"Full", "Sink", "Charger", "Cable">;   // by twin::Limiter
 static_assert(int(twin::Limiter::None) == 0 && int(twin::Limiter::Device) == 1 && int(twin::Limiter::Charger) == 2 &&
               int(twin::Limiter::Cable) == 3, "kLimitWords follows twin::Limiter");
 constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved sinks")};
@@ -74,12 +74,11 @@ void format_card_name(const rc::Card &c, char *out, std::size_t cap) {
 
 // An offer's kind word (offers::stack_kind) and value: "PD 20V 5A", "PPS 3.3-21V 5A", "AVS 15-28V 140W".
 void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
-    b.put(kit::kind_word(static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1))).put_char(' ');
-    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) home::put_level(b, p.min_mv, '-');
-    home::put_level(b, p.max_mv, 'V');
-    b.put_char(' ');
-    if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
-    else home::put_level(b, p.max_ma, 'A');
+    b.fmt<"%s ">(kit::kind_word(static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1)));
+    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) b.fmt<"%l-">(p.min_mv);
+    b.fmt<"%lV ">(p.max_mv);
+    if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.fmt<"%wW">(p.max_mw);
+    else b.fmt<"%lA">(p.max_ma);
 }
 
 // The card's PD list: 1 = the saved one (with its PDP), 2 = the live one when the card is the charger on the port, 0 = none.
@@ -93,7 +92,7 @@ void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
 
 void put_watts(char *dst, std::size_t cap, uint32_t w) {
     StrBuf<8> b;
-    b.put_u32(w).put_char('W');
+    b.fmt<"%uW">(w);
     copy_str(dst, cap, b.view());
 }
 
@@ -119,7 +118,7 @@ struct ItemMeta {
             return true;
         }
         StrBuf<12> nb;
-        nb.put(K2_P("Card N")).put_u32(id);
+        nb.fmt<"Card N%u">(id);
         copy_str(name, cap, nb.view());
         return false;
     }
@@ -507,7 +506,7 @@ void name_row(kit::SecOut &o, const char *name, uint16_t w) {
     char fb[kFitBuf];
     row.v.put(fit_data(kLabelFont, name, 16 * kLabelAdv, fb));
     row.ink = kit::SecRow::Ink;
-    if (w > 0) row.w.put_u32(w).put_char('W');
+    if (w > 0) row.w.fmt<"%uW">(w);
     o.row(row);
 }
 void state_row(kit::SecOut &o, const char *text, kit::SecRow::Tone ink) {
@@ -534,8 +533,8 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         kit::SecRow r;
         r.badge = p.cab_ma_ >= 5000 ? kit::SecRow::Amber : kit::SecRow::Grey;
         r.key = p.cab_ma_ >= 5000 ? "5A" : "3A";
-        r.v.put(p.cab_mv_ > 20000 ? K2_P("50V EPR") : "20V");
-        r.w.put_u32(cable_watts(p.cab_mv_, p.cab_ma_)).put_char('W');
+        r.v.put(p.cab_mv_ > 20000 ? K2_R("50V EPR") : K2_R("20V"));
+        r.w.fmt<"%uW">(cable_watts(p.cab_mv_, p.cab_ma_));
         o.row(r);
         name_row(o, p.cab_name_, 0);
         return;
@@ -551,14 +550,14 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         return;
     }
     StrBuf<8> no;
-    no.put("N").put_u32(p.src_no_);
+    no.fmt<"N%u">(p.src_no_);
     s.add(no.view(), kit::Ident::Plain);
     if (!p.src_has_caps_) {
         s.add(K2_P("NO PD"), kit::Ident::Warn);
         kit::SecRow row;
-        row.v.put(K2_P("No saved PD list"));
+        row.v.fmt<"No saved PD list">();
         row.ink = kit::SecRow::Warn;
-        if (p.src_w_ > 0) row.w.put_u32(p.src_w_).put_char('W');
+        if (p.src_w_ > 0) row.w.fmt<"%uW">(p.src_w_);
         o.row(row);
         return;
     }
@@ -600,20 +599,19 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         else if (o.kind != twin::Kind::FiveV) { v = kit::Verdict::Partial; word = 1; }
         StrBuf<16> band;
         band.put(kVerdictWords[word]);
-        if (o.kind != twin::Kind::None) band.put_char(' ').put_u32(got_w).put_char('W');
+        if (o.kind != twin::Kind::None) band.fmt<" %uW">(got_w);
         kit::draw_verdict(c, 0, 0, c.w, kBandH, v, band.view(), kBg);
         gfx_fill(c, 0, kBandH, c.w, 1, kRule);
 
         // 2. Compact 2-row KvTable (Pick + Limit). Pick carries no watts: the band and the Limit row do.
         StrBuf<24> kv;   // the Pick value, then the Limit value
         if (o.kind == twin::Kind::None) {
-            kv.put("none");
+            kv.fmt<"none">();
         } else {
-            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")
-                   : o.kind == twin::Kind::EprFixed ? "EPR " : "PD ");
-            home::put_level(kv, o.mv, 'V');
-            kv.put_char(' ');
-            home::put_level(kv, o.ma, 'A');
+            kv.fmt<"%s%lV %lA">(
+                o.kind == twin::Kind::Pps ? K2_R("PPS ") : o.kind == twin::Kind::Avs ? K2_R("AVS ") : o.kind == twin::Kind::EprAvs ? K2_R("EPR AVS ")
+                   : o.kind == twin::Kind::EprFixed ? K2_R("EPR ") : K2_R("PD "),
+                o.mv, o.ma);
         }
         kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", kv.view(), o.kind == twin::Kind::None ? kDim : kText);
 
@@ -626,7 +624,7 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         const int li = static_cast<int>(o.limiter);   // None, Device, Charger, Cable
         kv.put(kLimitWords[li]);
         if (li >= 2) lim_col = li == 2 ? kError : kCaution;
-        if (ref_w > 0) kv.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
+        if (ref_w > 0) kv.fmt<" %u/%uW">(got_w, ref_w);
         kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), kv.view(), lim_col, true);
         gfx_fill(c, 0, kResRuleY, c.w, 1, kRule);
     });

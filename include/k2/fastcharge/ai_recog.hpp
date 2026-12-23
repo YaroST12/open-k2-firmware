@@ -84,15 +84,15 @@ inline Banner recognise(fastcharge::Protocol p, const pd::SourceCaps &caps, std:
                 (d.type == pd::PdoType::Fixed || (d.type == pd::PdoType::Avs && (d.raw >> 28) == 0xD));
         }
         b.source = Source::Pd;
-        b.line1.put(spr_avs ? K2_P("PD3.2+") : epr ? K2_P("PD3.1+") : pd::wire_revision_name(caps.spec_rev))
-            .put_char(' ').put_u32(top).put_char('W');
+        b.line1.fmt<"%s %uW">(
+            spr_avs ? K2_P("PD3.2+") : epr ? K2_P("PD3.1+") : pd::wire_revision_name(caps.spec_rev), top);
         if (w.epr_fixed_w == 0 && w.avs_w > 0) {   // AVS without EPR fixed: show the SPR fixed ceiling next to it
-            b.line2.put("FIX:").put_u32(w.fixed_w).put(K2_P("W AVS:")).put_u32(w.avs_w).put_char('W');
+            b.line2.fmt<"FIX:%uW AVS:%uW">(w.fixed_w, w.avs_w);
         } else if (epr) {
-            b.line2.put("EPR:").put_u32(w.epr_fixed_w).put(K2_P("W AVS:")).put_u32(w.avs_w).put_char('W');
+            b.line2.fmt<"EPR:%uW AVS:%uW">(w.epr_fixed_w, w.avs_w);
         } else {
-            b.line2.put("FIX:").put_u32(w.fixed_w).put_char('W');
-            if (w.pps_w > 0) b.line2.put(K2_P(" PPS:")).put_u32(w.pps_w).put_char('W');
+            b.line2.fmt<"FIX:%uW">(w.fixed_w);
+            if (w.pps_w > 0) b.line2.fmt<" PPS:%uW">(w.pps_w);
         }
         return b;
     }

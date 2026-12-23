@@ -14,13 +14,9 @@ constexpr int kBackAt5vMv = 5600;
 }  // namespace
 
 const char* name(Outcome o) {
-    switch (o) {
-    case Outcome::None: return "-";
-    case Outcome::Accepted: return K2_P("ACCEPTED");
-    case Outcome::Rejected: return K2_P("rejected");
-    case Outcome::Skipped: return K2_P("skipped");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Outcome::None, "-">, strpack::Of<Outcome::Accepted, "ACCEPTED">,
+        strpack::Of<Outcome::Rejected, "rejected">, strpack::Of<Outcome::Skipped, "skipped">>(o);
 }
 
 int scan_target_mv(Proto p) {

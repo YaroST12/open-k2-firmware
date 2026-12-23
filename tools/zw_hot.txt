@@ -243,12 +243,13 @@ H 8.0 72 k2_lfs_crc
 H 2.0 20 _ZN2k25power7abs_satEl
 H 3.0 32 _ZN2k213result_layout7cautionERKNS_12charger_test4StepE
 H 24.0 260 _ZN2k215render_row_spanERKNS_4FontESt17basic_string_viewIcSt11char_traitsIcEEiRA16_KtPtii
+H 24.0 174 _ZN2k211GlyphReader3rowERKNS_4FontERKNS_5GlyphEiPh
 H 43.0 468 _ZN2k216render_rows_fastERKNS_4FontESt17basic_string_viewIcSt11char_traitsIcEEiiiRA16_KtPFvPS7_iPvESB_
 H 2.0 22 memchr
-H 60.0 678 _ZN2k24home12_GLOBAL__N_116compose_row_implERKNS0_4CellEiiiPtb
+H 60.0 796 _ZN2k24home12_GLOBAL__N_116compose_row_implERKNS0_4CellEiiiPtbm
 H 7.0 80 _ZN2k210text_widthERKNS_4FontESt17basic_string_viewIcSt11char_traitsIcEE
 H 6.0 72 _ZN2k211report_card6detail3Out4fracEmm
-H 23.0 276 _ZN2k24home12_GLOBAL__N_112put_text_rowERKNS0_4ItemEiiiPt
+H 23.0 380 _ZN2k24home12_GLOBAL__N_112put_text_rowERKNS0_4ItemEiiiPtRj
 H 3.0 36 _ZN2k27strpack10in_sectionEPKc
 H 2.0 24 dcd_int_enable
 H 19.0 240 _ZN2k23usb3logESt17basic_string_viewIcSt11char_traitsIcEE
@@ -278,6 +279,11 @@ H 3.0 52 _ZNK2k211report_card5Store6stagedEv
 H 11.0 198 _ZN2k212_GLOBAL__N_16countsERKNS_12charger_test6RunnerEPKNS_13result_layout10CompactRowEiPKNS5_8LinePickE
 H 2.0 36 _ZN2k23adc4readEv
 H 11.0 200 _ZN2k23lcd13stream_pixelsESt4spanIKtLj4294967295EE
+H 11.0 152 _ZN2k23lcd12_GLOBAL__N_19PanelWire6pixelsEPKtm
+H 11.0 1016 _ZN2k23lcd9BlackSkip3putINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttm.constprop.0
+H 5.0 168 _ZN2k23lcd9BlackSkip4sendINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttmmm.constprop.0
+H 3.0 38 _ZZN2k23lcd9BlackSkip7columnsINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKtmENKUlmE_clEm
+H 3.0 108 _ZN2k23lcd12_GLOBAL__N_110flush_pingEv
 H 2.0 36 _ZN2k210fastcharge5labelEv
 H 2.0 38 _ZN2k22Ui11BudgetScopeD2Ev
 H 12.0 228 _ZN2k27specsec3rec12_GLOBAL__N_19read_cellERNS2_2RdEjPt
@@ -340,6 +346,7 @@ H 1.0 32 _ZNK2k211report_card5Store4busyEv
 H 1.0 32 _ZNK2k213PdSpecSession6activeEv
 H 1.0 32 _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4findEcj
 H 5.0 168 _ZN2k23lcd11stream_fillEtm
+H 5.0 124 _ZN2k23lcd12_GLOBAL__N_19PanelWire4fillEtm
 H 2.0 68 _ZN2k26dbg_hw12_GLOBAL__N_13muxEv
 H 1.0 34 _ZNK2k212charger_test6Runner10sweep_viewEv
 H 3.0 104 _ZN2k211report_card2hw12_GLOBAL__N_110locked_outEv

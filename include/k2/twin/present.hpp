@@ -20,6 +20,7 @@
 #include <cstring>
 #include <span>
 
+#include "k2/core/dec_digits.hpp"
 #include "k2/twin/live.hpp"
 #include "k2/twin/predict.hpp"
 #include "k2/core/round.hpp"
@@ -40,8 +41,7 @@ struct Out {
     void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }
     void num(std::uint32_t v) {
         char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v && k < 10);
+        int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) ch(t[--k]);
     }
     // 9012 mV -> "9.0V" (one decimal, rounded).
@@ -110,13 +110,9 @@ inline int summary(const Outcome& o, std::span<char> out) {
 }
 
 constexpr const char* note(Limiter l) {
-    switch (l) {
-        case Limiter::None: return "full";
-        case Limiter::Device: return K2_P("the device takes no more");
-        case Limiter::Charger: return K2_P("limited by this charger");
-        case Limiter::Cable: return K2_P("limited by the cable");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Limiter::None, "full">, strpack::Of<Limiter::Device, "the device takes no more">,
+        strpack::Of<Limiter::Charger, "limited by this charger">, strpack::Of<Limiter::Cable, "limited by the cable">>(l);
 }
 
 // The device would get all it needs: a contract exists, no capability mismatch, and nothing the charger or the cable holds

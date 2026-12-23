@@ -78,6 +78,26 @@ int main() {
     CHECK(dst.empty());
     CHECK(!sb.empty() && sb.size() == sb.view().size());
 
+    // 5a. names<> and texts<>: a value's text, the fallback for a hole and past both ends, "" as a text; whole packed strings.
+    {
+        enum class E : std::uint8_t { A = 2, B, C = 5, D };
+        const auto name = [](E e) {
+            return strpack::names<"?", strpack::Of<E::C, "not tried">, strpack::Of<E::A, "power bank">, strpack::Of<E::B, "">,
+                                  strpack::Of<E::D, "last">>(e);
+        };
+        const auto is = [&](const char *s, const char *want) {
+            return strpack::is_packed(s) && strpack::decode(s, buf, sizeof(buf)) == std::strlen(want) && !std::strcmp(buf, want);
+        };
+        CHECK(is(name(E::A), "power bank") && is(name(E::B), "") && is(name(E::C), "not tried") && is(name(E::D), "last"));
+        CHECK(!*name(E::B));
+        for (const int v : {0, 1, 4, 7, 255}) CHECK(is(name(E(v)), "?"));
+        static constexpr auto kList = strpack::texts<"charger", "", "cable">;
+        static_assert(kList.size() == 3 && all_fit_p(kList, 8, 7 * 8) && !all_fit_p(kList, 8, 6 * 8));
+        CHECK(is(kList[0], "charger") && is(kList[1], "") && is(kList[2], "cable"));
+        const char *const want[] = {"charger", "", "cable", "", ""};
+        for (volatile unsigned i = 0; i < 5; i = i + 1) CHECK(is(kList[unsigned(i)], want[i]));
+    }
+
     // 5b. 2-byte escape dictionary round-trip across every bucket slot (both 0x7F and 0x80 prefixes).
     {
         unsigned seen_esc = 0;

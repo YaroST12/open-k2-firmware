@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Meter > Numbers (Fieldbook; it was the Detail page): V, A and W in font 24, each with its colour-key chip and a 3 px
-// underline in the quantity's spot colour, then 12 key/value receipt cells in two columns (font 12 dim keys, font 16 ink
-// values, a hairline under each row). Left: Energy, Charge, Time, Temp, R, Flow. Right: PDO, Cable, Max, Fast chg, USB, Alt.
+// underline in the quantity's spot colour, then 12 key/value receipt cells (font 12 dim keys, font 16 ink values, a hairline
+// under each row) in two columns. Left: Energy, Charge, Time, Temp, R. Right: PDO, Cable, Max, Fast chg, Flow. Under them USB
+// and Alt, each across both columns: "3.2 Gen2 10G" and "DP 4-lane, TB3/4" are wider than a column.
 // The line volts (CC1, CC2, D+, D-) live in the stop's Lines view only (user 2026-12-05); the receipt ends shorter.
 // Rows are pure text over the measured values; the texts come from the home_*/detail_* helpers.
 #include "k2/ui/ui_pages.hpp"
@@ -33,9 +34,10 @@ static_assert(2 * kValPitch + kUnderW <= 208, "the W column ends inside the 208 
 static_assert(kValChars * 12 <= kValPitch - 8, "a value leaves a gap before the next column");
 static_assert(kValY + 24 < kUnderY, "the value cell ends above its underline");
 
-// The receipt: 6 rows of 24 px from y 47, two columns; kBg below.
+// The receipt: 7 rows of 24 px from y 47, five in two columns and two across; kBg below.
 // Keys font 12 at x 2 / x 104 on the value's baseline; values font 16 right-aligned to x 100 / x 206.
-constexpr int16_t kGridY0 = kChipY + kChipH + 2, kRowPitch = 24, kRows = 6;constexpr int16_t kKeyL = 2, kKeyR = 104, kValRtL = 100, kValRtR = 206;
+constexpr int16_t kGridY0 = kChipY + kChipH + 2, kRowPitch = 24, kPairRows = 5, kRows = kPairRows + 2;
+constexpr int16_t kKeyL = 2, kKeyR = 104, kValRtL = 100, kValRtR = 206;
 constexpr int16_t kTextDy = 4;                                    // value line-box top inside a row
 static_assert(kGridY0 + (kRows - 1) * kRowPitch + kTextDy + 16 <= 240, "the receipt ends inside the content");
 constexpr int16_t kKeyDy = kTextDy + 12 - 9;                     // font 12 on the font 16 baseline (ascent 12 vs 9)
@@ -43,10 +45,12 @@ constexpr int16_t kRuleDy = kRowPitch - 1;
 
 enum Slot : uint8_t {
     SV, SA, SW,
-    SWh, SContract, SAh, SCable, STime, SMaxW, STemp, SFc, SOhm, SUsb, SFlow, SAlt,
+    SWh, SContract, SAh, SCable, STime, SMaxW, STemp, SFc, SOhm, SFlow, SUsb, SAlt,
     SCount
 };
 constexpr int kFirstCell = SWh;
+static_assert(SUsb - kFirstCell == 2 * kPairRows && SCount - SUsb == kRows - kPairRows, "USB and Alt are the rows across");
+constexpr bool wide(int slot) { return slot >= SUsb; }
 
 constexpr int16_t row_top(int row) { return static_cast<int16_t>(kGridY0 + row * kRowPitch); }
 
@@ -54,13 +58,15 @@ struct Cell { const char *key; uint8_t chars; };
 // In slot order from SWh: left, right, left, right ... The value widths are the cells' worst cases.
 constexpr Cell kCells[SCount - kFirstCell] = {   // k2-plain-begin: keys_clear() measures them at compile time
     {"Wh", 7}, {"Used", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"FC", 8},
-    {"R", 6}, {"USB", 10}, {"Flow", 8}, {"Alt", 10},
+    {"R", 6}, {"Flow", 8}, {"USB", 12}, {"Alt", 16},
 };   // k2-plain-end
+constexpr int16_t key_x(int slot) { return !wide(slot) && ((slot - kFirstCell) & 1) ? kKeyR : kKeyL; }
+constexpr int16_t val_rt(int slot) { return wide(slot) || ((slot - kFirstCell) & 1) ? kValRtR : kValRtL; }
+constexpr int row_of(int slot) { return wide(slot) ? kPairRows + (slot - SUsb) : (slot - kFirstCell) / 2; }
 constexpr bool keys_clear() {   // a key never reaches into its value's cells
-    for (int i = 0; i < SCount - kFirstCell; i++) {
-        const int key_end = ((i & 1) ? kKeyR : kKeyL) + 6 * static_cast<int>(std::string_view(kCells[i].key).size());
-        const int val_x = ((i & 1) ? kValRtR : kValRtL) - 8 * kCells[i].chars;
-        if (key_end + 2 > val_x) return false;
+    for (int s = kFirstCell; s < SCount; s++) {
+        const int key_end = key_x(s) + 6 * static_cast<int>(std::string_view(kCells[s - kFirstCell].key).size());
+        if (key_end + 2 > val_rt(s) - 8 * kCells[s - kFirstCell].chars) return false;
     }
     return true;
 }
@@ -70,11 +76,12 @@ struct Pos { int16_t x, y; uint8_t chars; };
 constexpr Pos pos_of(int slot) {
     if (slot < kFirstCell)
         return {static_cast<int16_t>(slot * kValPitch), kValY, static_cast<uint8_t>(kValChars)};
-    const int i = slot - kFirstCell, row = i / 2;
-    const int16_t right = (i & 1) ? kValRtR : kValRtL;
-    return {static_cast<int16_t>(right - 8 * kCells[i].chars), static_cast<int16_t>(row_top(row) + kTextDy), kCells[i].chars};
+    const uint8_t chars = kCells[slot - kFirstCell].chars;
+    return {static_cast<int16_t>(val_rt(slot) - 8 * chars), static_cast<int16_t>(row_top(row_of(slot)) + kTextDy), chars};
 }
-constexpr int16_t key_x(int slot) { return ((slot - kFirstCell) & 1) ? kKeyR : kKeyL; }
+// Row r's cells: the first slot and how many.
+constexpr int first_slot(int r) { return kFirstCell + (r < kPairRows ? 2 * r : kPairRows + r); }
+constexpr int row_cells(int r) { return r < kPairRows ? 2 : 1; }
 
 const uint16_t &chip_fill(int q) { return q == 0 ? kSpotVolt : q == 1 ? kSpotAmp : kWattFill; }
 const uint16_t &chip_ink(int q) { return q == 2 ? kWattInk : kSpotInk; }
@@ -100,8 +107,8 @@ void lay_values_ground(const Surface &c) {
 void lay_row_ground(const Surface &c, int r) {
     kit::Box h[4];
     int n = 0;
-    for (int col = 0; col < 2; col++) {
-        const int slot = kFirstCell + 2 * r + col;
+    for (int col = 0; col < row_cells(r); col++) {
+        const int slot = first_slot(r) + col;
         const Pos p = pos_of(slot);
         h[n++] = {p.x, p.y, static_cast<int16_t>(p.chars * kSmall.adv), kSmall.height};
         h[n++] = {key_x(slot), static_cast<int16_t>(row_top(r) + kKeyDy),
@@ -112,7 +119,7 @@ void lay_row_ground(const Surface &c, int r) {
     if (ruled) {   // the rule row: the ground in the three gaps between the two rules (exact on a scaled page too)
         const int16_t y = static_cast<int16_t>(row_top(r) + kRuleDy);
         gfx_fill(c, 0, y, kKeyL, 1, kBg);
-        gfx_fill(c, kValRtL, y, static_cast<int16_t>(kKeyR - kValRtL), 1, kBg);
+        if (row_cells(r) == 2) gfx_fill(c, kValRtL, y, static_cast<int16_t>(kKeyR - kValRtL), 1, kBg);
         gfx_fill(c, kValRtR, y, static_cast<int16_t>(c.w - kValRtR), 1, kBg);
     }
 }
@@ -162,11 +169,13 @@ void DetailPage::draw_static() {
         if (bg && !bg->admit(cost, true)) return;
         if (!ctx_.blank) lay_row_ground(c, r);
         if (r < kRows - 1) {
-            gfx_fill(c, kKeyL, static_cast<int16_t>(row_top(r) + kRuleDy), kValRtL - kKeyL, 1, kRule);
-            gfx_fill(c, kKeyR, static_cast<int16_t>(row_top(r) + kRuleDy), kValRtR - kKeyR, 1, kRule);
+            const int16_t y = static_cast<int16_t>(row_top(r) + kRuleDy);
+            const bool pair = row_cells(r) == 2;
+            gfx_fill(c, kKeyL, y, static_cast<int16_t>((pair ? kValRtL : kValRtR) - kKeyL), 1, kRule);
+            if (pair) gfx_fill(c, kKeyR, y, kValRtR - kKeyR, 1, kRule);
         }
-        for (int col = 0; col < 2; col++) {
-            const int s = kFirstCell + 2 * r + col;
+        for (int col = 0; col < row_cells(r); col++) {
+            const int s = first_slot(r) + col;
             gfx_text(c, kLabelFont, key_x(s), static_cast<int16_t>(row_top(r) + kKeyDy), kCells[s - kFirstCell].key,
                      kDim, kBg);
         }
@@ -203,7 +212,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     std::string_view s = "none";   // no direction decided: a dim word, never "--"
     if (sig != 0x80) {
         const bool fwd = flow == power::Flow::Forward;
-        t.put(kArrow[home::arrow_dir(fwd, ctx_.rotation)]).put(fwd ? K2_P(" to top") : K2_P(" bottom"));
+        t.fmt<"%s%s">(kArrow[home::arrow_dir(fwd, ctx_.rotation)], fwd ? K2_R(" to top") : K2_R(" bottom"));
         s = t.view();
     }
     const int16_t w = static_cast<int16_t>(text_width(kSmall, s));
@@ -233,7 +242,7 @@ void DetailPage::update(uint32_t now_ms) {
     if (online) {
         s.put_fixed(pm.vbus_mv, 2);
         if (!put_s(SV, live_col)) return;
-        s.clear(); s.put_abs_fixed(pm.current_ma, 3);
+        s.set<"%a3">(pm.current_ma);
         if (!put_s(SA, live_col)) return;
         // Five cells: "99.99" is the last two-decimal reading, from 100 W on one decimal ("180.0").
         s.clear(); s.put_abs_fixed(pm.power_mw, pm.power_mw >= 99995 ? 1 : 2);
@@ -255,7 +264,7 @@ void DetailPage::update(uint32_t now_ms) {
         uint32_t mw = 0;
         for (int i = 0; i < caps.num_pdos && caps.valid; i++) mw = caps.pdos[i].max_mw > mw ? caps.pdos[i].max_mw : mw;
         s.clear();
-        if (caps.valid && mw >= 1000) s.put_u32(round::mw_to_w(mw)).put_char('W');
+        if (caps.valid && mw >= 1000) s.fmt<"%wW">(mw);
         if (!put_opt(SMaxW, s.view(), "n/a", live_col)) return;
     }
 
@@ -264,8 +273,8 @@ void DetailPage::update(uint32_t now_ms) {
         const pd::Emarker &em = fusb302::emarker();
         s.clear();
         if (em.valid && em.max_current_a) {
-            s.put_u32(em.max_current_a).put_char('A');
-            if (em.max_power_w) s.put_char(' ').put_u32(em.max_power_w).put_char('W');
+            s.fmt<"%uA">(em.max_current_a);
+            if (em.max_power_w) s.fmt<" %uW">(em.max_power_w);
         }
         if (!put_opt(SCable, s.view(), "none", em.valid ? live_col : kDim)) return;
     }
@@ -284,9 +293,9 @@ void DetailPage::update(uint32_t now_ms) {
     {   // Energy and charge, each with its unit.
         char whb[16], ahb[16];
         fmt_energy_pair(whb, ahb, ctx_.meter.mwh(), ctx_.meter.mah(), 5);
-        s.clear(); s.put(pg::trim_left(whb)).put("Wh");
+        s.set<"%sWh">(pg::trim_left(whb));
         if (!put_s(SWh, kText)) return;
-        s.clear(); s.put(pg::trim_left(ahb)).put("Ah");
+        s.set<"%sAh">(pg::trim_left(ahb));
         if (!put_s(SAh, kText)) return;
     }
 
@@ -313,7 +322,7 @@ void DetailPage::update(uint32_t now_ms) {
             char r[16];
             const int n = fmt_ohms(r, pm.vbus_mv, pm.current_ma);
             std::string_view rv = pg::trim_left({r, static_cast<size_t>(n)});
-            if (rv != "--") s.put(rv).put_char('R');
+            if (rv != "--") s.fmt<"%sR">(rv);
         }
         if (!put_opt(SOhm, s.view(), "open", kText)) return;
     }

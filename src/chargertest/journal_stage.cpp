@@ -266,7 +266,7 @@ fs::Err Staging::write(const char* path, std::span<const std::uint8_t> data) {
 // CRC changes with its rows, so a cut must never leave one without the other), or a whole File when that is smaller.
 Staging::Diff Staging::stage_diff(int f, std::size_t total, fs::Fs::Fill fill, void* ctx) {
     if (scratch::held()) return Diff::NoArena;
-    const scratch::Lease lease(K2_P("cjrn.stage"));
+    const scratch::Lease lease(K2_R("cjrn.stage"));
     std::uint8_t* img = scratch::arena();
     const View old = view(f, 0, {img, total});
     std::array<Run, kMaxRuns> runs;
@@ -342,7 +342,7 @@ Staging::Step Staging::drain_one() {
     const char* path = kPaths[f];
     fs::Err e = fs::Err::Ok;
     {
-        const scratch::Lease lease(K2_P("cjrn.drain"));
+        const scratch::Lease lease(K2_R("cjrn.drain"));
         std::uint8_t* img = scratch::arena();
         const View v = view(f, 0, {img, kMaxImage});
         if (!v.exists) {

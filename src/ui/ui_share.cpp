@@ -93,7 +93,7 @@ void ShareRecord::stage(qrshare::Type type, std::uint8_t schema, std::string_vie
 bool ShareRecord::finish() {
     std::uint8_t* const rec = data();
     if (!v2_ && len_ != 0) {   // LZ4 the record in place when that saves a quarter (the block is built in the scratch arena)
-        scratch::Lease lease(K2_P("share"));
+        scratch::Lease lease(K2_R("share"));
         auto &z = scratch::as<PackWork>();
         const std::size_t n = qrshare::pack({rec, len_}, z.out);
         if (n != 0) {
@@ -154,7 +154,7 @@ void SharePage::paint(bool clear) {
         return;
     }
 
-    scratch::Lease lease(K2_P("share"));
+    scratch::Lease lease(K2_R("share"));
     auto &k = scratch::as<PaintWork>();
     const std::uint16_t key = static_cast<std::uint16_t>((index_ & 0x7FFF) | (link_ ? 0x8000u : 0u));
     const bool kept = code_n_ != 0 && code_key_ == key && scratch::epoch() == code_epoch_ + 1;

@@ -5,6 +5,8 @@
 
 Scans src/ and include/k2/ (no third_party/) for plain string literals. A literal passes when it is:
   - inside K2_P(...), static_assert(...), sizeof(...), asm(...), __attribute__((...)), [[...]] or _Pragma(...)
+  - a text of strpack::names<...> or strpack::texts<...> (packed runs)
+  - the format of StrBufBase::fmt<"...">(...) (k2/core/text_fmt.hpp packs it)
   - the format of K2LOG(fmt, ...) (stripped from flash) or K2_TPUT(buf, fmt, ...) (packs it); other arguments are checked
   - on a preprocessor line other than #define (#include, #pragma, #error, ...), or extern "C" / operator""
   - not packable: non-ASCII bytes, an embedded NUL, a wide/char16/char32 literal
@@ -138,7 +140,7 @@ def iter_source_files(root: Path) -> list[Path]:
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_LEN = 5
-EXEMPT_CALLS = {"K2_P", "K2_PSV", "static_assert", "sizeof", "asm", "__asm__", "__asm", "__attribute__", "_Pragma",
+EXEMPT_CALLS = {"K2_P", "K2_PSV", "K2_R", "static_assert", "sizeof", "asm", "__asm__", "__asm", "__attribute__", "_Pragma",
                 "alignof", "__has_include"}
 FORMAT_CALLS = {"K2LOG": 0, "K2_TPUT": 1}   # macro -> argument that is its format (K2LOG: stripped; K2_TPUT packs it)
 COMPARE_CALLS = {"same", "eq", "strcmp", "strncmp", "strcasecmp", "memcmp", "memcpy", "strcpy", "strncpy", "starts_with",
@@ -186,6 +188,35 @@ def packable(v: bytes) -> bool:
     return all(0x20 <= b < 0x7F or b in (9, 10, 13) for b in v)
 
 
+_RUN_OPEN = re.compile(r"\b(?:names|texts)\s*<")
+
+
+def _in_run(s: str, at: int) -> bool:
+    """at is inside the template arguments of the last names< / texts< before it."""
+    m = None
+    for m in _RUN_OPEN.finditer(s, max(0, at - 8000), at):
+        pass
+    if m is None:
+        return False
+    depth, i = 1, m.end()
+    while i < at:
+        c = s[i]
+        if c == '"':
+            i += 1
+            while i < at and s[i] != '"':
+                i += 2 if s[i] == "\\" else 1
+        elif c == "<":
+            depth += 1
+        elif c == ">":
+            depth -= 1
+            if not depth:
+                return False
+        elif c in ";{}":
+            return False
+        i += 1
+    return True
+
+
 def literals(text: str) -> list[Literal]:
     """Every string literal of a C++ source (comments ignored), adjacent pieces joined, with its context."""
     s = strip_cxx(text, strip_literals=False)
@@ -226,6 +257,11 @@ def literals(text: str) -> list[Literal]:
             return "compare"
         if re.search(r"[!=]=\s*$", s[max(0, at - 64):at]):
             return "compare"
+        if prev_ident is None and re.search(r"\b(?:fmt|set|row)\s*<\s*(?:\w+\s*,\s*)?$", s[max(0, at - 16):at]):   # StrBufBase::fmt<"...">(...) packs it
+            return "K2_FMT"
+        # strpack::names<"?", Of<V, "...">...>, strpack::texts<"...", ...>: packed runs
+        if prev_ident is None and _in_run(s, at):
+            return "K2_RUN"
         return ""
 
     i = 0
@@ -319,7 +355,7 @@ def literals(text: str) -> list[Literal]:
 
 def wrapped_literals(text: str) -> list[bytes]:
     """Values of the K2_P(...) literals (and K2_TPUT formats) of a source, in order (the pair table's training corpus)."""
-    return [lit.value for lit in literals(text) if lit.context in ("K2_P", "K2_PSV", "K2_TPUT")]
+    return [lit.value for lit in literals(text) if lit.context in ("K2_P", "K2_PSV", "K2_R", "K2_TPUT", "K2_FMT", "K2_RUN")]
 
 
 def _marks(raw_lines: list[str]) -> tuple[dict[int, str | None], set[int]]:

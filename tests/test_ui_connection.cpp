@@ -359,7 +359,7 @@ static void test_sink_tab_dual_role_port() {
     for (Topology o : {Topology::Unknown, Topology::DirectReceptacle, Topology::CableSingleCc, Topology::NoSource}) {
         const Empty em = empty_state(Tab::Sink, facts(false, false, false, o, false, raguard::WaitKind::DualRolePort));
         CHECK_STR(em.title, "Dual-role port");
-        CHECK_STR(em.hint, "Ask to identify device");
+        CHECK_STR(em.hint, "Ask to read sink caps");
         CHECK_EQ(k2::strpack::cells_rt(em.title) <= 15, 1);   // packed copy: the decoded text
         CHECK_EQ(k2::strpack::cells_rt(em.hint) <= 26, 1);
         CHECK_EQ(std::strstr(em.hint, "OK") == nullptr && std::strstr(em.hint, "START") == nullptr, 1);
@@ -730,6 +730,10 @@ static void test_id_value() {
     CHECK_STR(s.c_str(), "sniff 05C6:209E");
     conn::id_value(s, 14, false, 0x05C6, 0x209E, nullptr);                     // a narrow column: no room for the mark
     CHECK_STR(s.c_str(), "05C6:209E");
+    conn::id_value(s, 19, true, 0x0000, 0x0000, "Unknown");                    // a placeholder VID is no identity
+    CHECK_STR(s.c_str(), "none");
+    conn::id_value(s, 19, false, 0xFFFF, 0x1234, nullptr);
+    CHECK_STR(s.c_str(), "none");
 }
 
 static void test_place_actions() {

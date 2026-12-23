@@ -64,7 +64,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
     the trace has covered in `kOkT`. The page ticks every 43 ms (`RipplePage::kRefreshMs`), other pages every 100 ms. Why: `docs/research/ripple-scope.md`.
   - The masthead names the view (`NUMBERS` / `LINES`, `TRENDS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
   - The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot).
-  - Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows.
+  - Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 7 rows.
   - `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view. `page 5`, `page 6` open Graph entered on that view. A rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
@@ -1127,7 +1127,7 @@ detail). No bars, ticks or pills.
 
 ### 7.8 Detail
 
-Render: `mock_detail.png`. The grid (two columns, 24 px rows) is an approved decision; since 2026-12-05 it is the Readings view of the Numbers stop with 6 rows (Wh|PDO, Ah|Cable, Time|Max, Temp|FC, R|USB, Flow|Alt), the line cells moved to the Lines view (user, Q6 B).
+Render: `mock_detail.png`. The grid (two columns, 24 px rows) is an approved decision; since 2026-12-05 it is the Readings view of the Numbers stop, the line cells moved to the Lines view (user, Q6 B). 7 rows: Wh|PDO, Ah|Cable, Time|Max, Temp|FC, R|Flow, then USB and Alt each across both columns (2026-12-23: "3.2 Gen2 10G" and "DP 4-lane, TB3/4" are wider than a column).
 
 | diverges | proposal |
 |---|---|

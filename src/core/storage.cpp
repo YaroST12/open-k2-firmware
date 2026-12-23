@@ -86,7 +86,7 @@ Result save_log() {
     std::size_t total = text[0].size() + text[1].size();
     std::size_t skip = total > kLogKeep ? total - kLogKeep : 0;       // keep the newest text
     // Staged in the scratch arena: no RAM is kept for the text.
-    const scratch::Lease lease(K2_P("storage.save_log"));
+    const scratch::Lease lease(K2_R("storage.save_log"));
     auto& stage = scratch::as<std::array<char, kLogKeep>>();
     std::size_t n = 0;
     for (const auto part : text) {

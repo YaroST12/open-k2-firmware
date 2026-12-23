@@ -124,6 +124,15 @@ test("Ripple: Auto finds the time base, half a second of captures makes the numb
   assert.ok(lines >= 1, "a line in every column: " + lines);
 });
 
+test("Ripple: Auto does not give up on a quiet first capture (a burst falls between looks)", { skip }, async () => {
+  await go("ripple");
+  await page.eval(`${$("m-rp")}.textContent = ""; __fake.ripple.looks = [0]`);   // the next four looks at the fastest rate see nothing
+  await page.eval(`${$("rp-go")}.click()`);
+  await page.until(`/Captured/.test(${$("m-rp")}.textContent)`, 8000, "the capture");
+  assert.equal(await page.eval(`${$("rp-meta")}.textContent`), "50mV/div  25us/div");
+  assert.match(await page.eval(`${$("rp-stats")}.textContent`), /(?:99\.\d|100\.0|10[01])kHz/);
+});
+
 test("Fast charge: QC is never offered above 12 V, VOOC has no trigger button, ENGAGE needs two presses", { skip }, async () => {
   await go("fc");
   await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 4000, "protocols");
@@ -223,6 +232,22 @@ test("Cables: a cable whose e-marker declares VID 0 shows no zeros on the Cable 
   assert.doesNotMatch(await page.eval(`${$("lk-cab")}.textContent`), /0000|Unknown/);
   await page.eval("K2Proto.K2Remote.prototype.emarker = __fake.realEmarker; __fake.saved = __fake.realSaved");
   assert.deepEqual([...await page.errors], []);
+});
+
+test("a source that answers Discover Identity with VID 0 shows no zero ids", { skip }, async () => {
+  await page.eval("__fake.realIdentity = K2Proto.K2Remote.prototype.identity");
+  await page.eval(`K2Proto.K2Remote.prototype.identity = async function () {
+    return { valid: true, epr: false, epr_partial: false, cuktech: false, xiaomi: false, vid: 0, pid: 0, bcd: 0x100, svids: [], vendor: "", model: "" };
+  }`);
+  await go("sink");
+  await page.until(`/VID:PID\\s*none/.test(${$("id-body")}.textContent)`, 12000, "the identity row reads none");
+  for (const [route, id] of [["charger", "chg-info"], ["link", "lk-chg"], ["home", "main"]]) {
+    await go(route);
+    await page.until(`document.getElementById(${JSON.stringify(id)}).textContent.length > 0`, 6000, route);
+    const text = await page.eval(`document.getElementById(${JSON.stringify(id)}).textContent`);
+    assert.doesNotMatch(text.replace(/XID0x0{8}/g, ""), /0000:0000|0x0000/, route);   // the cable's XID word is not an identity
+  }
+  await page.eval("K2Proto.K2Remote.prototype.identity = __fake.realIdentity");
 });
 
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {

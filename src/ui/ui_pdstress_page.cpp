@@ -145,9 +145,8 @@ constexpr const char *kVerdictWords[] = {"Clean", "Issues", "Not run", "Not offe
 constexpr uint32_t kNoteMs = 2500;
 
 // A score in hundredths as the screen shows it: one decimal, "999+" past 999.9.
-template <std::size_t N>
-void put_score(StrBuf<N> &s, uint32_t cp) {
-    if (cp >= 100000u) s.put("999+");
+void put_score(StrBufBase &s, uint32_t cp) {
+    if (cp >= 100000u) s.fmt<"999+">();
     else s.put_fixed(static_cast<int32_t>(cp * 10u), 1);
 }
 
@@ -247,12 +246,12 @@ void PdStressPage::bar() {
     StrBuf<20> t;
     int step = 0;
     switch (stage_) {
-    case Stage::Setup: t.put("Sequences"); step = 1; break;
-    case Stage::Review: t.put("Review"); step = 2; break;
-    case Stage::Running: t.put("PD Stress"); break;
+    case Stage::Setup: t.fmt<"Sequences">(); step = 1; break;
+    case Stage::Review: t.fmt<"Review">(); step = 2; break;
+    case Stage::Running: t.fmt<"PD Stress">(); break;
     case Stage::Results:
-        if (viewing_) t.put("Result #").put_u32(viewing_);
-        else t.put("Result");
+        if (viewing_) t.fmt<"Result #%u">(viewing_);
+        else t.fmt<"Result">();
         break;
     case Stage::Detail: t.put(kRowLabels[static_cast<std::size_t>(detail_seq_)]); break;
     }
@@ -369,7 +368,7 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
     row_tail_.clear();
     if (i == kCyclesRow) {
         out.text = "Cycles";
-        row_tail_.put_u32(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]).put(" %");
+        row_tail_.fmt<"%u %%">(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]);
         out.tail = row_tail_.view();
         out.tail_color = kDim;
         out.note = kRowNotes[kNoteCycles];
@@ -393,14 +392,13 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
     const Saved &sv = saved_[static_cast<std::size_t>(s)];
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Report;
-    row_text_.clear();
-    row_text_.put("Result #").put_u32(sv.id);
+    row_text_.set<"Result #%u">(sv.id);
     out.text = row_text_.view();
-    row_tail_.put("score ");
+    row_tail_.fmt<"score ">();
     put_score(row_tail_, sv.score_cp);
     out.tail = row_tail_.view();
-    row_note_.clear();
-    row_note_.put_u32(sv.n).put(sv.n == 1 ? " sequence, " : " sequences, ").put(kStopShort[std::min<std::size_t>(sv.stop, std::size(kStopShort) - 1)]);
+    row_note_.set<"%u%s%s">(sv.n, sv.n == 1 ? K2_R(" sequence, ") : K2_R(" sequences, "),
+        kStopShort[std::min<std::size_t>(sv.stop, std::size(kStopShort) - 1)]);
     out.note = row_note_.view();
 }
 
@@ -426,7 +424,7 @@ void PdStressPage::result_row(int i, kit::ResultRowSpec &out) {
             c = {kit::Verdict::Partial, "K2 reboots", {}};
             return;
         }
-        cell_text_.put_u32(n).put(n == 1 ? " issue" : " issues");
+        cell_text_.fmt<"%u%s">(n, n == 1 ? K2_R(" issue") : K2_R(" issues"));
         c = {kit::Verdict::Partial, cell_text_.view(), {}};
         return;
     }
@@ -446,8 +444,7 @@ void PdStressPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
 void PdStressPage::say(std::string_view text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
@@ -467,8 +464,9 @@ void PdStressPage::compose_footer(uint32_t now_ms) {
     }
     switch (stage_) {
     case Stage::Setup:
-        foot_text_.put_u32(static_cast<uint32_t>(std::popcount(static_cast<unsigned>(ctx_.keep.pdstress.mask & ps::kAllSeqMask))))
-            .put(" of ").put_u32(static_cast<uint32_t>(ps::kSeqCount)).put(" picked");
+        foot_text_.fmt<"%u of %u picked">(
+            static_cast<uint32_t>(std::popcount(static_cast<unsigned>(ctx_.keep.pdstress.mask & ps::kAllSeqMask))),
+            static_cast<uint32_t>(ps::kSeqCount));
         return;
     case Stage::Review:
         foot_tone_ = FooterTone::Caution;
@@ -493,8 +491,8 @@ void PdStressPage::compose_footer(uint32_t now_ms) {
     case Stage::Detail: {
         const dg::Verdict v = seq_verdict(detail_seq_);
         foot_tone_ = v == dg::Verdict::Clean ? FooterTone::Ok : v == dg::Verdict::Issues ? FooterTone::Caution : FooterTone::Info;
-        foot_text_.put(kVerdictWords[static_cast<std::size_t>(v)]).put(". Page ").put_u32(static_cast<uint32_t>(detail_page_ + 1))
-            .put(" of ").put_u32(kDetailPages);
+        foot_text_.fmt<"%s. Page %u of %u">(kVerdictWords[static_cast<std::size_t>(v)],
+            static_cast<uint32_t>(detail_page_ + 1), kDetailPages);
         return;
     }
     }
@@ -532,10 +530,9 @@ void PdStressPage::paint_review(uint32_t now_ms) {
     constexpr int kUnbounded = 1 << 30;
     StrBuf<24> t;
     const unsigned n = static_cast<unsigned>(std::popcount(static_cast<unsigned>(k.mask & ps::kAllSeqMask)));
-    t.put_u32(n).put(n == 1 ? " sequence" : " sequences");
+    t.fmt<"%u%s">(n, n == 1 ? K2_R(" sequence") : K2_R(" sequences"));
     put_kv(kReviewKv, 0, 0, t.view(), kText, 0, spent, kUnbounded);
-    t.clear();
-    t.put_u32(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]).put(" %");
+    t.set<"%u %%">(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]);
     put_kv(kReviewKv, 1, 1, t.view(), kText, 0, spent, kUnbounded);
     put_kv(kReviewKv, 2, 2, kPaceNames[std::min<unsigned>(k.pace, 2)], kText, 0, spent, kUnbounded);
     t.clear();
@@ -545,7 +542,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
            kUnbounded);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
-    if (ctx_.pm_online) t.put_fixed(ma, 2).put_char('A');
+    if (ctx_.pm_online) t.fmt<"%2A">(ma);
     else t.put(kFooters[kNoMeter]);
     put_kv(kReviewKv, 4, 4, t.view(), !ctx_.pm_online ? kDim : ma > ps::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
 
@@ -553,7 +550,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
         const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         StrBuf<24> sub;
-        sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+        sub.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
         action_.draw_armed("START?", sub.view(), permille);
     } else {
         action_.draw_idle("START", kHint);
@@ -588,7 +585,7 @@ void PdStressPage::paint_running(uint32_t now_ms) {
     if (hero_ms_ == 0 || now_ms - hero_ms_ >= kHeroMs) {
         const int32_t mv = std::max<int32_t>(0, ctx_.pm.vbus_mv);
         StrBuf<8> t;
-        if (!ctx_.pm_online) t.put("--");
+        if (!ctx_.pm_online) t.fmt<"--">();
         else if (mv < 10000) t.put_fixed(mv, 2);
         else t.put_fixed(mv, 1);
         const bool full = hero_ms_ == 0;
@@ -601,7 +598,7 @@ void PdStressPage::paint_running(uint32_t now_ms) {
     const uint32_t secs = ss.elapsed_ms(now_ms) / 1000u;
     if (secs != clock_s_) {
         StrBuf<8> t;
-        t.put_u32(std::min<uint32_t>(secs / 60u, 99u)).put_char(':');
+        t.fmt<"%u:">(std::min<uint32_t>(secs / 60u, 99u));
         if (secs % 60u < 10u) t.put_char('0');
         t.put_u32(secs % 60u);
         if (b.admit(6 * cell16)) {
@@ -622,9 +619,9 @@ void PdStressPage::paint_running(uint32_t now_ms) {
     // The sequence line and its name.
     StrBuf<16> t;
     if (e && e->seq_total()) {
-        t.put("seq ").put_u32(std::min<uint32_t>(e->seq_index() + 1u, e->seq_total())).put_char('/').put_u32(e->seq_total());
+        t.fmt<"seq %u/%u">(std::min<uint32_t>(e->seq_index() + 1u, e->seq_total()), e->seq_total());
     } else {
-        t.put("seq");
+        t.fmt<"seq">();
     }
     put_cell(c, kSmall, 6, kSeqY, 12, Align::Left, sig_[0], t.view(), kText, 12 * cell16, b);
     put_cell(c, kSmall, 6, kNameY, 26, Align::Left, sig_[2], e && e->seq_total() ? kSeqNames[static_cast<std::size_t>(e->seq())] : "",

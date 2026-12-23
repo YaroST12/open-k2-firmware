@@ -205,34 +205,34 @@ Row row(Place p, const Facts &f) {
     switch (p) {
     case Place::Meter:
         r.known = f.vbus;
-        if (!f.vbus) { s.put(K2_P("No VBUS")); break; }
-        s.put_abs_fixed(f.mw, f.mw >= 99995 ? 1 : 2).put("W  ").put_fixed(f.mv, 2).put("V  ").put_abs_fixed(f.ma, 3).put_char('A');
+        if (!f.vbus) { s.fmt<"No VBUS">(); break; }
+        s.put_abs_fixed(f.mw, f.mw >= 99995 ? 1 : 2).fmt<"W  %2V  %a3A">(f.mv, f.ma);
         break;
     case Place::Charger:
         r.known = f.caps || f.fc;
         if (f.caps) {
-            s.put(f.spec_rev >= 2 ? K2_P("PD3.x ") : f.spec_rev == 1 ? K2_P("PD2.0 ") : "PD ");
-            s.put_u32(round::mw_to_w(f.max_mw)).put("W, ").put_u32(f.offers).put(f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
+            s.fmt<"%s%wW, %u%s">(f.spec_rev >= 2 ? K2_R("PD3.x ") : f.spec_rev == 1 ? K2_R("PD2.0 ") : K2_R("PD "),
+                f.max_mw, f.offers, f.offers == 1 ? K2_R(" offer") : K2_R(" offers"));
         } else if (f.fc) {
-            s.put(f.fc).put(K2_P(" on the lines"));
+            s.fmt<"%s on the lines">(f.fc);
         } else {
-            s.put(K2_P("None on either port"));
+            s.fmt<"None on either port">();
         }
         break;
     case Place::Cable:
         r.known = f.cable;
-        if (!f.cable) { s.put(K2_P("Not read")); break; }
-        s.put_u32(f.cable_a).put("A ").put_u32(f.cable_v).put_char('V');
-        if (f.cable_w) s.put(", ").put_u32(f.cable_w).put_char('W');
+        if (!f.cable) { s.fmt<"Not read">(); break; }
+        s.fmt<"%uA %uV">(f.cable_a, f.cable_v);
+        if (f.cable_w) s.fmt<", %uW">(f.cable_w);
         break;
     case Place::Device:
         r.known = f.contract;
-        if (!f.contract) { s.put(K2_P("None inline")); break; }
-        s.put(K2_P("Asks "));
+        if (!f.contract) { s.fmt<"None inline">(); break; }
+        s.fmt<"Asks ">();
         put_volts(s, f.ctr_mv);
         s.put_char(' ');
         put_amps(s, f.ctr_ma);
-        if (f.vbus && f.mw >= 1000) s.put(K2_P(", gets ")).put_u32(round::mw_to_w(static_cast<uint32_t>(f.mw))).put_char('W');
+        if (f.vbus && f.mw >= 1000) s.fmt<", gets %wW">(static_cast<uint32_t>(f.mw));
         break;
     case Place::Battery:
         r.known = f.batt;
@@ -241,21 +241,22 @@ Row row(Place p, const Facts &f) {
     case Place::Log:
         r.known = true;
         s.put(f.diag.view().empty() ? std::string_view(K2_P("No session")) : f.diag.view());
-        if (f.captures) s.put(", ").put_u32(f.captures).put(f.captures == 1 ? K2_P(" capture") : K2_P(" captures"));
+        if (f.captures) s.fmt<", %u%s">(f.captures, f.captures == 1 ? K2_R(" capture") : K2_R(" captures"));
         break;
     case Place::K2:
         r.known = true;
-        s.put(short_version(f.version)).put(f.hid ? K2_P(", HID on") : f.webusb ? K2_P(", WebUSB on") : K2_P(", HID off"));
+        s.fmt<"%s%s">(short_version(f.version),
+            f.hid ? K2_R(", HID on") : f.webusb ? K2_R(", WebUSB on") : K2_R(", HID off"));
         break;
     }
     return r;
 }
 
 void fact(const Facts &f, StrBuf<28> &out) {
-    if (f.caps) out.put(K2_P("Charger on a port, PD"));
-    else if (f.fc) out.put(K2_P("Charger on a port, ")).put(f.fc);
-    else if (f.vbus) out.put(K2_P("Power on the line"));
-    else out.put(K2_P("Nothing attached"));
+    if (f.caps) out.fmt<"Charger on a port, PD">();
+    else if (f.fc) out.fmt<"Charger on a port, %s">(f.fc);
+    else if (f.vbus) out.fmt<"Power on the line">();
+    else out.fmt<"Nothing attached">();
 }
 
 }  // namespace bench

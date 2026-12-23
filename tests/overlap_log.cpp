@@ -71,7 +71,7 @@ void dump_frame(const std::string &what) {
     static int count = 0;
     const char *dir = std::getenv("K2_OVERLAP_DUMP"), *match = std::getenv("K2_OVERLAP_MATCH");
     if (!dir || (match && what.find(match) == std::string::npos) || count >= 12) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_ov_%03d.panel", dir, count++);
     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     std::fprintf(stderr, "%s: %s\n", path, what.c_str());

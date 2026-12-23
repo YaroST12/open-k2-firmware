@@ -314,7 +314,7 @@ test("charger-test stage table matches the firmware enum and k2_remote.py", () =
 // status table their lower-case form, in k2_remote.py and here alike.
 test("charger-test state words match the firmware names and k2_remote.py", () => {
   const cpp = readFileSync(path.join(here, "../src/chargertest/charger_test.cpp"), "utf8")
-    .match(/names\[\] = \{((?:K2_P\()?"Setup"[^}]*)\}/);
+    .match(/names = strpack::texts<("Setup"[^>]*)>/);
   assert.ok(cpp, "name(State) not found in src/chargertest/charger_test.cpp");
   const firmware = Array.from(cpp[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
   const py = readFileSync(path.join(here, "../tools/k2_remote.py"), "utf8").match(/^TEST_STATES = \[([^\]]*)\]/m);
@@ -2036,7 +2036,10 @@ test("http: VBUS-changing commands carry confirm=1, status reads do not", async 
   await link.call(P.CMD.PD_ATTACH, [0x88, 0x13]);   // takes the Rd and asks for a contract: same gate as PD_REQUEST
   await link.call(P.CMD.ACTION, [P.ACTIONS["fc-scan"], 1]);   // the scan walks VBUS up: the same gate
   await link.call(P.CMD.ACTION, [P.ACTIONS["pd-rescan"]]);    // an action that never raises VBUS: no flag
-  assert.deepEqual(calls.map((c) => /&confirm=1$/.test(c.url)), [true, true, true, false, true, true, true, false, true, true, false]);
+  await link.call(P.CMD.GUARD, [6, 1, 0x88, 0x13, 0xD0, 0x07]);   // supply-set switches the bench supply on
+  await link.call(P.CMD.GUARD, [7]);                           // supply off: toward safe
+  await link.call(P.CMD.GUARD, [0, 2]);                        // status
+  assert.deepEqual(calls.map((c) => /&confirm=1$/.test(c.url)), [true, true, true, false, true, true, true, false, true, true, false, true, false, false]);
   assert.ok(k2);
 });
 

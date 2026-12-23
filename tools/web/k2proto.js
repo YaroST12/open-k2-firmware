@@ -4167,6 +4167,7 @@ var K2Proto = (function () {
     if (cmd === CMD.PD_REQUEST || cmd === CMD.PD_RESET || cmd === CMD.PD_RELEASE || cmd === CMD.PD_ATTACH) return true;
     if (cmd === CMD.PD_SPEC) return f[4] > 0 && f[5] === 1;                    // start (op 1)
     if (cmd === CMD.PD_HANDBACK) return f[4] > 0 && (f[5] & 1) === 1;          // flags bit0 = confirm
+    if (cmd === CMD.GUARD) return f[4] > 0 && f[5] === GUARD_OPS["supply-set"];   // the bench supply switches on
     if (cmd === CMD.ACTION) return f[4] > 0 && ACTION_VBUS_IDS.indexOf(f[5]) >= 0;
     if (cmd === CMD.CHARGER_TEST) return f[4] > 0 && f[5] === CT_START_REQ;   // START (http_api.hpp: 403 without confirm=1)
     return cmd === CMD.FC && f[4] > 0 && FC_VBUS_OPS.indexOf(f[5]) >= 0;

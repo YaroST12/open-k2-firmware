@@ -18,7 +18,7 @@ const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].pop()[1];
 const u8 = (...a) => Uint8Array.from(a);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function until(pred, what) {
-  const end = Date.now() + 10000;   // the page's link waits 3 s for an answer that a refusing bootloader never sends
+  const end = Date.now() + 30000;   // only a failing test waits this long
   while (Date.now() < end) { if (pred()) return; await tick(); }
   assert.fail("timed out waiting for " + what);
 }
@@ -97,6 +97,9 @@ function startPage(dev, opts = {}) {
   }
 
   class Boot extends B.BootLink {
+    // The fake device answers inside sendReport, so only a refused read ever waits out the timer. The page's 3 s are for
+    // real hardware: three refused reads at 3 s each left under 1 s of until()'s 10 s, and a loaded machine overran it.
+    constructor(io, o) { super(io, Object.assign({}, o, { timeoutMs: 100 })); }
     async backup(o) { events.push("backup"); return super.backup(o); }
     async restoreNative(nb, o) { events.push("restoreNative"); return super.restoreNative(nb, o); }
     async flash(fw, o) {

@@ -1585,7 +1585,7 @@ remote::AdcRawSnapshot Remote::adc_raw() {
 // releases it then (ripple_pending_). Nothing holds the arena inside a remote poll, so held() is only a guard.
 remote::Status Remote::ripple(uint8_t sample_code) {
     if (scratch::held()) return remote::Status::Busy;
-    scratch::acquire(K2_P("ripple"));
+    scratch::acquire(K2_R("ripple"));
     RippleBuf &buf = ripple_buf();
     const uint32_t period = adc::capture_ripple(buf, sample_code);
     if (period == 0) {
@@ -2154,7 +2154,7 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     using remote::detail::wr16;
     using remote::detail::wr32;
     if (scratch::held()) { out[0] = 0; return 1; }
-    const scratch::Lease lease("tc");
+    const scratch::Lease lease(K2_R("tc"));
     auto &m = scratch::make<std::array<tc::Meta, tc::kMaxStored>>();
     const size_t n = std::min(tc::list_stored(m), remote::kMaxRspPayload / remote::kTcListEntry);
     out[0] = static_cast<uint8_t>(n);

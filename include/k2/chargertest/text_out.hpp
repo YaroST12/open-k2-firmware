@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::report_card::detail {
@@ -20,7 +21,7 @@ struct Out {
         if (cap) out[n] = 0;
     }
     void str(const char* s) { strpack::for_cstr(s, [this](char c) { ch(c); }); }   // plain or K2_P
-    void u(std::uint32_t v) { char t[10]; unsigned k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v); while (k) ch(t[--k]); }
+    void u(std::uint32_t v) { char t[10]; unsigned k = k2::dec_digits(t, v); while (k) ch(t[--k]); }
     // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
     void frac(std::uint32_t v, std::uint32_t div) {
         u(v / div);

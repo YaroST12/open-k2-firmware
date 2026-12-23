@@ -164,7 +164,7 @@ Recorder::Start Recorder::start(Mode m, Wiring w, const Config &c, std::uint16_t
     dirty_ = phases_ == 2;   // a first phase is written when it ends: a run that never measured takes no kept slot
 }
 
-void Recorder::close_phase(End e, std::uint32_t tail_ms) {
+[[gnu::noinline]] void Recorder::close_phase(End e, std::uint32_t tail_ms) {
     Phase &p = ph_[current()];
     p.end = e;
     p.ms = p.ms > tail_ms ? p.ms - tail_ms : 0;
@@ -362,6 +362,11 @@ std::uint16_t get16(const std::uint8_t *p) { std::uint16_t v; __builtin_memcpy(&
 std::uint32_t get32(const std::uint8_t *p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 }  // namespace
 
+// A phase in the file is its PhaseRec up to in_rev, which rides bit 7 of the kind.
+static_assert(offsetof(PhaseRec, kind) == 0 && offsetof(PhaseRec, end) == 1 && offsetof(PhaseRec, gaps) == 2 &&
+              offsetof(PhaseRec, secs) == 4 && offsetof(PhaseRec, uwh_in) == 8 && offsetof(PhaseRec, uwh_out) == 12 &&
+              offsetof(PhaseRec, uah_in) == 16 && offsetof(PhaseRec, uah_out) == 20 && offsetof(PhaseRec, in_rev) == kPhaseBytes);
+
 std::size_t encode(const Record &r, std::span<std::uint8_t> out) {
     if (out.size() < kRecordBytes) return 0;
     std::uint8_t *b = out.data();
@@ -380,15 +385,8 @@ std::size_t encode(const Record &r, std::span<std::uint8_t> out) {
     b[15] = r.split;
     for (int i = 0; i < 2; i++) {
         std::uint8_t *q = b + 16 + i * kPhaseBytes;
-        const PhaseRec &p = r.ph[i];
-        q[0] = std::uint8_t(std::uint8_t(p.kind) | p.in_rev << 7);
-        q[1] = std::uint8_t(p.end);
-        put16(q + 2, p.gaps);
-        put32(q + 4, p.secs);
-        put32(q + 8, p.uwh_in);
-        put32(q + 12, p.uwh_out);
-        put32(q + 16, p.uah_in);
-        put32(q + 20, p.uah_out);
+        __builtin_memcpy(q, &r.ph[i], kPhaseBytes);
+        q[0] = std::uint8_t(q[0] | r.ph[i].in_rev << 7);
     }
     for (std::size_t i = 0; i < r.pts.size(); i++) b[kHeadBytes + i] = r.pts[i];
     put32(b + kRecordBytesV1 - 2, r.gap_s);
@@ -422,8 +420,9 @@ bool decode(std::span<const std::uint8_t> in, Record &r) {
     for (int i = 0; i < 2; i++) {
         const std::uint8_t *q = b + 16 + i * kPhaseBytes;
         if ((q[0] & ~flags) > 1 || q[1] > 3) return false;
-        r.ph[i] = PhaseRec{Kind(q[0] & 0x7F), End(q[1]), get16(q + 2), get32(q + 4), get32(q + 8), get32(q + 12), get32(q + 16),
-                           get32(q + 20), bool(q[0] & flags)};
+        __builtin_memcpy(static_cast<void *>(&r.ph[i]), q, kPhaseBytes);
+        r.ph[i].kind = Kind(q[0] & 0x7F);
+        r.ph[i].in_rev = q[0] & flags;
         // Version 1 before 05313146 kept the columns by sign: the phase's own column is the one that carried more.
         PhaseRec &p = r.ph[i];
         if (ver == 1 && (p.kind == Kind::Charge ? p.uwh_out > p.uwh_in : p.uwh_in > p.uwh_out)) {

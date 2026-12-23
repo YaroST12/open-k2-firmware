@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The Battery place, pure half: see k2/ui/battery_view.hpp.
+#include "k2/core/dec_digits.hpp"
 #include "k2/ui/battery_view.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
@@ -15,8 +16,7 @@ void app(Num &x, std::string_view s) {
 }
 void app_u(Num &x, uint32_t v, int width = 0) {
     char d[10];
-    int n = 0;
-    do { d[n++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+    int n = static_cast<int>(k2::dec_digits(d, v));
     while (n < width) d[n++] = '0';
     while (n) app(x, std::string_view(&d[--n], 1));
 }
@@ -219,42 +219,42 @@ void bench_status(const Shown &s, StrBuf<29> &out) {
     if (!s.any) return;
     switch (s.state) {
     case RunState::Measuring:
-        out.put(s.kind == Kind::Charge ? K2_P("Charging ") : K2_P("Discharging ")).put(hm(s.phase_secs).view()).put(", ");
-        out.put(wh(s.phase_uwh).view());
+        out.fmt<"%s%s, %s">(s.kind == Kind::Charge ? K2_R("Charging ") : K2_R("Discharging "),
+            hm(s.phase_secs).c_str(), wh(s.phase_uwh).view());
         return;
     case RunState::Between:
-        out.put(K2_P("Charged ")).put(wh(s.sum.uwh_in).view()).put(K2_P(", waiting"));
+        out.fmt<"Charged %s, waiting">(wh(s.sum.uwh_in).c_str());
         return;
     case RunState::Done:
         break;
     }
-    if (s.eff_final) { out.put(K2_P("Round trip ")).put(pct(s.eff).view()); return; }
+    if (s.eff_final) { out.fmt<"Round trip %s">(pct(s.eff).c_str()); return; }
     const uint64_t e = s.mode == Mode::Discharge ? s.sum.uwh_out : s.sum.uwh_in;
-    if (s.lost) out.put(K2_P("Cut short, "));
-    else out.put(s.mode == Mode::Discharge ? K2_P("Discharged ") : K2_P("Charged "));
+    if (s.lost) out.put(K2_R("Cut short, "));
+    else out.put(s.mode == Mode::Discharge ? K2_R("Discharged ") : K2_R("Charged "));
     out.put(wh(e).view());
 }
 
 void ident(const Shown &s, kit::Ident &out) {
     using K = kit::Ident;
     if (!s.any) {
-        out.head.put(K2_P("No run"));
+        out.head.put(K2_R("No run"));
         out.dim = true;
-        out.line.put(K2_P("Charge, discharge or round trip"));
+        out.line.put(K2_R("Charge, discharge or round trip"));
         return;
     }
     const bool trip = s.mode == Mode::RoundTrip;
     switch (s.state) {
     case RunState::Measuring:
-        out.head.put(s.kind == Kind::Charge ? K2_P("Charging") : K2_P("Discharging"));
+        out.head.put(s.kind == Kind::Charge ? K2_R("Charging") : K2_R("Discharging"));
         if (trip) out.add(s.phases == 1 ? K2_P("1 of 2") : K2_P("2 of 2"), K::Plain);
         // no "in"/"out": the head says it; "Same port, 99h59m59s, 123.4Wh" stays inside kit::kIdLineCells
-        out.line.put(wiring_word(s.wiring)).put(", ").put(hms(s.phase_secs).view()).put(", ").put(wh(s.phase_uwh).view());
+        out.line.fmt<"%s, %s, %s">(wiring_word(s.wiring), hms(s.phase_secs).c_str(), wh(s.phase_uwh).c_str());
         return;
     case RunState::Between:
-        out.head.put(K2_P("Charged"));
+        out.head.put(K2_R("Charged"));
         out.add(K2_P("1 of 2"), K::Plain);
-        out.line.put(s.wiring == Wiring::Moved ? K2_P("Move the bank to the input port") : K2_P("Unplug charger, load the bank"));
+        out.line.put(s.wiring == Wiring::Moved ? K2_R("Move the bank to the input port") : K2_R("Unplug charger, load the bank"));
         return;
     case RunState::Done:
         break;
@@ -267,28 +267,28 @@ void ident(const Shown &s, kit::Ident &out) {
         if (s.lost) out.add(K2_P("Cut short"), K::Outline);
         else out.add(s.mode == Mode::Charge ? K2_P("Charged") : s.mode == Mode::Discharge ? K2_P("Discharged") : K2_P("Round trip"), K::Plain);
     }
-    out.line.put("Run ").put_u32(s.id).put(", ").put(hms(s.secs).view()).put(", ").put(wiring_word(s.wiring));
+    out.line.fmt<"Run %u, %s, %s">(s.id, hms(s.secs).c_str(), wiring_word(s.wiring));
 }
 
 FooterTone footer(const Shown &s, bool monitor, bool write_failed, bool unwritten, bool discarded, StrBuf<28> &out, bool full) {
-    if (!monitor) { out.put(K2_P("No power monitor")); return FooterTone::Error; }
-    if (write_failed && full) { out.put(K2_P("Storage full. Not saved")); return FooterTone::Error; }
-    if (write_failed) { out.put(K2_P("Run not saved to flash")); return FooterTone::Caution; }
-    if (!s.any) { out.put(K2_P("Nothing measuring")); return FooterTone::Info; }
+    if (!monitor) { out.put(K2_R("No power monitor")); return FooterTone::Error; }
+    if (write_failed && full) { out.put(K2_R("Storage full. Not saved")); return FooterTone::Error; }
+    if (write_failed) { out.put(K2_R("Run not saved to flash")); return FooterTone::Caution; }
+    if (!s.any) { out.put(K2_R("Nothing measuring")); return FooterTone::Info; }
     switch (s.state) {
     case RunState::Measuring:
-        out.put(K2_P("Ends under ")).put_u32(s.cfg.end_ma).put(K2_P("mA for ")).put_u32(s.cfg.end_s).put_char('s');
+        out.fmt<"Ends under %umA for %us">(s.cfg.end_ma, s.cfg.end_s);
         return FooterTone::Info;
     case RunState::Between:
-        out.put(K2_P("Discharge starts by itself"));
+        out.put(K2_R("Discharge starts by itself"));
         return FooterTone::Info;
     case RunState::Done:
         break;
     }
-    if (discarded) { out.put(K2_P("Empty run, not saved")); return FooterTone::Caution; }
-    if (s.lost) { out.put(K2_P("Phase cut by a power loss")); return FooterTone::Caution; }
-    if (s.eff_final) { out.put(K2_P("Round trip ")).put(pct(s.eff).view()).put(K2_P(" efficient")); return FooterTone::Ok; }
-    out.put("Run ").put_u32(s.id).put(unwritten ? K2_P(" done, not saved") : K2_P(" saved"));
+    if (discarded) { out.put(K2_R("Empty run, not saved")); return FooterTone::Caution; }
+    if (s.lost) { out.put(K2_R("Phase cut by a power loss")); return FooterTone::Caution; }
+    if (s.eff_final) { out.fmt<"Round trip %s efficient">(pct(s.eff).c_str()); return FooterTone::Ok; }
+    out.fmt<"Run %u%s">(s.id, unwritten ? K2_R(" done, not saved") : K2_R(" saved"));
     return FooterTone::Ok;
 }
 

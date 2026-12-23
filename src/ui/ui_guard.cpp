@@ -21,8 +21,11 @@ namespace {
 namespace gd = guard;
 
 constexpr int16_t kTopY = 2, kLowY = 38, kLineY = 76, kListY = 92;   // the landscape map squeezes the pitch to 87 %
-constexpr int16_t kHeroX = 126, kWordX = 142;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
+constexpr int16_t kHeroX = 124, kWordX = 144;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
 constexpr unsigned kHeroChars = 5, kWordChars = 5, kLineChars = 33;
+// A five-letter word fills its cell: it stands clear of the unit on the left and of the body's right edge (208 px).
+constexpr int kMidAdvPx = 12;                              // advance of kMid (font_24; test_ui_guard checks it)
+static_assert(kWordX - (kHeroX + 3 + kMidAdvPx) >= 4 && kWordX + kWordChars * kMidAdvPx <= 204);
 constexpr uint32_t kDigitsMs = 250;
 
 enum class Fmt : uint8_t { Mv, Ma, Dw, Mwh, Mah, Ms, Sec, Count, Curve, Inline };
@@ -68,7 +71,9 @@ constexpr bool items_fit() {
     return true;
 }
 // k2-plain-end
+#ifndef __SANITIZE_ADDRESS__   // GCC takes no address of a packed text for a constant under -fsanitize
 static_assert(items_fit(), "a guard row or its note is wider than its box");
+#endif
 
 constexpr const char *kEndText[] = {K2_P("Output off"), K2_P("Output off"), K2_P("Off. No PD charger"), K2_P("Off. No level fits"),
                                     K2_P("Off. Charger refused"), K2_P("Off. Charger changed its list"), K2_P("Off. Charger reset"),
@@ -76,8 +81,8 @@ constexpr const char *kEndText[] = {K2_P("Output off"), K2_P("Output off"), K2_P
                                     K2_P("Off. Fuse tripped"), K2_P("Off. Power meter lost"), K2_P("Off. K2 rebooted"),
                                     K2_P("Off. Charge limit reached"), K2_P("Ended. Device took over")};
 static_assert(std::size(kEndText) == static_cast<std::size_t>(gd::End::Inline) + 1);
-constexpr const char *kStopText[] = {K2_P("Not running"), K2_P("Energy reached"), K2_P("Charge reached"), K2_P("Time is up"), K2_P("Tail reached"),
-                                     K2_P("Ended by hand"), K2_P("Ended. K2 rebooted"), K2_P("Ended. Fuse tripped")};
+constexpr auto kStopText = strpack::texts<"Not running", "Energy reached", "Charge reached", "Time is up", "Tail reached",
+                                     "Ended by hand", "Ended. K2 rebooted", "Ended. Fuse tripped">;
 static_assert(std::size(kStopText) == static_cast<std::size_t>(gd::Stop::Fuse) + 1);
 // What a cut could not do, over every other line.
 constexpr const char *kCutAt5V = K2_P("Charger stays at 5V. Unplug it"), *kCutAlarm = K2_P("K2 can't cut it. Unplug device"),
@@ -86,17 +91,15 @@ constexpr const char *kCutAt5V = K2_P("Charger stays at 5V. Unplug it"), *kCutAl
 constexpr const char *kLines[] = {kCutAt5V, kCutAlarm, kCutGaveUp, kCutFailed, kCutPause};
 static_assert(all_fit_p(kLines, kLabelAdv, kLineChars * kLabelAdv) && all_fit_p(kEndText, kLabelAdv, kLineChars * kLabelAdv) &&
               all_fit_p(kStopText, kLabelAdv, 24 * kLabelAdv), "a guard status line is wider than its box");
-constexpr const char *kTripWord[] = {"", K2_P("OVER V"), K2_P("UNDER"), K2_P("OVER A"), K2_P("OVER A"), K2_P("OVER W")};
+constexpr auto kTripWord = strpack::texts<"", "OVER V", "UNDER", "OVER A", "OVER A", "OVER W">;
 
-constexpr const char *kActs[] = {K2_P("Turn on"), K2_P("Turn off"), K2_P("Set"), K2_P("Arm fuse"), K2_P("Disarm"), K2_P("Reset fuse"),
-                                 K2_P("Start"), K2_P("End")};
+constexpr auto kActs = strpack::texts<"Turn on", "Turn off", "Set", "Arm fuse", "Disarm", "Reset fuse",
+                                 "Start", "End">;
 constexpr const char *kNoteInline[] = {K2_P("device keeps charging"), K2_P("device may charge again")};
 constexpr const char *kNotes[] = {kNoteInline[0], kNoteInline[1], K2_P("NTC is not calibrated"), K2_P("turns on again by itself"),
                                   K2_P("cuts power for a moment"), K2_P("5V, then detach"), K2_P("output stays as it is")};
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a guard note is wider than its box");
 
-void put_volts(StrBufBase &s, int32_t mv, int dec) { s.put_fixed(mv, dec).put_char('V'); }
-void put_amps(StrBufBase &s, int32_t ma) { s.put_fixed(ma, 2).put_char('A'); }
 // Five digits' room: 3 decimals under 10, 2 under 100, 1 under 1000, none above.
 void put5(StrBufBase &s, int32_t milli) { s.put_fixed(milli, milli < 9999 ? 3 : milli < 99995 ? 2 : milli < 999950 ? 1 : 0); }
 
@@ -107,6 +110,24 @@ GuardPage::GuardPage(UiContext &c, Kind k)
     : PageBase(c, Page::Count, k == Kind::Supply ? rail::kSupply : k == Kind::Fuse ? rail::kFuse : rail::kChgLimit, Icon::Bolt), kind_(k) {}
 
 void GuardPage::enter() {
+    edit_ = fine_ = false;
+    armed_until_ = 0;
+    sel_ = n_ = 0;
+    seen_ = live_sig();
+    load();
+    build();
+}
+
+// The settings of this page's kind as the service holds them, folded into a word.
+uint32_t GuardPage::live_sig() const {
+    const gd::Service &s = sv();
+    if (kind_ == Kind::Supply) return s.supply().set_mv() | static_cast<uint32_t>(s.supply().set_ma()) << 16;
+    const bool fuse = kind_ == Kind::Fuse;
+    const void *c = fuse ? static_cast<const void *>(&s.fuse().cfg()) : &s.limiter().cfg();
+    return mix(2166136261u, std::string_view(static_cast<const char *>(c), fuse ? sizeof(gd::FuseCfg) : sizeof(gd::LimitCfg)));
+}
+
+void GuardPage::load() {
     const gd::Supply &p = sv().supply();
     mv_ = p.set_mv() ? p.set_mv() : 5000;
     ma_ = p.set_ma() ? p.set_ma() : 1000;
@@ -114,10 +135,18 @@ void GuardPage::enter() {
     if (!gd::valid(f_)) { f_ = {}; f_.oc_ma = 3000; }
     l_ = sv().limiter().cfg();
     if (!gd::valid(l_)) { l_ = {}; l_.tail_ma = 100; }
-    edit_ = fine_ = false;
-    armed_until_ = 0;
-    sel_ = n_ = 0;
-    build();
+}
+
+// The shell and the web write the same service: the page takes their settings when they change, and keeps to them while they are
+// armed or running. The value in an open editor stays the user's.
+void GuardPage::sync() {
+    const uint32_t sig = live_sig();
+    if (sig != seen_) armed_until_ = 0;   // a pending confirm was for the old values
+    else if (!locked()) return;
+    seen_ = sig;
+    const int32_t mine = edit_ ? value(cur()) : 0;
+    load();
+    if (edit_) put(cur(), mine);
 }
 
 bool GuardPage::locked() const {
@@ -240,25 +269,25 @@ void GuardPage::step(int dir) {
 void GuardPage::value_text(Id id) {
     const int32_t v = value(id);
     const Item &it = kItems[id - Volts];
-    if (!v && (it.first || id == Time || id == Blank)) { tail_.put("Off"); return; }
+    if (!v && (it.first || id == Time || id == Blank)) { tail_.fmt<"Off">(); return; }
     switch (it.fmt) {
-    case Fmt::Mv: put_volts(tail_, v, 2); break;
-    case Fmt::Ma: put_amps(tail_, v); break;
-    case Fmt::Dw: tail_.put_fixed(v * 100, 1).put_char('W'); break;
-    case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Wh"); break;
-    case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Ah"); break;
+    case Fmt::Mv: tail_.fmt<"%2V">(v); break;
+    case Fmt::Ma: tail_.fmt<"%2A">(v); break;
+    case Fmt::Dw: tail_.fmt<"%1W">(v * 100); break;
+    case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).fmt<"Wh">(); break;
+    case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).fmt<"Ah">(); break;
     case Fmt::Ms:
-        if (v < 1000) tail_.put_u32(static_cast<uint32_t>(v)).put("ms");
-        else tail_.put_u32(static_cast<uint32_t>(v) / 1000u).put_char('s');
+        if (v < 1000) tail_.fmt<"%ums">(static_cast<uint32_t>(v));
+        else tail_.fmt<"%us">(static_cast<uint32_t>(v) / 1000u);
         break;
     case Fmt::Sec:
-        if (v < 60 || v % 60) tail_.put_u32(static_cast<uint32_t>(v)).put_char('s');
-        else if (v < 3600 || v % 3600) tail_.put_u32(static_cast<uint32_t>(v) / 60u).put("min");
-        else tail_.put_u32(static_cast<uint32_t>(v) / 3600u).put_char('h');
+        if (v < 60 || v % 60) tail_.fmt<"%us">(static_cast<uint32_t>(v));
+        else if (v < 3600 || v % 3600) tail_.fmt<"%umin">(static_cast<uint32_t>(v) / 60u);
+        else tail_.fmt<"%uh">(static_cast<uint32_t>(v) / 3600u);
         break;
     case Fmt::Count: tail_.put_u32(static_cast<uint32_t>(v)); break;
-    case Fmt::Curve: tail_.put(v ? K2_P("Inverse") : K2_P("Fixed")); break;
-    case Fmt::Inline: tail_.put(v ? K2_P("Reset") : K2_P("Alarm")); break;
+    case Fmt::Curve: tail_.put(v ? K2_R("Inverse") : K2_R("Fixed")); break;
+    case Fmt::Inline: tail_.put(v ? K2_R("Reset") : K2_R("Alarm")); break;
     }
 }
 
@@ -266,7 +295,7 @@ void GuardPage::value_text(Id id) {
 
 void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<GuardPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     p->text_.clear();
     p->tail_.clear();
     p->note_.clear();
@@ -282,13 +311,13 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     if (id < Volts) {
         const bool ask = focused && p->armed_until_;
         p->text_.put(kActs[id]);
-        if (id == On || id == Apply) { p->text_.put_char(' '); put_volts(p->text_, p->mv_, 2); p->text_.put_char(' '); put_amps(p->text_, p->ma_); }
+        if (id == On || id == Apply) { p->text_.fmt<" %2V %2A">(p->mv_, p->ma_); }
         if (ask) { p->text_.put_char('?'); out.text_color = kCaution; }
         out.text = p->text_.view();
         if (!focused) return;
         if (id == Off) p->note_.put(kNotes[5]);
         else if (id == EndRun || id == Disarm) p->note_.put(kNotes[6]);
-        else if (ask && p->kind_ == Kind::Supply) { p->note_.put(K2_P("The load must stand ")); put_volts(p->note_, p->mv_, 2); }
+        else if (ask && p->kind_ == Kind::Supply) { p->note_.fmt<"The load must stand %2V">(p->mv_); }
         else if (ask) p->note_.put(kNotes[p->value(Inline) ? 4 : 3]);
         out.note = p->note_.view();
         return;
@@ -303,9 +332,10 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     out.tail_edit = p->edit_;
     if (p->edit_ && it.coarse != it.fine) {
         const int32_t st = p->fine_ ? it.fine : it.coarse;
-        p->note_.put(K2_P("steps of "));
-        if (it.fmt == Fmt::Dw) p->note_.put_fixed(st * 100, 1).put_char('W');
-        else p->note_.put_fixed(st, 2).put(it.fmt == Fmt::Mv ? "V" : it.fmt == Fmt::Ma ? "A" : it.fmt == Fmt::Mwh ? "Wh" : "Ah");
+        p->note_.fmt<"steps of ">();
+        if (it.fmt == Fmt::Dw) p->note_.fmt<"%1W">(st * 100);
+        else p->note_.fmt<"%2%s">(st,
+            it.fmt == Fmt::Mv ? K2_R("V") : it.fmt == Fmt::Ma ? K2_R("A") : it.fmt == Fmt::Mwh ? K2_R("Wh") : K2_R("Ah"));
     } else if (id == Inline) p->note_.put(kNoteInline[p->value(Inline)]);
     else if (it.note) p->note_.put(it.note);
     out.note = p->note_.view();
@@ -358,32 +388,31 @@ void GuardPage::compose() {
             line_.put(kEndText[static_cast<int>(p.why())]);
             if (p.why() > gd::End::User) ink = kCaution;
         } else if (p.state() != gd::SupplyState::On) {
-            line_.put(K2_P("Asking the charger"));
+            line_.fmt<"Asking the charger">();
         } else {
-            line_.put(p.level().step == 0 ? K2_P("Fixed ") : p.level().type == pd::PdoType::Pps ? "PPS " : "AVS ");
-            put_volts(line_, p.req_mv(), 2);
-            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_P(". Fuse is the amps limit") : K2_P(". Nearest below"));
-            else if (p.mode() == gd::Mode::Cc) line_.put(K2_P(" held at ")), put_amps(line_, p.set_ma());
+            line_.fmt<"%s%2V">(
+                p.level().step == 0 ? K2_R("Fixed ") : p.level().type == pd::PdoType::Pps ? K2_R("PPS ") : K2_R("AVS "),
+                p.req_mv());
+            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse limits amps") : K2_R(". Nearest below"));
+            else if (p.mode() == gd::Mode::Cc) line_.fmt<" held at ">(), line_.fmt<"%2A">(p.set_ma());
         }
         break;
     case Kind::Fuse:
         if (s.latched()) {
-            word_.put("TRIP");
+            word_.fmt<"TRIP">();
             if (cut) break;
-            line_.put(kTripWord[static_cast<int>(tripped.why())]).put(": ");
-            put_volts(line_, tripped.trip_mv(), 2);
-            line_.put_char(' ');
-            put_amps(line_, tripped.trip_ma());
-            line_.put(s.retry_waiting() ? K2_P(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_P(". Off") : "");
+            line_.fmt<"%s: %2V %2A%s">(kTripWord[static_cast<int>(tripped.why())], tripped.trip_mv(),
+                tripped.trip_ma(),
+                s.retry_waiting() ? K2_R(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_R(". Off") : K2_R(""));
             ink = kError;
         } else if (s.fuse().armed()) {
-            word_.put(K2_P("ARMED"));
+            word_.fmt<"ARMED">();
             if (cut) break;
-            line_.put(K2_P("Reacts in ")).put_u32(std::max<uint32_t>(gd::kSampleMs, s.fuse().gap_ms())).put(K2_P("ms at best"));
+            line_.fmt<"Reacts in %ums at best">(std::max<uint32_t>(gd::kSampleMs, s.fuse().gap_ms()));
         } else {
-            word_.put("OFF");
+            word_.fmt<"OFF">();
             if (cut) break;
-            line_.put(s.rebooted_fuse() ? K2_P("Off. K2 rebooted") : K2_P("Not armed"));
+            line_.put(s.rebooted_fuse() ? K2_R("Off. K2 rebooted") : K2_R("Not armed"));
             if (s.rebooted_fuse()) ink = kCaution;
         }
         break;
@@ -391,8 +420,8 @@ void GuardPage::compose() {
         word_.put(l.on() ? "ON" : l.why() == gd::Stop::None ? "OFF" : "END");
         if (cut) break;
         if (l.on()) {
-            line_.put_u32(l.uah() / 1000u).put(K2_P("mAh ")).put_hms(l.secs());
-            if (l.tail_ms() >= 1000) line_.put(K2_P(", low ")).put_u32(l.tail_ms() / 1000u).put_char('s');
+            line_.fmt<"%umAh ">(l.uah() / 1000u).put_hms(l.secs());
+            if (l.tail_ms() >= 1000) line_.fmt<", low %us">(l.tail_ms() / 1000u);
         } else {
             line_.put(kStopText[static_cast<int>(l.why())]);
             if (l.why() != gd::Stop::None) line_.put_char(' ').put_hms(l.secs());
@@ -404,6 +433,7 @@ void GuardPage::compose() {
 
 void GuardPage::update(uint32_t now_ms) {
     if (armed_until_ && static_cast<int32_t>(armed_until_ - now_ms) <= 0) armed_until_ = 0;
+    sync();
     build();
     if (full_ || now_ms - drawn_at_ >= kDigitsMs) {
         drawn_at_ = now_ms;
@@ -469,7 +499,12 @@ void GuardPage::act(bool confirm) {
 
 bool GuardPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
+    sync();                                              // act on what the service holds now
     const bool item = cur() >= Volts && cur() != Temp;
+    // Locked under an open editor (armed from the shell or the web): a key that would change the value says so.
+    const auto locked_note = [this] {
+        ctx_.toast.show(FooterTone::Caution, kind_ == Kind::Fuse ? K2_PSV("Armed. Disarm to edit") : K2_PSV("Running. End it to edit"), ctx_.now);
+    };
     switch (e.button) {
     case Button::Back:
         if (armed_until_ || edit_) { armed_until_ = 0; edit_ = false; break; }
@@ -481,10 +516,7 @@ bool GuardPage::on_event(Event e) {
             if (cur() != Temp) act(armed_until_ != 0);
             break;
         }
-        if (locked()) {
-            ctx_.toast.show(FooterTone::Caution, kind_ == Kind::Fuse ? K2_PSV("Armed. Disarm to edit") : K2_PSV("Running. End it to edit"), ctx_.now);
-            break;
-        }
+        if (locked()) { locked_note(); break; }
         const Item &it = kItems[cur() - Volts];
         if (it.fmt == Fmt::Curve || it.fmt == Fmt::Inline) put(cur(), !value(cur()));   // two values: a plain toggle
         else if (!edit_) { edit_ = true; fine_ = false; }
@@ -494,7 +526,8 @@ bool GuardPage::on_event(Event e) {
     }
     default:
         armed_until_ = 0;
-        if (edit_) step(e.button == Button::Plus ? 1 : -1);
+        if (edit_ && locked()) locked_note();
+        else if (edit_) step(e.button == Button::Plus ? 1 : -1);
         else sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, n_ - 1);
         break;
     }

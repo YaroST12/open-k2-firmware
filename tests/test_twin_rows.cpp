@@ -100,6 +100,18 @@ void test_rows_sparse() {
               "Asked=20V 3.25A|R;Against=20V 3.25A;");   // the PDO position is the shell's
 }
 
+// A placeholder VID shows no ids: "none" when something was stored, "not asked" when nothing was.
+void test_rows_placeholder_vid() {
+    for (const uint16_t vid : {uint16_t(0), uint16_t(0xFFFF)}) {
+        twin::Twin t = sparse();
+        t.vid = vid;
+        t.pid = 0x4EE7;
+        const std::string all = rows_of(t);
+        CHECK_EQ(all.find("VID:PID=none|R|D;") != std::string::npos, true);
+        CHECK_EQ(all.find("4EE7"), std::string::npos);
+    }
+}
+
 void test_rows_full() {
     twin::Twin t = sparse();
     t.vid = 0x18D1;
@@ -197,5 +209,6 @@ int main() {
     test_wrap();
     test_rows_sparse();
     test_rows_full();
+    test_rows_placeholder_vid();
     return test_report("test_twin_rows");
 }

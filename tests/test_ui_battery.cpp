@@ -465,7 +465,7 @@ static void test_continue_never_under_the_cursor() {
 static void dump(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_bt_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(path, "wb")) {
         std::fwrite(g_panel, sizeof g_panel[0], LCD_WIDTH * LCD_HEIGHT, f);
@@ -559,6 +559,36 @@ static void walk_set(const bt::Record *runs, int n, const bt::Record &live, cons
     stub_battery_reset();
 }
 
+// One paint pass stays near one budget while a run measures: the identity block counts against it, so the rows wait for
+// the next pass instead of riding on top (17-18k px in one pass before; a K2 timed it at 21 ms).
+static void test_measuring_pass_is_budgeted() {
+    g_stub = {};
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    Ui &ui = fresh_ui();
+    std::uint32_t t = 1000;
+    ui.tick(t);
+    open_settled(ui, bench::Place::Battery, t);
+    const BatteryPage *p = ui.battery_page();
+    CHECK(p != nullptr);
+    if (!p) return;
+    for (int i = 0; i < 20 && p->selected() > 0; i++) press(ui, Button::Minus, t);
+    press(ui, Button::Ok, t);
+    CHECK_EQ(int(bt::hw::service().rec().state()), int(bt::State::Measuring));
+    unsigned worst = 0;
+    for (int i = 0; i < 200; i++) {
+        g_stub.pm.vbus_mv = 5000 + (i * 37) % 40;
+        g_stub.pm.current_ma = 1000 + (i * 53) % 90;
+        g_stub.pm.power_mw = g_stub.pm.vbus_mv * g_stub.pm.current_ma / 1000;
+        bt::hw::poll(t += 100, true);
+        g_lcd_pixels = 0;
+        ui.tick(t);
+        worst = std::max(worst, g_lcd_pixels);
+    }
+    if (worst > PaintBudget::kArmedPx + 1500) std::printf("  worst pass %u px\n", worst);
+    CHECK(worst <= PaintBudget::kArmedPx + 1500);
+}
+
 // The identity line is painted through fit_data (counted, not failed): its longest texts are checked here instead.
 static void test_long_ident_lines() {
     const bt::RunState st[] = {bt::RunState::Measuring, bt::RunState::Between, bt::RunState::Done};
@@ -600,5 +630,6 @@ int main() {
     test_classic();
     test_long_ident_lines();
     test_long_values();
+    test_measuring_pass_is_budgeted();
     return test_report("test_ui_battery");
 }

@@ -26,6 +26,8 @@ extern SinkWork g_sink_work;
 // lcd::fill() (the clear before a repaint) is not metered, like the clear subtracted from the hardware readings.
 extern unsigned g_meter_sent;      // pixels sent since the reset
 extern unsigned g_meter_unique;    // distinct panel pixels written at least once since the reset
+// What went on the wire: the driver leaves black over black out (include/k2/drivers/black_map.hpp).
+extern unsigned long g_lcd_wire_px, g_lcd_wire_windows;
 void lcd_meter_reset();
 const uint8_t *lcd_meter_writes();   // per pixel (240*240, y * 240 + x): writes since the reset, saturating at 255
 // What was written to one pixel row span more than once: rows y0..y1-1, x0..x1-1.

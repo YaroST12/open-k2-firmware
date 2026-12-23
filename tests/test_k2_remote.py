@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+import cxx_names
 import k2_flasher
 import k2_remote as kr
 
@@ -555,9 +556,9 @@ class Decoders(unittest.TestCase):
 
     def test_busy_why_names_match_the_firmware(self):
         import re
-        hdr = (ROOT / "include/k2/pd/pd_sink.hpp").read_text()
+        hdr = cxx_names.read(ROOT / "include/k2/pd/pd_sink.hpp")
         enum = re.search(r"enum class BusyWhy[^{]*\{([^}]*)\}", hdr).group(1).split(",")
-        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", (ROOT / "src/pd/pd_sink.cpp").read_text())   # names may be K2_P-packed
+        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", cxx_names.read(ROOT / "src/pd/pd_sink.cpp"))   # names may be K2_P-packed
         body = src[src.index("const char* busy_why_name"):]
         body = body[:body.index('return "?";')]
         self.assertEqual(re.findall(r'return "((?:[^"\\]|\\.)*)";', body), kr.BUSY_WHYS)
@@ -652,6 +653,23 @@ class Decoders(unittest.TestCase):
         self.assertEqual((i["vendor"], i["model"]), ("Apple", "iPad"))
         self.assertTrue(i["epr"] and i["cuktech"] and not i["xiaomi"])
         self.assertIn("iPad", kr.render("identity", i))
+
+    def test_placeholder_vid_prints_no_ids(self):
+        for vid in (0, 0xFFFF):
+            zero = "0000:0000" if vid == 0 else "FFFF:FFFF"
+            i = {"valid": True, "vid": vid, "pid": vid, "bcd": 0x100, "vendor": "", "model": "", "svids": [], "epr": False,
+                 "epr_partial": False, "cuktech": False, "xiaomi": False, "usb": None}
+            text = kr.render("identity", i)
+            self.assertIn("source vid=none pid=none", text)
+            twin = {"seq": 1, "name": "Phone", "vid": vid, "pid": vid, "pdos": [], "epr": [], "bytes": 10,
+                    "request": False, "declared": False, "observed": False}
+            text = kr.render("twin", {"twin": "list", "list": [twin]})
+            self.assertNotIn(zero, text)
+            text = kr.render("cards", {"cards": "set-id", "no": 3, "card": {"name": "x", "vid": vid, "pid": vid}})
+            self.assertEqual(text, "card 3 charger id none (x)")
+            text = kr.render("cards", {"cards": "list", "list": [{"no": 1, "name": "x", "fp": "00", "vid": vid, "pid": vid, "runs": 1,
+                                                                 "pass": 0, "fail": 0, "skip": 0, "state": "ok"}]})
+            self.assertNotIn(zero, text)
 
     PART0 = bytes([1, 1, 0xAC, 0x05, 0x34, 0x12, 0, 0, 0, 0, 2, 3, 5, 50, 240, 0, 0]) + b"Apple\x00USB4"
     P2_OLD = bytes([1, 2, 1, 3, 3, 0x8C, 60, 70, 2, 2])
@@ -1843,7 +1861,7 @@ class ActivePd(unittest.TestCase):
 
     def test_pd_err_names_cover_the_firmware_enum(self):
         import re
-        hdr = (ROOT / "include/k2/pd/pd_sink.hpp").read_text()
+        hdr = cxx_names.read(ROOT / "include/k2/pd/pd_sink.hpp")
         enum = re.search(r"enum class Err[^{]*\{([^}]*)\}", hdr).group(1).split(",")
         self.assertEqual(len(enum), len(kr.PD_ERRS))
 
@@ -2221,7 +2239,7 @@ class PageMap(unittest.TestCase):
     @staticmethod
     def enum_names(name):
         import re
-        src = (ROOT / "include" / "k2" / "ui" / "ui_types.hpp").read_text()
+        src = cxx_names.read(ROOT / "include" / "k2" / "ui" / "ui_types.hpp")
         body = re.search(r"enum class %s\s*:\s*uint8_t\s*\{([^}]*)\}" % name, src).group(1)
         return [n.strip().lower() for n in body.split(",") if n.strip() and n.strip() != "Count"]
 
@@ -2657,7 +2675,7 @@ class PdLimitCli(unittest.TestCase):
 
     def test_names_match_the_firmware_enums(self):
         import re
-        hpp = (Path(__file__).resolve().parent.parent / "include/k2/pd/pd_limiter.hpp").read_text()
+        hpp = cxx_names.read(Path(__file__).resolve().parent.parent / "include/k2/pd/pd_limiter.hpp")
         for name, table in (("LimState", kr.LIM_STATES), ("LimWhy", kr.LIM_WHYS), ("LimRefusal", kr.LIM_REFUSALS)):
             body = re.search(r"enum class %s\s*:\s*std::uint8_t\s*\{([^}]*)\}" % name, hpp).group(1)
             self.assertEqual(len([x for x in body.split(",") if x.strip()]), len(table), name)

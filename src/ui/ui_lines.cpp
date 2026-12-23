@@ -11,23 +11,23 @@
 namespace k2 {
 
 void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int32_t cc2) {
-    if (!have) { s.put("n/a"); return; }   // empty fields: a short dim word, never "--"
+    if (!have) { s.fmt<"n/a">(); return; }   // empty fields: a short dim word, never "--"
     // The live Rp-over-Rd wire is the one the PD engine listens on; name that wire even when it is
     // the lower-voltage one. Without an active line, fall back to the higher-voltage wire.
     const bool second = active_cc == 2 || (active_cc != 1 && cc2 > cc1);
     const int32_t mv = second ? cc2 : cc1;
-    if (mv < 200) { s.put(K2_P("none on CC")); return; }
-    if (mv < 660) s.put("USB");
-    else if (mv < 1230) s.put("1.5A");
-    else if (mv < 2200) s.put("3.0A");
-    else s.put("n/a");
-    s.put(second ? K2_P(" on CC2") : K2_P(" on CC1"));
+    if (mv < 200) { s.fmt<"none on CC">(); return; }
+    if (mv < 660) s.fmt<"USB">();
+    else if (mv < 1230) s.fmt<"1.5A">();
+    else if (mv < 2200) s.fmt<"3.0A">();
+    else s.fmt<"n/a">();
+    s.put(second ? K2_R(" on CC2") : K2_R(" on CC1"));
 }
 
 void mcu_text(StrBuf<24> &s, bool valid, int32_t d) {
-    if (!valid) { s.put("n/a"); return; }
+    if (!valid) { s.fmt<"n/a">(); return; }
     const int32_t whole = round::div10_i32(d);
-    s.put_fixed(whole * 1000, 0).put_char('C');   // plain C, as every other temperature
+    s.fmt<"%0C">(whole * 1000);   // plain C, as every other temperature
 }
 
 namespace {

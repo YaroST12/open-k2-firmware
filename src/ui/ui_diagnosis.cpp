@@ -139,7 +139,7 @@ void DiagnosisPage::fact_row(Fact f, kit::RowSpec &out) {
         home::ProtoText t;
         home::format_proto(home::live_proto(ctx_, ctx_.pm), t);
         StrBuf<32> s;
-        s.put(t.tag.view()).put_char(' ').put(t.value.view());
+        s.fmt<"%s %s">(t.tag.c_str(), t.value.c_str());
         n = s.view().copy(row_.note.data(), row_.note.size());
     } else {
         strpack::assign_sv(out.text, K2_P("Session"));
@@ -181,7 +181,7 @@ void DiagnosisPage::invalidate() {
 // verdict. The label, tail and note are views into row_, valid until the next row.
 void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<DiagnosisPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     const diag::Report &r = live::report();
     if (const int f = index - p->findings(), nf = p->facts(); f >= 0 && nf) {
         if (f < nf) {

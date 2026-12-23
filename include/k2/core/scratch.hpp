@@ -26,6 +26,8 @@
 #include <new>
 #include <type_traits>
 
+#include "k2/core/strpack.hpp"
+
 namespace k2::scratch {
 
 // >= the largest user: QrTestPage::paint() (3428 B: v25 code[1713] + union(temp[1713], line[240])), then the charger-journal
@@ -46,6 +48,7 @@ using ViolationHandler = void (*)(const Violation&);
 void set_violation_handler(ViolationHandler h);        // null restores the default
 
 void acquire(const char* owner);
+void acquire(strpack::detail::Ref owner);               // K2_R("..."): the packed tag of a call site
 void release();
 bool held();
 const char* owner();                                    // tag of the holder, null when free
@@ -57,6 +60,7 @@ std::uint32_t epoch();
 class Lease {
 public:
     explicit Lease(const char* owner_tag) { acquire(owner_tag); }
+    explicit Lease(strpack::detail::Ref owner_tag) { acquire(owner_tag); }
     ~Lease() { release(); }
     Lease(const Lease&) = delete;
     Lease& operator=(const Lease&) = delete;

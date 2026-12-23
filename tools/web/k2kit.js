@@ -308,7 +308,7 @@ var K2Kit = (function () {
     var rows = [], ufp = ["", "hub", "peripheral", "power bank"][t.id_hi >> 4 & 7], dfp = ["", "hub", "host", "charger"][t.id_hi & 7];
     rows.push({ label: "Learned", value: t.learned });
     rows.push({ label: "PD", value: t.revision ? revText(t.revision) : t.pd_rev === 2 ? "rev 3.x" : t.pd_rev === 1 ? "rev 2.0" : "not read" });
-    rows.push({ label: "VID:PID", value: t.vid || t.pid ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : "not asked" });
+    rows.push({ label: "VID:PID", value: realVid(t.vid) ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : t.vid || t.pid ? "none" : "not asked" });
     if (t.vid && vendors && vendors[t.vid]) rows.push({ label: "Vendor", value: vendors[t.vid] });
     if (ufp) rows.push({ label: "UFP", value: ufp });
     if (dfp) rows.push({ label: "DFP", value: dfp });
@@ -622,7 +622,7 @@ var K2Kit = (function () {
   function cardRows(list, title) {
     return list.map(function (c) {
       return { id: String(c.no), label: title ? title(c) : "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
-               note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
+               note: "#" + c.no + ", " + (realVid(c.vid) ? hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " : "") + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
   // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
@@ -879,13 +879,15 @@ var K2Kit = (function () {
     if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
     return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
   }
-  // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
+  // The contract from PD_TRIGGER_STATUS: the K2's own (held, or standing after a release: the sink reads ready), or the one it saw
+  // inline. null when there is none.
   function contractOf(s) {
     if (!s) return null;
-    var mv = s.held && s.mv ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = s.held && s.mv ? s.ma : s.obs_ma;
+    var own = !!s.mv && (s.held || s.state === "ready");
+    var mv = own ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = own ? s.ma : s.obs_ma;
     if (!mv) return null;
-    var pos = s.held && s.mv ? s.pos : s.obs_pos;
-    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !(s.held && s.mv), text: lvl(mv) + "V " + lvl(ma) + "A" };
+    var pos = own ? s.pos : s.obs_pos;
+    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !own, text: lvl(mv) + "V " + lvl(ma) + "A" };
   }
   // The hero bar: power against the contract. The track is 125 % of the contract (the tick at 80 %); caution from 90 %, error over 100 %.
   function contractFill(mw, c) {

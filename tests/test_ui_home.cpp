@@ -121,7 +121,7 @@ static Ui &fresh_ui() {
 static void dump(const char *page, const char *state) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_home2_%s_%s.panel", dir, page, state);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);

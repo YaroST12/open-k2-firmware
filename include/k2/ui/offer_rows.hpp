@@ -82,15 +82,21 @@ struct Line {
     bool dim;
 };
 
+// Takes each Line as it closes (a plain function: one copy of the builders below for every caller).
+struct Emit {
+    void *ctx;
+    void (*fn)(void *, const Line &);
+    void operator()(const Line &l) const { fn(ctx, l); }
+};
+
 // "5/9/15V 3A": the fixed PDOs fed to add() in order, a row per current and per line of `cells`; every row ends with its own
 // current (so no row reads as another group's). Emit gets a Line when a row closes.
 class FixedRun {
 public:
     explicit FixedRun(const char *key) : key_(key) {}
-    template <class Emit>
-    void add(const pd::Pdo &p, std::size_t cells, Emit &emit) {
+    void add(const pd::Pdo &p, std::size_t cells, Emit emit) {
         StrBuf<12> vs, as;
-        put_v(vs, p.max_mv);
+        vs.put_exact(p.max_mv);
         put_a(as, p.max_ma);
         const std::size_t joined = head_.view().size() + (head_.view().empty() ? 0 : 1) + vs.view().size();
         if (!head_.view().empty() && (p.max_ma != cur_ma_ || joined + 2 + as.view().size() > cells)) flush(emit);
@@ -98,14 +104,12 @@ public:
         head_.put(vs.view());
         cur_ma_ = p.max_ma;
     }
-    template <class Emit>
-    void flush(Emit &emit) {
+    void flush(Emit emit) {
         if (head_.view().empty()) return;
         StrBuf<28> v;
-        v.put(head_.view()).put_char('V');
+        v.fmt<"%sV">(head_.c_str());
         const uint8_t cut = static_cast<uint8_t>(v.view().size());
-        v.put_char(' ');
-        put_a(v, cur_ma_);
+        v.fmt<" %mA">(cur_ma_);
         emit(Line{key_, v.view(), cut, false, false});
         head_.clear();
         any_ = true;
@@ -120,22 +124,18 @@ private:
 };
 
 // "3.3-21V 5A", or with `watts` "15-28V 140W" (an AVS range is rated in watts).
-template <class Emit>
-void range_line(const char *key, const pd::Pdo &p, bool watts, Emit &emit) {
+inline void range_line(const char *key, const pd::Pdo &p, bool watts, Emit emit) {
     StrBuf<28> v;
-    if (p.min_mv != p.max_mv) { put_v(v, p.min_mv); v.put_char('-'); }
-    put_v(v, p.max_mv);
-    v.put_char('V');
+    if (p.min_mv != p.max_mv) v.fmt<"%m-">(p.min_mv);
+    v.fmt<"%mV">(p.max_mv);
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
-    v.put_char(' ');
-    if (watts) v.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
-    else put_a(v, p.max_ma);
+    if (watts) v.fmt<" %wW">(p.max_mw);
+    else v.fmt<" %mA">(p.max_ma);
     emit(Line{key, v.view(), cut, watts, false});
 }
 
-template <class Emit>
-bool fixed_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr,
-                std::size_t cells, Emit &emit) {
+inline bool fixed_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr,
+                std::size_t cells, Emit emit) {
     FixedRun run(key);
     for (std::size_t i = 0; i < pd::kMaxPdos; i++) {
         const pd::Pdo p = pdo_at(c, rows, epr, i);
@@ -146,8 +146,7 @@ bool fixed_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t
 }
 
 // One row per PPS or AVS APDO.
-template <class Emit>
-bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr, Emit &emit) {
+inline bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr, Emit emit) {
     bool any = false;
     for (std::size_t i = 0; i < pd::kMaxPdos; i++) {
         const pd::Pdo p = pdo_at(c, rows, epr, i);
@@ -160,9 +159,8 @@ bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t
 
 // The four groups, in order: PD (SPR fixed), EPR, PPS, AVS. A group with no offer is a dim "none"; an EPR-capable source whose EPR
 // list was not read says why in `epr_word` (the survey's word, "" when it has none).
-template <class Emit>
-void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> epr, bool epr_is_capable, const char *epr_word,
-          std::size_t cells, Emit &&emit) {
+inline void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> epr, bool epr_is_capable, const char *epr_word,
+          std::size_t cells, Emit emit) {
     auto none = [&](const char *key, const char *text) { emit(Line{key, text, 0, false, true}); };
     if (!fixed_rows(Kind::Spr, "PD", c, nrows, epr, cells, emit)) none("PD", "none");   // the keys are the kit's kind words (badges)
     if (!fixed_rows(Kind::Epr, "EPR", c, nrows, epr, cells, emit)) none("EPR", epr_is_capable && epr_word[0] ? epr_word : "none");
@@ -284,7 +282,7 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
         if (it.mask & 1u << i) first = int(i);
     if ((it.kind == StackKind::Pps || it.kind == StackKind::Avs) && first >= 0) {
         const pd::Pdo &a = p[std::size_t(first)];
-        if (a.min_mv != a.max_mv) { put_v(v, a.min_mv); v.put_char('-'); }
+        if (a.min_mv != a.max_mv) v.fmt<"%m-">(a.min_mv);
         put_v(v, a.max_mv);
     } else if (first >= 0) {
         uint16_t last = 0;   // the levels upwards
@@ -302,9 +300,8 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
     }
     v.put_char('V');
     cut = static_cast<uint8_t>(v.view().size());
-    v.put_char(' ');
-    put_a(v, it.ma);
-    w.put_u32((it.mw + 500u) / 1000u).put_char('W');
+    v.fmt<" %mA">(it.ma);
+    w.fmt<"%uW">((it.mw + 500u) / 1000u);
 }
 
 }  // namespace k2::offers

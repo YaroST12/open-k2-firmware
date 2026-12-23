@@ -83,67 +83,40 @@ std::uint32_t rdo_avs(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool
 }
 
 const char* err_name(Err e) {
-    switch (e) {
-        case Err::Ok: return "ok";
-        case Err::NoCaps: return K2_P("no source capabilities");
-        case Err::BadPos: return K2_P("bad PDO position");
-        case Err::OverCap: return K2_P("above the voltage cap");
-        case Err::BadVoltage: return K2_P("bad voltage");
-        case Err::Inline: return K2_P("live sink attached");
-        case Err::Busy: return "busy";
-        case Err::BadChoice: return K2_P("PDO advertises no current");
-        case Err::SpoofArmed: return K2_P("spoof armed");
-        case Err::ThroughCable: return K2_P("via a cable");
-        case Err::SelfPowered: return K2_P("self-powered");
-        case Err::PinnedRd: return K2_P("pinned Rd");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::NoCaps, "no source capabilities">,
+        strpack::Of<Err::BadPos, "bad PDO position">, strpack::Of<Err::OverCap, "above the voltage cap">,
+        strpack::Of<Err::BadVoltage, "bad voltage">, strpack::Of<Err::Inline, "live sink attached">,
+        strpack::Of<Err::Busy, "busy">, strpack::Of<Err::BadChoice, "PDO advertises no current">,
+        strpack::Of<Err::SpoofArmed, "spoof armed">, strpack::Of<Err::ThroughCable, "via a cable">,
+        strpack::Of<Err::SelfPowered, "self-powered">, strpack::Of<Err::PinnedRd, "pinned Rd">>(e);
 }
 
 const char* busy_why_name(BusyWhy w) {
-    switch (w) {
-        case BusyWhy::None: return "";
-        case BusyWhy::Test: return K2_P("a protocol scan or tool owns the port");
-        case BusyWhy::Legacy: return K2_P("legacy unit running (PD-silent)");
-        case BusyWhy::Identify: return K2_P("identify running");
-        case BusyWhy::Probe: return K2_P("probe running");
-        case BusyWhy::Prepare: return K2_P("re-announcing the source caps first");
-        case BusyWhy::Negotiating: return K2_P("negotiation in flight (previous request not settled)");
-        case BusyWhy::Guard: return K2_P("bench supply on or fuse tripped");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<BusyWhy::None, "">, strpack::Of<BusyWhy::Test, "a protocol scan or tool owns the port">,
+        strpack::Of<BusyWhy::Legacy, "legacy unit running (PD-silent)">, strpack::Of<BusyWhy::Identify, "identify running">,
+        strpack::Of<BusyWhy::Probe, "probe running">, strpack::Of<BusyWhy::Prepare, "re-announcing the source caps first">,
+        strpack::Of<BusyWhy::Negotiating, "negotiation in flight (previous request not settled)">,
+        strpack::Of<BusyWhy::Guard, "bench supply on or fuse tripped">>(w);
 }
 
 const char* state_name(SinkState s) {
-    switch (s) {
-        case SinkState::Idle: return "idle";
-        case SinkState::EprEntering: return K2_P("entering EPR");
-        case SinkState::EprWaitCaps: return K2_P("reading EPR caps");
-        case SinkState::Requesting: return K2_P("requesting");
-        case SinkState::Transition: return K2_P("transition");
-        case SinkState::Ready: return K2_P("ready");
-        case SinkState::Aborting: return K2_P("back to 5V");
-        case SinkState::Failed: return K2_P("failed");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<SinkState::Idle, "idle">, strpack::Of<SinkState::EprEntering, "entering EPR">,
+        strpack::Of<SinkState::EprWaitCaps, "reading EPR caps">, strpack::Of<SinkState::Requesting, "requesting">,
+        strpack::Of<SinkState::Transition, "transition">, strpack::Of<SinkState::Ready, "ready">,
+        strpack::Of<SinkState::Aborting, "back to 5V">, strpack::Of<SinkState::Failed, "failed">>(s);
 }
 
 const char* result_name(SinkResult r) {
-    switch (r) {
-        case SinkResult::None: return "none";
-        case SinkResult::Ok: return "ok";
-        case SinkResult::Rejected: return K2_P("rejected");
-        case SinkResult::WaitExhausted: return K2_P("source busy");
-        case SinkResult::Timeout: return K2_P("timeout");
-        case SinkResult::TxFailed: return K2_P("no GoodCRC");
-        case SinkResult::HardReset: return K2_P("hard reset");
-        case SinkResult::SoftReset: return K2_P("soft reset");
-        case SinkResult::Aborted: return K2_P("dropped to 5V");
-        case SinkResult::OverCap: return K2_P("over the cap");
-        case SinkResult::EprFailed: return K2_P("EPR refused");
-        case SinkResult::BadChoice: return K2_P("bad choice");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<SinkResult::None, "none">, strpack::Of<SinkResult::Ok, "ok">,
+        strpack::Of<SinkResult::Rejected, "rejected">, strpack::Of<SinkResult::WaitExhausted, "source busy">,
+        strpack::Of<SinkResult::Timeout, "timeout">, strpack::Of<SinkResult::TxFailed, "no GoodCRC">,
+        strpack::Of<SinkResult::HardReset, "hard reset">, strpack::Of<SinkResult::SoftReset, "soft reset">,
+        strpack::Of<SinkResult::Aborted, "dropped to 5V">, strpack::Of<SinkResult::OverCap, "over the cap">,
+        strpack::Of<SinkResult::EprFailed, "EPR refused">, strpack::Of<SinkResult::BadChoice, "bad choice">>(r);
 }
 
 std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv) {
@@ -719,12 +692,19 @@ Err Sink::trigger(Choice c, std::uint32_t now) {
     }
     fresh_ = true;
     st_.state = SinkState::Requesting;
-    send_request(now, true);
+    send_request(now, !answering_);
     return Err::Ok;
 }
 
-Err Sink::answer_5v(Choice c, std::uint32_t now) {
+Err Sink::answer_caps(Choice c, std::uint32_t now) {
+    answering_ = true;
     const Err e = trigger(c, now);
+    answering_ = false;
+    return e;
+}
+
+Err Sink::answer_5v(Choice c, std::uint32_t now) {
+    const Err e = answer_caps(c, now);
     if (e == Err::Ok) st_.auto_hold = true;
     return e;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The memory readout's pure part: row labels, value texts with their units, levels and the footer (k2/core/memstat.hpp).
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/memstat.hpp"
 
 #include <algorithm>
@@ -21,8 +22,7 @@ struct Out {
     }
     Out& u32(std::uint32_t v) {
         char tmp[10];
-        int i = 0;
-        do { tmp[i++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        int i = static_cast<int>(k2::dec_digits(tmp, v));
         while (i && n < buf.size()) buf[n++] = tmp[--i];
         return *this;
     }
@@ -33,8 +33,8 @@ struct Out {
     }
 };
 
-constexpr const char* kLabels[kRows] = {K2_P("Stack now"), K2_P("Stack low"), K2_P("IRQ low"), K2_P("RAM static"), K2_P("FS used"),
-                                        K2_P("FS free"),   K2_P("Image"),     K2_P("Image free"), "Heap"};
+constexpr auto kLabels = strpack::texts<"Stack now", "Stack low", "IRQ low", "RAM static", "FS used",
+                                        "FS free",   "Image",     "Image free", "Heap">;
 constexpr bool labels_fit() {
     for (int i = 0; i < kRows; i++)
         if (strpack::cells_packed(kLabels[i]) > int(kLabelMax)) return false;

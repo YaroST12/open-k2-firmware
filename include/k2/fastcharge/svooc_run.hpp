@@ -182,41 +182,25 @@ struct Report {
 
 // Log and report names (tools/k2_remote.py keeps the same lists, in the same order).
 constexpr const char* name(Refusal r) {
-    switch (r) {
-    case Refusal::None: return "none";
-    case Refusal::NotConfirmed: return K2_P("not confirmed");
-    case Refusal::Busy: return K2_P("D+/D- busy");
-    case Refusal::NoHost: return K2_P("no host link");
-    case Refusal::NoMonitor: return K2_P("no power monitor");
-    case Refusal::Sink: return K2_P("sink on the bottom port");
-    case Refusal::Inline: return K2_P("inline mode");
-    case Refusal::PdContract: return K2_P("PD contract not own 5 V");
-    case Refusal::Current: return K2_P("current over 50 mA");
-    case Refusal::NotFiveVolts: return K2_P("VBUS not 5 V");
-    case Refusal::NoRam: return K2_P("no RAM: shared buffer in use");
-    case Refusal::UsbAWithPd: return K2_P("USB-A waiver but PD is active");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Refusal::None, "none">, strpack::Of<Refusal::NotConfirmed, "not confirmed">,
+        strpack::Of<Refusal::Busy, "D+/D- busy">, strpack::Of<Refusal::NoHost, "no host link">,
+        strpack::Of<Refusal::NoMonitor, "no power monitor">, strpack::Of<Refusal::Sink, "sink on the bottom port">,
+        strpack::Of<Refusal::Inline, "inline mode">, strpack::Of<Refusal::PdContract, "PD contract not own 5 V">,
+        strpack::Of<Refusal::Current, "current over 50 mA">, strpack::Of<Refusal::NotFiveVolts, "VBUS not 5 V">,
+        strpack::Of<Refusal::NoRam, "no RAM: shared buffer in use">,
+        strpack::Of<Refusal::UsbAWithPd, "USB-A waiver but PD is active">>(r);
 }
 
 constexpr const char* name(Abort a) {
-    switch (a) {
-    case Abort::None: return "none";
-    case Abort::Overvoltage: return K2_P("VBUS over 12 V");
-    case Abort::Current: return K2_P("current over 50 mA");
-    case Abort::OffScript: return K2_P("charger off-script");
-    case Abort::HostGone: return K2_P("host gone");
-    case Abort::NoMonitor: return K2_P("power monitor lost");
-    case Abort::Sink: return K2_P("sink appeared");
-    case Abort::PdContract: return K2_P("PD contract appeared");
-    case Abort::Storm: return K2_P("D+/D- edge storm");
-    case Abort::NoAdapter: return K2_P("no adapter answer");
-    case Abort::TimeCap: return K2_P("time cap");
-    case Abort::Stopped: return K2_P("stopped");
-    case Abort::ContractLost: return K2_P("PD contract lost");
-    case Abort::ContractChanged: return K2_P("PD contract changed");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Abort::None, "none">, strpack::Of<Abort::Overvoltage, "VBUS over 12 V">,
+        strpack::Of<Abort::Current, "current over 50 mA">, strpack::Of<Abort::OffScript, "charger off-script">,
+        strpack::Of<Abort::HostGone, "host gone">, strpack::Of<Abort::NoMonitor, "power monitor lost">,
+        strpack::Of<Abort::Sink, "sink appeared">, strpack::Of<Abort::PdContract, "PD contract appeared">,
+        strpack::Of<Abort::Storm, "D+/D- edge storm">, strpack::Of<Abort::NoAdapter, "no adapter answer">,
+        strpack::Of<Abort::TimeCap, "time cap">, strpack::Of<Abort::Stopped, "stopped">,
+        strpack::Of<Abort::ContractLost, "PD contract lost">, strpack::Of<Abort::ContractChanged, "PD contract changed">>(a);
 }
 
 // The exit watch's verdict in words for the log: under kFiveMinMv the adapter switched its output off (hardware 2026-11-15: the

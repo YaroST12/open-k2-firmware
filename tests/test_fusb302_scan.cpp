@@ -1840,6 +1840,24 @@ void test_caps_acked_behind_the_backlog_are_answered(int late) {
     end_start_test();
 }
 
+// The source's Rp says SinkTxNG while it runs its own sequence, and its caps are part of that: the Request goes out all the same.
+void test_first_request_does_not_wait_for_the_sources_rp() {
+    attach_for_start();
+    g_reg[0x40] = 0x23;                                      // 3 A, SinkTxOK
+    for (int i = 0; i < 3; i++) { g_ms += 20; fusb302::poll(); }
+    g_ms += 1200;                                            // the attach sniff is over: Auto-CRC is on
+    fusb302::service();
+    g_reg[0x40] = 0x22;                                      // 1.5 A, SinkTxNG
+    g_ms += 20;
+    fusb302::poll();
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 4; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    g_reg[0x40] = 0x20;
+    end_start_test();
+}
+
 // I_GCRCSENT after dropped caps is no proof when another message came in, or a spoof answers SOP': the Baseus 140W Hard Resets on a
 // Request to caps nobody GoodCRC'd. spoof: the hook goes on right after the drop; else an SOP' question lands behind the caps.
 void test_a_goodcrc_to_something_else_never_answers_dropped_caps(bool spoof) {
@@ -9486,6 +9504,7 @@ int main() {
     test_run_start_drops_a_queued_unacked_retry_too();
     test_caps_still_arriving_at_the_sniff_end_is_answered();
     for (int late : {2, 3, 4, 5}) test_caps_acked_behind_the_backlog_are_answered(late);
+    test_first_request_does_not_wait_for_the_sources_rp();
     test_a_goodcrc_to_something_else_never_answers_dropped_caps(false);
     test_a_goodcrc_to_something_else_never_answers_dropped_caps(true);
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();

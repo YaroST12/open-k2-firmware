@@ -116,10 +116,10 @@ constinit LastResult g_last{};
 constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
 // along), Legacy = every D+/D- family (OEM vendor modes + QC / UFCS), Vendor modes = the OEM D+/D- families only.
-constexpr const char* kPresetNames[kPresets] = {K2_P("All tests"), K2_P("PD only"), K2_P("Legacy only"), K2_P("Vendor modes")};
+constexpr auto kPresetNames = strpack::texts<"All tests", "PD only", "Legacy only", "Vendor modes">;
 // The 12 px note under the focused row (x28 .. 202, 29 chars): the protocols the preset covers.
-constexpr const char* kPresetNotes[kPresets] = {K2_P("PD, QC, UFCS, vendor modes"), K2_P("PD fixed, PPS, EPR, Xiaomi"),
-                                                K2_P("QC, UFCS, vendor modes"), K2_P("Huawei, Samsung, OPPO, vivo")};
+constexpr auto kPresetNotes = strpack::texts<"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
+                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo">;
 static_assert(all_fit_p(kPresetNotes, kLabelAdv, kit::kNoteMaxPx), "a preset note is wider than the row note");
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider than its row");
 // The count is a byte (ev8 clamps at 255): its three digits fit beside the widest name.
@@ -227,11 +227,11 @@ bool measured_shown(const ct::Step& s) {
 }
 [[gnu::noinline]] void put_measured_v(StrBufBase& b, uint16_t& col, const ct::Step& s, int decimals) {
     if (measured_shown(s)) { b.put_fixed(s.measured_mv, decimals).put_char('V'); col = kVolt; }
-    else { b.put("n/a"); col = kFaint; }
+    else { b.fmt<"n/a">(); col = kFaint; }
 }
 // A caution by tracking (a passing sweep whose worst error passes the pass window, result_layout::deviates): the reason words, "off 450mV".
 void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
-    b.put("off ").put_u32(result_layout::sweep_worst_mv(v, static_cast<uint8_t>(s.algorithm), s.pos)).put("mV");
+    b.fmt<"off %umV">(result_layout::sweep_worst_mv(v, static_cast<uint8_t>(s.algorithm), s.pos));
 }
 // A verdict word in sentence case ("CAUTION" -> "Caution", "NOT OFFERED" -> "Not offered"): a note or a toast, never an upper-case head.
 void put_sentence(StrBufBase& b, const char* word) {
@@ -242,11 +242,11 @@ void put_sentence(StrBufBase& b, const char* word) {
 void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
     const bool listing = result_layout::noted(s), none = result_layout::never_offered(s);
     char wk[28] = {};
-    if (result_layout::deviates(s, view)) { b.put(": "); put_off(b, view, s); return; }
-    if (ct::caution_text(s, wk)) { b.put(": ").put(wk); return; }
+    if (result_layout::deviates(s, view)) { b.fmt<": ">(); put_off(b, view, s); return; }
+    if (ct::caution_text(s, wk)) { b.fmt<": %s">(wk); return; }
     if (!result_layout::caution(s, view) && (listing || none || (s.verdict != ct::Verdict::Fail && s.verdict != ct::Verdict::Skip))) return;
     const char* r = detail_name(s);
-    if (r && *r) b.put(": ").put(r);
+    if (r && *r) b.fmt<": %s">(r);
 }
 // pass / fail / skip by verdict; a caution (a Pass that carries Reason::Folded, a voltage fold the sweep found, or a passing sweep
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
@@ -780,7 +780,7 @@ bool ChargerTestSession::boot_load(bool cancel) {
         // The replay (~2.6 KB) is transient: it is leased from the scratch arena only while its fields move into the Runner and
         // the page (steps, options, cable identity); a pending resume keeps those copies, never the Replay. The lease covers
         // pure copies and a log line, nothing that leases again; the journal write below runs after it is released.
-        const scratch::Lease lease(K2_P("cjrn.boot"));
+        const scratch::Lease lease(K2_R("cjrn.boot"));
         auto& r = scratch::make<cj::Replay>();
         if (!cj::hw::load(r)) {
             if (fusb302::rd_inherited()) fusb302::self_power_release();
@@ -2013,7 +2013,7 @@ __attribute__((noinline)) void ChargerTestPage::compose_best() {
     best_.put(line);
 }
 void ChargerTestSession::message(const char* s) {
-    message_.clear(); message_.put(s); invalidate_confirmation();
+    message_.set<"%s">(s); invalidate_confirmation();
     if (view_) view_->on_message();
 }
 // The algorithm a Group row stands for (rows are 0-based: the family's own entries, nothing else).
@@ -2331,7 +2331,7 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
 
 // The footer of the stage (no key names: the strip says what the keys do). Returns its tone; a message takes it on every stage.
 static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
-    f.put_u32(a).put(" of ").put_u32(b).put(tail);
+    f.fmt<"%u of %u%s">(a, b, tail);
 }
 
 [[gnu::noinline]] FooterTone ChargerTestPage::footer_line(StrBuf<32> &f) {
@@ -2344,7 +2344,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     switch (s_.stage_) {
     case Stage::Algorithms: {
         const int pr = preset_row_of(s_.options_.selected);
-        f.put(K2_P("Picked: ")).put(pr ? kPresetNames[pr - 1] : K2_P("custom set"));
+        f.fmt<"Picked: %s">(pr ? kPresetNames[pr - 1] : K2_P("custom set"));
         return tone;
     }
     case Stage::Review: {
@@ -2389,7 +2389,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         unsigned i, n;
         const char *unit;
         unit_progress(s_.runner_, std::min(s_.runner_.index(), steps.size() - 1), i, n, unit);
-        f.put(unit).put(K2_P(": step "));
+        f.fmt<"%s: step ">(unit);
         put_of(f, i, n, "");
         return tone;
     }
@@ -2398,7 +2398,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         if (s_.card_off_) { msg = K2_P("Card not saved. Storage off"); tone = FooterTone::Caution; }
         else if (report_card::hw::full()) { msg = K2_P("Card waits. Storage full"); tone = FooterTone::Error; }
         break;
-    case Stage::Changes: f.put_u32(s_.delta_n_).put(K2_P(" changed, was run ")).put_u32(s_.delta_runs_); return tone;
+    case Stage::Changes: f.fmt<"%u changed, was run %u">(s_.delta_n_, s_.delta_runs_); return tone;
     case Stage::Resume: {
         const auto w = resume_words(ctx_.now);
         f.put(resumetext::footer(w));
@@ -2417,7 +2417,7 @@ void ChargerTestPage::row_fn(void *p, int index, bool focused, kit::RowSpec &out
 // Row `index` of the stage's list. The text lives in the page's shared buffers (consumed at once by the kit's paint).
 void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
-    out = {};
+    kit::reset(out);
     row_text_.clear();
     row_tail_.clear();
     row_note_.clear();
@@ -2461,7 +2461,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.tail = "PD"sv;
             note = kNoteXiaomi;
         } else {
-            row_tail_.put_u32(entries(s_.options_.selected & kFamilies[fam])).put_char('/').put_u32(entries(kFamilies[fam]));
+            row_tail_.fmt<"%u/%u">(entries(s_.options_.selected & kFamilies[fam]), entries(kFamilies[fam]));
         }
         break;
     }
@@ -2472,7 +2472,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         if (scp_sweep_row(s_.family_, index, s_.options_.level)) {
             out.state = s_.options_.scp_sweep;
             out.text = K2_PSV("SCP sweep");
-            row_tail_.put_u32(s_.scp_sweep_points()).put(" pts");
+            row_tail_.fmt<"%u pts">(s_.scp_sweep_points());
             note = scp_sweep_note(s_.options_.sweep_depth);
             break;
         }
@@ -2498,7 +2498,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     case Stage::Resume:
         if (index == 0) {
             const auto c = counts(s_.runner_);
-            row_text_.put("Run ").put_u32(s_.runner_.run_id()).put(": ").put_u32(c.pass + c.fail + c.skip + c.caution).put_char('/').put_u32(c.total).put(K2_P(" done"));
+            row_text_.fmt<"Run %u: %u/%u done">(s_.runner_.run_id(), c.pass + c.fail + c.skip + c.caution, c.total);
         } else if (index == 1) {
             strpack::assign_sv(out.text, ct::refusal_words(s_.runner_.reason()));
             out.text_color = kCaution;
@@ -2515,19 +2515,16 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         using DL = report_card::DeltaLine;
         if (d.kind == DL::Group) {
             strpack::assign_sv(out.text, report_card::detail::group_label(d.index));
-            row_tail_.put(report_card::detail::gv_label(d.was)).put(" > ").put(report_card::detail::gv_label(d.now));
+            row_tail_.fmt<"%s > %s">(report_card::detail::gv_label(d.was), report_card::detail::gv_label(d.now));
             out.tail_color = d.now == report_card::GV::Pass ? kOk : kError;
         } else {
             row_text_.put(report_card::detail::alg_label(d.index));
             if (d.kind == DL::RangeMax || (d.was_dv && d.now_dv)) {
-                row_text_.put(d.kind == DL::RangeMax ? " max" : K2_P(" fail"));
-                pg::put_dv(row_tail_, d.was_dv);
-                row_tail_.put(" > ");
-                pg::put_dv(row_tail_, d.now_dv);
+                row_text_.put(d.kind == DL::RangeMax ? K2_R(" max") : K2_R(" fail"));
+                row_tail_.fmt<"%dV > %dV">(d.was_dv, d.now_dv);
             } else {
-                row_text_.put_char(' ');
-                pg::put_dv(row_text_, d.was_dv ? d.was_dv : d.now_dv);
-                row_tail_.put(d.was_dv ? K2_P("FAIL > PASS") : K2_P("PASS > FAIL"));
+                row_text_.fmt<" %dV">(d.was_dv ? d.was_dv : d.now_dv);
+                row_tail_.put(d.was_dv ? K2_R("FAIL > PASS") : K2_R("PASS > FAIL"));
             }
             out.tail_color = (d.was_dv && !d.now_dv) ? kOk : kCaution;
         }
@@ -2552,7 +2549,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
                 put_sentence(row_note_, result_layout::verdict_word(s, view));
                 const size_t at = row_note_.size();
                 put_step_reason(row_note_, s, view);
-                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.put(K2_P(": not run"));
+                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.fmt<": not run">();
             }
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
@@ -2777,7 +2774,7 @@ using Budget = PaintSlice;
 // The hero reading: 2 decimals below 10 V, 1 above; an unknown reading is two dashes. `fine` is every mV ("7.253", "20.043"):
 // Running's sweep rows show its first 4 cells at 48 px and the rest in font 24 (kit::HeroTail).
 void hero_text(StrBuf<12> &b, int32_t mv, bool fine) {
-    if (mv < 0) { b.put("--"); return; }
+    if (mv < 0) { b.fmt<"--">(); return; }
     b.put_fixed(mv, fine ? 3 : mv < 10000 ? 2 : 1);
 }
 // The volt scale of a graph with no target of its own (an interlude): up to the plan's highest level, at least 6 V.
@@ -2883,20 +2880,19 @@ void ChargerTestPage::paint_review() {
         laid_ = true;
     }
     StrBuf<48> buf;
-    buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
+    buf.fmt<"%u run, %u skip">(s_.summary_.runnable, s_.summary_.skipped);
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
-    buf.clear();
-    buf.put(kLevelItems[level_segment(s_.options_.level)]);
-    if (s_.options_.level == ct::Level::Deep) buf.put_char(' ').put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
+    buf.set<"%s">(kLevelItems[level_segment(s_.options_.level)]);
+    if (s_.options_.level == ct::Level::Deep) buf.fmt<" %s">(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
     buf.clear();
     const auto sel = ctx_.cables.selected();
-    if (sel.kind == ctcable::Kind::Off) buf.put("Off");   // plain: a START with Off disarms whatever is armed
+    if (sel.kind == ctcable::Kind::Off) buf.fmt<"Off">();   // plain: a START with Off disarms whatever is armed
     else {
         row_ = ctx_.cables.row(ctx_.cables.index_of(sel), CableIdentityList::View::CableStep);
         buf.put(row_.text.view());
-        if (!row_.rating.empty()) buf.put_char(' ').put(row_.rating);
+        if (!row_.rating.empty()) buf.fmt<" %s">(row_.rating);
     }
     if (!review_kv(2, K2_P("Spoof"), buf.view(), kText)) return;
 
@@ -2908,16 +2904,13 @@ void ChargerTestPage::paint_review() {
         for (size_t n = 0; n < caps.num_pdos && n < caps.pdos.size(); ++n)
             if (!best || caps.pdos[n].max_mw > best->max_mw) best = &caps.pdos[n];
     if (best) {
-        pg::put_volts_trim(buf, best->max_mv);
-        buf.put("V ");
-        pg::put_volts_trim(buf, best->max_ma);
-        buf.put_char('A');
-        if (best->max_mw) buf.put_char(' ').put_u32(round::mw_to_w(best->max_mw)).put_char('W');
+        buf.fmt<"%mV %mA">(best->max_mv, best->max_ma);
+        if (best->max_mw) buf.fmt<" %wW">(best->max_mw);
     } else if (s_.summary_.max_mv) {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');
     } else {
-        buf.put("n/a");
+        buf.fmt<"n/a">();
     }
     if (!review_kv(3, "Peak", buf.view(), buf.view() == "n/a" ? kDim : kText)) return;
     if (!review_kv(4, K2_P("Power"), self_supplied() ? K2_PSV("From the charger") : K2_PSV("K2 on USB"), kText)) return;
@@ -2925,8 +2918,7 @@ void ChargerTestPage::paint_review() {
     if (s_.confirming_) {
         const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(s_.confirm_until_ - ctx_.now));
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        buf.clear();
-        buf.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+        buf.set<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
         action_.draw_armed(K2_PSV("START?"), buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
@@ -3046,9 +3038,9 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return 0; }
-    if (s_.prep_) { out.put(K2_P("Saving last run")); return 0; }   // START waits for the last run's drain (no toast over Running)
-    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.put(K2_P("Last run not saved")); return 0; }
-    if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
+    if (s_.prep_) { out.fmt<"Saving last run">(); return 0; }   // START waits for the last run's drain (no toast over Running)
+    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.fmt<"Last run not saved">(); return 0; }
+    if (r.steps().empty()) { out.fmt<"Starting">(); return 0; }
     if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
     if (line_n_ == 0) return 0;
     const int line = clamp_row(unit_line_, static_cast<int>(line_n_) - 1);
@@ -3068,7 +3060,8 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     else if (cell[0] >= '0' && cell[0] <= '9') {
         if (layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd)   // a fixed level of the PD block, on any of its lines
             kind = static_cast<uint8_t>(tk >= 0 && tk_mv > 20000 ? kit::OfferKind::Epr : kit::OfferKind::Pd);
-        else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
+        else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.fmt<"%s ">(
+            rs.label);
     }
     out.put(cell);
     return kind;
@@ -3198,7 +3191,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         t.clear();
         uint16_t pc = kText;
         if (st && il == ct::Interlude::None && st->group == ct::Group::Pd && st->tries > 1 && r.state() == ct::State::Requesting) {
-            t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
+            t.fmt<"Retry %u">(st->tries - 1u);
             pc = kCaution;
         } else {
             runview::put_phase(t, r.state(), il, live.active, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
@@ -3302,7 +3295,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     const bool results = s_.stage_ == Stage::Results;
     if (index >= static_cast<int>(line_n_)) {
         StrBuf<12> t;
-        t.put_u32(static_cast<uint32_t>(s_.delta_n_)).put(K2_P(" changed"));
+        t.fmt<"%u changed">(static_cast<uint32_t>(s_.delta_n_));
         put_clip(grid_buf_.txt[0][0], t.view());
         out.label = K2_PSV("Changes");
         out.cells[0] = {kit::Verdict::None, grid_buf_.txt[0][0], {}};
@@ -3426,7 +3419,7 @@ void ChargerTestPage::share_card() {
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
-        const scratch::Lease lease(K2_P("ct.share"));
+        const scratch::Lease lease(K2_R("ct.share"));
         const auto ext = report_card::hw::ext(s_.card_no_);
         std::span<const std::uint8_t> blk;
         if (!s_.runner_.steps().empty()) {
@@ -3602,22 +3595,23 @@ bool ChargerTestPage::on_event(Event e) {
         }
     }
     if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
-    if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
-    if (is_capped(s)) { t.put(K2_P("Reached ")).put(result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).view()); return tone; }
-    if (ct::is_mi_chain(s)) { t.put(K2_P("Auth ")).put(mi_unlock::chain_text(s.detail).view()); return tone; }
+    if (result_layout::deviates(s, view)) { t.fmt<"Sweep ">(); put_off(t, view, s); return FooterTone::Caution; }
+    if (is_capped(s)) { t.fmt<"Reached %s">(
+        result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).c_str()); return tone; }
+    if (ct::is_mi_chain(s)) { t.fmt<"Auth %s">(mi_unlock::chain_text(s.detail).c_str()); return tone; }
     if (result_layout::noted(s)) { put_sentence(t, result_layout::verdict_word(s, view)); return FooterTone::Info; }
     const char* r = detail_name(s);
     if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
-        t.put(K2_P("Not run"));
-        if (r && *r) t.put(": ").put(r);
+        t.fmt<"Not run">();
+        if (r && *r) t.fmt<": %s">(r);
     } else if (const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
                s.mv && measured_shown(s) && (s.verdict == ct::Verdict::Fail) != (int(s.measured_mv) >= b.lo && int(s.measured_mv) <= b.hi)) {
         // the reading form only when the word and the span agree (a timing fail inside the band reads its reason instead)
-        t.put_fixed(s.measured_mv, 2).put_char('V').put(s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
-        t.put_fixed(b.lo, 2).put_char('-').put_fixed(b.hi, 2).put_char('V');
+        t.fmt<"%2V%s">(s.measured_mv, s.verdict == ct::Verdict::Fail ? K2_R(" out of ") : K2_R(" in "));
+        t.fmt<"%2-%2V">(b.lo, b.hi);
     } else {
         put_sentence(t, result_layout::verdict_word(s, view));
-        if (s.verdict == ct::Verdict::Fail && r && *r) t.put(": ").put(r);
+        if (s.verdict == ct::Verdict::Fail && r && *r) t.fmt<": %s">(r);
     }
     if (t.size() > static_cast<size_t>(kToastCells)) {   // the reason alone
         const std::string_view v = t.view();
@@ -3626,8 +3620,7 @@ bool ChargerTestPage::on_event(Event e) {
             char tmp[48];
             const size_t n = v.size() - (at + 2);
             std::memcpy(tmp, v.data() + at + 2, n);
-            t.clear();
-            t.put(std::string_view(tmp, n));
+            t.set<"%s">(std::string_view(tmp, n));
         }
     }
     return tone;

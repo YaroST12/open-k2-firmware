@@ -166,6 +166,26 @@ test("/r/ draws the PD Spec matrix and opens a cell", { skip, timeout: 90000 }, 
   } finally { await srv.close(); }
 });
 
+// A history row's title stays on one line at both widths: "PD Spec, PD not heard" (a run whose charger's revision was not
+// read) is the longest the page writes itself. A long name the user typed may still wrap.
+test("/r/ history keeps the page's own run titles on one line", { skip, timeout: 60000 }, async () => {
+  const srv = await serve(path.join(site, "out")), L = goldenLinks();
+  try {
+    for (const w of [1280, 1200, 1024, 420]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.size(w, 900);
+        await page.goto(srv.url + "/r/" + L.pdspec_v1.slice(L.pdspec_v1.indexOf("#")));
+        await page.until('!!document.querySelector("#r-history button[data-open]")', 6000, "a saved run");
+        const rows = await page.eval('[...document.querySelectorAll("#r-history button[data-open]")].map(function(b){return {bw:b.offsetWidth,bh:b.offsetHeight,fs:getComputedStyle(b).fontSize,ws:getComputedStyle(b).whiteSpace,t:b.textContent,lines:Math.round(b.offsetHeight/(parseFloat(getComputedStyle(b).fontSize)*1.25)),w:b.parentElement.clientWidth,cols:getComputedStyle(b.parentElement.parentElement).gridTemplateColumns}})');
+        assert.ok(rows.some((r) => r.t === "PD Spec, PD not heard"), JSON.stringify(rows));
+        assert.deepEqual(rows.filter((r) => r.lines > 1), [], "at " + w);
+        assert.deepEqual(await page.eval(MEASURE), [], "history at " + w);
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
+});
+
 // A shared file that fails to load leaves the page saying so, never a blank page: k2proto.js removed from the staged site.
 test("/r/ says the tables did not load when a shared file is missing", { skip, timeout: 60000 }, async () => {
   const out = path.join(site, "out"), broken = path.join(site, "broken");

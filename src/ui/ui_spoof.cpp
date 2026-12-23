@@ -145,7 +145,7 @@ void SpoofPage::update(uint32_t now_ms) {
     StrBuf<27> st;
     FooterTone tone = FooterTone::Info;   // only a note or a blocked reason shows; armed is the State row's ARMED word
     if (note_.view().size()) { tone = footer_tone_of(note_color_); st.put(note_.view()); }
-    else if (sink) { tone = FooterTone::Caution; st.put(K2_P("Live sink. Unplug load")); }
+    else if (sink) { tone = FooterTone::Caution; st.fmt<"Live sink. Unplug load">(); }
     if (tone != FooterTone::Info) draw_footer_cached(c, tone, st.view(), foot_);
 }
 

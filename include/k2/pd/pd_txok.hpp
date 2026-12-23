@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // SinkTxOK: in a PD 3.x contract a source that wants to keep its own message sequence clear of a sink's advertises "SinkTxOK" as Rp 3 A on CC
-// and "SinkTxNG" as Rp 1.5 A; the sink starts a message sequence of its own (Request, Get_Source_Cap, ...) only while it sees SinkTxOK.
+// and "SinkTxNG" as Rp 1.5 A; the sink starts a message sequence of its own (a new level, Get_Source_Cap, ...) only while it sees SinkTxOK.
 // Answers to the source's messages are not sink-initiated and are never held. Pure logic over (level, time) samples; the FUSB302 driver
 // feeds the BC_LVL reading it already makes every poll, so the rule costs no extra bus traffic.
 //

@@ -29,7 +29,6 @@ inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL
 inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
-inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
 inline constexpr const char *kDualRoleSinkHint = K2_P("Ask to read sink caps");
 inline constexpr const char *kNoDevice = K2_P("No sink");
 // After the hand-back's Hard Reset the far sink made no Request (k2/core/handback.hpp): only a replug lets it ask.
@@ -55,7 +54,7 @@ inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
-                                         kDevInUseL, kDualRoleSinkL, kDualRoleSinkHint, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
+                                         kDevInUseL, kDualRoleSinkHint, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 

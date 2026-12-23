@@ -256,14 +256,18 @@ void RipplePage::take_sample(uint32_t now_ms) {
         std::array<uint16_t, adc::kRippleSamples> buf;
         std::array<uint16_t, ripple::kWorkSize> cross;
     };
-    const scratch::Lease lease(K2_P("ripple_ui"));
+    const scratch::Lease lease(K2_R("ripple_ui"));
     Work &w = scratch::as<Work>();
     if (code != 0 && probe_due_) {
         const ripple::Shot fast = ripple::analyze(w.buf, adc::capture_ripple(w.buf, 0), tb, ripple::Trigger::Free, w.cross);
         probe_hz_ = fast.pp() * 2 >= meter_.hi - meter_.lo ? fast.freq_hz : 0;
         probe_due_ = false;
     }
-    const ripple::Shot shot = ripple::analyze(w.buf, adc::capture_ripple(w.buf, code), tb, trig, w.cross);
+    // A 1 or 2 ms/div capture blocks for 8.6 ms: a PD service round either side keeps the gap to the capture itself.
+    lcd::pump();
+    const uint32_t sample_ns = adc::capture_ripple(w.buf, code);
+    lcd::pump();
+    const ripple::Shot shot = ripple::analyze(w.buf, sample_ns, tb, trig, w.cross);
     if (!shot.valid) return;
     const uint32_t hz = ripple::trusted_freq(code, shot.freq_hz, probe_hz_);
     const bool closed = meter_.add(shot, hz, vref, now_ms);
@@ -323,12 +327,12 @@ void RipplePage::draw_chips() {
     };
     if (cfg.hold) place_right("HOLD", kCaution, kBg);
     StrBuf<12> chip;
-    if (cfg.scale == 0) chip.put("A ");
-    if (mv_per_div_ >= 1000) chip.put("1V");
-    else if (mv_per_div_ != 0) chip.put_u32(mv_per_div_).put("mV");
+    if (cfg.scale == 0) chip.fmt<"A ">();
+    if (mv_per_div_ >= 1000) chip.fmt<"1V">();
+    else if (mv_per_div_ != 0) chip.fmt<"%umV">(mv_per_div_);
     if (mv_per_div_ != 0) place_right(chip.view(), kRule, kDim);
     chip.clear();
-    if (cfg.timebase == 0) chip.put("A ");
+    if (cfg.timebase == 0) chip.fmt<"A ">();
     chip.put(ripple::kTimebases[time_.tb].label);
     place_right(chip.view(), kRule, kAccent);
     chip_sig_ = sig;
@@ -476,7 +480,7 @@ void RipplePage::update(uint32_t now_ms) {
         ripple::fmt_freq(meter_.out, freq_s);
         ripple::fmt_vrms(meter_.out, vrms_s);
     } else {
-        vpp_s.put("n/a");   // one dim word for the readout, its companions stay blank (never "--")
+        vpp_s.fmt<"n/a">();   // one dim word for the readout, its companions stay blank (never "--")
     }
     const uint16_t vpp_ink = !have_sample_ || meter_.out.below_floor ? kDim : meter_.out.clipped ? kCaution : cfg.hold ? kStale : kText;
     const uint16_t freq_ink = !have_sample_ || meter_.out.freq_hz == 0 ? kDim : cfg.hold ? kStale : kAccent;

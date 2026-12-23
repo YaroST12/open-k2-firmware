@@ -87,7 +87,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         s.max[2] = p.ma;
         hm::ProtoText pt;
         hm::format_proto(p, pt);
-        if (!pt.tag.view().empty()) s.proto.put(pt.tag.view()).put_char(' ');
+        if (!pt.tag.view().empty()) s.proto.fmt<"%s ">(pt.tag.c_str());
         s.proto.put(pt.value.view());
         s.elapsed_s = live ? ctx_.meter.elapsed_s(now_ms) : ctx_.last.elapsed_s;
         s.has_elapsed = true;
@@ -95,13 +95,13 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         if (hm::format_diag(s.mode, pd::diag::live::report(), dt)) {
             const std::string_view w = dt.value.view();
             // Nothing wrong reads "Fine": the word column is narrow, a finding keeps its own words.
-            if (w == "Healthy" || w == "Link healthy") s.word.put("Fine");
+            if (w == "Healthy" || w == "Link healthy") s.word.fmt<"Fine">();
             else s.word.put(w);
             s.word_ink = dt.tone == hm::DiagTone::Error ? kError : dt.tone == hm::DiagTone::Caution ? kCaution : kDim;
         }
         if (stale) s.word_ink = kDim;
     } else {
-        s.word.put(s.mode == hm::Mode::NoMeter ? K2_P("No meter") : s.pulsing ? K2_P("Port pulses") : K2_P("No source"));
+        s.word.put(s.mode == hm::Mode::NoMeter ? K2_R("No meter") : s.pulsing ? K2_R("Port pulses") : K2_R("No source"));
         s.word_ink = kDim;
     }
 }

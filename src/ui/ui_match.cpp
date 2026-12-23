@@ -19,18 +19,6 @@ bool compatible(const pd::Pdo &src, const pd::Pdo &snk) {
            src.min_mv <= snk.max_mv && snk.min_mv <= src.max_mv;
 }
 
-void put_amps(StrBuf<32> &o, uint32_t ma) {
-    o.put_u32(ma / 1000);
-    uint32_t f = ma % 1000;
-    if (f == 0) { o.put_char('A'); return; }
-    o.put_char('.');
-    char d[3] = {char('0' + f / 100), char('0' + f / 10 % 10), char('0' + f % 10)};
-    int n = 3;
-    while (n > 1 && d[n - 1] == '0') n--;
-    for (int i = 0; i < n; i++) o.put_char(d[i]);
-    o.put_char('A');
-}
-
 void put_volts(StrBuf<32> &o, uint32_t mv) {
     if (mv % 1000 == 0) o.put_u32(mv / 1000);
     else o.put_fixed(int32_t(mv), 1);
@@ -39,36 +27,23 @@ void put_volts(StrBuf<32> &o, uint32_t mv) {
 }  // namespace
 
 void put_a(StrBufBase &s, uint32_t ma) {   // "3A", "1.5A", "3.25A"
-    if (ma % 1000 == 0) s.put_u32(ma / 1000);
-    else if (ma % 100 == 0) s.put_fixed(int32_t(ma / 100 * 100), 1);
-    else if (ma % 10 == 0) s.put_fixed(int32_t(ma), 2);
-    else s.put_fixed(int32_t(ma), 3);
-    s.put_char('A');
-}
-
-void put_v(StrBufBase &s, uint32_t mv) {
-    if (mv % 1000 == 0) s.put_u32(mv / 1000);
-    else if (mv % 100 == 0) s.put_fixed(int32_t(mv), 1);
-    else if (mv % 10 == 0) s.put_fixed(int32_t(mv), 2);
-    else s.put_fixed(int32_t(mv), 3);
+    s.put_exact(ma).put_char('A');
 }
 
 #if K2_PDLIMIT
 void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg) {
     char lb[pd::kLimLabelMax + 1]{};
     const std::size_t ln = pd::lim_label(cfg, lb);
-    s.put("LIM ").put(std::string_view{lb, ln});
+    s.fmt<"LIM %s">(std::string_view{lb, ln});
 }
 #endif
 
 void typec_row_text(std::int32_t vbus_mv, std::uint32_t typec_ma, StrBuf<28> &out) {
     out.clear();
     if (vbus_mv >= 1000) {
-        put_v(out, uint32_t(vbus_mv));
-        out.put_char('V');
-        if (typec_ma) out.put_char(' ');
+        out.fmt<"%mV%s">(uint32_t(vbus_mv), typec_ma ? K2_R(" ") : K2_R(""));
     }
-    if (typec_ma == 500) out.put(K2_P("USB default"));   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
+    if (typec_ma == 500) out.fmt<"USB default">();   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
     else if (typec_ma) put_a(out, typec_ma);
 }
 
@@ -208,45 +183,36 @@ Severity verdict_severity(Verdict v) {
 bool gone_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.gone <= 0) return false;
-    out.put_u32(uint32_t(r.gone)).put(r.gone == 1 ? K2_P(" offer") : K2_P(" offers")).put(K2_P(" not sent now"));
+    out.fmt<"%u%s not sent now">(uint32_t(r.gone), r.gone == 1 ? K2_R(" offer") : K2_R(" offers"));
     return true;
 }
 
 void match_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.typec_ma && !r.caps_seen) {
-        out.put(K2_P("No PD: Type-C "));
-        put_amps(out, r.typec_ma);
-        out.put(K2_P(" source"));
+        out.fmt<"No PD: Type-C ">();
+        put_a(out, r.typec_ma);
+        out.fmt<" source">();
         return;
     }
     switch (r.verdict) {
-        case Verdict::NoCaps: out.put(K2_P("Waiting for Source_Caps")); break;
-        case Verdict::NoRequest: out.put(K2_P("Replug device on the charger")); break;
-        case Verdict::OutsideCaps: out.put(K2_P("Request PDO")).put_u32(uint32_t(r.want_pos)).put(K2_P(" not in caps")); break;
+        case Verdict::NoCaps: out.fmt<"Waiting for Source_Caps">(); break;
+        case Verdict::NoRequest: out.fmt<"Replug device on the charger">(); break;
+        case Verdict::OutsideCaps: out.fmt<"Request PDO%u not in caps">(uint32_t(r.want_pos)); break;
         case Verdict::WantsHigherV:
-            out.put(K2_P("Wants "));
+            out.fmt<"Wants ">();
             put_volts(out, r.sink_max_mv);
-            out.put(K2_P("V, charger max "));
+            out.fmt<"V, charger max ">();
             put_volts(out, r.src_max_mv);
             out.put_char('V');
             break;
         case Verdict::CurrentLimited:
-            out.put(K2_P("Charger gives "));
-            put_amps(out, r.have_ma);
-            out.put(K2_P(", wants "));
-            put_amps(out, r.need_ma);
-            if (out.view().size() > 30) {
-                out.clear();
-                out.put(K2_P("Gives "));
-                put_amps(out, r.have_ma);
-                out.put(K2_P(", wants "));
-                put_amps(out, r.need_ma);
-            }
+            out.fmt<"Charger gives %mA, wants %mA">(r.have_ma, r.need_ma);
+            if (out.view().size() > 30) out.set<"Gives %mA, wants %mA">(r.have_ma, r.need_ma);
             break;
-        case Verdict::MismatchBit: out.put(K2_P("Capability mismatch bit set")); break;
-        case Verdict::SinkUnknown: out.put(K2_P("Sink caps not seen")); break;
-        case Verdict::Matches: out.put(K2_P("Request matches the offer")); break;
+        case Verdict::MismatchBit: out.fmt<"Capability mismatch bit set">(); break;
+        case Verdict::SinkUnknown: out.fmt<"Sink caps not seen">(); break;
+        case Verdict::Matches: out.fmt<"Request matches the offer">(); break;
     }
 }
 
@@ -281,7 +247,7 @@ void rdo_flags_text(uint8_t flags, std::size_t room, StrBuf<32> &out) {
         if (!(flags & f.bit)) continue;
         const std::size_t need = (shown ? 2 : 0) + plain_len(f.name);
         if (used + need > room) break;
-        if (shown) out.put(", ");
+        if (shown) out.fmt<", ">();
         out.put(f.name);
         used += need;
         shown++;

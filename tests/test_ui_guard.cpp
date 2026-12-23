@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <vector>
 
 #include "fake_lcd.h"
 #include "k2/guard/guard_hw.hpp"
@@ -90,7 +91,7 @@ const GuardPage* open(Ui& ui, Menu m) {
 
 void dump(const char* name, int rot) {
     if (const char* dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_guard_%s_r%d.panel", dir, name, rot);
         if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }
@@ -185,6 +186,113 @@ void test_fuse_and_limit_keys() {
     CHECK_EQ(int(sv().limiter().why()), int(gd::Stop::User));
 }
 
+std::vector<std::uint16_t> snap() { return std::vector<std::uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
+
+// Settings written from the shell or the web show on the open page; a value in an open editor stays the user's.
+void test_fuse_word_render() {   // K2_DUMP only: the armed word beside the amps unit
+    for (int rot = 0; rot < 2; rot++) {
+        world();
+        Ui& ui = fresh_ui(rot);
+        gd::FuseCfg c;
+        c.oc_ma = 3000;
+        CHECK_EQ(int(sv().fuse_arm(c, true)), int(gd::Res::Ok));
+        const GuardPage* p = open(ui, Menu::Fuse);
+        CHECK(p != nullptr);
+        go(3000); settle(ui);
+        dump("fuse_armed", rot);
+        sv().fuse_off();
+    }
+}
+
+void test_outside_settings() {
+    for (int rot = 0; rot < 4; rot++) {
+        world();
+        Ui& ui = fresh_ui(rot);
+        const GuardPage* p = open(ui, Menu::ChargeLimit);
+        gd::LimitCfg l;
+        l.secs = 10;
+        CHECK_EQ(int(sv().limit_arm(l, false)), int(gd::Res::Ok));   // the shell's "Time 10s", tail off
+        settle(ui);
+        dump("limit_outside", rot);
+        const std::vector<std::uint16_t> open_page = snap();
+        press(ui, Button::Back);
+        p = open(ui, Menu::ChargeLimit);
+        CHECK(open_page == snap());                                  // what a fresh page shows
+        press(ui, Button::Back);
+        sv().limit_off();
+    }
+
+    world();
+    Ui& ui = fresh_ui(0);
+    const GuardPage* p = open(ui, Menu::ChargeLimit);
+    gd::LimitCfg l;
+    l.secs = 10;
+    CHECK_EQ(int(sv().limit_arm(l, false)), int(gd::Res::Ok));
+    settle(ui);
+    sv().limit_off();
+    settle(ui);
+    press(ui, Button::Ok);                                        // Start: the page arms what it shows
+    CHECK_EQ(sv().limiter().cfg().secs, 10);
+    CHECK_EQ(sv().limiter().cfg().tail_ma, 0);
+    sv().limit_off();
+    press(ui, Button::Back);
+
+    world();                                                      // the supply, turned on from outside
+    p = open(ui, Menu::Supply);
+    CHECK_EQ(int(sv().supply_set(9000, 2000, true)), int(gd::Res::Ok));
+    go(3000); settle(ui);
+    CHECK_EQ(p->list_state().count, 3);                           // Turn off, Volts, Amps: no stale "Set 5.00V" row
+    sv().supply_off();
+    go(3000);
+    press(ui, Button::Back);
+
+    world();                                                      // ... and while Volts is open: 6 V stays, the amps follow
+    p = open(ui, Menu::Supply);
+    press(ui, Button::Plus);
+    press(ui, Button::Ok); press(ui, Button::Plus);
+    CHECK_EQ(int(sv().supply_set(9000, 2000, true)), int(gd::Res::Ok));
+    go(3000); settle(ui);
+    CHECK(p->editing());
+    press(ui, Button::Ok, 2);
+    press(ui, Button::Minus);                                     // Set
+    press(ui, Button::Ok);
+    CHECK_EQ(sv().supply().set_mv(), 6000);
+    CHECK_EQ(sv().supply().set_ma(), 2000);
+    sv().supply_off();
+    go(3000);
+    press(ui, Button::Back);
+
+    world();                                                      // the fuse: Over amps open at 3.5 A
+    sv().fuse_off();
+    p = open(ui, Menu::Fuse);
+    press(ui, Button::Plus, 3);
+    press(ui, Button::Ok); press(ui, Button::Plus);
+    gd::FuseCfg c;
+    c.ov_mv = 20000; c.oc_ma = 5000;
+    CHECK_EQ(int(sv().fuse_arm(c, false)), int(gd::Res::Ok));
+    settle(ui);
+    press(ui, Button::Plus);                                      // armed: the key says so, the value stays 3.5 A (checked below)
+    sv().fuse_off();
+    settle(ui);
+    press(ui, Button::Ok, 2);
+    press(ui, Button::Minus, 3);
+    press(ui, Button::Ok);                                        // Arm
+    CHECK_EQ(sv().fuse().cfg().ov_mv, 20000);
+    CHECK_EQ(sv().fuse().cfg().oc_ma, 3500);
+    const gd::FuseCfg armed = sv().fuse().cfg();
+    press(ui, Button::Ok);                                        // Disarm, and 4 A not armed yet
+    press(ui, Button::Plus, 3);
+    press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok, 2);
+    CHECK_EQ(int(sv().fuse_arm(armed, false)), int(gd::Res::Ok));   // the same settings armed outside: they are the live ones
+    settle(ui);
+    sv().fuse_off();
+    settle(ui);
+    press(ui, Button::Minus, 3);
+    press(ui, Button::Ok);
+    CHECK_EQ(sv().fuse().cfg().oc_ma, 3500);
+    sv().fuse_off();
+}
+
 void walk(Ui& ui, const char* name, int rot) {
     char nm[64];
     const GuardPage* p = ui.guard_page(ui.menu());
@@ -197,6 +305,35 @@ void walk(Ui& ui, const char* name, int rot) {
         if (p->armed() || p->editing()) press(ui, Button::Back);
         press(ui, Button::Plus);
     }
+}
+
+// A fixed level's line names the fuse as the amps limit, whole at the widest volts.
+void test_supply_fixed_line() {
+    for (const std::uint16_t mv : {std::uint16_t(5000), std::uint16_t(28000), std::uint16_t(48000)})
+        for (int rot = 0; rot < 4; rot++) {
+            world();
+            static pd::SourceCaps caps;
+            caps = {};
+            caps.valid = true;
+            caps.num_pdos = 3;
+            caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
+            caps.pdos[1] = {pd::PdoType::Fixed, 0x0008C1F4, 28000, 28000, 5000, 140000};
+            caps.pdos[2] = {pd::PdoType::Fixed, 0x000F01F4, 48000, 48000, 5000, 240000};
+            g_f.caps = &caps;
+            g_f.cap_mv = 48000;
+            sv().poll(g_f);
+            Ui& ui = fresh_ui(rot);
+            CHECK_EQ(int(sv().supply_set(mv, 1000, true)), int(gd::Res::Ok));
+            go(3000);
+            const GuardPage* p = open(ui, Menu::Supply);
+            char want[40], name[24];
+            std::snprintf(want, sizeof want, "Fixed %u.00V. Fuse limits amps", mv / 1000u);
+            CHECK(p->status() == want);
+            std::snprintf(name, sizeof name, "supply_fixed_%u", mv / 1000u);
+            dump(name, rot);
+            sv().supply_off();
+            go(3000);
+        }
 }
 
 void test_frames() {
@@ -253,8 +390,12 @@ void test_frames() {
 }  // namespace
 
 int main() {
+    CHECK_EQ(kMid.adv, 12);   // the guard page's state word is placed on this advance
     test_supply_keys();
     test_fuse_and_limit_keys();
+    test_supply_fixed_line();
+    test_fuse_word_render();
+    test_outside_settings();
     test_frames();
     return test_report("test_ui_guard");
 }

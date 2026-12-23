@@ -172,7 +172,8 @@ static void test_the_vooc_family_counts_once() {
     CHECK_EQ(rc::folded(c, unsigned(G::SuperVooc65)), true);
     CHECK_EQ(rc::folded(c, unsigned(G::Ufcs)), false);
     CHECK_EQ(std::string_view(rc::group_word(unsigned(G::SuperVooc65))) == "VOOC", true);
-    CHECK_EQ(std::string_view(rc::group_word(unsigned(G::Ufcs))) == "UFCS", true);
+    char word[16];   // the words may be packed text
+    CHECK_EQ(strpack::unpack_rt(rc::group_word(unsigned(G::Ufcs)), word, sizeof word) == "UFCS", true);
     const tn::Counts n = tn::counts(c);
     CHECK_EQ(int(n.pass), 3);          // PD fixed, AVS, the VOOC family once
     // A card that holds no VOOC group has no lead and folds nothing.

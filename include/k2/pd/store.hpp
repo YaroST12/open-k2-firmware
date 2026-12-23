@@ -58,22 +58,13 @@ constexpr Err err_from(flash::Status s) {
 }
 
 constexpr const char* err_name(Err e) {
-    switch (e) {
-    case Err::Ok: return "ok";
-    case Err::Full: return K2_P("library full");
-    case Err::BadSlot: return K2_P("bad slot");
-    case Err::Empty: return K2_P("slot empty");
-    case Err::Invalid: return K2_P("invalid record");
-    case Err::TooBig: return K2_P("too big");
-    case Err::Foreign: return K2_P("library page not written by this firmware");
-    case Err::FlashRefused: return K2_P("flash refused");
-    case Err::FlashBusy: return K2_P("flash busy");
-    case Err::FlashKey: return K2_P("flash unlock failed");
-    case Err::FlashProgram: return K2_P("flash program error");
-    case Err::FlashWriteProtect: return K2_P("flash write protected");
-    case Err::FlashVerify: return K2_P("flash verify failed");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::Full, "library full">, strpack::Of<Err::BadSlot, "bad slot">,
+        strpack::Of<Err::Empty, "slot empty">, strpack::Of<Err::Invalid, "invalid record">,
+        strpack::Of<Err::TooBig, "too big">, strpack::Of<Err::Foreign, "library page not written by this firmware">,
+        strpack::Of<Err::FlashRefused, "flash refused">, strpack::Of<Err::FlashBusy, "flash busy">,
+        strpack::Of<Err::FlashKey, "flash unlock failed">, strpack::Of<Err::FlashProgram, "flash program error">,
+        strpack::Of<Err::FlashWriteProtect, "flash write protected">, strpack::Of<Err::FlashVerify, "flash verify failed">>(e);
 }
 
 struct Info {

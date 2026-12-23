@@ -343,7 +343,6 @@ struct HomePage::QtyHead {
 
 namespace {
 // A compact peak/max value without trailing zeros ("20V", "20.05V", "3.4A").
-void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) { hm::put_level(out, milli, unit); }
 }  // namespace
 
 // At most 4 head items: the warning triangle and the alarm line (or the letter W/V/A), then the pill's plate and
@@ -393,9 +392,9 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     if (hero) {
         pill = near_ ? hm::Pill::None : hm::pill_of(m, hm::Alarm::None, f.pin, f.pulsing);
         switch (pill) {
-        case hm::Pill::Last:   ptxt.put(K2_P("LAST ")).put_age(ctx_.live.age_s(f.now)); break;
-        case hm::Pill::NoVbus: ptxt.put(K2_P("NO VBUS")); break;
-        case hm::Pill::Pin:    ptxt.put(K2_P("Rd pin CC")).put_char(static_cast<char>('0' + f.pin)); break;
+        case hm::Pill::Last:   ptxt.fmt<"LAST ">().put_age(ctx_.live.age_s(f.now)); break;
+        case hm::Pill::NoVbus: ptxt.fmt<"NO VBUS">(); break;
+        case hm::Pill::Pin:    ptxt.fmt<"Rd pin CC%c">(static_cast<char>('0' + f.pin)); break;
         case hm::Pill::Over: case hm::Pill::None: break;
         }
         if (pill != hm::Pill::None) {
@@ -411,30 +410,9 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     if (pill == hm::Pill::None && al == hm::Alarm::None && shown) {
         const bool has_max = live && shown_max > 0;
         const bool has_pk = shown_pk > 0;
-        if (hero) {
-            if (has_max && has_pk) {
-                mtxt.put(K2_P("Max/Peak "));
-                put_compact_val(mtxt, shown_max, uc);
-                mtxt.put_char('/');
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_pk) {
-                mtxt.put(K2_P("Peak "));
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_max) {
-                mtxt.put("Max ");
-                put_compact_val(mtxt, shown_max, uc);
-            }
-        } else {
-            if (has_max && has_pk) {
-                put_compact_val(mtxt, shown_max, uc);
-                mtxt.put_char('/');
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_pk) {
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_max) {
-                put_compact_val(mtxt, shown_max, uc);
-            }
-        }
+        if (has_max && has_pk) mtxt.fmt<"%s%l%c/%l%c">(hero ? K2_R("Max/Peak ") : K2_R(""), shown_max, uc, shown_pk, uc);
+        else if (has_pk) mtxt.fmt<"%s%l%c">(hero ? K2_R("Peak ") : K2_R(""), shown_pk, uc);
+        else if (has_max) mtxt.fmt<"%s%l%c">(hero ? K2_R("Max ") : K2_R(""), shown_max, uc);
         if (!mtxt.view().empty()) {
             const int16_t mn = static_cast<int16_t>(mtxt.view().size());
             hm::set_text(it[n++], kLabelFont, static_cast<int16_t>(right_x + 1 - 6 * mn), ly, mtxt.view(),
@@ -804,7 +782,7 @@ void HomePage::box_row1(hm::BoxKind box, BoxPen &pen, const Frame &f) {
             hm::format_proto(p, pt);
             pen.sb[0].put(pt.tag.view());
             if (!pt.value.view().empty() && pen.sb[0].view().size() + 1 + pt.value.view().size() <= 11)
-                pen.sb[0].put_char(' ').put(pt.value.view());
+                pen.sb[0].fmt<" %s">(pt.value.c_str());
             pen.fit_right(0, pen.sb[0].view(), kDim);
         } else {
             pen.right(kSmall, 21, "no PD", kDim);   // k2-plain: a 5-char dim word for an empty field
@@ -834,7 +812,7 @@ void HomePage::box_row1(hm::BoxKind box, BoxPen &pen, const Frame &f) {
             StrBuf<8> s0, s1;
             emarker_amps_text(em, s0);
             emarker_volts_text(em, s1);
-            pen.sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
+            pen.sb[0].fmt<"%s %s">(s1.c_str(), s0.c_str());   // volts first, as everywhere else
             pen.right(kSmall, 21, pen.sb[0].view(), ink);
         } else {
             pen.right(kSmall, 21, "none", kDim);
@@ -854,7 +832,7 @@ void HomePage::box_row1(hm::BoxKind box, BoxPen &pen, const Frame &f) {
         const pd::BatteryCaps &bat = ext.battery.valid ? ext.battery : iq.battery;
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
         const int soc = pd::battery_soc_pct(bat, bst);
-        if (soc >= 0) { pen.sb[0].put_u32(static_cast<uint32_t>(soc)).put_char('%'); pen.right(kSmall, 21, pen.sb[0].view(), bst.charging == 0 ? kOk : ink); }
+        if (soc >= 0) { pen.sb[0].fmt<"%u%%">(static_cast<uint32_t>(soc)); pen.right(kSmall, 21, pen.sb[0].view(), bst.charging == 0 ? kOk : ink); }
         else pen.right(kSmall, 21, "n/a", kDim);
         break;
     }
@@ -884,9 +862,9 @@ void HomePage::box_row2(hm::BoxKind box, BoxPen &pen, const Frame &f) {
             const pd::Contract &ctr = fusb302::contract();
             const uint32_t req_mv = ctr.valid && ctr.mv ? ctr.mv : p.mv;
             const uint32_t req_ma = ctr.valid && ctr.op_ma ? ctr.op_ma : p.ma;
-            if (p.kind == hm::ProtoKind::Pps && req_mv) pen.sb[1].put_fixed(static_cast<int32_t>(req_mv), 2).put_char('V');
-            else if (req_mv) put_compact_val(pen.sb[1], req_mv, 'V');
-            if (req_ma) { if (!pen.sb[1].view().empty()) pen.sb[1].put_char(' '); put_compact_val(pen.sb[1], req_ma, 'A'); }
+            if (p.kind == hm::ProtoKind::Pps && req_mv) pen.sb[1].fmt<"%2V">(static_cast<int32_t>(req_mv));
+            else if (req_mv) pen.sb[1].fmt<"%lV">(req_mv);
+            if (req_ma) pen.sb[1].fmt<"%s%lA">(pen.sb[1].view().empty() ? K2_R("") : K2_R(" "), req_ma);
             pen.fit_right(1, pen.sb[1].view(), live ? kAccent : kDim);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             pen.right(kLabelFont, 46, "no PD", kFaint);   // k2-plain: pen.right() measures size()
@@ -922,7 +900,7 @@ void HomePage::box_row2(hm::BoxKind box, BoxPen &pen, const Frame &f) {
         const pd::ExtInfo &ext = fusb302::ext();
         const pd::IqStatus &iq = fusb302::interrogate_status();
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
-        if (bst.capacity_known()) pen.sb[1].put_u32(bst.present_dwh / 10u).put_char('.').put_u32(bst.present_dwh % 10u).put("Wh");
+        if (bst.capacity_known()) pen.sb[1].fmt<"%u.%uWh">(bst.present_dwh / 10u, bst.present_dwh % 10u);
         else if (bst.valid && bst.present) pen.sb[1].put(bst.charging == 0 ? "chg" : bst.charging == 1 ? "dis" : bst.charging == 2 ? "idle" : "");
         pen.right(kLabelFont, 46, pen.sb[1].view(), kDim);
         break;
@@ -1030,7 +1008,7 @@ void HomePage::paint_info(const Frame &f) {
     StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
-        pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
+        pt.value.put(starting ? K2_R("Powah metah startin") : K2_R("No power meter"));   // the first is on purpose
     } else if (m == hm::Mode::Idle) {
         if (f.pulsing) pt.value.put(kPulseState);
         else hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);
@@ -1043,7 +1021,7 @@ void HomePage::paint_info(const Frame &f) {
             pt.value.clear();
             pkind = kit::kind_of_word(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
-            if (cc == 1 || cc == 2) pt.value.put("CC").put_char(static_cast<char>('0' + cc));
+            if (cc == 1 || cc == 2) pt.value.fmt<"CC%c">(static_cast<char>('0' + cc));
 #if K2_PDLIMIT
             if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();

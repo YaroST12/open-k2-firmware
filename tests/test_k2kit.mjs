@@ -511,6 +511,15 @@ test("a cable with VID 0 or FFFF shows no ids, never 0000:0000", () => {
   assert.deepEqual(rows.map((r) => r.value), ["none", "none"]);
 });
 
+test("a twin or a report card with a placeholder VID shows no ids", () => {
+  for (const vid of [0, 0xffff]) {
+    const rows = Object.fromEntries(K.twinDetailRows({ vid, pid: 0x1234, id_hi: 0, pdos: [], learned: "x", pd_rev: 2 }, {}).map((r) => [r.label, r.value]));
+    assert.equal(rows["VID:PID"], "none");
+    const note = K.cardRows([{ no: 3, name: "IQ4", vid, pid: vid, pdos: 6, runs: 2, pass: 1, fail: 0, skip: 0, state: "ok" }])[0].note;
+    assert.equal(note, "#3, 6 PDOs, 2 runs, ok");
+  }
+});
+
 test("unmatchedView: what the firmware held back, with the counts, or an empty note", () => {
   const empty = K.unmatchedView({ total: 0, held: 0, entries: [] });
   assert.equal(empty.rows.length, 1);
@@ -699,6 +708,9 @@ test("contract: the held request, else the one seen inline, else none", () => {
   assert.deepEqual(K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2, observed: false }), { mv: 20000, ma: 5000, mw: 100000, pos: 2, inline: false, text: "20V 5A" });
   const c = K.contractOf({ held: false, mv: 0, observed: true, obs_mv: 9000, obs_ma: 3000, obs_pos: 2 });
   assert.equal(c.text, "9V 3A"); assert.equal(c.inline, true); assert.equal(c.pos, 2);
+  // released at 5 V: the K2 only drops the hold, the contract stands (read from a K2: state ready, held false, 5000 / 1000, pos 1)
+  assert.deepEqual(K.contractOf({ state: "ready", held: false, mv: 5000, ma: 1000, pos: 1, observed: false }), { mv: 5000, ma: 1000, mw: 5000, pos: 1, inline: false, text: "5V 1A" });
+  assert.equal(K.contractOf({ state: "idle", held: false, mv: 5000, ma: 1000, pos: 0, observed: false }), null, "idle: the last request is not a contract");
 });
 test("contract fill: 125 % track, caution from 90 %, error over 100 %, nothing without a contract", () => {
   const c = K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2 });

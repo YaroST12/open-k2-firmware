@@ -43,13 +43,14 @@ inline constexpr uint8_t kSubTabMask = 3, kSubPopup = 1 << 2, kSubDetails = 1 <<
 // Per-pass LCD budget: how much one main-loop paint slice may take. The unit is a text pixel (rendered, then on the wire,
 // ~2.3 us on the shipped /4 divider: 440 px/ms measured); a solid fill only costs wire time, a quarter of that, so a fill
 // passes its pixel count with `fill` set and is weighed accordingly. Two bounds, whichever bites first:
-//  - the pixel cap (kDefaultPx units), always on: the bound where no clock is set (the host UI tests, render_for_capture);
+//  - the pixel cap: the bound where no clock is set (kDefaultPx units: the host UI tests, render_for_capture), a backstop beside one;
 //  - arm()'d: the measured time of the pass (a microsecond clock, wrap-safe), so a slice stops asking for work once the pass
 //    would end later than `limit_us`, counting whatever the pass already did before its first paint call.
 // A pass always admits its first item however large (force_first), so a paint makes progress every pass.
 // Nullptr on UiContext::budget (e.g. render_for_capture) renders atomically without slicing.
 struct PaintBudget {
     static constexpr int kDefaultPx = 4500;   // ~10 ms of text at the measured rate; the cap where no clock is armed
+    static constexpr int kArmedPx = 9000;     // the cap beside an armed clock: the time is the bound, a pass of black over black is short
     static constexpr int kStripRows = 16;     // <= 3840 px per strip clear in both 224 and 240 orientations
     static constexpr uint32_t kPassUs = 8000; // the time one pass may spend painting (armed budgets)
     static constexpr int kUnitUs10 = 23;      // 2.3 us per unit, in tenths: what the time guard assumes an item will cost
@@ -63,6 +64,7 @@ struct PaintBudget {
     // Starts the time guard: the pass began now and must not paint past limit_us from here.
     void arm(uint32_t (*clock)(), uint32_t limit) {
         clock_us = clock;
+        cap = kArmedPx;
         limit_us = limit;
         start_us = clock();
     }

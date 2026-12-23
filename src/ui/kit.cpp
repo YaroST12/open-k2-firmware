@@ -10,6 +10,9 @@
 
 namespace k2::kit {
 
+[[gnu::noinline]] void reset(RowSpec &out) { out = RowSpec{}; }
+[[gnu::noinline]] void reset(ResultRowSpec &out) { out = ResultRowSpec{}; }
+
 namespace {
 bool g_browse;   // .bss zero: boot paints entered until Ui sets the ring state
 // Text centred in a box (x, w) on the line whose top is `y`.
@@ -341,7 +344,7 @@ bool paint_help(const Surface &s, int16_t y, const char *name, const char *value
                 uint32_t (&sig)[kHelpSlots], PaintBudget *bg) {
     if (n > kHelpLines) n = kHelpLines;
     StrBuf<32> head;
-    head.put(name).put(": ").put(value);
+    head.fmt<"%s: %s">(name, value);
     constexpr int16_t w = kHelpX + kHelpMaxPx;   // the ground: x0 .. the widest line's end (the page clears the rest once)
     for (int k = 0; k < kHelpSlots; k++) {
         TextRun run{kHelpX, 0, &kLabelFont, {}, kText};
@@ -449,13 +452,6 @@ int draw_chip(const Surface &s, int16_t x, int16_t y, std::string_view text, uin
     const int16_t w = std::max<int16_t>(static_cast<int16_t>(badge_text_bounds(kLabelFont, text).w + 8), min_w);
     draw_pill_box(s, x, y, w, kChipH, text, ink, fill, fill, ground);
     return w;
-}
-
-void erase_chips(const Surface &s, int16_t x, int16_t y, int16_t w, uint16_t ground) {
-    gfx_fill(s, x, y, w, kChipH, ground);
-    if (!ContentViewport::scaled() || w <= 0) return;
-    const Rect m = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), w, kChipH});
-    if (m.h < kChipH) gfx_fill_panel({m.x, static_cast<int16_t>(m.y + m.h), m.w, static_cast<int16_t>(kChipH - m.h)}, ground);
 }
 
 int draw_chip_frame(const Surface &s, int16_t x, int16_t y, std::string_view text, uint16_t frame, uint16_t ink, uint16_t bg) {
@@ -720,8 +716,7 @@ void ident_rows(Section &s, SecOut &o, const void *ctx) {
     SecRow r;
     r.v.put(id.head.view());
     o.row(r);
-    r.v.clear();
-    r.v.put(id.line.view());
+    r.v.set<"%s">(id.line.view());
     r.ink = SecRow::Dim;
     o.row(r);
 }

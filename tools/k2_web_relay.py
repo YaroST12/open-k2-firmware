@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KEEP = 4096          # frames kept for a slow reader
 POLL_S = 25.0
 PAGE_WAIT_S = 2.0    # a command waits this long for the page's request in flight
+STREAMS = {0x22: 0x8B, 10: 0x8A}   # request -> the command of its data frames (ripple, screenshot), same sequence number
 
 
 def is_response(raw):
@@ -97,7 +98,7 @@ class Relay:
 
     def _route(self, raw):
         inj = self.inj
-        if inj is not None and is_response(raw) and raw[2] == inj["cmd"] and raw[3] == inj["seq"]:
+        if inj is not None and is_response(raw) and raw[2] in (inj["cmd"], inj.get("stream")) and raw[3] == inj["seq"]:
             inj["q"].put(raw)
             return
         po = self.page_out
@@ -148,6 +149,7 @@ class Relay:
         class Inject:   # the transport face k2_remote.RemoteLink wants
             def write(self, frame):
                 relay.inj["cmd"], relay.inj["seq"] = frame[2], frame[3]
+                relay.inj["stream"] = STREAMS.get(frame[2])
                 relay.injected += 1
                 relay.wq.put((bytes(frame), False))
                 return len(frame)
@@ -159,7 +161,7 @@ class Relay:
                     return b""
 
         with self.cmd_lock:
-            self.inj = {"cmd": None, "seq": None, "q": queue.Queue()}   # page frames are held from here on
+            self.inj = {"cmd": None, "stream": None, "seq": None, "q": queue.Queue()}   # page frames are held from here on
             try:
                 end = time.monotonic() + PAGE_WAIT_S
                 while self.page_out is not None and time.monotonic() < end:
@@ -171,7 +173,7 @@ class Relay:
                 k2_remote.run_command(link, a, out=lambda t: print(t, file=out),
                                       show=lambda r: result.setdefault("r", r))
                 return {"rc": 0, "result": result.get("r"), "text": out.getvalue()}
-            except Exception as e:
+            except (Exception, SystemExit) as e:   # k2_remote refuses with SystemExit
                 return {"rc": 1, "error": f"{type(e).__name__}: {e}"}
             finally:
                 self.inj = None

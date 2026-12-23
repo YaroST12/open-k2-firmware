@@ -134,6 +134,7 @@ namespace sl {
     X(NextDim, "Next", "", "", true)                                                                                   \
     X(SendDim, "Send", "", "", true)                                                                                   \
     X(Go, "Go", "", "", false)                                                                                         \
+    X(Wake, "Wake", "", "", false)                                                                                     \
     /* OK verb with a long press */                                                                                    \
     X(ShareLong, "", "Share", "", false)                                                                               \
     X(BenchReset, "Bench", "Reset", "", false)                                                                         \

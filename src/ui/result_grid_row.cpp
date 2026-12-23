@@ -27,7 +27,7 @@ bool section_break(const result_layout::CompactGrid &l, std::span<const result_l
 }  // namespace
 
 void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::ResultRowSpec &out) {
-    out = {};
+    kit::reset(out);
     if (index < 0 || index >= int(args.lines.size())) return;
     const auto ln = args.lines[static_cast<size_t>(index)];
     const size_t r_idx = ln.row();
@@ -92,7 +92,7 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         }
         if (tk.kind && !line_kind) {
             StrBuf<14> w;   // no label strip (Running's cells, the Step row): the cell wears the badge on its leading cells
-            w.put("    ").put(volts);
+            w.fmt<"    %s">(volts);
             static_assert(kit::kKindCells == 4);
             put_clip(buf.txt[n][0], w.view());
             out.cells[n].kind = static_cast<uint8_t>(tk.kind == result_layout::kKindPps ? kit::OfferKind::Pps : kit::OfferKind::Avs);

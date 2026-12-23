@@ -353,6 +353,7 @@ inline constexpr uint32_t kSagAdoptMs = 5000;
 // in is shorter) acknowledges the stop and the page may start a new run. VBUS above vSafe5V never ends it.
 inline constexpr uint32_t kUnsafeGoneMs = 1000;
 inline constexpr int kUnsafeLowMv = pd::kVSafe5MinMv;
+inline constexpr uint32_t kStopDarkMs = 2000;   // a stopped run on a dark port ends after this, without the wait for 5 V
 // A reading from kDipMinMv up to (not including) vSafe5V is a dip: the fall of a port's cut (pattern usb-a-no-load-auto-off: the first
 // falling sample of the CUKTECH USB-A port read 4.65 V, then 3.1, 2.7 ... down to ~2.0 V) or a sag. Only the samples after it show
 // which. Every 5 V check of the run's Baseline, the START and the release windows therefore waits for the dip to come back (VBUS at
@@ -873,7 +874,8 @@ struct Env {
     // never drops. hold(Pd) = PD Soft_Reset, the sink PD-active again (fresh caps, PDO 1 request); hold(Legacy) = the sink goes
     // PD-silent. The runner never calls detach() or pd_rescan() on such a run.
     K2_CT_ENV_VIRTUAL void hold(Mode) {}
-    // The sink policy comes back when a run leaves a Legacy attach (done, stopped, unsafe): legacy_only(false), then pd_rescan().
+    // The sink policy comes back when a run leaves a Legacy attach: legacy_only(false), and pd_rescan() where the Rd stays (unsafe,
+    // suspend). A Done / Stopped run has its Rd taken off by its owner instead.
     K2_CT_ENV_VIRTUAL void legacy_only(bool on) { (void)on; }
     K2_CT_ENV_VIRTUAL void pd_rescan() {}
     // Called before an above-5 V request (Phase::Request, step index) and before a Legacy unit's attach (Phase::Handover,
@@ -1232,7 +1234,7 @@ private:
     void poll_legacy_exit(const Input&, const pd::SourceCaps&);
     void fail_unit(const Input&, const pd::SourceCaps&, Reason = Reason::NoReattach, int measured_mv = -1);
     // ^ measured_mv < 0: record the live in.vbus_mv (a genuine NoReattach keeps the reading at the fail, not a clamped 0)
-    void end_legacy(bool rd_back = true);   // rd_back false: a Done / Stopped run that ends detached leaves the Rd off (its owner releases the run)
+    void end_legacy(bool rd_back = true);   // rd_back false (Done / Stopped): no Rd and no rescan, the run's owner releases the Rd at once
     void end_probe();
     void end_sag_recovery(const Input& in);
     void retry_pd_row(const Input& in);
@@ -1275,7 +1277,7 @@ private:
     bool detached_ K2_BSS_INIT(false);       // the last act was a detach (Rd off): the next unit attaches without detaching again
     bool ending_ K2_BSS_INIT(false);         // the running detach ends the unit (not a Legacy retry)
     bool silent_ K2_BSS_INIT(false);         // a Legacy attach was verified PD-quiet (a resumed run has no such proof)
-    bool legacy_active_ K2_BSS_INIT(false);  // the last attach was Legacy: legacy_only(false) + pd_rescan() restore the sink at the end
+    bool legacy_active_ K2_BSS_INIT(false);  // the last attach was Legacy: end_legacy() restores the sink at the end
     bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
     bool selfpwr_ K2_BSS_INIT(false);        // latched from Input::self_powered at start()/resume(): fusb302::self_powered() flips with a detach
     bool flight_restart_ K2_BSS_INIT(false); // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles

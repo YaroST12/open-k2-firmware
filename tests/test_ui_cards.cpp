@@ -841,7 +841,7 @@ static void test_qc3b_class_a_card() {
         for (int i = 0; i < 64; ++i) ui.tick(t += 100);
         CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
         if (dir) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_qc3b_class_a_r%u.panel", dir, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -883,7 +883,7 @@ static void test_card_head_warns_of_a_bad_handover() {
         for (int y = 40; y < 58; ++y)
             for (int x = 0; x < LCD_WIDTH; ++x) red[k] += g_panel[y * LCD_WIDTH + x] == kError;
         if (dir && k == 2) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_handover_reboot.panel", dir);
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -932,7 +932,7 @@ static void test_full_deep_card_reads_pd_first() {
         for (int i = 0; i < 64; ++i) ui.tick(t += 100);
         CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
         for (unsigned k = 0; dir && k < 15; k += 3) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_full_deep_r%u_k%u.panel", dir, unsigned(rot), k);
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
             for (int j = 0; j < 3; ++j) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 200); for (int i = 0; i < 8; ++i) ui.tick(t += 50); }
@@ -978,7 +978,7 @@ static void test_scp_sweep_card() {
         for (size_t i = 0; i < size_t(LCD_WIDTH) * LCD_HEIGHT; ++i) ok_ink += g_panel[i] == kOk;
         CHECK_EQ(ok_ink > 0, true);
         if (dir) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_scp_sweep_r%u.panel", dir, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -1021,7 +1021,7 @@ static void test_spec_seen_line() {
             CardsPage &p = *ui.cards_page();
             CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
             if (dir) {
-                char path[256];
+                char path[4096];
                 std::snprintf(path, sizeof path, "%s/k2_cards_spec_seen_%s_r%u.panel", dir, kept ? "run" : "norun", unsigned(rot));
                 if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
             }
@@ -1048,7 +1048,7 @@ static void test_storage_off() {
             CHECK_EQ(ui.painting(), false);
             CHECK_EQ(ui.menu() == m, 1);
             if (!dir) continue;
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_storage_off_%s_r%u.panel", dir, m == Menu::Cards ? "cards" : "bb", unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -1088,7 +1088,7 @@ static void test_dump_tails(const char *prefix) {
             for (int i = 0; i < pick * 2; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
             ui.tick(t += 200); ui.tick(t += 200);
             for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/%s_f%d_r%u.panel", dir, prefix, pick * 2, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -1129,7 +1129,7 @@ static void test_dump_lists(const char *prefix) {
         const auto shot = [&](const char *name) {
             ui.tick(t += 200); ui.tick(t += 200);
             for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/%s_%s_r%u.panel", dir, prefix, name, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         };
@@ -1158,7 +1158,7 @@ static void test_dump_delete() {
         const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
         const auto shot = [&](const char *name) {
             ui.tick(t += 200);
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_%s_r%d.panel", dir, name, rot);
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         };
@@ -1280,7 +1280,7 @@ static void test_provenance_page() {
             calm();
             if (fw.size() && cable.empty() && dir) {   // the Cable row focused next: the render, each rotation
                 ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
-                char path[256];
+                char path[4096];
                 std::snprintf(path, sizeof path, "%s/k2_cards_prov_r%d.panel", dir, int(rot));
                 if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
                 continue;
@@ -1306,7 +1306,7 @@ static void test_dump_renders() {
     const auto shot = [&](const char *name) {
         ui.tick(t += 200); ui.tick(t += 200);
         for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_cards_%s.panel", dir, name);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     };
@@ -1359,7 +1359,7 @@ static void test_dump_renders() {
     const auto press3 = [&](Button b) { ui3.on_button(b, ButtonEvent::Short, t3 += 150); ui3.tick(t3 += 50); };
     const auto shot3 = [&](const char *name) {
         ui3.tick(t3 += 200); ui3.tick(t3 += 200);
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_cards_%s.panel", dir, name);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     };
@@ -1419,7 +1419,7 @@ static void test_dump_renders() {
         const auto shots = [&](const char *name) {
             uis.tick(ts += 200); uis.tick(ts += 200);
             for (int more = 0; more < 40 && uis.painting(); ++more) uis.tick(ts += 20);
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cards_%s_r%u.panel", dir, name, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         };
@@ -1781,7 +1781,7 @@ static void test_library_row_per_list() {
             ui.set_rotation(rot, t += 50);
             ui.tick(t += 200); ui.tick(t += 200);
             for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_libl_%s%u_r%u.panel", dir, land < 3 ? "land" : "list", land, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }

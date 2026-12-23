@@ -27,41 +27,25 @@ std::uint16_t id_modes_svid(std::span<const std::uint16_t> svids, unsigned idx) 
 }
 
 const char* id_step_short(IdStep s) {
-    switch (s) {
-        case IdStep::Identity: return K2_P("Identity");
-        case IdStep::Svids: return K2_P("SVIDs");
-        case IdStep::Modes: return K2_P("Modes");
-        case IdStep::SinkCap: return K2_P("Sink caps");
-        case IdStep::Status: return K2_P("Status");
-        case IdStep::Revision: return K2_P("Revision");
-        case IdStep::BatCap: return K2_P("Battery cap");
-        case IdStep::BatStatus: return K2_P("Battery");
-        case IdStep::MfrInfo: return K2_P("Mfr info");
-        case IdStep::BattMfrInfo: return K2_P("Batt mfr");
-        case IdStep::SinkCapExt: return K2_P("Sink PDP");
-        case IdStep::EprSinkCap: return K2_P("EPR caps");
-        case IdStep::Done: return "done";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<IdStep::Identity, "Identity">, strpack::Of<IdStep::Svids, "SVIDs">, strpack::Of<IdStep::Modes, "Modes">,
+        strpack::Of<IdStep::SinkCap, "Sink caps">, strpack::Of<IdStep::Status, "Status">,
+        strpack::Of<IdStep::Revision, "Revision">, strpack::Of<IdStep::BatCap, "Battery cap">,
+        strpack::Of<IdStep::BatStatus, "Battery">, strpack::Of<IdStep::MfrInfo, "Mfr info">,
+        strpack::Of<IdStep::BattMfrInfo, "Batt mfr">, strpack::Of<IdStep::SinkCapExt, "Sink PDP">,
+        strpack::Of<IdStep::EprSinkCap, "EPR caps">, strpack::Of<IdStep::Done, "done">>(s);
 }
 
 const char* id_step_name(IdStep s) {
-    switch (s) {
-        case IdStep::Identity: return K2_P("Discover Identity");
-        case IdStep::Svids: return K2_P("Discover SVIDs");
-        case IdStep::Modes: return K2_P("Discover Modes");
-        case IdStep::SinkCap: return K2_P("Get_Sink_Cap");
-        case IdStep::Status: return K2_P("Get_Status");
-        case IdStep::Revision: return K2_P("Get_Revision");
-        case IdStep::BatCap: return K2_P("Get_Battery_Cap");
-        case IdStep::BatStatus: return K2_P("Get_Battery_Status");
-        case IdStep::MfrInfo: return K2_P("Get_Manufacturer_Info");
-        case IdStep::BattMfrInfo: return K2_P("Get_Manufacturer_Info (batt)");
-        case IdStep::SinkCapExt: return K2_P("Get_Sink_Cap_Extended");
-        case IdStep::EprSinkCap: return K2_P("EPR_Get_Sink_Cap");
-        case IdStep::Done: return "done";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<IdStep::Identity, "Discover Identity">, strpack::Of<IdStep::Svids, "Discover SVIDs">,
+        strpack::Of<IdStep::Modes, "Discover Modes">, strpack::Of<IdStep::SinkCap, "Get_Sink_Cap">,
+        strpack::Of<IdStep::Status, "Get_Status">, strpack::Of<IdStep::Revision, "Get_Revision">,
+        strpack::Of<IdStep::BatCap, "Get_Battery_Cap">, strpack::Of<IdStep::BatStatus, "Get_Battery_Status">,
+        strpack::Of<IdStep::MfrInfo, "Get_Manufacturer_Info">,
+        strpack::Of<IdStep::BattMfrInfo, "Get_Manufacturer_Info (batt)">,
+        strpack::Of<IdStep::SinkCapExt, "Get_Sink_Cap_Extended">, strpack::Of<IdStep::EprSinkCap, "EPR_Get_Sink_Cap">,
+        strpack::Of<IdStep::Done, "done">>(s);
 }
 
 void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::uint32_t src_pdo1) {

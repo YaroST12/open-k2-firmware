@@ -87,7 +87,7 @@ const char* speed_name(std::uint8_t bits, std::uint16_t vid) {
 // k2-plain-end
 
 // Cable VDO 1 bits 16:13. 1000b is "> 70 ns" on a passive cable; an active cable goes on to 1000 / 2000 / 3000 ns.
-// k2-plain-begin: latency_short walks it byte by byte
+// k2-plain-begin: printed with %s (emjson, the cable's Length row, the [EMK] log)
 const char* latency_name(std::uint8_t code, bool active) {
     if (active) {
         switch (code) {

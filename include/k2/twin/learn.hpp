@@ -16,6 +16,7 @@
 #include "k2/pd/pd_engine.hpp"
 #include "k2/pd/pd_identify.hpp"
 #include "k2/pd/pd_interrogate.hpp"
+#include "k2/pd/pd_probe.hpp"
 #include "k2/pd/pd_vdm.hpp"
 #include "k2/twin/predict.hpp"
 #include "k2/twin/twin.hpp"
@@ -36,7 +37,7 @@ inline std::array<char, kNameMax + 1> auto_name(std::uint16_t vid, std::uint32_t
     auto put = [&](const char* s, std::size_t cap) {
         strpack::for_chars(s, [&](char ch) { if (n < cap) out[n++] = ch; });
     };
-    if (vid == 0) {
+    if (!pd::real_vid(vid)) {
         put(K2_P("Device"), kAutoVendorMax);
     } else if (const pd::VendorName vendor = pd::vendor_find(vid); !vendor.empty()) {
         put(vendor.c_str(), kAutoVendorMax);

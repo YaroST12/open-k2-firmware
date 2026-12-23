@@ -155,7 +155,7 @@ bool run_strips(Ui &ui, PixelSink &sink, uint16_t *strip_buf, uint8_t *work, siz
 }
 
 bool capture_screen_scratch(Ui &ui, PixelSink &sink, uint8_t seq, uint32_t now_ms, uint8_t transport, uint32_t &total) {
-    scratch::Lease lease(K2_P("capture"));
+    scratch::Lease lease(K2_R("capture"));
     auto *const strip_buf = reinterpret_cast<uint16_t *>(scratch::arena());
     uint8_t *const work = scratch::arena() + kStripBytes;
     return run_strips(ui, sink, strip_buf, work, scratch::kSize - kStripBytes, kStripRows, seq, now_ms, transport, total);

@@ -384,7 +384,7 @@ var K2Dash = (function () {
     var r = S.card && S.card.no === c.no && !S.card.loading && !S.card.error ? S.card : null, m = metaOf(c.no), tag = (r && r.tag) || (m && m.tag);
     var fw = r && r.prov && r.prov.fw ? r.prov.fw : r && r.card ? R.fwOf(r.card) || "" : "";
     var hex = function (v) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(4, "0"); };
-    return ["Card " + c.no, c.vid ? "VID " + hex(c.vid) : "", c.pdp_w ? "PDP " + c.pdp_w + "W" : "", tag && tag.fp ? "list " + tag.fp : "",
+    return ["Card " + c.no, c.vid && c.vid !== 0xFFFF ? "VID " + hex(c.vid) : "", c.pdp_w ? "PDP " + c.pdp_w + "W" : "", tag && tag.fp ? "list " + tag.fp : "",
             c.level ? upFirst(c.level) + " run" : "", fw ? "firmware " + fw : ""].filter(Boolean).join(" · ");
   }
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }

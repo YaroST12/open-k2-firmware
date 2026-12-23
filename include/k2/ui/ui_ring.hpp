@@ -57,7 +57,7 @@ constexpr const rail::Title &mast_name(Pos p, Page base) {
 
 // The plain name for the Settings row's tail (at most 7 characters: the row's tail room).
 constexpr const char *name(Pos p) {
-    constexpr const char *kNames[kCount] = {K2_P("Home"), K2_P("Numbers"), K2_P("Graphs"), K2_P("Link"), K2_P("Tools"), "Log", "K2"};
+    constexpr auto kNames = strpack::texts<"Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2">;
     return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 

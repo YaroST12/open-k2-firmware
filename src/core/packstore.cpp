@@ -132,16 +132,10 @@ std::size_t tidy(std::span<std::uint8_t> img, std::size_t n) {
 }  // namespace
 
 const char* err_name(Err e) {
-    switch (e) {
-    case Err::Ok: return "ok";
-    case Err::NotFound: return K2_P("not found");
-    case Err::Full: return K2_P("full");
-    case Err::Floor: return K2_P("journal floor");
-    case Err::TooBig: return K2_P("too big");
-    case Err::Flash: return K2_P("flash error");
-    case Err::Again: return K2_P("again");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::NotFound, "not found">, strpack::Of<Err::Full, "full">,
+        strpack::Of<Err::Floor, "journal floor">, strpack::Of<Err::TooBig, "too big">,
+        strpack::Of<Err::Flash, "flash error">, strpack::Of<Err::Again, "again">>(e);
 }
 
 const Slowest& slowest() { return g_slowest; }

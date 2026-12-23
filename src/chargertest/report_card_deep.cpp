@@ -4,6 +4,7 @@
 #include "k2/chargertest/report_card_deep.hpp"
 
 #include "k2/chargertest/bit_reader.hpp"
+#include "k2/chargertest/bit_writer.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -11,19 +12,7 @@
 namespace k2::report_card::deep {
 namespace {
 
-// LSB-first bit writer over a zeroed buffer (widths up to 16).
-struct BitW {
-    std::uint8_t* p;
-    unsigned pos = 0;
-    void put(std::uint32_t v, unsigned n) {
-        while (n) {
-            const unsigned bi = pos & 7u, take = std::min(n, 8u - bi);
-            p[pos >> 3] = static_cast<std::uint8_t>(p[pos >> 3] | ((v & ((1u << take) - 1u)) << bi));
-            v >>= take; n -= take; pos += take;
-        }
-    }
-    void put32(std::uint32_t v) { put(v & 0xFFFFu, 16); put(v >> 16, 16); }
-};
+using detail::BitW;
 using detail::BitR;
 
 // The recorded error at setpoint index `s` of the span (false = no point there: an early stop or a gap).
@@ -215,16 +204,15 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
     const MiSection mi = mi_of(steps, ev);
     if (!has_sv && !mask && !scp && !mi.chain) return 0;
 
-    std::memset(out.data(), 0, kMaxBlob);
-    BitW w{out.data() + 2};
-    w.put(0, 1); w.put(has_sv, 1); w.put(mask, kMaxRanges);
+    BitW w{out.data() + 2, (kMaxBlob - 2) * 8u};
+    w.put(unsigned(has_sv) << 1 | mask << 2, 2 + kMaxRanges);
     if (has_sv) {
-        w.put(std::min<unsigned>(ev.svooc_end, 7), 3);
-        w.put(std::min<unsigned>(ev.svooc_why, 15), 4);
-        w.put(std::min<unsigned>(ev.svooc_asks, 7), 3);
-        w.put(std::min<unsigned>(ev.svooc_word, 255), 8);
-        w.put(std::min<unsigned>(ev.svooc_vmax_mv / 100u, 511), 9);
-        w.put(std::min<unsigned>(ev.svooc_stop_ms / 100u, 1023), 10);
+        w.put_max(ev.svooc_end, 3);
+        w.put_max(ev.svooc_why, 4);
+        w.put_max(ev.svooc_asks, 3);
+        w.put_max(ev.svooc_word, 8);
+        w.put_max(ev.svooc_vmax_mv / 100u, 9);
+        w.put_max(ev.svooc_stop_ms / 100u, 10);
     }
     for (unsigned i = 0; i < kMaxRanges; ++i) {
         if (!(mask >> i & 1u)) continue;
@@ -232,29 +220,29 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
         const unsigned n = std::min<unsigned>(hi_mv >= lo_mv ? (hi_mv - lo_mv) / ctsweep::kStepMv + 1u : 1u, (1u << kSpanBits) - 1u);
         const Seg a = seg_of(lo[i], sweep.points), b = seg_of(hi[i], sweep.points);
         const unsigned sc = choose_scale(a, b, lo_mv, n);
-        w.put(std::min<unsigned>(lo_mv / 100u, 511), 9); w.put(n, kSpanBits); w.put(sc, 3);
+        w.put_max(lo_mv / 100u, 9); w.put(n | sc << kSpanBits, kSpanBits + 3);
         for (unsigned k = 0, nb = bucket_count(n); k < nb; ++k) {
             const Bucket bk = bucket(a, b, lo_mv, n, k, sc);
-            w.put(bk.mean, 8); w.put(bk.down, 4); w.put(bk.up, 4);
+            w.put(bk.mean | unsigned(bk.down) << 8 | unsigned(bk.up) << 12, 16);
         }
     }
     if (scp) {
         const unsigned n = std::min<unsigned>(scp->hi_mv >= scp->lo_mv ? (scp->hi_mv - scp->lo_mv) / ctsweep::kStepMv + 1u : 1u, (1u << kSpanBits) - 1u);
         const Seg a = seg_of(scp, sweep.points);
         const unsigned sc = choose_scale(a, {}, scp->lo_mv, n);
-        w.put(kScpMark, 5); w.put(std::min<unsigned>(scp->lo_mv / 100u, 511), 9); w.put(n, kSpanBits); w.put(sc, 3);
-        w.put(std::min<unsigned>(scp->sum.untaken, 255), 8);
+        w.put(kScpMark, 5); w.put_max(scp->lo_mv / 100u, 9); w.put(n | sc << kSpanBits, kSpanBits + 3);
+        w.put_max(scp->sum.untaken, 8);
         for (unsigned k = 0, nb = bucket_count(n); k < nb; ++k) {
             const Bucket bk = bucket(a, {}, scp->lo_mv, n, k, sc);
-            w.put(bk.mean, 8); w.put(bk.down, 4); w.put(bk.up, 4);
+            w.put(bk.mean | unsigned(bk.down) << 8 | unsigned(bk.up) << 12, 16);
         }
     }
     if (mi.chain) {
-        w.put(mi.chain, 5); w.put(mi.n, 3);
+        w.put(mi.chain | unsigned(mi.n) << 5, 8);
         for (unsigned k = 0; k < mi.n; ++k) {
             const MiMode& x = mi.mode[k];
-            w.put32(x.before); w.put32(x.after);
-            w.put(x.mv, 9); w.put(x.ma, 7); w.put(x.verdict, 3); w.put(x.reason, 6);
+            w.put(x.before, 32); w.put(x.after, 32);
+            w.put(x.mv | unsigned(x.ma) << 9 | unsigned(x.verdict) << 16 | unsigned(x.reason) << 19, 25);
         }
     }
     if ((mask || scp) && depth != ctsweep::Depth::Step100) w.put(unsigned(depth), kDepthBits);

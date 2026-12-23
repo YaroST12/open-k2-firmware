@@ -36,7 +36,7 @@ int order_of(const uint8_t *order, int n, uint8_t v) {
     return -1;
 }
 
-constexpr const char *kNames[CtSettingsPage::kRows] = {K2_P("Test level"), K2_P("Sweep step"), K2_P("Huawei/Samsung"), K2_P("Wake port")};
+constexpr auto kNames = strpack::texts<"Test level", "Sweep step", "Huawei/Samsung", "Wake port">;
 constexpr const char *kLevelWords[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};   // kLevelOrder
 constexpr const char *kOnOff[2] = {"Off", "On"};
 

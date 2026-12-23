@@ -157,8 +157,7 @@ bool LoopProbePage::share(uint32_t now_ms) {
 // ---- texts --------------------------------------------------------------------------------------------------------------------
 
 void LoopProbePage::say(std::string_view text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
@@ -184,29 +183,29 @@ void LoopProbePage::compose_steps() {
         const std::size_t why = std::min<std::size_t>(st.why, sizeof(kWhyShort) / sizeof(kWhyShort[0]) - 1);
         switch (static_cast<lp::Status>(st.status)) {
         case lp::Status::Done:
-            v.put("done ").put_fixed(st.dur_ms, 1).put_char('s');
+            v.fmt<"done %1s">(st.dur_ms);
             color = kText;
             break;
         case lp::Status::Skipped:
-            v.put("skip ").put(kWhyShort[why]);
+            v.fmt<"skip %s">(kWhyShort[why]);
             break;
         case lp::Status::Aborted:
-            if (static_cast<lp::Why>(st.why) == lp::Why::Cancelled) v.put("stopped");
+            if (static_cast<lp::Why>(st.why) == lp::Why::Cancelled) v.fmt<"stopped">();
             else {
-                v.put("stop ").put(kWhyShort[why]);
+                v.fmt<"stop %s">(kWhyShort[why]);
                 color = kCaution;
             }
             break;
         case lp::Status::Interrupted:
-            v.put("rebooted");
+            v.fmt<"rebooted">();
             color = kCaution;
             break;
         default:
             if (live && static_cast<std::size_t>(runner_.step()) == i) {
-                v.put("running");
+                v.fmt<"running">();
                 color = kFocus;
             } else {
-                v.put("off");   // not run yet: a dim word, never "--"
+                v.fmt<"off">();   // not run yet: a dim word, never "--"
             }
             break;
         }
@@ -284,7 +283,7 @@ void LoopProbePage::paint_action(uint32_t now_ms) {
         const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         StrBuf<24> sub;
-        sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+        sub.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
         action_.draw_armed("START?", sub.view(), permille);
     } else {
         action_.draw_idle("START", kHint);
@@ -303,11 +302,12 @@ void LoopProbePage::paint_progress(uint32_t now_ms) {
     static constexpr kit::KvLayout kInfoKv{0, kit::kInfoPitch, kit::kInfoTagX, nullptr, nullptr, kit::kInfoValueX, 21, Align::Left, true};
     if (step_changed) {
         StrBuf<20> s;
-        s.put_u32(static_cast<uint32_t>(done + 1)).put_char('/').put_u32(static_cast<uint32_t>(lp::kSteps)).put_char(' ').put(lp::step_name(runner_.step()));
+        s.fmt<"%u/%u %s">(static_cast<uint32_t>(done + 1), static_cast<uint32_t>(lp::kSteps),
+            lp::step_name(runner_.step()));
         kit::kv_row(ctx_.content, kInfoKv, kStepRowY, "Step", s.view(), kText);
     }
     StrBuf<12> t;
-    t.put_fixed(static_cast<int32_t>(elapsed / 100 * 100), 1).put_char('s');
+    t.fmt<"%1s">(static_cast<int32_t>(elapsed / 100 * 100));
     kit::kv_row(ctx_.content, kInfoKv, kTimeRowY, "Time", t.view(), kText);
 }
 
@@ -417,8 +417,7 @@ void LoopProbePage::compose_host() {
     std::array<char, lph::kRowChars + 1> b{};
     for (std::size_t i = 0; i < lph::kRows; i++) {
         lph::row_text(r, i, b);
-        val_[i].clear();
-        val_[i].put(b.data());
+        val_[i].set<"%s">(b.data());
         col_[i] = i == 0 && lph::hw::active() ? kFocus : kText;
     }
 }

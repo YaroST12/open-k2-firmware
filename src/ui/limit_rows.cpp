@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The PD Limit editor's model: see include/k2/ui/limit_rows.hpp.
+#include "k2/core/dec_digits.hpp"
 #include "k2/ui/limit_rows.hpp"
 
 #include <algorithm>
@@ -28,8 +29,7 @@ struct Out {   // a writer that never runs past its span
     }
     void u(std::uint32_t v) {
         char t[10];
-        std::size_t k = 0;
-        do { t[k++] = static_cast<char>('0' + v % 10); } while ((v /= 10) != 0);
+        std::size_t k = k2::dec_digits(t, v);
         while (k) ch(t[--k]);
     }
     void volts(std::uint16_t mv, bool unit) {

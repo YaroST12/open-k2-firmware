@@ -77,7 +77,9 @@ inline constexpr std::uint8_t kVersion3 = 3;
 inline constexpr std::uint8_t kVersion4 = 4;
 inline constexpr std::uint8_t kVersion5 = 5;
 inline constexpr std::uint8_t kVersionMax = kVersion5;   // the newest layout this build reads
-inline constexpr std::size_t kOffSeq = 4, kOffFlags = 5, kOffPdRev = 12, kOffNumPdos = 13, kOffName = 14;
+inline constexpr std::size_t kOffSeq = 4, kOffFlags = 5, kOffIds = 6, kOffPdRev = 12, kOffNumPdos = 13, kOffName = 14;
+inline constexpr std::size_t kIdsBytes = kOffPdRev - kOffIds;   // vid, pid, id_hi
+static_assert(offsetof(Twin, pid) == offsetof(Twin, vid) + 2 && offsetof(Twin, id_hi) == offsetof(Twin, vid) + 4);
 inline constexpr std::uint8_t kPdRevMask = 3, kMethodShift = 4;   // the pd_rev byte: revision b1:0, version 4 method b5:4
 inline constexpr std::size_t kHeaderBytes = kOffName + kNameMax;                        // 38
 inline constexpr std::size_t kMaxV1Bytes = kHeaderBytes + kMaxSinkPdos * 4 + 8 + 2;     // 76
@@ -100,18 +102,47 @@ enum class Dec : std::uint8_t { Ok, Short, Magic, Version, Invalid, Crc };
 
 namespace detail {
 inline void put16(std::uint8_t* p, std::uint16_t v) { std::memcpy(p, &v, 2); }
-struct Wr {
+// One pass over a record's bytes, either way: the reader and the writer share the field order below.
+struct Wire {
     std::uint8_t* p;
-    void u8(std::uint8_t v) { *p++ = v; }
-    void u16(std::uint16_t v) { std::memcpy(p, &v, 2); p += 2; }
-    void u32(std::uint32_t v) { std::memcpy(p, &v, 4); p += 4; }
+    bool rd;
+    [[gnu::noinline]] void x(void* f, std::size_t n) {
+        if (rd) std::memcpy(f, p, n);
+        else std::memcpy(p, f, n);
+        p += n;
+    }
 };
-struct Rd {
-    const std::uint8_t* p;
-    std::uint8_t u8() { return *p++; }
-    std::uint16_t u16() { std::uint16_t v; std::memcpy(&v, p, 2); p += 2; return v; }
-    std::uint32_t u32() { std::uint32_t v; std::memcpy(&v, p, 4); p += 4; return v; }
-};
+// The bytes from the PDO list up to the CRC. The struct fields that follow each other in the record do so in memory. The caller
+// has checked the counts (the twin's own, or the record's by the length walk of decode()).
+[[gnu::noinline]] inline void walk(Wire w, std::uint8_t fl, Twin& t) {
+    w.x(t.pdos.data(), std::size_t(t.num_pdos) * 4);
+    if (fl & kFlagRequest) {
+        static_assert(offsetof(Twin, rdo_pdo) == offsetof(Twin, rdo) + 4);
+        w.x(&t.rdo, 8);
+    }
+    if (fl & kFlagDeclared) {
+        Declared& d = t.decl;
+        static_assert(offsetof(Declared, n_pt) == 0 && offsetof(Declared, n_svids) == 1 && offsetof(Declared, n_modes) == 2);
+        w.x(&d.n_pt, kDeclHeader);
+        w.x(d.pt.data(), std::size_t(d.n_pt) * 4);
+        w.x(d.svids.data(), std::size_t(d.n_svids) * 2);
+        for (std::size_t i = 0; i < d.n_modes; ++i) { w.x(&d.mode_svid[i], 2); w.x(&d.mode_vdo[i], 4); }
+    }
+    if (fl & kFlagObserved) {
+        static_assert(offsetof(Observed, tbt_enter) + 4 - offsetof(Observed, family) == kObsBytes - 2);
+        w.x(&t.obs.partner_vid, 2);
+        w.x(&t.obs.family, kObsBytes - 2);
+    }
+    if (fl & kFlagRevision) w.x(&t.revision, 4);
+    if (fl & kFlagSinkExt) {
+        w.x(&t.sink_ext_len, 1);
+        w.x(t.sink_ext.data(), t.sink_ext_len);
+    }
+    if (fl & kFlagEpr) {
+        w.x(&t.num_epr, 1);
+        w.x(t.epr.data(), std::size_t(t.num_epr) * 4);
+    }
+}
 }  // namespace detail
 
 constexpr std::size_t decl_bytes(std::size_t n_pt, std::size_t n_svids, std::size_t n_modes) {
@@ -137,45 +168,24 @@ inline std::size_t encode(const Twin& t, std::uint8_t seq, std::span<std::uint8_
     const bool ext = t.sink_ext_len != 0 && with_rev + 1 + t.sink_ext_len <= kMaxFileBytes;
     const std::size_t len = with_rev + (ext ? 1 + std::size_t(t.sink_ext_len) : 0);
     if (out.size() < len) return 0;
-    detail::Wr w{out.data()};
-    w.u8('K'); w.u8('2'); w.u8('T');
+    std::uint8_t* const b = out.data();
+    b[0] = 'K'; b[1] = '2'; b[2] = 'T';
     const bool how = t.method != Method::None;
-    w.u8((epr || t.pref == KindPref::Avs) ? kVersion5
-         : how ? kVersion4 : (rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1);
-    w.u8(seq);
-    w.u8(std::uint8_t((req ? kFlagRequest : 0) | (decl ? kFlagDeclared : 0) | (obs ? kFlagObserved : 0) |
+    b[3] = (epr || t.pref == KindPref::Avs) ? kVersion5
+         : how ? kVersion4 : (rev || ext || pref) ? kVersion3 : (decl || obs) ? kVersion2 : kVersion1;
+    b[kOffSeq] = seq;
+    const std::uint8_t fl = std::uint8_t((req ? kFlagRequest : 0) | (decl ? kFlagDeclared : 0) | (obs ? kFlagObserved : 0) |
                       (rev ? kFlagRevision : 0) | (ext ? kFlagSinkExt : 0) | (epr ? kFlagEpr : 0) |
                       (t.pref == KindPref::Pps ? kFlagPrefPps : t.pref == KindPref::Fixed ? kFlagPrefFixed
-                       : t.pref == KindPref::Avs ? (kFlagPrefPps | kFlagPrefFixed) : 0)));
-    w.u16(t.vid); w.u16(t.pid); w.u16(t.id_hi);
-    w.u8(std::uint8_t((t.pd_rev & kPdRevMask) | (std::uint8_t(t.method) << kMethodShift))); w.u8(t.num_pdos);
-    std::memset(w.p, 0, kNameMax);
-    for (std::size_t i = 0; i < kNameMax && t.name[i] != 0; ++i) w.p[i] = std::uint8_t(t.name[i]);
-    w.p += kNameMax;
-    for (std::size_t i = 0; i < t.num_pdos; ++i) w.u32(t.pdos[i]);
-    if (req) { w.u32(t.rdo); w.u32(t.rdo_pdo); }
-    if (decl) {
-        w.u8(t.decl.n_pt); w.u8(t.decl.n_svids); w.u8(t.decl.n_modes);
-        for (std::size_t i = 0; i < t.decl.n_pt; ++i) w.u32(t.decl.pt[i]);
-        for (std::size_t i = 0; i < t.decl.n_svids; ++i) w.u16(t.decl.svids[i]);
-        for (std::size_t i = 0; i < t.decl.n_modes; ++i) { w.u16(t.decl.mode_svid[i]); w.u32(t.decl.mode_vdo[i]); }
-    }
-    if (obs) {
-        w.u16(t.obs.partner_vid);
-        w.u8(t.obs.family); w.u8(t.obs.tbt); w.u8(t.obs.flags); w.u8(t.obs.dp_pin);
-        w.u32(t.obs.mbps); w.u32(t.obs.enter_usb); w.u32(t.obs.tbt_enter);
-    }
-    if (rev) w.u32(t.revision);
-    if (ext) {
-        w.u8(t.sink_ext_len);
-        std::memcpy(w.p, t.sink_ext.data(), t.sink_ext_len);
-        w.p += t.sink_ext_len;
-    }
-    if (epr) {
-        w.u8(t.num_epr);
-        for (std::size_t i = 0; i < t.num_epr; ++i) w.u32(t.epr[i]);
-    }
-    w.u16(bbstore::crc16(0xFFFF, {out.data(), std::size_t(w.p - out.data())}));
+                       : t.pref == KindPref::Avs ? (kFlagPrefPps | kFlagPrefFixed) : 0));
+    b[kOffFlags] = fl;
+    std::memcpy(b + kOffIds, &t.vid, kIdsBytes);
+    b[kOffPdRev] = std::uint8_t((t.pd_rev & kPdRevMask) | (std::uint8_t(t.method) << kMethodShift));
+    b[kOffNumPdos] = t.num_pdos;
+    std::memset(b + kOffName, 0, kNameMax);
+    for (std::size_t i = 0; i < kNameMax && t.name[i] != 0; ++i) b[kOffName + i] = std::uint8_t(t.name[i]);
+    detail::walk({b + kHeaderBytes, false}, fl, const_cast<Twin&>(t));   // a writer's walk only reads the twin
+    detail::put16(b + len - 2, bbstore::crc16(0xFFFF, {b, len - 2}));
     return len;
 }
 
@@ -219,52 +229,26 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
     }
     const std::size_t len = at + 2;
     if (in.size() != len) return in.size() < len ? Dec::Short : Dec::Invalid;
-    detail::Rd r{b + len - 2};
-    if (bbstore::crc16(0xFFFF, {b, len - 2}) != r.u16()) return Dec::Crc;
+    std::uint16_t crc;
+    std::memcpy(&crc, b + len - 2, 2);
+    if (bbstore::crc16(0xFFFF, {b, len - 2}) != crc) return Dec::Crc;
     Twin t;
     std::memcpy(t.name.data(), &b[kOffName], kNameMax);
     t.name[kNameMax] = 0;
     if (!emlib::name_valid(t.name.data())) return Dec::Invalid;
-    r.p = b + 6;
-    t.vid = r.u16(); t.pid = r.u16(); t.id_hi = r.u16();
-    const std::uint8_t pr = r.u8();
+    std::memcpy(&t.vid, b + kOffIds, kIdsBytes);
+    const std::uint8_t pr = b[kOffPdRev];
     t.pd_rev = pr & kPdRevMask;
     t.method = Method(pr >> kMethodShift);
-    t.num_pdos = r.u8();
+    t.num_pdos = b[kOffNumPdos];
     t.pref = (fl & (kFlagPrefPps | kFlagPrefFixed)) == (kFlagPrefPps | kFlagPrefFixed) ? KindPref::Avs
            : (fl & kFlagPrefPps) ? KindPref::Pps : (fl & kFlagPrefFixed) ? KindPref::Fixed : KindPref::None;
-    r.p = b + kHeaderBytes;
-    for (std::size_t i = 0; i < t.num_pdos; ++i) t.pdos[i] = r.u32();
-    if (req) { t.rdo = r.u32(); t.rdo_pdo = r.u32(); }
-    if (decl) {
-        t.decl.n_pt = r.u8(); t.decl.n_svids = r.u8(); t.decl.n_modes = r.u8();
-        for (std::size_t i = 0; i < t.decl.n_pt; ++i) t.decl.pt[i] = r.u32();
-        for (std::size_t i = 0; i < t.decl.n_svids; ++i) t.decl.svids[i] = r.u16();
-        for (std::size_t i = 0; i < t.decl.n_modes; ++i) { t.decl.mode_svid[i] = r.u16(); t.decl.mode_vdo[i] = r.u32(); }
-    }
-    if (obs) {
-        t.obs.partner_vid = r.u16();
-        t.obs.family = r.u8(); t.obs.tbt = r.u8(); t.obs.flags = r.u8(); t.obs.dp_pin = r.u8();
-        if (t.obs.family > std::uint8_t(usblink::Family::Usb4v2) || t.obs.tbt > std::uint8_t(usblink::Tbt::Tbt5)) return Dec::Invalid;
-        t.obs.valid = true;
-        t.obs.mbps = r.u32(); t.obs.enter_usb = r.u32(); t.obs.tbt_enter = r.u32();
-    }
-    if (rev) {
-        t.revision = r.u32();
-        if (t.revision == 0) return Dec::Invalid;
-    }
-    if (ext) {
-        t.sink_ext_len = r.u8();
-        std::memcpy(t.sink_ext.data(), r.p, t.sink_ext_len);
-        r.p += t.sink_ext_len;
-    }
-    if (epr) {
-        t.num_epr = r.u8();
-        for (std::size_t i = 0; i < t.num_epr; ++i) {
-            t.epr[i] = r.u32();
-            if (!epr_pdo_word(t.epr[i])) return Dec::Invalid;
-        }
-    }
+    detail::walk({const_cast<std::uint8_t*>(b) + kHeaderBytes, true}, fl, t);   // a reader's walk only reads the bytes
+    if (t.obs.family > std::uint8_t(usblink::Family::Usb4v2) || t.obs.tbt > std::uint8_t(usblink::Tbt::Tbt5)) return Dec::Invalid;
+    t.obs.valid = obs;
+    if (rev && t.revision == 0) return Dec::Invalid;
+    for (std::size_t i = 0; i < t.num_epr; ++i)
+        if (!epr_pdo_word(t.epr[i])) return Dec::Invalid;
     seq = b[kOffSeq];
     out = t;
     return Dec::Ok;
@@ -273,16 +257,10 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
 enum class Err : std::uint8_t { Ok, Full, Invalid, NotFound, Flash, Exists, Floor };
 
 constexpr const char* err_name(Err e) {
-    switch (e) {
-    case Err::Ok: return "ok";
-    case Err::Full: return K2_P("library full");
-    case Err::Invalid: return K2_P("invalid twin");
-    case Err::NotFound: return K2_P("no such twin");
-    case Err::Flash: return K2_P("flash error");
-    case Err::Exists: return K2_P("name in use");
-    case Err::Floor: return K2_P("storage full");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::Full, "library full">, strpack::Of<Err::Invalid, "invalid twin">,
+        strpack::Of<Err::NotFound, "no such twin">, strpack::Of<Err::Flash, "flash error">,
+        strpack::Of<Err::Exists, "name in use">, strpack::Of<Err::Floor, "storage full">>(e);
 }
 
 struct Result {
@@ -299,7 +277,7 @@ public:
     // Twin numbers in ascending order into `out`; returns how many (at most out.size()). A record counts by its key and
     // size alone: a damaged or newer-version record still takes its number (get() says it cannot be read).
     unsigned list(std::span<std::uint8_t> out) const {
-        const scratch::Lease lease(K2_P("twin.list"));
+        const scratch::Lease lease(K2_R("twin.list"));
         return list_in(out);
     }
 
@@ -312,7 +290,7 @@ public:
     // only removes its file. A file that reads but is not a valid twin record is removed; one that does not read is kept.
     Moved migrate() {
         Moved m;
-        const scratch::Lease lease(K2_P("twin.migrate"));
+        const scratch::Lease lease(K2_R("twin.migrate"));
         auto& s = scratch();
         db_.settle(s.work);
         All old;
@@ -368,14 +346,14 @@ public:
 
     // False when the twin is missing, damaged, or written by a newer build.
     bool get(std::uint8_t seq, Twin& out) const {
-        const scratch::Lease lease(K2_P("twin.get"));
+        const scratch::Lease lease(K2_R("twin.get"));
         return get_in(seq, out);
     }
 
     // The number of the twin of this device (same VID and PID); 0 when none, and always 0 for a twin with no VID.
     std::uint8_t find(std::uint16_t vid, std::uint16_t pid) const {
         if (vid == 0) return 0;
-        const scratch::Lease lease(K2_P("twin.find"));
+        const scratch::Lease lease(K2_R("twin.find"));
         All all;
         const unsigned n = list_in(all);
         for (unsigned i = 0; i < n; i++) {
@@ -391,7 +369,7 @@ public:
     Result save(const Twin& in) {
         Result r;
         if (in.num_pdos > kMaxSinkPdos || (in.name[0] != 0 && !emlib::name_valid(in.name.data()))) { r.err = Err::Invalid; return r; }
-        const scratch::Lease lease(K2_P("twin.save"));
+        const scratch::Lease lease(K2_R("twin.save"));
         All all;
         const unsigned n = list_in(all);
         for (unsigned i = 0; i < n; i++) {
@@ -421,7 +399,7 @@ public:
     Result import_twin(const Twin& in, std::uint8_t slot) {
         Result r;
         if (slot > kCapacity || !in.importable()) { r.err = Err::Invalid; return r; }
-        const scratch::Lease lease(K2_P("twin.import"));
+        const scratch::Lease lease(K2_R("twin.import"));
         All all;
         const unsigned n = list_in(all);
         if (slot == 0) {
@@ -437,7 +415,7 @@ public:
 
     Err remove(std::uint8_t seq) {
         if (seq == 0 || seq > kCapacity) return Err::NotFound;
-        const scratch::Lease lease(K2_P("twin.remove"));
+        const scratch::Lease lease(K2_R("twin.remove"));
         const packstore::Err e = db_.remove(seq, scratch().work);
         return e == packstore::Err::Ok ? Err::Ok : e == packstore::Err::NotFound ? Err::NotFound : Err::Flash;
     }
@@ -445,7 +423,7 @@ public:
     // Gives the twin a new name (emlib::name_valid, not used by another twin, compared ignoring case).
     Err rename(std::uint8_t seq, std::string_view name) {
         if (!emlib::name_valid(name)) return Err::Invalid;
-        const scratch::Lease lease(K2_P("twin.rename"));
+        const scratch::Lease lease(K2_R("twin.rename"));
         Twin cur;
         if (!get_in(seq, cur)) return Err::NotFound;
         if (std::string_view(cur.name.data()) == name) return Err::Ok;

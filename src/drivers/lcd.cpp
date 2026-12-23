@@ -4,6 +4,7 @@
 // the pixel stream switches SPI3 to 16-bit data frames (one store per pixel). The panel
 // wiring is in k2/drivers/pins.hpp.
 #include "k2/drivers/lcd.hpp"
+#include "k2/drivers/black_map.hpp"
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/core/hot.h"
 #include "k2/core/log.hpp"
@@ -67,6 +68,7 @@ struct ModuleState {
     bool win_cached{};
 };
 constinit ModuleState g_st;
+constinit BlackSkip g_skip;   // black over black stays off the wire
 static_assert(br_field(SpiDiv::Div2) == Spi::CTRL1_BR_DIV2 && br_field(SpiDiv::Div4) == Spi::CTRL1_BR_DIV4 &&
               br_field(SpiDiv::Div8) == Spi::CTRL1_BR_DIV8, "divider table matches the register bits");
 static_assert(ctrl1_for(SpiDiv::Div2) == 0xC347, "CTRL1 /2 encoding");
@@ -111,6 +113,7 @@ constexpr std::uint32_t kDmaClearCh = 0xFu << (4 * kDmaCh);  // GIF/TCIF/HTIF/TE
 constexpr std::uint32_t kSpiSpins = 20000;
 
 void spi_timeout(const char* where) {
+    g_skip.forget();   // pixels were lost: what the panel shows is not known
     if (g_st.spi_timeouts++ == 0) K2LOG("[LCD] FAULT SPI3 %s timeout STS=%04x\n", where, unsigned(spi3().STS));
 }
 void spi_write8(std::uint8_t byte) {
@@ -503,12 +506,16 @@ void panel_act(PanelSeq::Action a) {
 }
 }  // namespace
 
-void panel_poll() { panel_act(g_seq.poll(systick::millis())); }
+void panel_poll() {
+    const std::uint32_t now = systick::millis();
+    g_skip.heal(now);
+    panel_act(g_seq.poll(now));
+}
 
 void panel_sleep(bool sleep) {
     g_seq.request(!sleep);
     if (sleep && g_st.pwm_on) pwm_apply(0);   // dark first, then the controller sleeps
-    if (!sleep) g_st.win_cached = false;
+    if (!sleep) { g_st.win_cached = false; g_skip.forget(); }
     panel_poll();
 }
 
@@ -519,6 +526,7 @@ void set_rotation(std::uint8_t rotation) {
     g_st.x_off = rotation == 3 ? kRamOffset : 0;
     g_st.y_off = rotation == 2 ? kRamOffset : 0;
     g_st.win_cached = false;
+    g_skip.forget();
     command(Cmd::MADCTL, kMadctl[rotation]);
 }
 
@@ -587,6 +595,42 @@ private:
     std::uint32_t t0_;
 };
 
+// What is left of a stream after g_skip: the window is only recorded, the first pixels or fill send it (open_window), so the
+// previous stream's last transfer keeps the wire while the caller composes this one's first run.
+struct PanelWire {
+    static void window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+        flush_ping();   // staged pixels belong to the window before
+        g_st.win[0] = x0; g_st.win[1] = y0; g_st.win[2] = x1; g_st.win[3] = y1;
+        g_st.win_pending = true;
+    }
+    static void pixels(const std::uint16_t* px, std::uint32_t n) {
+        open_window();
+        if (kLcdDma && !g_st.dma_off) return buffer_pixels(px, n);
+        flush_ping();
+        dma_wait();   // the previous run or fill may still be on the wire
+        for (; n; --n) push_pixel(*px++);
+        stream_service();
+    }
+    static void fill(std::uint16_t color, std::uint32_t count) {
+        open_window();
+        flush_ping();
+        if (kLcdDma && !g_st.dma_off && use_dma(count)) {
+            dma_wait();                 // the source word is shared: the previous fill must be done
+            g_st.fill_word = color;
+            dma_fill(count);            // the last piece is left running; the next call or close_frame waits
+            return;
+        }
+        dma_wait();
+        while (count) {
+            const std::uint32_t n = count < 256 ? count : 256;
+            for (std::uint32_t i = 0; i < n; i++) push_pixel(color);
+            count -= n;
+            stream_service();
+        }
+    }
+};
+PanelWire g_wire;
+
 }  // namespace
 
 void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
@@ -596,10 +640,7 @@ void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uin
     // everything. Latched at begin, so a window never changes sides half-way.
     g_st.drop = !g_seq.awake();
     if (g_st.drop) return;
-    // Recorded only: the first pixels or fill send it (open_window), so the previous stream's last transfer keeps the wire
-    // while the caller composes this one's first run.
-    g_st.win[0] = x0; g_st.win[1] = y0; g_st.win[2] = x1; g_st.win[3] = y1;
-    g_st.win_pending = true;
+    g_skip.begin(g_wire, x0, y0, x1, y1);
     g_st.stream_open = true;   // the service cadence carries on from the previous window (elapsed time, not reset here)
 }
 
@@ -608,39 +649,14 @@ void stream_pixels(std::span<const std::uint16_t> px) {
     if (g_st.drop) return;
     const PaintTimer timer(static_cast<std::uint32_t>(px.size()));
     if (g_st.erase) return stream_fill(0, static_cast<std::uint32_t>(px.size()));
-    if (px.empty()) return;
-    open_window();
-    if (kLcdDma && !g_st.dma_off) {
-        buffer_pixels(px.data(), static_cast<std::uint32_t>(px.size()));
-        return;
-    }
-    flush_ping();
-    dma_wait();   // the previous run or fill may still be on the wire
-    for (std::uint16_t c : px) push_pixel(c);
-    stream_service();
+    if (!px.empty()) g_skip.put(g_wire, px.data(), 0, static_cast<std::uint32_t>(px.size()));
 }
 
 void stream_fill(std::uint16_t color, std::uint32_t count) {
     if (g_st.sink) return g_st.sink->fill(color, count);
     if (g_st.drop) return;
     const PaintTimer timer(count);
-    if (g_st.erase) color = 0;
-    if (count == 0) return;
-    open_window();
-    flush_ping();
-    if (kLcdDma && !g_st.dma_off && use_dma(count)) {
-        dma_wait();                 // the source word is shared: the previous fill must be done
-        g_st.fill_word = color;
-        dma_fill(count);            // the last piece is left running; the next call or close_frame waits
-        return;
-    }
-    dma_wait();
-    while (count) {
-        const std::uint32_t n = count < 256 ? count : 256;
-        for (std::uint32_t i = 0; i < n; i++) push_pixel(color);
-        count -= n;
-        stream_service();
-    }
+    if (count) g_skip.put(g_wire, nullptr, g_st.erase ? std::uint16_t{0} : color, count);
 }
 
 void stream_end() {

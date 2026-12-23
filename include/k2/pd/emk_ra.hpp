@@ -60,44 +60,28 @@ constexpr Refuse check_attached(const Ctx& c, std::uint8_t active_cc) {
 }
 
 constexpr const char* refuse_name(Refuse r) {
-    switch (r) {
-        case Refuse::None: return "ok";
-        case Refuse::Inline: return K2_P("inline");
-        case Refuse::Contract: return K2_P("contract");
-        case Refuse::Busy: return "busy";
-        case Refuse::PinnedRd: return K2_P("pinned-rd");
-        case Refuse::Vconn: return K2_P("vconn");
-        case Refuse::Line: return "line";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Refuse::None, "ok">, strpack::Of<Refuse::Inline, "inline">, strpack::Of<Refuse::Contract, "contract">,
+        strpack::Of<Refuse::Busy, "busy">, strpack::Of<Refuse::PinnedRd, "pinned-rd">, strpack::Of<Refuse::Vconn, "vconn">,
+        strpack::Of<Refuse::Line, "line">>(r);
 }
 
 // The footer for a refused arming (27 characters at most): the reason the mode says no, never a bare "tool busy".
 constexpr const char* refuse_footer(Refuse r) {
-    switch (r) {
-        case Refuse::None: return "";
-        case Refuse::Inline: return K2_P("Live sink. Unplug load");
-        case Refuse::Contract: return K2_P("Ra refused. Contract live");
-        case Refuse::Busy: return K2_P("Ra refused. Tool running");
-        case Refuse::PinnedRd: return K2_P("Ra refused. Rd on CC1");
-        case Refuse::Vconn: return K2_P("Ra refused. VCONN role");
-        case Refuse::Line: return K2_P("Ra refused. Source on CC1");
-    }
-    return "";
+    return strpack::names<"",
+        strpack::Of<Refuse::None, "">, strpack::Of<Refuse::Inline, "Live sink. Unplug load">,
+        strpack::Of<Refuse::Contract, "Ra refused. Contract live">, strpack::Of<Refuse::Busy, "Ra refused. Tool running">,
+        strpack::Of<Refuse::PinnedRd, "Ra refused. Rd on CC1">, strpack::Of<Refuse::Vconn, "Ra refused. VCONN role">,
+        strpack::Of<Refuse::Line, "Ra refused. Source on CC1">>(r);
 }
 
 // The Link Refresh's toast when the armed spoof could not be presented (the plain Refresh runs anyway). None: not the Ra.
 constexpr const char* spoof_not_shown(Refuse r) {
-    switch (r) {
-        case Refuse::None: return K2_P("Spoof not shown");
-        case Refuse::Inline: return K2_P("Spoof not shown. Load on");
-        case Refuse::Contract: return K2_P("Spoof not shown. Contract");
-        case Refuse::Busy: return K2_P("Spoof not shown. Tool on");
-        case Refuse::PinnedRd: return K2_P("Spoof not shown. Rd pinned");
-        case Refuse::Vconn: return K2_P("Spoof not shown. VCONN");
-        case Refuse::Line: return K2_P("Spoof not shown. CC1 in use");
-    }
-    return K2_P("Spoof not shown");
+    return strpack::names<"Spoof not shown",
+        strpack::Of<Refuse::None, "Spoof not shown">, strpack::Of<Refuse::Inline, "Spoof not shown. Load on">,
+        strpack::Of<Refuse::Contract, "Spoof not shown. Contract">, strpack::Of<Refuse::Busy, "Spoof not shown. Tool on">,
+        strpack::Of<Refuse::PinnedRd, "Spoof not shown. Rd pinned">, strpack::Of<Refuse::Vconn, "Spoof not shown. VCONN">,
+        strpack::Of<Refuse::Line, "Spoof not shown. CC1 in use">>(r);
 }
 
 // Rd lines a run start presents: with the mode on, CC2 alone (CC1 carries the Ra); otherwise the plain run-start rule.

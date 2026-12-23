@@ -67,14 +67,10 @@ enum class Learn : std::uint8_t {
     Store,         // the library said no (see Learned::store.err)
 };
 constexpr const char* name(Learn l) {
-    switch (l) {
-        case Learn::Ok: return "ok";
-        case Learn::NotReady: return K2_P("no identify");
-        case Learn::NotInline: return K2_P("not inline");
-        case Learn::NoContract: return K2_P("nothing sniffed");
-        case Learn::Store: return K2_P("not stored");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Learn::Ok, "ok">, strpack::Of<Learn::NotReady, "no identify">,
+        strpack::Of<Learn::NotInline, "not inline">, strpack::Of<Learn::NoContract, "nothing sniffed">,
+        strpack::Of<Learn::Store, "not stored">>(l);
 }
 struct Learned {
     Learn how = Learn::NotReady;

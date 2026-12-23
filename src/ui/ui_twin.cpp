@@ -34,49 +34,49 @@ namespace present = twin::present;
 // that does not fit fails the build, it is never cut.
 constexpr const char *kLearnText = K2_P("Learn from device");
 constexpr const char *kAskAgainText = K2_P("Ask charger again");
-constexpr const char *kActionText[] = {K2_P("Details"), K2_P("Prove live"), K2_P("Compat"), K2_P("Re-learn from device"), K2_P("Delete twin")};
-constexpr const char *kFooters[] = {
-    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5V back"), K2_P("Tool or test running"), K2_P("Load attached. Unplug it"),
-    K2_P("Power monitor not ready"), K2_P("No charger to run against"), K2_P("No twin yet. Learn one"), K2_P("Twin learned"), K2_P("Twin updated"),
-    K2_P("Already known"), K2_P("Plug a device in alone"), K2_P("Nothing to learn from"), K2_P("Library full"), K2_P("Twin not stored"),
-    K2_P("Reading the device"), K2_P("Device did not answer"), K2_P("Deletes this twin"), K2_P("Twin deleted"), K2_P("Saved as another twin"),
-    K2_P("Basis: its sink caps"), K2_P("Basis: sniffed Request"), K2_P("No charger. No prediction"), K2_P("Twin not deleted"),
-    K2_P("Live proof running"),
+constexpr auto kActionText = strpack::texts<"Details", "Prove live", "Compat", "Re-learn from device", "Delete twin">;
+constexpr auto kFooters = strpack::texts<
+    "Asks the charger. Confirm", "Stopped. 5V back", "Tool or test running", "Load attached. Unplug it",
+    "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
+    "Already known", "Plug a device in alone", "Nothing to learn from", "Library full", "Twin not stored",
+    "Reading the device", "Device did not answer", "Deletes this twin", "Twin deleted", "Saved as another twin",
+    "Basis: its sink caps", "Basis: sniffed Request", "No charger. No prediction", "Twin not deleted",
+    "Live proof running",
     // A charger that has not offered: the wake (docs/ui/UI_SYSTEM.md 9.9). The K2 presents Rd only after the confirm.
-    K2_P("Wakes charger. Confirm"), K2_P("Waking charger"), K2_P("Charger has not offered"), K2_P("Charger did not offer"),
-    K2_P("Stopped. Charger released"),
+    "Wakes charger. Confirm", "Waking charger", "Charger has not offered", "Charger did not offer",
+    "Stopped. Charger released",
     // Learning a device inline: the K2 resets the link and asks the device itself (docs/features/DEVICE_TWIN.md section 9).
-    K2_P("Resets the link. Confirm"), K2_P("Resetting the link"), K2_P("Asking the device"), K2_P("Stopped. Link reset"), K2_P("Learned. Contract changed"),
-    K2_P("K2 runs on this VBUS"), K2_P("K2 holds the contract"), K2_P("No power. Add a charger"),
+    "Resets the link. Confirm", "Resetting the link", "Asking the device", "Stopped. Link reset", "Learned. Contract changed",
+    "K2 runs on this VBUS", "K2 holds the contract", "No power. Add a charger",
     // The source Hard Resets on the first question: asking through this charger is not possible (docs/features/DEVICE_TWIN.md 9.1).
-    K2_P("Charger resets when asked"),
+    "Charger resets when asked",
     // The same through a source that re-negotiates after the first question (a laptop port).
-    K2_P("Charger restarts if asked"),
+    "Charger restarts if asked",
     // A device inline, no charger list: the Hard Reset makes the charger list again (docs/features/DEVICE_TWIN.md section 5).
-    K2_P("Asking the charger again"), K2_P("Charger offered again"), K2_P("Reset not sent"),
-    K2_P("Storage full"),
+    "Asking the charger again", "Charger offered again", "Reset not sent",
+    "Storage full",
     // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
-    K2_P("Charger asleep. Waking"),
+    "Charger asleep. Waking",
     // A dual-role device learned alone (a power bank): inline it lists what it really draws.
-    K2_P("Saved. Best done inline"),
-};
+    "Saved. Best done inline"
+>;
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
 constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43,
               kFootDrpAlone = 44;
-constexpr const char *kNotes[] = {
-    K2_P("no charger to predict from"), "", K2_P("live proof running"), "",   // 1, 3: retired explainers (indices kept)
-    K2_P("no contract, charger"), K2_P("stopped"), K2_P("charger sent no caps"), K2_P("unsafe VBUS, stopped"), K2_P("gets 100 of 240W, charger"),
-    K2_P("charger refused 20V"), K2_P("no PS_RDY at 20V"), K2_P("charger reset at 20V"), K2_P("out of band 20.0V"), K2_P("asks the charger for 20V5A"),
-    K2_P("asks for PPS 20.5V5A"),
-    K2_P("wakes the charger first"), K2_P("waking the charger"), K2_P("charger has not offered"),
-    K2_P("no charger. Device is source"),
-    K2_P("Best inline: K2 on a charger"),   // Learn / Re-learn: charger on the top plug, device on the bottom port
-};
+constexpr auto kNotes = strpack::texts<
+    "no charger to predict from", "", "live proof running", "",   // 1, 3: retired explainers (indices kept)
+    "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
+    "charger refused 20V", "no PS_RDY at 20V", "charger reset at 20V", "out of band 20.0V", "asks the charger for 20V5A",
+    "asks for PPS 20.5V5A",
+    "wakes the charger first", "waking the charger", "charger has not offered",
+    "no charger. Device is source",
+    "Best inline: K2 on a charger"   // Learn / Re-learn: charger on the top plug, device on the bottom port
+>;
 constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;
 // What limits the contract (the Limit row's value).
-constexpr const char *kLimit[] = {K2_P("none"), K2_P("device"), K2_P("charger"), K2_P("cable")};
+constexpr auto kLimit = strpack::texts<"none", "device", "charger", "cable">;
 static_assert(all_fit_p(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit_p(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
@@ -114,10 +114,10 @@ constexpr int ask_class(twin::Kind k) {
     default: return 0;
     }
 }
-constexpr const char *kAskNote[] = {K2_P("asks the charger for "), K2_P("asks for PPS up to "), K2_P("asks for AVS up to "),
-                                    K2_P("asks EPR AVS up to "), K2_P("asks for EPR ")};
-constexpr const char *kAskFoot[] = {K2_P("Asks the charger for "), K2_P("Asks for PPS up to "), K2_P("Asks for AVS up to "),
-                                    K2_P("Asks EPR AVS up to "), K2_P("Asks for EPR ")};
+constexpr auto kAskNote = strpack::texts<"asks the charger for ", "asks for PPS up to ", "asks for AVS up to ",
+                                    "asks EPR AVS up to ", "asks for EPR ">;
+constexpr auto kAskFoot = strpack::texts<"Asks the charger for ", "Asks for PPS up to ", "Asks for AVS up to ",
+                                    "Asks EPR AVS up to ", "Asks for EPR ">;
 static_assert(all_fit_p(kAskNote, kLabelAdv, kit::kNoteMaxPx - 7 * kLabelAdv), "an ask note with its 36V3.9A level is wider than the note box");
 static_assert(all_fit_p(kAskFoot, kSmallAdvPx, (kFooterCells - 3) * static_cast<int>(kSmallAdvPx)), "an ask footer with its level is wider than the footer line");
 // A caution row of the detail's facts (rule 12): the charger lists SPR AVS after PPS. The key and the short value of the value box.
@@ -126,10 +126,6 @@ constexpr const char *kAvsLate = K2_P("AVS after PPS");
 static_assert(fits_px_p(kSmallAdvPx, kAvsLate, 17 * 8), "the AVS order caution fits the value box");
 static_assert(fits_px_p(kLabelAdv, K2_P("AVS after PPS: may be unused"), kit::kNoteMaxPx), "the AVS order note fits the note box");
 
-using home::put_level;
-void put_w(StrBufBase &b, uint32_t mw) {
-    b.put_u32(round::mw_to_w(mw)).put_char('W');
-}
 constexpr uint32_t kNoDraw = 0xFFFFFFFFu;   // no power monitor: the live draw is unknown
 const char *limiter_word(twin::Limiter l) {
     switch (l) {
@@ -148,10 +144,7 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
         if (!best || p.max_mw > best->max_mw || (p.max_mw == best->max_mw && p.max_mv > best->max_mv)) best = &p;
     }
     if (!best) return;
-    b.put(best->max_mv > 20000 ? "EPR " : "PD ");
-    put_level(b, best->max_mv, 'V');
-    b.put_char(' ');
-    put_level(b, best->max_ma, 'A');
+    b.fmt<"%s%lV %lA">(best->max_mv > 20000 ? K2_R("EPR ") : K2_R("PD "), best->max_mv, best->max_ma);
 }
 
 // The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.
@@ -290,8 +283,7 @@ void TwinPage::leave() {
 }
 
 void TwinPage::say(const char *text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + 2500;
 }
@@ -313,39 +305,38 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     const twin::Outcome &o = e.out;
     if (!hide_proof_ && cell_of(slot.verdict) != kit::Verdict::None) {
         switch (slot.verdict) {
-        case live::Verdict::Granted: out.put(K2_P("proved ")); put_w(out, o.mw); return;
+        case live::Verdict::Granted: out.fmt<"proved %wW">(o.mw); return;
         case live::Verdict::Cancelled: out.put(kNotes[5]); return;
         case live::Verdict::NoCaps: out.put(kNotes[6]); return;
         case live::Verdict::Unsafe: out.put(kNotes[7]); return;
         case live::Verdict::OutOfBand:
-            out.put(K2_P("out of band"));
+            out.fmt<"out of band">();
             if (slot.measured_mv) {
-                out.put_char(' ');
-                out.put_fixed(slot.measured_mv, 1).put_char('V');
+                out.fmt<" %1V">(slot.measured_mv);
             }
             return;
-        case live::Verdict::Refused: out.put(K2_P("charger refused ")); break;
-        case live::Verdict::NoPsRdy: out.put(K2_P("no PS_RDY at ")); break;
-        case live::Verdict::Reset: out.put(K2_P("charger reset at ")); break;
+        case live::Verdict::Refused: out.fmt<"charger refused ">(); break;
+        case live::Verdict::NoPsRdy: out.fmt<"no PS_RDY at ">(); break;
+        case live::Verdict::Reset: out.fmt<"charger reset at ">(); break;
         default: out.put(live::name(slot.verdict)); return;
         }
-        put_level(out, o.mv, 'V');
+        out.fmt<"%lV">(o.mv);
         return;
     }
     if (o.kind == twin::Kind::None) {
         out.put(kNotes[4]);
     } else if (o.kind == twin::Kind::FiveV) {
-        out.put(K2_P("5V only, ")).put(limiter_word(o.limiter));
+        out.fmt<"5V only, %s">(limiter_word(o.limiter));
     } else {
         // observed: from the device's own Request, what it asked for. A predicted PPS contract is a range, so it says "up to":
         // the device picks its own voltage inside the overlap, the K2 does not claim one.
         const char *pw = present::prog_word(o.kind);
-        if (o.observed) out.put(K2_P("asked "));
-        else if (pw) out.put(pw).put(K2_P(" up to "));
-        else out.put(K2_P("gets "));
+        if (o.observed) out.fmt<"asked ">();
+        else if (pw) out.fmt<"%s up to ">(pw);
+        else out.fmt<"gets ">();
         const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
-        if (want > got) out.put_u32(got).put(" of ").put_u32(want).put("W, ").put(limiter_word(o.limiter));
-        else out.put_u32(got).put(o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
+        if (want > got) out.fmt<"%u of %uW, %s">(got, want, limiter_word(o.limiter));
+        else out.fmt<"%u%s">(got, o.limiter == twin::Limiter::Device ? K2_R("W, device max") : K2_R("W, full"));
         // The longest forms ("EPR AVS up to 140W, device max") pass the note box: the limiter goes, the watts stay.
         const std::size_t cut = out.view().rfind(", ");
         if (out.view().size() > kit::kNoteMaxPx / kLabelAdv && cut != std::string_view::npos) out.truncate(cut);
@@ -360,7 +351,7 @@ void TwinPage::build_row(int index, bool focused, kit::RowSpec &out) {
 
 // What a list row shows: the shape marker (or the verdict cell after a proof) and the full name; the note when focused.
 void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     if (index == n_) {   // "Learn from device"
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Chip;
@@ -402,7 +393,7 @@ int TwinPage::details_rows() const {
 }
 
 void TwinPage::build_details_row(int index, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     twin_rows::row(det_, index, drow_);
     out.section_before = (drow_.flags & twin_rows::kFRule) != 0;
     if (drow_.flags & twin_rows::kFText) {
@@ -466,7 +457,7 @@ void TwinPage::show_details(bool on) {
 
 // The detail's action rows: Details (drills in), Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
 void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
     if (index == kActDetails || index == kActCompat) {
         out.chevron = true;
@@ -496,9 +487,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
             entry_note(*e, false, row_note_);
         } else if (provable) {
             row_note_.put(kAskNote[ask_class(e->out.kind)]);   // a range: the proof asks for its top, the device would pick lower
-            put_level(row_note_, e->out.mv, 'V');
-            row_note_.put_char(' ');
-            put_level(row_note_, e->out.ma, 'A');
+            row_note_.fmt<"%lV %lA">(e->out.mv, e->out.ma);
         } else {
             entry_note(*e, false, row_note_);
         }
@@ -546,15 +535,14 @@ void TwinPage::compose_footer() {
             return;
         }
         const live::Runner &r = twin_hw::live();
-        foot_text_.put(K2_P("Live proof ")).put_u32(std::min<unsigned>(r.done_count() + 1, r.count())).put(" of ").put_u32(r.count());
+        foot_text_.fmt<"Live proof %u of %u">(std::min<unsigned>(r.done_count() + 1, r.count()), r.count());
         return;
     }
     if (arm_ == Arm::Prove) {
         foot_tone_ = FooterTone::Caution;
         const Entry *e = det_entry();
         if (e && e->have) {
-            foot_text_.put(kAskFoot[ask_class(e->out.kind)]);
-            put_level(foot_text_, e->out.mv, 'V');
+            foot_text_.fmt<"%s%lV">(kAskFoot[ask_class(e->out.kind)], e->out.mv);
         } else {
             foot_text_.put(wake_ok_ ? kFooters[kFootWakeArm] : kFooters[0]);
         }
@@ -582,11 +570,11 @@ void TwinPage::compose_footer() {
     }
     if (ran > 0) {
         foot_tone_ = granted == ran ? FooterTone::Ok : FooterTone::Caution;
-        foot_text_.put_u32(granted).put(" of ").put_u32(ran).put(K2_P(" proved"));
+        foot_text_.fmt<"%u of %u proved">(granted, ran);
         return;
     }
     if (n_ > 0 && have_caps_ && offer_.view().size()) {
-        foot_text_.put(offer_.view()).put(": ").put_u32(static_cast<uint32_t>(full_)).put(" of ").put_u32(static_cast<uint32_t>(n_)).put(K2_P(" full"));
+        foot_text_.fmt<"%s: %u of %u full">(offer_.c_str(), static_cast<uint32_t>(full_), static_cast<uint32_t>(n_));
         return;
     }
     if (n_ > 0 && !have_caps_ && wake_ok_) {   // a charger waits on the plug: it has not offered yet, not "no charger"
@@ -838,11 +826,7 @@ void TwinPage::build_info(const twin::Twin &det) {
         info_n_++;
     };
     auto range = [](StrBuf<24> &b, const char *tag, uint32_t lo, uint32_t hi, uint32_t ma) {
-        b.put(tag);
-        put_level(b, lo, '-');
-        put_level(b, hi, 'V');
-        b.put_char(' ');
-        put_level(b, ma, 'A');
+        b.fmt<"%s%l-%lV %lA">(tag, lo, hi, ma);
     };
     // Right column, wants: the device's sink PDOs. The range row takes its PPS range, else its first variable or battery one.
     StrBuf<24> wfixed, wpps, fixed, pps;
@@ -851,7 +835,7 @@ void TwinPage::build_info(const twin::Twin &det) {
         const pd::Pdo p = pd::decode_pdo(det.pdos[i]);
         if (p.type == pd::PdoType::Fixed) {
             if (wfixed.view().size()) wfixed.put_char(' ');
-            put_level(wfixed, p.max_mv, 'V');
+            wfixed.fmt<"%lV">(p.max_mv);
         } else if (wr.type == pd::PdoType::Unknown || (p.type == pd::PdoType::Pps && wr.type != pd::PdoType::Pps)) {
             wr = p;
         }
@@ -869,18 +853,13 @@ void TwinPage::build_info(const twin::Twin &det) {
             ma = std::max<uint32_t>(ma, p.max_ma);
             mw = std::max<uint32_t>(mw, p.max_mw);
             nfixed++;
-            char t[12];
-            const int n = home::fmt_level(t, p.max_mv);
-            if (levels.view().size()) levels.put_char(' ');
-            levels.put(std::string_view(t, static_cast<std::size_t>(n)));
+            levels.fmt<"%s%l">(levels.view().size() ? K2_R(" ") : K2_R(""), p.max_mv);
         } else if (p.type == pd::PdoType::Pps && static_cast<uint32_t>(p.max_mv - p.min_mv) > phi - plo) {
             plo = p.min_mv, phi = p.max_mv, pma = p.max_ma;
         }
     }
     if (nfixed == 1) {                                       // one level: it and its own current
-        put_level(fixed, hi, 'V');
-        fixed.put_char(' ');
-        put_level(fixed, ma, 'A');
+        fixed.fmt<"%lV %lA">(hi, ma);
     } else if (nfixed > 1) {
         levels.put_char('V');
         // The list when it fits the value box; else a span with the best power. Never the largest current: no
@@ -888,15 +867,12 @@ void TwinPage::build_info(const twin::Twin &det) {
         if (levels.view().size() <= kTwKv.value_chars) {   // at most 17 characters: fits the 23 of the buffer
             fixed.put(levels.view());
         } else {
-            put_level(fixed, lo, '-');
-            put_level(fixed, hi, 'V');
-            fixed.put_char(' ');
-            put_w(fixed, mw);
+            fixed.fmt<"%l-%lV %wW">(lo, hi, mw);
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
-    if (fixed.view().empty()) fixed.put("none");    // no charger listing (or a device as the source): dim, never "--"
-    if (wfixed.view().empty()) wfixed.put("none");
+    if (fixed.view().empty()) fixed.fmt<"none">();    // no charger listing (or a device as the source): dim, never "--"
+    if (wfixed.view().empty()) wfixed.fmt<"none">();
     add(fixed, wfixed);
     if (!pps.view().empty() || !wpps.view().empty()) add(pps, wpps);
 }
@@ -947,15 +923,12 @@ void TwinPage::paint_line(int i, int16_t y) {
         const bool asked = e && e->have && e->out.observed;
         const char *word = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
         StrBuf<8> v;
-        if (have) put_w(v, e->out.mw);
+        if (have) v.fmt<"%wW">(e->out.mw);
         else v.put(empty_word(1));
         kit::kv_row(s, kTwKv, y, word, v.view(), have ? grade_ink(e->out) : kDim, true);
         if (have) {
             StrBuf<16> lv;
-            lv.put_char(' ');
-            put_level(lv, e->out.mv, 'V');
-            lv.put_char(' ');
-            put_level(lv, e->out.ma, 'A');
+            lv.fmt<" %lV %lA">(e->out.mv, e->out.ma);
             kit::draw_units_text(s, kSmall, static_cast<int16_t>(kTwKv.value_x + text_width(kSmall, v.view())),
                                  static_cast<int16_t>(y + kit::row_text_y(kTwKv.pitch, kSmall.height)), lv.view(), kText, kBg);
         }
@@ -965,10 +938,10 @@ void TwinPage::paint_line(int i, int16_t y) {
         uint16_t ink = e && e->have && det_pdos_ ? grade_ink(e->out) : kText;
         StrBuf<8> v;
         const bool unknown = det_pdos_ == 0;
-        if (!unknown) put_w(v, det_want_mw_);
-        else if (draw_mw_ == kNoDraw) { v.put("none"); ink = kDim; }
-        else if (draw_mw_ < 10000) v.put_fixed(static_cast<int32_t>(draw_mw_), 1).put_char('W');
-        else put_w(v, draw_mw_);
+        if (!unknown) v.fmt<"%wW">(det_want_mw_);
+        else if (draw_mw_ == kNoDraw) { v.fmt<"none">(); ink = kDim; }
+        else if (draw_mw_ < 10000) v.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
+        else v.fmt<"%wW">(draw_mw_);
         kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);
         return;
     }
@@ -1070,9 +1043,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
             if (waking) {
                 asked.put(kFooters[kFootWaking]);
             } else if (e && e->have) {
-                put_level(asked, e->out.mv, 'V');
-                asked.put_char(' ');
-                put_level(asked, e->out.ma, 'A');
+                asked.fmt<"%lV %lA">(e->out.mv, e->out.ma);
             }
             static constexpr kit::KvLayout kInfoKv{0, kit::kInfoPitch, kit::kInfoTagX, nullptr, nullptr, kit::kInfoValueX, 21, Align::Left, true};
             const uint32_t ss = pg::mix_str(asked.view()) | 1u;

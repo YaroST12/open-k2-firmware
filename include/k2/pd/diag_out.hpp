@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <span>
 
+#include "k2/core/text_fmt.hpp"
+
 namespace k2::pd::diag::detail {
 
 struct Out {
@@ -26,6 +28,12 @@ struct Out {
     [[gnu::noinline]] void two(std::uint32_t v);
     [[gnu::noinline]] void clock(std::uint32_t ms);
     [[gnu::noinline]] void dur(std::uint32_t ms);
+    // Several pieces in one call: o.fmt<"on %V%A">(mv, ma). The conversions: k2/core/text_fmt.hpp, diag_coded().
+    template <strpack::detail::Lit F, class... A>
+    [[gnu::always_inline]] void fmt(A... a) {
+        putf(strpack::detail::ref<textfmt::diag_coded<F, A...>()>(), textfmt::arg(a)...);
+    }
+    [[gnu::noinline]] void putf(strpack::detail::Ref coded, ...);
 };
 
 // A VDM command by its spec name, <= 17 characters (key: SVID << 8 | command).

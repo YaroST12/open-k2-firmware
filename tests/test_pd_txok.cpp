@@ -169,6 +169,28 @@ void sink_cases() {
         CHECK_EQ(r.sent.size(), n + 1);
         CHECK_EQ(r.last_type(), unsigned(kDataRequest));
     }
+    {   // the first Request of an attach answers the source's caps (answer_5v, a prepared trigger): at once under 1.5 A as well. Held, it
+        // left 14 to 20 ms after the caps on 5 of 80 attaches (Thunderbolt 3 dock, 2026-12-23), and the bound is past tSenderResponse.
+        for (int how = 0; how < 2; how++) {
+            Rig r;
+            r.sink.on_rp(kRpTxOk, r.now);
+            r.sink.on_rp(kRpTxNg, r.now + 1);
+            r.now += 2;
+            CHECK_EQ(int(how ? r.sink.answer_caps({2, 0, 0}, r.now) : r.sink.answer_5v({1, 0, 0}, r.now)), int(Err::Ok));
+            r.pump();
+            CHECK_EQ(r.sent.size(), 1);
+            CHECK_EQ(r.last_type(), unsigned(kDataRequest));
+            CHECK_EQ(int(r.sink.txok().waits()), 0);
+            CHECK_EQ(r.sink.status().auto_hold, how == 0);
+            // the next change is the K2's own again and waits
+            r.ctl(kCtlAccept); r.ctl(kCtlPsRdy);
+            r.sink.on_rp(kRpTxNg, r.now + 1);
+            r.now += 2;
+            r.sink.trigger({3, 0, 0}, r.now);
+            r.pump();
+            CHECK_EQ(r.sent.size(), 1);
+        }
+    }
     {   // the safety abort (release to 5 V after a failed guard) is never held back
         Rig r;
         r.sink.on_rp(kRpTxOk, r.now);

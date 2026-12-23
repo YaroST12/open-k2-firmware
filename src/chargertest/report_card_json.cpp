@@ -7,13 +7,14 @@
 #include "k2/chargertest/step_label.hpp"
 #include "k2/core/textbuf.hpp"
 #include "k2/pd/pd.hpp"
+#include "k2/pd/pd_probe.hpp"
 #include "k2/pd/ra_guard.hpp"
 
 namespace k2::report_card {
 
 namespace {
 constexpr const char* kVerdict[] = {"none", "pass", "fail", "skip"};
-constexpr const char* kHandover[] = {K2_P("not tried"), K2_P("fell back"), K2_P("stayed PD"), K2_P("fault"), K2_P("reboot"), K2_P("in PD contract")};
+constexpr auto kHandover = strpack::texts<"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract">;
 }  // namespace
 
 // The card name is restricted to [A-Za-z0-9 -_.] by valid_name, so it needs no escaping.
@@ -203,7 +204,7 @@ std::size_t render_summary(const Card& c, std::span<char> out) {
     t.put("Card %u \xC2\xB7 %s \xC2\xB7 %u PDOs \xC2\xB7 %u runs", unsigned(c.card_no), c.name[0] ? c.name : K2_P("(unnamed)"),
           unsigned(c.num_pdos), unsigned(c.runs));
     if (const pd::VendorName b = pd::vendor_find(c.id.vid); !b.empty()) t.put(" \xC2\xB7 %s", b.c_str());
-    K2_TPUT(t, " %04X:%04X", unsigned(c.id.vid), unsigned(c.id.pid));
+    if (pd::real_vid(c.id.vid)) K2_TPUT(t, " %04X:%04X", unsigned(c.id.vid), unsigned(c.id.pid));
     if (c.id.pdp_w) t.put(" \xC2\xB7 %u W", unsigned(c.id.pdp_w));
     t.put(" \xC2\xB7 fw %08x\n", unsigned(c.fw));
     // counts() counts group verdicts, not steps: say so, or the header reads "1 pass" next to a run summary's "25 pass".

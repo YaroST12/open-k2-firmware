@@ -1078,7 +1078,7 @@ uses these boundaries instead. Nothing in this table touches CC, the pinned Rd o
 | Start of a Pd unit | detach (Rd off, wait for VBUS dark), attach Pd | `hold(Pd)`: Soft_Reset, then one Get_Source_Cap and a Request for PDO 1 at 5 V; never a Hard Reset |
 | Start of a Legacy unit (QC2, QC3, QC3+, AFC, FCP, SCP, VOOC, SVOOC, SVOOC65, UFCS, VIVO) | detach, attach Legacy (PD-silent) | `hold(Legacy)`: the pinned Rd stays, the engine goes PD-silent (Auto-CRC off), VBUS stays up |
 | Legacy to Legacy | one silent attach shared (`continue_legacy`) | the same: no hold between them |
-| End of the run or Cancel after a Legacy unit | `legacy_only(false)` plus a PD rescan, or attach Pd | `hold(Pd)` (Soft_Reset); no rescan |
+| End of the run or Cancel after a Legacy unit | `legacy_only(false)`, then the Rd off with the run (a PD rescan only where the Rd stays: unsafe, suspend) | `hold(Pd)` (Soft_Reset); no rescan |
 | PdLow (PPS / AVS rows below 5 V) | runs after its own detach and Pd attach | skipped, reason "needs external power" |
 | Legacy retry after "blocked by PD" | one retry after a detach | none: the unit is skipped "blocked by PD" (a retry needs a detach) |
 

@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 #include "k2/core/fs.hpp"
 #include "k2/ui/smoothing.hpp"
@@ -64,8 +65,9 @@ struct Prefs {
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
     std::uint8_t sweep_depth = 1;      // Settings > Sweep step: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
-    bool operator==(const Prefs&) const = default;
+    bool operator==(const Prefs& o) const { return __builtin_memcmp(this, &o, sizeof o) == 0; }   // one-byte fields: no padding
 };
+static_assert(std::has_unique_object_representations_v<Prefs>);
 
 // Huawei/Samsung units shown in the charger test: hidden by default, as in the prefs (main() sets it from them at boot).
 inline bool legacy_units_shown = false;

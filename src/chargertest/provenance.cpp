@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/dec_digits.hpp"
 #include "k2/chargertest/provenance.hpp"
 
 #include <algorithm>
@@ -36,8 +37,7 @@ std::size_t put(char* out, std::size_t at, std::size_t cap, std::string_view s) 
 }
 std::size_t put_u(char* out, std::size_t at, std::size_t cap, std::uint32_t v) {
     char d[10];
-    unsigned n = 0;
-    do { d[n++] = char('0' + v % 10); v /= 10; } while (v);
+    unsigned n = k2::dec_digits(d, v);
     while (n) at = put(out, at, cap, std::string_view(&d[--n], 1));
     return at;
 }

@@ -63,15 +63,15 @@ constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter"
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load attached. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
+constexpr auto kRefusal = strpack::texts<"", "Another tool holds port", "No PD source", "Load attached. Unplug it", "K2 powered by charger", "No power meter", "Already running", "Bad source list. Retry", "Spoof not shown">;
 static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
 // sc::Stop as the Results footer (font 16).
-constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",                      K2_P("Stopped"),
-                                     K2_P("Stopped. VBUS too high"), K2_P("Stopped. Load on output"),  K2_P("Stopped. Needs a replug"),
-                                     K2_P("Stopped. Step stuck"),    K2_P("Stopped. PD contract lost"), K2_P("Stopped. Link inline"),
-                                     K2_P("Stopped. Time cap"),      K2_P("Stopped. List changed")};
+constexpr auto kStopFoot = strpack::texts<"Not finished",           "Done",                      "Stopped",
+                                     "Stopped. VBUS too high", "Stopped. Load on output",  "Stopped. Needs a replug",
+                                     "Stopped. Step stuck",    "Stopped. PD contract lost", "Stopped. Link inline",
+                                     "Stopped. Time cap",      "Stopped. List changed">;
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 const char *stop_foot(std::size_t stop) { return kStopFoot[std::min(stop, std::size(kStopFoot) - 1)]; }
@@ -92,7 +92,7 @@ static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer
 
 
 // Running: run_layout.hpp rows (Step, Phase, the 48 px hero + mV tail, Window + the window bar, Error) and 3 live grid rows.
-constexpr const char *kFamNames[] = {K2_P("Fixed steps"), K2_P("PPS and AVS"), K2_P("PPS keep-alive"), K2_P("EPR keep-alive"), K2_P("Hard Reset"), K2_P("Detach")};
+constexpr auto kFamNames = strpack::texts<"Fixed steps", "PPS and AVS", "PPS keep-alive", "EPR keep-alive", "Hard Reset", "Detach">;
 static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
@@ -290,7 +290,7 @@ void PdSpecPage::count() {
 }
 
 void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
-    out = {};
+    kit::reset(out);
     out.label_w = kit::kResultLabelMinW;
     if (index > 1) {   // the tally: pass, noted (when any), fail, skip
         constexpr kit::Verdict kLook[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::None};
@@ -299,7 +299,7 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
             const uint16_t n = tally_[static_cast<std::size_t>(i)];
             if (i == 1 && n == 0) continue;
             const std::size_t at = run_txt_.view().size();
-            run_txt_.put_u32(n).put_char("PNFS"[i]);
+            run_txt_.fmt<"%u%c">(n, "PNFS"[i]);
             out.cells[out.n++] = {n ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
         }
         return;
@@ -352,8 +352,7 @@ void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
 void PdSpecPage::say(const char *text) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
 }
@@ -384,7 +383,7 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         foot_text_.put(caution);
     } else if (save == PdSpecSession::Save::Same) {
         foot_tone_ = FooterTone::Ok;   // a state, not an alarm
-        foot_text_.put(kRunSame).put_u32(ss.seen());
+        foot_text_.fmt<"%s%u">(kRunSame, ss.seen());
     }
 }
 
@@ -426,8 +425,7 @@ void PdSpecPage::sync_last() {
     last_gen_ = gen;
     if (no == last_no_ && name.view() == last_name_.view()) return;
     last_no_ = no;
-    last_name_.clear();
-    last_name_.put(name.view());
+    last_name_.set<"%s">(name.view());
     if (no == 0 && focus_ == kFocusLast) focus_ = kFocusStart;
     laid_ = false;
 }
@@ -480,12 +478,11 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     const bool none = t.empty();
     if (none) t.put(kNoCharger);
     put_kv(0, t.view(), none ? kDim : kText);
-    t.clear();
-    t.put_u32(static_cast<uint32_t>(kRows)).put(K2_P(" checks"));
+    t.set<"%u checks">(static_cast<uint32_t>(kRows));
     put_kv(1, t.view(), kText);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
-    if (ctx_.pm_online) t.put_fixed(ma, 2).put_char('A');
+    if (ctx_.pm_online) t.fmt<"%2A">(ma);
     else t.put(kNoMeter);
     put_kv(2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp);
 
@@ -517,73 +514,73 @@ void PdSpecPage::paint_waiting(uint32_t now_ms) {
 namespace {
 
 void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &out) {
-    if (!e || !e->running()) { out.put(K2_P("Starting")); return; }
+    if (!e || !e->running()) { out.fmt<"Starting">(); return; }
     using PK = sc::Engine::PhaseKind;
     using K = sc::Engine::Point::Kind;
-    if (lv.phase == PK::Restore) { out.put(K2_P("5V restore")); return; }
-    if (lv.phase == PK::Reset && e->family() == sc::Family::HardReset) { out.put(K2_P("Hard Reset")); return; }
-    if (lv.phase == PK::Detach || (lv.phase == PK::Reset && e->family() == sc::Family::Detach)) { out.put(K2_P("Detach gap")); return; }
+    if (lv.phase == PK::Restore) { out.fmt<"5V restore">(); return; }
+    if (lv.phase == PK::Reset && e->family() == sc::Family::HardReset) { out.fmt<"Hard Reset">(); return; }
+    if (lv.phase == PK::Detach || (lv.phase == PK::Reset && e->family() == sc::Family::Detach)) { out.fmt<"Detach gap">(); return; }
     if (lv.phase == PK::KeepAlive) {
-        out.put(e->family() == sc::Family::EprKeepAlive ? K2_P("EPR timeout") : K2_P("PPS timeout"));
+        out.put(e->family() == sc::Family::EprKeepAlive ? K2_R("EPR timeout") : K2_R("PPS timeout"));
         return;
     }
     if (lv.phase == PK::Probe) {
-        constexpr const char *kProbeNames[5] = {K2_P("Entry"), K2_P("Handoff"), K2_P("Zoom"), K2_P("Revisit"), K2_P("Backlash")};
+        constexpr auto kProbeNames = strpack::texts<"Entry", "Handoff", "Zoom", "Revisit", "Backlash">;
         const unsigned st = lv.cls >= 1 && lv.cls <= 5 ? lv.cls - 1u : 0u;
         out.put(kProbeNames[st]);
-        if (lv.pos) out.put(" P").put_u32(lv.pos);
+        if (lv.pos) out.fmt<" P%u">(lv.pos);
         return;
     }
     if (e->family() == sc::Family::Transitions && lv.from_mv && lv.target_mv) {
         pg::put_volts_trim(out, lv.from_mv);
-        out.put("->");
+        out.fmt<"->">();
         pg::put_volts_trim(out, lv.target_mv);
         out.put_char('V');
         return;
     }
     if (e->family() == sc::Family::Pps && lv.pos && lv.kind != K::Fixed) {
-        out.put(lv.kind == K::Avs ? "AVS " : "PPS ").put_u32(lv.pos).put_char(' ');
-        if (lv.cls >= sc::kSlam) out.put(K2_P("slam"));
+        out.fmt<"%s%u ">(lv.kind == K::Avs ? K2_R("AVS ") : K2_R("PPS "), lv.pos);
+        if (lv.cls >= sc::kSlam) out.fmt<"slam">();
         else {
             const std::int32_t mv = sc::step_mv(lv.kind == K::Avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, lv.cls);
-            if (mv >= 1000) out.put_u32(static_cast<uint32_t>(mv / 1000)).put_char('V');
-            else out.put_u32(static_cast<uint32_t>(mv)).put("mV");
+            if (mv >= 1000) out.fmt<"%uV">(static_cast<uint32_t>(mv / 1000));
+            else out.fmt<"%umV">(static_cast<uint32_t>(mv));
         }
         return;
     }
     if (lv.pos > 1 && lv.target_mv) {
-        out.put("PDO").put_u32(lv.pos).put_char(' ');
+        out.fmt<"PDO%u ">(lv.pos);
         pg::put_volts_trim(out, lv.target_mv);
         out.put_char('V');
         return;
     }
-    out.put(K2_P("Caps & 5V"));
+    out.fmt<"Caps & 5V">();
 }
 
 void running_phase(const sc::Engine *e, const sc::Engine::Live &lv, int32_t vbus, StrBufBase &out) {
     if (!e) return;
     using PK = sc::Engine::PhaseKind;
     switch (lv.phase) {
-    case PK::Setup: out.put(K2_P("Setup")); return;
-    case PK::Restore: out.put(K2_P("Restore")); return;
-    case PK::Probe: out.put(K2_P("Probe")); return;
-    case PK::Hold: out.put(K2_P("Hold")); break;
+    case PK::Setup: out.fmt<"Setup">(); return;
+    case PK::Restore: out.fmt<"Restore">(); return;
+    case PK::Probe: out.fmt<"Probe">(); return;
+    case PK::Hold: out.fmt<"Hold">(); break;
     case PK::Measure:
-        if (e->family() == sc::Family::Pps && lv.cls >= sc::kSlam) { out.put(K2_P("Slam")); return; }
-        if (e->family() == sc::Family::Pps && lv.lo_mv < lv.hi_mv) { out.put(K2_P("Sweep")); break; }
-        out.put(K2_P("Measure"));
+        if (e->family() == sc::Family::Pps && lv.cls >= sc::kSlam) { out.fmt<"Slam">(); return; }
+        if (e->family() == sc::Family::Pps && lv.lo_mv < lv.hi_mv) { out.fmt<"Sweep">(); break; }
+        out.fmt<"Measure">();
         return;
-    case PK::KeepAlive: out.put(vbus < kHrMv ? "HR" : K2_P("Wait HR")); return;
+    case PK::KeepAlive: out.put(vbus < kHrMv ? K2_R("HR") : K2_R("Wait HR")); return;
     case PK::Reset:
     case PK::Detach:
-        if (lv.target_mv == 0) out.put(vbus < kOffMv ? K2_P("VBUS off") : K2_P("To 0V"));
-        else out.put(vbus >= static_cast<int32_t>(pd::spec::kVSafe5VMinMv) ? K2_P("VBUS on") : K2_P("Recover"));
+        if (lv.target_mv == 0) out.put(vbus < kOffMv ? K2_R("VBUS off") : K2_R("To 0V"));
+        else out.put(vbus >= static_cast<int32_t>(pd::spec::kVSafe5VMinMv) ? K2_R("VBUS on") : K2_R("Recover"));
         return;
     case PK::None: return;
     }
     if (lv.lo_mv < lv.hi_mv && lv.target_mv) {
         const int pct = ctsweep::range_pct(lv.lo_mv, lv.hi_mv, lv.target_mv);
-        if (pct >= 0) out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+        if (pct >= 0) out.fmt<" %u%%">(static_cast<uint32_t>(pct));
     }
 }
 
@@ -632,7 +629,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
              e ? kFamNames[std::min<std::size_t>(static_cast<std::size_t>(e->family()), std::size(kFamNames) - 1)] : "", kText, 14 * cell16, b);
     {
         StrBuf<8> it;
-        if (e && e->items()) it.put_u32(std::min<uint32_t>(e->item() + 1u, e->items())).put_char('/').put_u32(e->items());
+        if (e && e->items()) it.fmt<"%u/%u">(std::min<uint32_t>(e->item() + 1u, e->items()), e->items());
         put_cell(c, kLabelFont, kRunItemX, static_cast<int16_t>(runlay::kStripY + 3), 6, Align::Right, sig_[1], it.view(), kDim, 6 * cell12, b);
     }
     {
@@ -677,7 +674,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     const bool fine = lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs;
     if (hero_ms_ == 0 || now_ms - hero_ms_ >= kHeroMs || fine != hero_fine_) {
         StrBuf<12> ht;
-        if (vbus < 0) ht.put("--");
+        if (vbus < 0) ht.fmt<"--">();
         else ht.put_fixed(vbus, fine ? 3 : vbus < 10000 ? 2 : 1);
         const int tail = static_cast<int>(ht.view().size()) > runlay::kHeroChars ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
         const bool shape = tail != hero_tail_.n;
@@ -750,12 +747,11 @@ void PdSpecPage::paint_results() {
         const bool stopped = res_stop_ > static_cast<uint8_t>(sc::Stop::Done);
         const uint16_t ink = stop_fault() || fails ? kError : stopped ? kCaution : kOk;
         StrBuf<32> s;
-        s.put(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS")).put("  ");
-        s.put_u32(score).put("pt  ");
+        s.fmt<"%s  %upt  ">(fails && !stop_fault() ? K2_R("FAIL") : stopped ? K2_R("STOP") : K2_R("PASS"), score);
         runview::put_clock(s, res_secs_);
         const char *cstr = (cab.id == sc::kCableUnset || cab.unread()) ? nullptr : cab.epr() ? "EPR" : cab.a5() ? "5A" : "3A";
         if (cstr && static_cast<int>(s.view().size()) + 2 + static_cast<int>(std::string_view(cstr).size()) <= kResSumChars)
-            s.put("  ").put(cstr);
+            s.fmt<"  %s">(cstr);
         kit::text_cell(c, kSmall, 6, runlay::kResBestY, kResSumChars, kit::CellAlign::Left, false, s.view(), ink);
     }
     grid_.set_count(spectext::kPairRows);
@@ -867,12 +863,12 @@ bool PdSpecPage::on_results(Event e) {
             s.clear();
             put_measured(s);
             const std::size_t bare = s.size();
-            s.put(K2_P(" (K2 "));
+            s.fmt<" (K2 ">();
             spectext::put_limit(s, d, cell);
             s.put_char(')');
             if (s.size() > static_cast<std::size_t>(kToastCells)) {
                 s.truncate(bare);
-                s.put(K2_P(" (K2 lim)"));
+                s.fmt<" (K2 lim)">();
             }
             tone = FooterTone::Info;
         }
@@ -880,24 +876,22 @@ bool PdSpecPage::on_results(Event e) {
             StrBuf<32> w;
             if (spectext::put_where(check_id, cell.a, cell.b, w)) {
                 if (s.size() + 2u + w.size() <= static_cast<std::size_t>(kToastCells)) {
-                    s.put(", ").put(w.view());
+                    s.fmt<", %s">(w.c_str());
                 } else if (nf > 0) {
                     StrBuf<48> compact;
                     if (order) spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
-                    else if (nf > 1) compact.put_u32(nf).put(K2_P(" fails"));   // the cell reads the value: how often and where
+                    else if (nf > 1) compact.fmt<"%u fails">(nf);   // the cell reads the value: how often and where
                     else put_measured(compact);
-                    compact.put(", ").put(w.view());
+                    compact.fmt<", %s">(w.c_str());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
-                        s.clear();
-                        s.put(compact.view());
+                        s.set<"%s">(compact.view());
                     }
                 }
             }
         }
         // The PPS timeout's finding: the source withdrew its PPS until the re-attach (the timeout itself passed or failed on its own).
         if (check_id == static_cast<int>(sc::Check::PpsKeepAlive) && cell.measured() && (cell.b & sc::kKaPpsWithdrawn)) {
-            s.clear();
-            s.put(K2_P("PPS withdrawn until re-attach"));
+            s.set<"PPS withdrawn until re-attach">();
             tone = FooterTone::Caution;
         }
         toast(tone, s.view());
@@ -918,7 +912,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
     out.marker = kit::Marker::Verdict;
     if (r.flags & PdSpecSession::kRowSame) {
         out.state = static_cast<uint8_t>(kit::Verdict::None);
-        ltext_.put(K2_P("Same as list ")).put_u32(r.ref ? r.ref : 1u);
+        ltext_.fmt<"Same as list %u">(r.ref ? r.ref : 1u);
         lnote_.put(kSameNote);
         out.text_color = kDim;
     } else {
@@ -926,26 +920,27 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
         out.state = static_cast<uint8_t>(stopped ? kit::Verdict::Stopped : r.fails != 0 ? kit::Verdict::Fail : kit::Verdict::Pass);
         if (r.v != 0) {
             const int32_t ma = static_cast<int32_t>(r.a50) * 50;
-            ltext_.put_u32(r.v).put_char('V').put_char(' ');
+            ltext_.fmt<"%uV ">(r.v);
             if (ma % 1000 == 0) ltext_.put_u32(static_cast<uint32_t>(ma / 1000));
             else if (ma % 100 == 0) ltext_.put_fixed(ma / 100, 1);
             else ltext_.put_fixed(ma / 10, 2);
             ltext_.put_char('A');
-            if (r.flags & PdSpecSession::kRowPps) ltext_.put(K2_P(" PPS"));
-            if (r.flags & PdSpecSession::kRowAvs) ltext_.put(K2_P(" AVS"));
+            if (r.flags & PdSpecSession::kRowPps) ltext_.fmt<" PPS">();
+            if (r.flags & PdSpecSession::kRowAvs) ltext_.fmt<" AVS">();
         } else {
             ltext_.put(kNoOffers);
         }
         if (stopped) {
             lnote_.put(stop_foot(r.stop));
         } else {
-            if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.put(kPassName[r.pass]).put(". ");
-            if (r.fails != 0) lnote_.put_u32(r.fails).put(r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
-            else lnote_.put(K2_P("Passed, score "));
+            if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.fmt<"%s. ">(kPassName[r.pass]);
+            if (r.fails != 0) lnote_.fmt<"%u%s">(r.fails,
+                r.fails == 1 ? K2_R(" fail, score ") : K2_R(" fails, score "));
+            else lnote_.fmt<"Passed, score ">();
             lnote_.put_u32(r.score);
         }
         if (r.fails != 0 && !stopped) {
-            ltail_.put_u32(std::min<unsigned>(r.fails, 99u)).put_char('F');
+            ltail_.fmt<"%uF">(std::min<unsigned>(r.fails, 99u));
             out.tail_color = kError;
         }
     }
@@ -972,7 +967,7 @@ bool PdSpecPage::open_list_card(int i) {
     const PdSpecSession::RunRow &r = ss.run_row(i);
     if (r.flags & PdSpecSession::kRowSame) {
         StrBuf<48> s;
-        s.put(K2_P("Same list as list ")).put_u32(r.ref ? r.ref : 1u).put(K2_P(". Nothing measured"));
+        s.fmt<"Same list as list %u. Nothing measured">(r.ref ? r.ref : 1u);
         toast(FooterTone::Info, s.view());
         return true;
     }

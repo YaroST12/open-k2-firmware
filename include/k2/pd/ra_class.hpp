@@ -36,13 +36,9 @@ enum class PullDown : std::uint8_t {
 };
 
 constexpr const char *name(PullDown p) {
-    switch (p) {
-    case PullDown::None:    return "none";
-    case PullDown::Cc1:     return "cc1";
-    case PullDown::Cc2:     return "cc2";
-    case PullDown::Unclear: return K2_P("unclear");
-    default:                return K2_P("not-probed");
-    }
+    return strpack::names<"not-probed",
+        strpack::Of<PullDown::None, "none">, strpack::Of<PullDown::Cc1, "cc1">, strpack::Of<PullDown::Cc2, "cc2">,
+        strpack::Of<PullDown::Unclear, "unclear">>(p);
 }
 
 // Idle CC2 below this is a collapsed bias; the same 400 mV as raprobe::kSourceLowMaxMv, which also bounds idle CC1.

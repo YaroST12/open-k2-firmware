@@ -2,13 +2,20 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/emk_quirk.hpp"
 
+#include <bit>
+#include <cstddef>
+#include <type_traits>
+
+#include "k2/core/lease.hpp"
 #include "k2/pd/emrec.hpp"
 
 namespace k2::emk_quirk {
 namespace {
 
-void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
-std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
+// The stored row is the struct as it lies in memory (little endian, no padding), so one copy moves it either way.
+static_assert(sizeof(Row) == kRowBytes && std::has_unique_object_representations_v<Row> && std::endian::native == std::endian::little);
+static_assert(offsetof(Row, kind) == 1 && offsetof(Row, nreq) == 2 && offsetof(Row, nrep) == 3 && offsetof(Row, hdr_val) == 4 &&
+              offsetof(Row, hdr_mask) == 8 && offsetof(Row, req_val) == 12 && offsetof(Row, req_mask) == 20 && offsetof(Row, rep) == 28);
 
 bool row_valid(const Row& r) {
     if ((r.sop & ~(kSopP | kSopPP)) != 0 || r.sop == 0) return false;
@@ -26,21 +33,7 @@ std::size_t encode(const Quirks& q, std::span<std::uint8_t> out) {
     out[0] = q.flags;
     out[1] = static_cast<std::uint8_t>(q.unmatched);
     out[2] = static_cast<std::uint8_t>(count);
-    for (unsigned i = 0; i < count; i++) {
-        const Row& r = q.rows[i];
-        std::uint8_t* p = &out[kBlockHeader + i * kRowBytes];
-        p[0] = r.sop;
-        p[1] = static_cast<std::uint8_t>(r.kind);
-        p[2] = r.nreq;
-        p[3] = r.nrep;
-        put32(p + 4, r.hdr_val);
-        put32(p + 8, r.hdr_mask);
-        for (unsigned k = 0; k < kMaxReqVdos; k++) {
-            put32(p + 12 + 4 * k, r.req_val[k]);
-            put32(p + 20 + 4 * k, r.req_mask[k]);
-        }
-        for (unsigned k = 0; k < kMaxWords; k++) put32(p + 28 + 4 * k, r.rep[k]);
-    }
+    __builtin_memcpy(out.data() + kBlockHeader, q.rows.data(), count * kRowBytes);
     return need;
 }
 
@@ -51,22 +44,9 @@ bool decode(std::span<const std::uint8_t> raw, Quirks& out) {
     q.flags = raw[0];
     q.unmatched = static_cast<Unmatched>(raw[1]);
     q.count = raw[2];
-    for (unsigned i = 0; i < q.count; i++) {
-        const std::uint8_t* p = &raw[kBlockHeader + i * kRowBytes];
-        Row& r = q.rows[i];
-        r.sop = p[0];
-        r.kind = static_cast<Kind>(p[1]);
-        r.nreq = p[2];
-        r.nrep = p[3];
-        r.hdr_val = get32(p + 4);
-        r.hdr_mask = get32(p + 8);
-        for (unsigned k = 0; k < kMaxReqVdos; k++) {
-            r.req_val[k] = get32(p + 12 + 4 * k);
-            r.req_mask[k] = get32(p + 20 + 4 * k);
-        }
-        for (unsigned k = 0; k < kMaxWords; k++) r.rep[k] = get32(p + 28 + 4 * k);
-        if (!row_valid(r)) return false;
-    }
+    __builtin_memcpy(q.rows.data(), raw.data() + kBlockHeader, q.count * kRowBytes);
+    for (unsigned i = 0; i < q.count; i++)
+        if (!row_valid(q.rows[i])) return false;
     out = q;
     return true;
 }
@@ -96,7 +76,7 @@ std::size_t encode_seen(const SeenLog& log, unsigned index, std::span<std::uint8
     out[5] = s.n;
     out[6] = static_cast<std::uint8_t>(s.header);
     out[7] = static_cast<std::uint8_t>(s.header >> 8);
-    for (unsigned i = 0; i < s.n; i++) put32(&out[8 + 4 * i], s.w[i]);
+    for (unsigned i = 0; i < s.n; i++) k2::le::put32(&out[8 + 4 * i], s.w[i]);
     return len;
 }
 

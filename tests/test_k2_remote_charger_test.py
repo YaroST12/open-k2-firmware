@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import cxx_names  # noqa: E402
 import k2_remote as kr
 import step_label  # noqa: E402
 
@@ -646,7 +647,7 @@ class ChargerUnits(unittest.TestCase):
 
     def test_names_follow_the_firmware_enum(self):
         import re
-        hdr = (Path(__file__).resolve().parent.parent / "include" / "k2" / "chargertest" / "charger_test.hpp").read_text()
+        hdr = cxx_names.read(Path(__file__).resolve().parent.parent / "include" / "k2" / "chargertest" / "charger_test.hpp")
         body = re.search(r"enum class Unit : uint8_t \{(.*?)\}", hdr, re.S).group(1)
         names = [n.strip() for n in body.split(",") if n.strip() and n.strip() != "Count"]
         self.assertEqual(len(names), len(kr.TEST_UNITS))
@@ -770,7 +771,7 @@ class ChargerHunt(unittest.TestCase):
 
     def test_flag_names_follow_the_firmware_enum(self):
         import re
-        hpp = (Path(__file__).resolve().parents[1] / "include/k2/chargertest/charger_test.hpp").read_text()
+        hpp = cxx_names.read(Path(__file__).resolve().parents[1] / "include/k2/chargertest/charger_test.hpp")
         bits = [int(v) for v in re.findall(r"\bHf[A-Za-z]+ = (\d+)", hpp)]
         self.assertEqual(bits, [1 << i for i in range(len(bits))])
         self.assertEqual(len(kr.HUNT_FLAGS), len(bits))
@@ -788,11 +789,11 @@ class ChargerHunt(unittest.TestCase):
 
     def test_cause_names_follow_the_firmware_enum(self):
         import re
-        hdr = (Path(__file__).resolve().parent.parent / "include" / "k2" / "chargertest" / "charger_test.hpp").read_text()
+        hdr = cxx_names.read(Path(__file__).resolve().parent.parent / "include" / "k2" / "chargertest" / "charger_test.hpp")
         body = re.search(r"enum class HuntCause : uint8_t \{(.*?)\n\};", hdr, re.S).group(1)
         enum = [re.match(r"\s*(\w+)", ln).group(1) for ln in body.splitlines() if re.match(r"\s*[A-Z]\w+,", ln)]
         self.assertEqual(len(enum), len(kr.HUNT_CAUSES))
-        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", (Path(__file__).resolve().parent.parent / "src" / "chargertest" / "charger_test.cpp").read_text())   # K2_P-packed names
+        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", cxx_names.read(Path(__file__).resolve().parent.parent / "src" / "chargertest" / "charger_test.cpp"))   # K2_P-packed names
         for c, word in zip(enum, kr.HUNT_CAUSES):
             self.assertIn(f"case HuntCause::{c}: return \"{word}\";", src)
 
@@ -820,9 +821,9 @@ class ChargerHunt(unittest.TestCase):
         # older firmware) is a hunt row when it asks more than the cable ceiling, the most a plan row can ask.
         import re
         root = Path(__file__).resolve().parent.parent
-        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", (root / "src" / "chargertest" / "charger_test.cpp").read_text())   # K2_P-packed names
-        hdr = (root / "include" / "k2" / "chargertest" / "charger_test.hpp").read_text()
-        self.assertIn("(step.hunt ? 0x40 : 0)", (root / "src" / "core" / "remote_proto.cpp").read_text())
+        src = re.sub(r'K2_P\(\s*("(?:[^"\\]|\\.)*")\s*\)', r"\1", cxx_names.read(root / "src" / "chargertest" / "charger_test.cpp"))   # K2_P-packed names
+        hdr = cxx_names.read(root / "include" / "k2" / "chargertest" / "charger_test.hpp")
+        self.assertIn("(step.hunt ? 0x40 : 0)", cxx_names.read(root / "src" / "core" / "remote_proto.cpp"))
         self.assertTrue(step_label.is_hunt({"protocol": "pps", "request_ma": 6000}))                 # older firmware: inferred
         self.assertFalse(step_label.is_hunt({"protocol": "pps", "request_ma": 5000}))
         self.assertTrue(step_label.is_hunt({"protocol": "pps", "request_ma": 5000, "mi": True}))     # the flag decides

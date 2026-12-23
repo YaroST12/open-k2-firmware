@@ -610,20 +610,20 @@ test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine
   const eng = readFileSync(path.join(here, "../include/k2/pdspec/engine.hpp"), "utf8");
   const cases = (fn, en) => {
     const body = new RegExp("const char\\* " + fn + "\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}").exec(eng)[1];
-    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*(?:K2_P\\()?\"([^\"]*)\"\\)?;", "g"))].map((m) => m[1]);
+    return [...body.matchAll(new RegExp("(?:case |strpack::Of<)" + en + "::\\w+(?::\\s*return\\s*(?:K2_P\\()?|,\\s*)\"([^\"]*)\"", "g"))].map((m) => m[1]);
   };
   assert.deepEqual(P.PDSPEC_STOPS, cases("stop_name", "Stop"));
   assert.deepEqual(P.PDSPEC_STARTS, cases("start_name", "StartResult"));
   assert.deepEqual(P.PDSPEC_FAMILIES, cases("family_name", "Family"));
   const sane = readFileSync(path.join(here, "../include/k2/pd/caps_sane.hpp"), "utf8");
   const sbody = /const char\* caps_fault_name\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(sane)[1];
-  assert.deepEqual(P.PDSPEC_FAULTS, [...sbody.matchAll(/case CapsFault::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((m) => m[1]));
+  assert.deepEqual(P.PDSPEC_FAULTS, [...sbody.matchAll(/(?:case |strpack::Of<)CapsFault::\w+(?::\s*return\s*(?:K2_P\()?|,\s*)"([^"]*)"/g)].map((m) => m[1]));
   const cbody = /const char\* chg_name\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(res)[1];
-  assert.deepEqual(P.PDSPEC_CHG, [...cbody.matchAll(/case ChgWhy::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].map((m) => m[1]));
+  assert.deepEqual(P.PDSPEC_CHG, [...cbody.matchAll(/(?:case |strpack::Of<)ChgWhy::\w+(?::\s*return\s*(?:K2_P\()?|,\s*)"([^"]*)"/g)].map((m) => m[1]));
   // the skip reasons and caps notes (result.hpp) and the step sizes per class (plan.hpp)
   const rcases = (fn, en) => {
     const body = new RegExp("const char\\* " + fn + "\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n\\}").exec(res)[1];
-    return [...body.matchAll(new RegExp("case " + en + "::\\w+:\\s*return\\s*(?:K2_P\\()?\"([^\"]*)\"\\)?;", "g"))].map((m) => m[1]);
+    return [...body.matchAll(new RegExp("(?:case |strpack::Of<)" + en + "::\\w+(?::\\s*return\\s*(?:K2_P\\()?|,\\s*)\"([^\"]*)\"", "g"))].map((m) => m[1]);
   };
   assert.deepEqual(P.PDSPEC_SKIPS, ["-"].concat(rcases("skip_name", "Skip").slice(1)));
   assert.deepEqual(P.PDSPEC_CAPS_NOTES, rcases("caps_note_name", "CapsNote"));

@@ -12,28 +12,19 @@
 namespace k2 {
 
 // `max_chars`: the value cell's width; a 3.25 A level plus a PPS range that would not fit drops the current.
-template <std::size_t N>
-void put_charger_line(StrBuf<N> &s, const pd::SourceCaps &caps, std::size_t max_chars) {
+inline void put_charger_line(StrBufBase &s, const pd::SourceCaps &caps, std::size_t max_chars) {
     const pd::Pdo *fixed = nullptr, *pps = nullptr;
     for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) {
         const pd::Pdo &p = caps.pdos[i];
         if (p.type == pd::PdoType::Fixed && (!fixed || p.max_mv > fixed->max_mv)) fixed = &p;
         if (p.type == pd::PdoType::Pps && (!pps || p.max_mv > pps->max_mv)) pps = &p;
     }
-    char t[12];
     StrBuf<24> line;
-    if (fixed) {
-        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put("V ");
-        line.put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_ma))}).put_char('A');
-    }
-    if (pps) {
-        if (fixed) line.put_char(' ');
-        line.put("PPS ").put({t, static_cast<std::size_t>(home::fmt_level(t, pps->max_mv))}).put_char('V');
-    }
+    if (fixed) line.fmt<"PD %lV %lA">(fixed->max_mv, fixed->max_ma);
+    if (pps) line.fmt<"%sPPS %lV">(fixed ? K2_R(" ") : K2_R(""), pps->max_mv);
     if (line.view().size() > max_chars && fixed) {
-        line.clear();
-        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put_char('V');
-        if (pps) line.put(K2_P(" PPS ")).put({t, static_cast<std::size_t>(home::fmt_level(t, pps->max_mv))}).put_char('V');
+        line.set<"PD %lV">(fixed->max_mv);
+        if (pps) line.fmt<" PPS %lV">(pps->max_mv);
     }
     s.put(line.view());
 }

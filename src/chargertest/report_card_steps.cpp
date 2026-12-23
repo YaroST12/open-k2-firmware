@@ -3,6 +3,7 @@
 #include "k2/chargertest/report_card_steps.hpp"
 
 #include "k2/chargertest/bit_reader.hpp"
+#include "k2/chargertest/bit_writer.hpp"
 
 #include <array>
 #include <cstring>
@@ -31,19 +32,7 @@ constexpr ct::Group group_of(ct::Algorithm a) {
     }
 }
 
-struct BitW {
-    std::uint8_t* p;
-    unsigned cap_bits;
-    unsigned pos = 0;
-    bool over = false;
-    void put(std::uint32_t v, unsigned n) {
-        for (unsigned i = 0; i < n; ++i, ++pos) {
-            if (pos >= cap_bits) { over = true; return; }
-            if (v >> i & 1u) p[pos >> 3] = static_cast<std::uint8_t>(p[pos >> 3] | (1u << (pos & 7u)));
-        }
-    }
-};
-
+using detail::BitW;
 using detail::BitR;
 
 constexpr unsigned word_mv(std::uint32_t w) { return (w >> 30) == 0 ? ((w >> 10) & 0x3FFu) * 50u : 0u; }
@@ -88,12 +77,9 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out,
     if (ver >= 4) w.put(dropped, 7);
     if (ver >= 5) {
         w.put(unsigned(deep->divider), 3); w.put(unsigned(deep->switching), 4); w.put(deep->sw_unit, 4);
-        for (const auto& c : deep->cable) { w.put(unsigned(c.st), 4); w.put(c.epr ? 1u : 0u, 1); w.put(c.top_50ma, 8); w.put(c.fp, 16); }
+        for (const auto& c : deep->cable) { w.put(unsigned(c.st), 4); w.put(c.epr, 1); w.put(c.top_50ma, 8); w.put(c.fp, 16); }
     }
-    for (unsigned i = 0; i < nw; ++i) {
-        w.put(words[i] & 0xFFFFu, 16);
-        w.put(words[i] >> 16, 16);
-    }
+    w.bits(words.data(), nw * 32u);
     const unsigned wb = widx_bits(nw);
     const ct::Step* prev = nullptr;
     for (const ct::Step& s : steps) {
@@ -104,57 +90,52 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out,
         if ((!has_pos(s.group) && s.pos) || (!has_word(s.group, ver) && s.pdo)) return 0;
 
         const bool k = prev && same_key(*prev, s);
-        w.put(k ? 1u : 0u, 1);
+        w.put(k, 1);
         if (!k) {
             w.put(unsigned(s.algorithm), 5);
             const bool g = s.group != group_of(s.algorithm);
-            w.put(g ? 1u : 0u, 1);
+            w.put(g, 1);
             if (g) w.put(unsigned(s.group), 4);
             if (has_pos(s.group)) w.put(s.pos, 4);
-            w.put(s.continuous ? 1u : 0u, 1);
-            w.put(s.avs ? 1u : 0u, 1);
-            w.put(s.hunt ? 1u : 0u, 1);
+            w.put(unsigned(s.continuous) | unsigned(s.avs) << 1 | unsigned(s.hunt) << 2, 3);
             if (has_word(s.group, ver) && wb) w.put(widx, wb);
         }
 
         if (s.verdict == ct::Verdict::Pass) w.put(0, 2);
         else if (s.verdict == ct::Verdict::Fail) w.put(1, 2);
         else if (s.verdict == ct::Verdict::Skip) w.put(2, 2);
-        else { w.put(3, 2); w.put(unsigned(s.verdict), 3); }
+        else w.put(3u | unsigned(s.verdict) << 2, 5);
 
+        // a value's form in 2 bits, then its bits in that form
+        const auto form = [&w](unsigned f, std::uint32_t v, unsigned n) { w.put(f | v << 2, 2 + n); };
         const unsigned wmv = s.pdo ? word_mv(s.pdo) : 0u;
         const unsigned def_mv = wmv ? wmv : (prev ? prev->mv : 5000u);
         const int dmv = prev ? int(s.mv) - int(prev->mv) : 0;
         if (s.mv == def_mv) {
-            w.put(0, 2);
+            form(0, 0, 0);
         } else if (prev && dmv % 20 == 0 && dmv >= -640 && dmv <= 620) {
-            w.put(1, 2);
-            w.put(std::uint32_t(dmv / 20) & 0x3Fu, 6);
+            form(1, std::uint32_t(dmv / 20), 6);
         } else if (s.mv % 100 == 0 && s.mv / 100 < 512) {
-            w.put(2, 2);
-            w.put(s.mv / 100u, 9);
+            form(2, s.mv / 100u, 9);
         } else {
-            w.put(3, 2);
-            w.put(s.mv, 16);
+            form(3, s.mv, 16);
         }
 
         const int d = int(s.measured_mv) - int(s.mv);
-        if (!s.measured_mv) w.put(0, 2);
-        else if (d >= -64 && d < 64) { w.put(1, 2); w.put(std::uint32_t(d) & 0x7Fu, 7); }
-        else if (d >= -1024 && d < 1024) { w.put(2, 2); w.put(std::uint32_t(d) & 0x7FFu, 11); }
-        else { w.put(3, 2); w.put(s.measured_mv, 16); }
+        if (!s.measured_mv) form(0, 0, 0);
+        else if (d >= -64 && d < 64) form(1, std::uint32_t(d), 7);
+        else if (d >= -1024 && d < 1024) form(2, std::uint32_t(d), 11);
+        else form(3, s.measured_mv, 16);
 
-        if (!s.ma) w.put(0, 2);
-        else if (s.pdo && word_ma(s.pdo) == s.ma) w.put(1, 2);
-        else if (prev && s.ma == prev->ma) w.put(2, 2);
-        else { w.put(3, 2); w.put(s.ma / 10u, 10); }
+        if (!s.ma) form(0, 0, 0);
+        else if (s.pdo && word_ma(s.pdo) == s.ma) form(1, 0, 0);
+        else if (prev && s.ma == prev->ma) form(2, 0, 0);
+        else form(3, s.ma / 10u, 10);
 
         const bool x = s.reason != ct::Reason::None || s.detail || s.tries;
-        w.put(x ? 1u : 0u, 1);
+        w.put(x, 1);
         if (x) {
-            w.put(unsigned(s.reason), 6);
-            w.put(s.detail, 8);
-            w.put(s.tries, 3);
+            w.put(unsigned(s.reason) | unsigned(s.detail) << 6 | unsigned(s.tries) << 14, 17);
         }
         prev = &s;
     }

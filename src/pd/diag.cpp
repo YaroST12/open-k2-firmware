@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Black Box diagnosis, see k2/pd/diag.hpp. Pure logic over records: no I/O, no heap.
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/diag.hpp"
+
+#include <cstdarg>
 
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/core/text_fmt.hpp"
 
 #include "k2/pd/diag_out.hpp"
 #include "k2/pd/pd.hpp"
@@ -1212,7 +1216,7 @@ namespace {
 using detail::Out;
 
 const char* answer_name(unsigned a) {
-    static constexpr const char* const kAns[] = {K2_P("nothing"), "ACK", "NAK", "BUSY", K2_P("Not_Supported")};
+    static constexpr auto kAns = strpack::texts<"nothing", "ACK", "NAK", "BUSY", "Not_Supported">;
     return a >= 1 && a <= 4 ? kAns[a] : kAns[0];
 }
 const char* ctl_answer(unsigned t) {
@@ -1223,10 +1227,10 @@ const char* ctl_answer(unsigned t) {
 namespace detail {
 
 const char* vdm_cmd(std::uint32_t key) {
-    static constexpr const char* const kVdm1_6[] = {
-        K2_P("Discover_Identity"), K2_P("Discover_SVIDs"), K2_P("Discover_Modes"),
-        K2_P("Enter_Mode"), K2_P("Exit_Mode"), K2_P("Attention"),
-    };
+    static constexpr auto kVdm1_6 = strpack::texts<
+        "Discover_Identity", "Discover_SVIDs", "Discover_Modes",
+        "Enter_Mode", "Exit_Mode", "Attention"
+>;
     const unsigned cmd = key & 0x1F, svid = key >> 8;
     if (cmd >= 1 && cmd <= 6) return kVdm1_6[cmd - 1];
     if (cmd == 16) return svid == kSvidDp ? K2_P("DP Status") : K2_P("VDM 16");
@@ -1236,7 +1240,7 @@ const char* vdm_cmd(std::uint32_t key) {
 
 void epr_reason(Out& o, std::uint32_t why) {   // the spec's Enter Failed Data values 0..5 (pd::epr_fail_name), else "invalid reason N"
     o.s(pd::epr_fail_name(std::uint8_t(why > 5 ? 6 : why)));
-    if (why > 5) { o.s(K2_P(" ")); o.u(why); }
+    if (why > 5) { o.fmt<" %u">(why); }
 }
 
 }  // namespace detail
@@ -1269,47 +1273,47 @@ enum StrId : std::uint8_t {
 };
 
 // Copy (2026-11-28): PD spec names as written, counts as "3x", one word per thing ("missed": the K2 did not see it).
-static constexpr const char* const kStrs[] = {
-    ", ", " ", " on ", K2_P(" on a "), K2_P(" contract"), "x", "at ", " at ", " to ", K2_P("first at "),
-    K2_P(" needs "), K2_P(" gives "), " max", K2_P(" set the Capability Mismatch bit"), K2_P(" did not set the Capability Mismatch bit"),
-    K2_P(" draws above its contract: up to "), K2_P(" draws far above its contract: up to "),
-    K2_P(" drew less, with PD traffic around it"), K2_P(" reduced its draw, contract unchanged"),
-    K2_P("'s input cuts out repeatedly"), K2_P(" stays over its contract, at "),
-    K2_P("Draw pinned at the "), K2_P(" contract limit"), K2_P("Contract "), K2_P(", draws "),
-    K2_P("Contract missed: made before the K2 attached"), K2_P("No contract made, VBUS "),
-    K2_P("Hard reset "), K2_P("Soft reset on SOP "), K2_P("Re-attached "), K2_P("x, VBUS kept"), K2_P("Request rejected "),
-    K2_P("Request answered Wait "), K2_P("Many Requests: "), K2_P("x in one session"), K2_P("Request not answered "),
-    K2_P("Accept late: "), K2_P(" ms after the Request"), K2_P("No PS_RDY after Accept "),
-    K2_P("PS_RDY late: "), K2_P(" ms after Accept"), K2_P("Sink never answered the offer"),
-    K2_P("VBUS fell to "), K2_P("VBUS rose to "), K2_P("VBUS lost with the contract up"),
-    K2_P("No GoodCRC on SOP "), K2_P("Retries on SOP "), K2_P("K2 send failed "), K2_P("Frames dropped "),
-    K2_P("Enter_USB refused"), K2_P("EPR entry failed"), K2_P("Cable limits the offer to 3 A"),
-    K2_P(" asked "), K2_P("Cable plug never answered on SOP'"), K2_P("Messages missed "),
-    K2_P("in its Request at "), K2_P("its Request took "), K2_P(" while short of power"),
-    K2_P(">= 95 % of it for "), K2_P(" % of "), K2_P("observed "), K2_P(", peak "),
-    K2_P("the offer goes to "), K2_P(", the device's sink caps to "),
-    K2_P("an offer on this leg, no Accept and PS_RDY after it"), K2_P("no load on the K2, so no draw to judge"),
-    K2_P("CC bounced and came back, first at "), K2_P("the source is busy; the sink should retry later"),
-    K2_P("from the device; PPS/AVS keep-alives and the K2's own not counted"),
-    K2_P("no Accept, Reject or Wait, first at "), K2_P("Source_Capabilities "), K2_P("x, no GoodCRC, no Request"),
-    K2_P("0 mA in "), " of ", K2_P(" windows from "), K2_P("; VBUS stayed up: the device let go"),
-    K2_P("the partner did not acknowledge these messages"), K2_P("the same message sent again"),
-    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token; the frame was dropped"),
-    K2_P("not accepted by the partner"), K2_P("EPR_Mode Enter Failed: "),
-    K2_P("e-marker says 3 A, the device asks up to "), K2_P("answered "), K2_P("; harmless to power"),
-    K2_P("Discover_Identity "), "x (",
-    K2_P(" frames with retries); no cable chip on this leg"),
-    K2_P("shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"),
-    K2_P("Draws "), K2_P("5 V contract, "), K2_P(" can use "), K2_P("K2 is the sink: "), K2_P("contract on PDO "),
-    K2_P("VBUS "), K2_P(" when the K2 saw it"), K2_P("no VBUS reading in this capture"), K2_P(" sent by the K2"),
-    K2_P("limit "), " ms",
-    K2_P("; no PD message, VBUS kept"), K2_P("; PD messages around it"),
-    K2_P(" above "), K2_P(" from "), K2_P("; offer "),
-    K2_P(", CC kept attached"), K2_P("; drew "), K2_P(": over-current signature"),
-    K2_P("Enter_Mode NAK on SOP' at "), K2_P("Enter_Mode NAK at "), K2_P("; the cable plug only, not the port"),
-    " %, ",
-};
-static_assert(sizeof(kStrs) / sizeof(kStrs[0]) == S_count);
+static constexpr auto kStrs = strpack::texts<
+    ", ", " ", " on ", " on a ", " contract", "x", "at ", " at ", " to ", "first at ",
+    " needs ", " gives ", " max", " set the Capability Mismatch bit", " did not set the Capability Mismatch bit",
+    " draws above its contract: up to ", " draws far above its contract: up to ",
+    " drew less, with PD traffic around it", " reduced its draw, contract unchanged",
+    "'s input cuts out repeatedly", " stays over its contract, at ",
+    "Draw pinned at the ", " contract limit", "Contract ", ", draws ",
+    "Contract missed: made before the K2 attached", "No contract made, VBUS ",
+    "Hard reset ", "Soft reset on SOP ", "Re-attached ", "x, VBUS kept", "Request rejected ",
+    "Request answered Wait ", "Many Requests: ", "x in one session", "Request not answered ",
+    "Accept late: ", " ms after the Request", "No PS_RDY after Accept ",
+    "PS_RDY late: ", " ms after Accept", "Sink never answered the offer",
+    "VBUS fell to ", "VBUS rose to ", "VBUS lost with the contract up",
+    "No GoodCRC on SOP ", "Retries on SOP ", "K2 send failed ", "Frames dropped ",
+    "Enter_USB refused", "EPR entry failed", "Cable limits the offer to 3 A",
+    " asked ", "Cable plug never answered on SOP'", "Messages missed ",
+    "in its Request at ", "its Request took ", " while short of power",
+    ">= 95 % of it for ", " % of ", "observed ", ", peak ",
+    "the offer goes to ", ", the device's sink caps to ",
+    "an offer on this leg, no Accept and PS_RDY after it", "no load on the K2, so no draw to judge",
+    "CC bounced and came back, first at ", "the source is busy; the sink should retry later",
+    "from the device; PPS/AVS keep-alives and the K2's own not counted",
+    "no Accept, Reject or Wait, first at ", "Source_Capabilities ", "x, no GoodCRC, no Request",
+    "0 mA in ", " of ", " windows from ", "; VBUS stayed up: the device let go",
+    "the partner did not acknowledge these messages", "the same message sent again",
+    "no GoodCRC from the partner on SOP", "unknown FIFO token; the frame was dropped",
+    "not accepted by the partner", "EPR_Mode Enter Failed: ",
+    "e-marker says 3 A, the device asks up to ", "answered ", "; harmless to power",
+    "Discover_Identity ", "x (",
+    " frames with retries); no cable chip on this leg",
+    "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault",
+    "Draws ", "5 V contract, ", " can use ", "K2 is the sink: ", "contract on PDO ",
+    "VBUS ", " when the K2 saw it", "no VBUS reading in this capture", " sent by the K2",
+    "limit ", " ms",
+    "; no PD message, VBUS kept", "; PD messages around it",
+    " above ", " from ", "; offer ",
+    ", CC kept attached", "; drew ", ": over-current signature",
+    "Enter_Mode NAK on SOP' at ", "Enter_Mode NAK at ", "; the cable plug only, not the port",
+    " %, "
+>;
+static_assert(kStrs.size() == S_count);
 static_assert(S_count < 0xC0);
 
 constexpr std::uint8_t S(StrId id) { return std::uint8_t(1 + id); }
@@ -1505,7 +1509,7 @@ static constexpr auto kNoteProg = trim_prog<kNoteTbl>();
         case OP_LIMIT_B: o.u(f.code == Code::LateAccept ? spec::kAcceptLimitMs : f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs); break;
         case OP_EPR_REASON: detail::epr_reason(o, std::uint32_t(f.a)); break;
         case OP_OVER_LIM_B: o.amps(std::int32_t(over_limit_ma(std::uint32_t(f.b)))); break;
-        case OP_PCT_AB: o.c('-'); o.u(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); break;
+        case OP_PCT_AB: o.fmt<"-%u">(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); break;
         case OP_SEL_D_BIT: {
             const std::uint8_t bit = *p++, idx = *p++;
             const bool set = bit >= 32 ? f.d != 0 : (std::uint32_t(f.d) >> bit & 1) != 0;
@@ -1550,7 +1554,7 @@ void title(const Report& r, const Finding& f, Out& o) {
         break;
     }
     case Code::ModeNak:
-        if (f.b) o.s(K2_P("Cable plug refused "));
+        if (f.b) o.fmt<"Cable plug refused ">();
         o.s(f.a & 1 ? (f.b ? K2_P("DP alt mode") : K2_P("DP alt mode refused")) : f.a & 2 ? (f.b ? K2_P("Thunderbolt mode") : K2_P("Thunderbolt mode refused"))
                     : (f.b ? K2_P("an alt mode") : K2_P("Alt mode refused")));
         break;
@@ -1563,47 +1567,46 @@ void note(const Report& r, const Finding& f, Out& o) {
     if (off != 0xFFFF) { emit_prog(r, f, o, &kNoteProg[off]); return; }
     switch (f.code) {
     case Code::PowerShort:
-        o.s(K2_P("need: "));
-        if (r.need_from == NeedFrom::SinkCaps) o.s(K2_P("its sink caps on the wire, "));
-        else if (r.need_from == NeedFrom::Skedb) { o.s(K2_P("its PDP over PD (Sink_Capabilities_Extended)")); break; }
+        o.fmt<"need: ">();
+        if (r.need_from == NeedFrom::SinkCaps) o.fmt<"its sink caps on the wire, ">();
+        else if (r.need_from == NeedFrom::Skedb) { o.fmt<"its PDP over PD (Sink_Capabilities_Extended)">(); break; }
         else {
-            o.s(r.need_from == NeedFrom::AssumedTwin ? K2_P("assumed twin \"") : K2_P("twin \""));
-            o.s(r.twin ? r.twin : "?");
-            o.s("\", ");
+            o.fmt<"%s%s\", ">(r.need_from == NeedFrom::AssumedTwin ? K2_R("assumed twin \"") : K2_R("twin \""),
+                r.twin ? r.twin : "?");
         }
-        o.volts(f.c); o.c(' '); o.amps(f.d);
+        o.fmt<"%V %A">(f.c, f.d);
         break;
     case Code::OverDraw: {
         const unsigned bursts = std::uint32_t(f.c) >> 8 & 0xFF, lo = std::uint32_t(f.d) >> 2 & 0x3FF, hi = std::uint32_t(f.d) >> 12 & 0x3FF;
-        const auto tenths = [&o](unsigned ds) { o.u(ds / 10); o.c('.'); o.u(ds % 10); };
+        const auto tenths = [&o](unsigned ds) { o.fmt<"%u.%u">(ds / 10, ds % 10); };
         // the offer's own maximum, when the peak went past it too (the "far above" title)
         const std::uint32_t offer = (std::uint32_t(f.c) >> 16) * 10;
-        if (offer && (f.d >> 22 & 1)) { o.s(K2_P("offer ")); o.amps(std::int32_t(offer)); o.s("; "); }
+        if (offer && (f.d >> 22 & 1)) { o.fmt<"offer %A; ">(std::int32_t(offer)); }
         const std::int32_t limit = std::int32_t(over_limit_ma(std::uint32_t(f.b)));
         if (bursts > 1) {   // "2 bursts, 1.5-2.4 s, from 2:07"
-            o.u(bursts); o.s(K2_P(" bursts, ")); tenths(lo);
+            o.fmt<"%u bursts, ">(bursts); tenths(lo);
             if (hi != lo) { o.c('-'); tenths(hi); }
-            o.s(K2_P(" s, from "));
+            o.fmt<" s, from ">();
         } else if (bursts) {   // one long stretch: "above 3.46 A for 7.9 s from 0:05"
-            o.s(K2_P("above ")); o.amps(limit); o.s(K2_P(" for ")); tenths(hi); o.s(K2_P(" s from "));
+            o.fmt<"above %A for ">(limit); tenths(hi); o.fmt<" s from ">();
         } else {               // a share of the time: "40 % of the time above 3.46 A from 0:12"
-            o.u(std::uint32_t(f.c) & 0xFF); o.s(K2_P(" % of the time above ")); o.amps(limit); o.s(K2_P(" from "));
+            o.fmt<"%u %% of the time above %A from ">(std::uint32_t(f.c) & 0xFF, limit);
         }
         o.clock(f.t_ms);
         // worst case fits a line: "offer 3.5 A; 100 % of the time above 3.46 A from 10:00; VBUS fell, hard reset"
-        if ((f.d & 3) == 3) o.s(K2_P("; VBUS fell, hard reset"));
-        else if (f.d & 1) o.s(K2_P("; then VBUS fell"));
-        else if (f.d & 2) o.s(K2_P("; then a hard reset"));
+        if ((f.d & 3) == 3) o.fmt<"; VBUS fell, hard reset">();
+        else if (f.d & 1) o.fmt<"; then VBUS fell">();
+        else if (f.d & 2) o.fmt<"; then a hard reset">();
         break;
     }
     case Code::SwapRefused:
         if (f.a == 1) {
-            o.s(K2_P("PR_Swap ")); o.s(ctl_answer(std::uint32_t(f.c)));
+            o.fmt<"PR_Swap %s">(ctl_answer(std::uint32_t(f.c)));
             if (f.t_ms) { o.s(kStrs[S_sp_at]); o.clock(f.t_ms); }
-            if (f.b) { o.s(K2_P("; it stays the ")); o.milli(f.d ? f.d : 5000, 0); o.s(K2_P(" V source")); }
-            else o.s(K2_P("; it stays the sink"));
+            if (f.b) { o.fmt<"; it stays the ">(); o.milli(f.d ? f.d : 5000, 0); o.fmt<" V source">(); }
+            else o.fmt<"; it stays the sink">();
         } else {
-            o.s(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap")); o.s(K2_P(" not accepted"));
+            o.fmt<"%s not accepted">(f.a == 2 ? K2_R("DR_Swap") : f.a == 4 ? K2_R("VCONN_Swap") : K2_R("FR_Swap"));
         }
         break;
     default: break;
@@ -1612,35 +1615,35 @@ void note(const Report& r, const Finding& f, Out& o) {
 
 void lanes_note(const Report& r, Out& o) {
     const auto& l = r.lanes;
-    o.s(K2_P("agreed over PD: "));
+    o.fmt<"agreed over PD: ">();
     bool any = false;
-    auto sep = [&] { if (any) o.s(", "); any = true; };
+    auto sep = [&] { if (any) o.fmt<", ">(); any = true; };
     if (l.eusb) { sep(); o.s(l.usb_mode == 2 ? K2_P("USB4 entry") : l.usb_mode == 1 ? K2_P("USB 3 entry") : K2_P("USB 2 entry")); }
-    if (l.tbt) { sep(); o.s(K2_P("Thunderbolt mode")); }
+    if (l.tbt) { sep(); o.fmt<"Thunderbolt mode">(); }
     if (l.dp) {
-        sep(); o.s(K2_P("DP alt mode"));
-        if (l.dp_pin) { o.s(K2_P(" pin ")); o.c(l.dp_pin); }
+        sep(); o.fmt<"DP alt mode">();
+        if (l.dp_pin) { o.fmt<" pin %c">(l.dp_pin); }
     }
-    if (!any) o.s(K2_P("no alt mode, no USB4"));
+    if (!any) o.fmt<"no alt mode, no USB4">();
 }
 
 const char* head_power(std::uint8_t p) {
-    static constexpr const char* const kPow[] = {
-        "", K2_P("power short"), K2_P("power OK"), K2_P("need not known"), K2_P("contract missed"),
-        K2_P("no contract made"), K2_P("K2 is the sink"), "", K2_P("draw over contract"),
-    };
-    return p < (sizeof(kPow) / sizeof(kPow[0])) ? kPow[p] : "";
+    static constexpr auto kPow = strpack::texts<
+        "", "power short", "power OK", "need not known", "contract missed",
+        "no contract made", "K2 is the sink", "", "draw over contract"
+>;
+    return p < kPow.size() ? kPow[p] : "";
 }
 
 void head(const Report& r, Out& o) {
-    if (r.empty) { o.s(K2_P("No session yet")); return; }
+    if (r.empty) { o.fmt<"No session yet">(); return; }
     if (r.no_pd) {
-        o.s(K2_P("No PD seen, VBUS "));
-        o.volts(r.vbus_mv);
+        o.fmt<"No PD seen, VBUS %V">(r.vbus_mv);
         return;
     }
-    o.s(r.link == 2 ? K2_P("PD link unstable, ") : r.link == 1 ? K2_P("PD link degraded, ") : K2_P("PD link healthy, "));
-    o.s(head_power(r.power));
+    o.fmt<"%s%s">(
+        r.link == 2 ? K2_R("PD link unstable, ") : r.link == 1 ? K2_R("PD link degraded, ") : K2_R("PD link healthy, "),
+        head_power(r.power));
 }
 
 }  // namespace
@@ -1679,11 +1682,11 @@ bool line(const Report& r, unsigned idx, Line& out) {
     idx -= 2u * r.n;
     out.sev = Sev::Ok;
     out.kind = LineKind::Healthy;
-    if (r.quiet_contract && r.quiet_link) { if (idx-- == 0) { o.s(K2_P("No resets, no retries, no rejects")); return true; } }
-    if (r.quiet_quality && r.band_checked) { if (idx-- == 0) { o.s(K2_P("VBUS within the contract band")); return true; } }
-    if (r.quiet_roles) { if (idx-- == 0) { o.s(K2_P("No refused swaps or modes")); return true; } }
+    if (r.quiet_contract && r.quiet_link) { if (idx-- == 0) { o.fmt<"No resets, no retries, no rejects">(); return true; } }
+    if (r.quiet_quality && r.band_checked) { if (idx-- == 0) { o.fmt<"VBUS within the contract band">(); return true; } }
+    if (r.quiet_roles) { if (idx-- == 0) { o.fmt<"No refused swaps or modes">(); return true; } }
     out.kind = LineKind::Lanes;
-    if (idx == 0) { o.s(K2_P("Data lanes pass through the K2, not observed")); return true; }
+    if (idx == 0) { o.fmt<"Data lanes pass through the K2, not observed">(); return true; }
     if (idx == 1) { out.kind = LineKind::Note; lanes_note(r, o); return true; }
     return false;
 }
@@ -1720,8 +1723,7 @@ namespace detail {
 [[gnu::noinline]] void Out::unit(const char* t) { if (!tight) c(' '); s(t); }
 [[gnu::noinline]] void Out::u(std::uint32_t v) {
     char t[10];
-    int k = 0;
-    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+    int k = static_cast<int>(k2::dec_digits(t, v));
     while (k) c(t[--k]);
 }
 [[gnu::noinline]] void Out::milli(std::int32_t v, int dec) {
@@ -1746,6 +1748,26 @@ namespace detail {
 [[gnu::noinline]] void Out::watts(std::int32_t mw) {
     if (mw < 10000) milli(mw, 1); else u(round::mw_to_w(static_cast<std::uint32_t>(mw)));
     unit("W");
+}
+void Out::putf(strpack::detail::Ref coded, ...) {
+    std::va_list ap;
+    va_start(ap, coded);
+    k2::strpack::Reader r(coded.get());
+    for (int k; (k = r.next()) >= 0;) {
+        if (k == textfmt::kStr) { s(k2::strpack::detail::from_arg(va_arg(ap, const char*))); continue; }
+        if (k != textfmt::kU32 && k != textfmt::kExt) { c(static_cast<char>(k)); continue; }
+        if (k == textfmt::kExt) k = r.next();
+        const std::uint32_t v = va_arg(ap, std::uint32_t);
+        switch (k) {
+        case 'V': volts(std::int32_t(v)); break;
+        case 'Q': volts2(std::int32_t(v)); break;
+        case 'A': amps(std::int32_t(v)); break;
+        case 'W': watts(std::int32_t(v)); break;
+        case 'c': c(char(v)); break;
+        default: u(v); break;
+        }
+    }
+    va_end(ap);
 }
 [[gnu::noinline]] void Out::two(std::uint32_t v) { c(char('0' + v / 10 % 10)); c(char('0' + v % 10)); }
 [[gnu::noinline]] void Out::clock(std::uint32_t ms) {

@@ -270,6 +270,18 @@ test("the card report shows the direct-plug note beside the groups, not only in 
   assert.match(html.split("r-all")[0], /through a cable/);
 });
 
+test("a card whose charger has a placeholder VID shows no ids", () => {
+  const R = require("../tools/web/k2report.js");
+  for (const vid of [0, 0xffff]) {
+    const card = JSON.parse(JSON.stringify(K2Card.parseLink(golden.fh22.link).card));
+    card.vid = vid; card.pid = vid;
+    card.identity = { outcome: "ack", vid, pid: vid, xid: null, bcd: null, dfp: "", ufp: "" };
+    const run = K2Card.sections(card).find((x) => x.title === "Run");
+    assert.ok(!run.groups[0].rows.some((r) => r.label === "USB ID"));
+    assert.doesNotMatch(R.cardReportHtml(card, { tier: "full" }), /0000:0000|FFFF:FFFF/);
+  }
+});
+
 test("a repeated run shows how many times it was seen and when, a single run shows no repeat", () => {
   const card = K2Card.parseLink(golden.fh22_repeat.link).card;
   assert.equal(card.times, 4);

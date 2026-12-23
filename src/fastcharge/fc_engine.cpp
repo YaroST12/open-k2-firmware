@@ -61,15 +61,15 @@ void accp_exit_set(std::uint8_t mode) { g_accp_reset = mode == 0; }
 std::uint8_t accp_exit_mode() { return g_accp_reset ? 0 : 1; }
 
 const char* name(Proto p) {
-    static constexpr const char* const kNames[] = {
-        "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", K2_P("SVOOC"), K2_P("SVOOC65"), "UFCS", "VIVO",
-    };
+    static constexpr auto kNames = strpack::texts<
+        "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"
+>;
     const auto i = static_cast<std::size_t>(p);
     return i < std::size(kNames) ? kNames[i] : "?";
 }
 
 const char* name(State s) {
-    static constexpr const char* const kNames[] = {"idle", K2_P("negotiating"), K2_P("active"), K2_P("failed")};
+    static constexpr auto kNames = strpack::texts<"idle", "negotiating", "active", "failed">;
     const auto i = static_cast<std::size_t>(s);
     return i < std::size(kNames) ? kNames[i] : "?";
 }
@@ -79,12 +79,12 @@ const char* log_name(State s, Fail f) {
 }
 
 const char* name(Fail f) {
-    static constexpr const char* const kNames[] = {
-        "none", K2_P("need confirm"), K2_P("over limit"), K2_P("no power monitor"), "busy", K2_P("unsupported"),
-        K2_P("no handshake"), K2_P("no response"), K2_P("voltage not reached"), K2_P("overvoltage"), K2_P("source lost"), K2_P("aborted"),
-        K2_P("PD or load active"), K2_P("no answer"), K2_P("handshake ok"), K2_P("detected"), K2_P("acked, no change"),
-        K2_P("set not taken"),
-    };
+    static constexpr auto kNames = strpack::texts<
+        "none", "need confirm", "over limit", "no power monitor", "busy", "unsupported",
+        "no handshake", "no response", "voltage not reached", "overvoltage", "source lost", "aborted",
+        "PD or load active", "no answer", "handshake ok", "detected", "acked, no change",
+        "set not taken"
+>;
     const auto i = static_cast<std::size_t>(f);
     return i < std::size(kNames) ? kNames[i] : "?";
 }

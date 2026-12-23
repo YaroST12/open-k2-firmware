@@ -474,6 +474,7 @@ static void test_auto_name() {
     CHECK_STR(auto_name(0x0ABC, 0u).data(), "VID 0ABC");
     CHECK_STR(auto_name(0, 27u).data(), "Device 27W");
     CHECK_STR(auto_name(0, 0u).data(), "Device");
+    CHECK_STR(auto_name(0xFFFF, 27u).data(), "Device 27W");              // FFFF is no identity either
     CHECK_EQ(emlib::name_valid(auto_name(0x05AC, 140u).data()) ? 1 : 0, 1);   // always a name the rename rule accepts
     CHECK_EQ(std::strlen(auto_name(0x05AC, 240u).data()) + 3 <= kNameMax ? 1 : 0, 1);   // room for the " 12" suffix
     Twin t;   // Pixel: 5 V 3 A, 9 V 3 A, PPS 5-11 V 3 A -> 33 W

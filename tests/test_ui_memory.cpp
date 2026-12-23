@@ -39,7 +39,7 @@ static memstat::Snapshot snap(std::uint32_t fs_free, std::uint32_t psp_low = 740
 
 static void dump(const char *what, int rot) {
     if (const char *dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_mock_memory_%s_r%d.panel", dir, what, rot);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }

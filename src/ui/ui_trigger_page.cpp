@@ -19,6 +19,7 @@
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/ui/text.hpp"
+#include "k2/ui/text/connection.hpp"
 #include "k2/ui/text/tools.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -37,6 +38,8 @@ constexpr int16_t kScanSumY = kit::kBodyY + 7 * kit::kRowH + 4, kScanSumH = 36; 
 static_assert(kScanSumY + kScanSumH <= 240, "the scan summary fits under the seven rows");
 constexpr uint8_t kHeroChars = 5;
 
+constexpr uint32_t kWakeMs = 5000;   // a wake with no offers by then, and no re-read still attaching, brought nothing
+
 // Row notes and toasts (a note fits the note box, a toast the toast after "Refused: ").
 constexpr std::string_view kNoteNoPd = K2_PSV("Charger sent no PD offers");
 constexpr std::string_view kNoteNoLevel = K2_PSV("No level under the K2 limit");
@@ -49,8 +52,8 @@ static_assert(fits_px_p(kLabelAdv, text::tools::kLoadAttached, kit::kNoteMaxPx),
 // Short refusal forms: pd::err_name feeds the remote and the log, its longest ("PDO advertises no current") cannot follow
 // "Refused: " in a toast.
 constexpr const char *kRefusedPrefix = K2_P("Refused: ");
-constexpr const char *kErrShort[] = {"ok", K2_P("no PD offers"), K2_P("bad offer"), K2_P("above K2 limit"), K2_P("bad voltage"),
-                                     K2_P("load attached"), "busy", K2_P("offer has no current")};
+constexpr auto kErrShort = strpack::texts<"ok", "no PD offers", "bad offer", "above K2 limit", "bad voltage",
+                                     "load attached", "busy", "offer has no current">;
 static_assert(all_fit_p(kErrShort, kLabelAdv, kToastTextPx - 9 * static_cast<int>(kLabelAdv)), "a refusal is wider than the toast");
 const char *err_short(pd::Err e) {
     const auto i = static_cast<std::size_t>(e);
@@ -60,7 +63,7 @@ const char *err_short(pd::Err e) {
 // A measured quantity that never runs over its cell: two decimals, one from 100, none from 1000 (a broken reading stays
 // readable; pdo_line sheds amps the same way).
 void put_shed(StrBufBase &s, bool ok, int32_t milli, char unit) {
-    if (!ok) { s.put("n/a"); return; }
+    if (!ok) { s.fmt<"n/a">(); return; }
     const uint32_t m = milli < 0 ? (milli == INT32_MIN ? 2147483648u : static_cast<uint32_t>(-milli)) : static_cast<uint32_t>(milli);
     if (m < 100000u) s.put_fixed(static_cast<int32_t>(m), 2);
     else if (m < 1000000u) s.put_fixed(static_cast<int32_t>(m), 1);
@@ -71,7 +74,7 @@ void put_shed(StrBufBase &s, bool ok, int32_t milli, char unit) {
 // What an FC entry takes: "3.6-20.0V", "5/9/12/20V", "HV sweep", "5V only".
 void fc_offered_text(const trig::Entry &e, StrBufBase &s) {
     if (e.kind == trig::Kind::Range) {
-        s.put_fixed(e.lo, 1).put("-").put_fixed(e.hi, 1).put_char('V');
+        s.fmt<"%1-%1V">(e.lo, e.hi);
     } else if (e.kind == trig::Kind::Levels) {
         for (int i = 0; i < e.n; ++i) {
             if (i) s.put_char('/');
@@ -79,9 +82,9 @@ void fc_offered_text(const trig::Entry &e, StrBufBase &s) {
         }
         s.put_char('V');
     } else if (e.kind == trig::Kind::Scan) {
-        s.put(K2_P("HV sweep"));
+        s.fmt<"HV sweep">();
     } else {
-        s.put(K2_P("5V only"));
+        s.fmt<"5V only">();
     }
 }
 const char *fc_kind_word(const trig::Entry &e) {
@@ -160,6 +163,7 @@ bool TriggerPage::asleep() const {
 bool TriggerPage::wake() {
     if (waking_ || !asleep() || !ctx_.ui->wake_source()) return false;
     waking_ = true;
+    wake_at_ = ctx_.now;
     K2LOG("[UI] pd trigger: waking the charger for its offers\n");
     return true;
 }
@@ -434,7 +438,7 @@ Strip TriggerPage::labels() const {
     const int n = pdos(), row = trig::row_of(pick_, n);
     l[Button::Minus] = row == 0 ? sl::UpDim : sl::Up;
     l[Button::Plus] = row == trig::list_rows(n) - 1 ? sl::DnDim : sl::Dn;
-    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : sl::Next;
+    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : pick_.kind == trig::Pick::NoPd ? sl::Wake : sl::Next;
     return l;
 }
 
@@ -462,7 +466,8 @@ void TriggerPage::update(uint32_t now_ms) {
     const pd::Link &link = ctx_.ui->link();
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     const int n = pdos();
-    if (n > 0 && waking_) waking_ = false;   // the offers arrived
+    // The offers arrived, or the wake is over without them (nothing on the port): the row reads asleep again and OK is live.
+    if (waking_ && (n > 0 || (ctx_.now - wake_at_ >= kWakeMs && fusb302::reread_status().state != pd::RereadState::Running))) waking_ = false;
     if (n > 0 && pick_.kind == trig::Pick::NoPd) {   // offers after entry (a woken charger): the held contract's row, else the first offer
         const pd::SinkStatus &st = fusb302::sink_status();
         pick_ = st.held && st.pos >= 1 && st.pos <= n ? trig::Pick{trig::Pick::Pd, static_cast<uint8_t>(st.pos - 1)} : trig::pick_at(0, n);
@@ -514,7 +519,7 @@ void TriggerPage::update(uint32_t now_ms) {
         toast = K2_P("Done. No mode answered");
         tone = FooterTone::Caution;
     } else if (pd_ && wiz_.step == WizStep::Confirm && send_err_ != pd::Err::Ok) {
-        t.put(kRefusedPrefix).put(err_short(send_err_));
+        t.fmt<"%s%s">(kRefusedPrefix, err_short(send_err_));
         toast = t.c_str();
     }
     if (toast) ctx_.toast.show(tone, toast, ctx_.now);
@@ -524,7 +529,7 @@ void TriggerPage::update(uint32_t now_ms) {
 // divider, then Scan and the FC modes with their kind word. A blocked row is dim and says why in its note.
 void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<TriggerPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     const int n = p->pdos();
     if (index < 0 || index >= trig::list_rows(n)) return;
     const trig::Pick k = trig::pick_at(index, n);
@@ -535,6 +540,7 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
         const bool asleep = p->asleep();
         out.tail = p->waking_ ? K2_PSV("waking") : asleep ? K2_PSV("asleep") : K2_PSV("no PD");
         note = asleep ? kNoteAsleep : kNoteNoPd;
+        if (p->waking_) strpack::assign_sv(note, text::conn::kWakingCharger);
         if (focused && !blocked) out.note = note;   // OK wakes it: the note says so
     } else if (k.kind == trig::Pick::Pd) {
         const pd::SourceCaps &caps = pd::active_caps();
@@ -640,7 +646,7 @@ void TriggerPage::paint_value() {
         r[1].key = volt ? K2_P("Max amps") : K2_P("Voltage");
         pg::put_exact_unit(r[1].val, volt ? d.max_ma : mw_v, volt ? 'A' : 'V');
         r[2].key = volt ? K2_P("Max power") : K2_P("Power");
-        r[2].val.put_fixed(static_cast<int32_t>(math::mw_of(mw_v, volt ? cl : wiz_.ma)), 1).put_char('W');
+        r[2].val.fmt<"%1W">(static_cast<int32_t>(math::mw_of(mw_v, volt ? cl : wiz_.ma)));
         value = volt ? wiz_.mv : wiz_.ma;
         lo = volt ? d.min_mv : 0;
         hi = volt ? d.max_mv : cl;
@@ -653,10 +659,10 @@ void TriggerPage::paint_value() {
         if (!ctx_.pm_online) r[1].ink = kDim;
         if (model_.retargeting()) {
             r[2].key = "Held";
-            r[2].val.put_fixed(model_.held_mv(), 2).put_char('V');
+            r[2].val.fmt<"%2V">(model_.held_mv());
         } else {
             r[2].key = K2_P("K2 limit");
-            r[2].val.put_fixed(power::max_request_mv(), 1).put_char('V');
+            r[2].val.fmt<"%1V">(power::max_request_mv());
         }
         value = static_cast<uint32_t>(model_.target_mv());
         lo = e.kind == trig::Kind::Range ? e.lo : e.mv[0];
@@ -697,28 +703,28 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
     if (pd_) {
         WizSummary s;
         wiz_summary(pd::active_caps(), wiz_.choice(pd::active_caps()), ctx_.cap_mv, s);
-        r[1].val.put(s.volts.view()).put_char(' ').put(s.amps.view());
+        r[1].val.fmt<"%s %s">(s.volts.c_str(), s.amps.c_str());
         r[2].key = K2_P("Power");
         r[2].val.put(s.watts.view());
         armed = ctx_.trig_armed;
         high = s.needs_confirm;
         if (armed) {
-            sub.put(K2_P("Send again: ")).put(s.volts.view()).put_char(' ').put(s.amps.view());
+            sub.fmt<"Send again: %s %s">(s.volts.c_str(), s.amps.c_str());
             const uint32_t used = armed_at_ && now_ms > armed_at_ ? now_ms - armed_at_ : 0;
             left = used >= Ui::kConfirmWindowMs ? 0 : static_cast<int>(1000u - used * 1000u / Ui::kConfirmWindowMs);
         }
     } else {
         const bool scan = model_.scan_selected();
-        if (scan) r[1].val.put(K2_P("HV sweep"));
-        else r[1].val.put_fixed(model_.target_mv(), 2).put_char('V');
+        if (scan) r[1].val.fmt<"HV sweep">();
+        else r[1].val.fmt<"%2V">(model_.target_mv());
         r[2].key = K2_P("Measured");
         put_shed(r[2].val, ctx_.pm_online, ctx_.pm.vbus_mv, 'V');
         if (!ctx_.pm_online) r[2].ink = kDim;
         armed = model_.armed();
         high = model_.needs_confirm();
         if (armed) {
-            sub.put(K2_P("Send again: "));
-            if (scan) sub.put(K2_P("all modes")); else sub.put_fixed(model_.target_mv(), 2).put_char('V');
+            sub.fmt<"Send again: ">();
+            if (scan) sub.fmt<"all modes">(); else sub.fmt<"%2V">(model_.target_mv());
             left = static_cast<int>(model_.arm_left_permille(ctx_.now));
         }
     }
@@ -745,18 +751,18 @@ void TriggerPage::paint_live() {
         const pd::SinkStatus &st = fusb302::sink_status();
         WizSummary s;
         wiz_summary(pd::active_caps(), wiz_.choice(pd::active_caps()), ctx_.cap_mv, s);
-        r[1].val.put(s.volts.view()).put_char(' ').put(s.amps.view());
+        r[1].val.fmt<"%s %s">(s.volts.c_str(), s.amps.c_str());
         r[3].val.put_u32(st.hard_resets);
         if (st.hard_resets) r[3].ink = kCaution;
         const LiveState ls = pd_sent_ ? live_state(st) : LiveState::PsRdy;
         r[4].val.put(trigger_state_word(ls));
         if (live_bad(ls)) r[4].ink = kError;
     } else {
-        r[1].val.put_fixed(model_.target_mv(), 2).put_char('V');
-        r[3].val.put("n/a");
+        r[1].val.fmt<"%2V">(model_.target_mv());
+        r[3].val.fmt<"n/a">();
         // A QC3 target below the charger's floor (user 2026-12-15, no silent ignores): the engine holds the floor, the row names it.
         if (trigger_at_floor(run(), refused_ != fc::Fail::None, model_.target_mv(), st_.floor_mv))
-            r[4].val.put(K2_P("Floor ")).put_fixed(st_.floor_mv, 1).put_char('V');
+            r[4].val.fmt<"Floor %1V">(st_.floor_mv);
         else r[4].val.put(trigger_fc_state_word(run(), refused_ != fc::Fail::None));
         if (refused_ != fc::Fail::None) r[4].ink = kError;
     }
@@ -765,7 +771,7 @@ void TriggerPage::paint_live() {
         r[2].val.put_char(' ');
         put_shed(r[2].val, true, ctx_.pm.current_ma, 'A');
     } else {
-        r[2].val.put("n/a");
+        r[2].val.fmt<"n/a">();
         r[2].ink = kDim;
     }
     paint_kv(r, 5);
@@ -803,12 +809,12 @@ void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
     switch (o) {
     case fc::Outcome::Accepted:
         v = kit::Verdict::Pass;
-        p->scan_tail_.put_u32(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv))).put_char('V');
+        p->scan_tail_.fmt<"%uV">(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv)));
         out.tail_color = kVolt;
         break;
-    case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.put(K2_P("no reply")); break;
-    case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.put(K2_P("skipped")); break;
-    case fc::Outcome::None:     if (!p->scanning_) p->scan_tail_.put(K2_P("not run")); break;   // the scan ended before this step
+    case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.fmt<"no reply">(); break;
+    case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.fmt<"skipped">(); break;
+    case fc::Outcome::None:     if (!p->scanning_) p->scan_tail_.fmt<"not run">(); break;   // the scan ended before this step
     }
     out.marker = kit::Marker::Verdict;
     out.state = static_cast<uint8_t>(v);
@@ -840,16 +846,15 @@ void TriggerPage::paint_scan() {
         kit::Verdict sv = kit::Verdict::None;
         if (scanning_) {
             sv = kit::Verdict::Running;
-            label.put(K2_P("STEP ")).put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
+            label.fmt<"STEP %u OF %u">(static_cast<uint32_t>(scan_step_ + 1), fc::kScanSteps);
         } else if (res_n_ < fc::kScanSteps) {   // the charger left or the user stopped it: never a pass
             sv = kit::Verdict::Partial;
-            label.put(K2_P("STOPPED, ")).put_u32(static_cast<uint32_t>(res_n_)).put(" OF ").put_u32(fc::kScanSteps).put(" RUN");
+            label.fmt<"STOPPED, %u OF %u RUN">(static_cast<uint32_t>(res_n_), fc::kScanSteps);
         } else if (acc > 0) {
             sv = kit::Verdict::Pass;
-            label.put_u32(static_cast<uint32_t>(acc)).put(" OF ").put_u32(fc::kScanSteps).put(K2_P("  MAX "));
-            trig::put_volts(label, maxmv);
+            label.fmt<"%u OF %u  MAX %1V">(static_cast<uint32_t>(acc), fc::kScanSteps, maxmv);
         } else {
-            label.put(K2_P("NONE ANSWERED"));
+            label.fmt<"NONE ANSWERED">();
         }
         kit::draw_verdict(c, 0, kScanSumY, c.w, kScanSumH, sv, label.view(), kBg);
     }
