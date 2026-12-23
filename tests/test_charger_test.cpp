@@ -7455,6 +7455,25 @@ static void test_cancel_during_a_unit_restores_the_pd_policy() {
     CHECK_EQ(f.in.vbus_mv, 5000);
 }
 
+// The row a stop interrupts was never judged: it is skipped "cancelled", recorded once, and counts as no failure (PD and legacy).
+static void test_a_stopped_row_is_skipped_not_failed() {
+    for (const bool legacy : {false, true}) {
+        Fake f; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, legacy ? with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}) : kPd, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] {
+            const auto st = r.state();
+            return (st == ct::State::Requesting || st == ct::State::Holding) && r.steps()[r.index()].verdict == ct::Verdict::Running;
+        }), true);
+        const size_t at = r.index();
+        r.cancel(f.in);
+        f.tick(r, 20000);
+        CHECK_EQ(r.state(), ct::State::Stopped);
+        CHECK_EQ(r.steps()[at].verdict, ct::Verdict::Skip);
+        CHECK_EQ(r.steps()[at].reason, ct::Reason::Cancelled);
+        for (const auto &s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Fail, false);
+    }
+}
+
 // ---- reboot resume ---------------------------------------------------------------------------
 static void test_resume_reboot_in_request() {
     k2test::RamDisk fl(96); JStore js(fl); cj::Journal& j = js.j;
@@ -10582,6 +10601,7 @@ int main() {
     test_a_source_lost_mid_sweep_ends_without_blocking_the_loop();
     test_a_stop_on_a_source_that_goes_dark_ends_as_cancelled();
     test_cancel_during_a_unit_restores_the_pd_policy();
+    test_a_stopped_row_is_skipped_not_failed();
     test_resume_reboot_in_request(); test_resume_after_planned_reattach_is_not_counted(); test_pd_replan_rewrites_the_journal(); test_resume_in_a_vendor_unit_goes_on_in_the_default_order(); test_resume_in_the_pd_unit_runs_the_legacy_units_after_it(); test_resume_refusals_and_abandon();
     test_reboot_budget_skips_the_unit_on_the_third_loss(); test_reboot_budget_covers_the_ufcs_unit(); test_legacy_preset_plans_no_pd_rows();
     test_always_on_source_never_stalls(); test_resume_count_is_bounded(); test_resume_cancel_key();

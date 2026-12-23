@@ -3021,9 +3021,11 @@ void Runner::cancel(const Input& in) {
     }
     if (state_ == State::Releasing) { cut_wait_ = race_wait_ = false; stopping_ = true; skip_pending(reason_); return; }
     if (state_ == State::Detach || state_ == State::Attach) { stop_run(State::Stopped, Reason::None, true); return; }
-    if (index_ < count_ && steps_[index_].verdict == Verdict::Running) {
-        auto& s = steps_[index_]; s.verdict = Verdict::Fail; s.reason = reason_;
-        s.measured_mv = static_cast<uint16_t>(std::clamp(in.vbus_mv, 0, 65535)); env_.record(s);
+    if (index_ < count_ && steps_[index_].verdict == Verdict::Running) {   // never judged: a stop is no failure of the source
+        auto& s = steps_[index_];
+        s.measured_mv = static_cast<uint16_t>(std::clamp(in.vbus_mv, 0, 65535));
+        skip_pending(reason_);   // the run closes first: no skip is written for a run a power loss could still resume
+        record_skip(s, reason_);
     }
     release(in, true);
 }
