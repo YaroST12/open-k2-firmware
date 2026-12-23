@@ -19,6 +19,7 @@
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/ui/text.hpp"
+#include "k2/ui/text/connection.hpp"
 #include "k2/ui/text/tools.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -36,6 +37,8 @@ constexpr int16_t kLiveHeroY = 112;                                             
 constexpr int16_t kScanSumY = kit::kBodyY + 7 * kit::kRowH + 4, kScanSumH = 36;   // Scan: 7 RowList rows, then the summary cell
 static_assert(kScanSumY + kScanSumH <= 240, "the scan summary fits under the seven rows");
 constexpr uint8_t kHeroChars = 5;
+
+constexpr uint32_t kWakeMs = 5000;   // a wake with no offers by then, and no re-read still attaching, brought nothing
 
 // Row notes and toasts (a note fits the note box, a toast the toast after "Refused: ").
 constexpr std::string_view kNoteNoPd = K2_PSV("Charger sent no PD offers");
@@ -160,6 +163,7 @@ bool TriggerPage::asleep() const {
 bool TriggerPage::wake() {
     if (waking_ || !asleep() || !ctx_.ui->wake_source()) return false;
     waking_ = true;
+    wake_at_ = ctx_.now;
     K2LOG("[UI] pd trigger: waking the charger for its offers\n");
     return true;
 }
@@ -462,7 +466,8 @@ void TriggerPage::update(uint32_t now_ms) {
     const pd::Link &link = ctx_.ui->link();
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     const int n = pdos();
-    if (n > 0 && waking_) waking_ = false;   // the offers arrived
+    // The offers arrived, or the wake is over without them (nothing on the port): the row reads asleep again and OK is live.
+    if (waking_ && (n > 0 || (ctx_.now - wake_at_ >= kWakeMs && fusb302::reread_status().state != pd::RereadState::Running))) waking_ = false;
     if (n > 0 && pick_.kind == trig::Pick::NoPd) {   // offers after entry (a woken charger): the held contract's row, else the first offer
         const pd::SinkStatus &st = fusb302::sink_status();
         pick_ = st.held && st.pos >= 1 && st.pos <= n ? trig::Pick{trig::Pick::Pd, static_cast<uint8_t>(st.pos - 1)} : trig::pick_at(0, n);
@@ -535,6 +540,7 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
         const bool asleep = p->asleep();
         out.tail = p->waking_ ? K2_PSV("waking") : asleep ? K2_PSV("asleep") : K2_PSV("no PD");
         note = asleep ? kNoteAsleep : kNoteNoPd;
+        if (p->waking_) strpack::assign_sv(note, text::conn::kWakingCharger);
         if (focused && !blocked) out.note = note;   // OK wakes it: the note says so
     } else if (k.kind == trig::Pick::Pd) {
         const pd::SourceCaps &caps = pd::active_caps();

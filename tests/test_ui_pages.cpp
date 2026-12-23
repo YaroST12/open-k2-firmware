@@ -1838,6 +1838,50 @@ static void test_pd_trigger_asleep_row_wakes() {
     held::reset();
 }
 
+// A wake that brings nothing (no charger on the port) ends: the row's note and the OK key agree at every step.
+static void test_pd_trigger_wake_without_answer() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    fill_pdos(7);
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.reread_start_ok = true;
+    for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);
+    g_stub.caps = {};
+    g_stub.cc = 0;
+    g_stub.pm.vbus_mv = 0;   // unplugged
+    uint32_t t = 50000;
+    ui.tick(t);
+    const int asks = g_stub.rescan_requests + g_stub.reread_starts;
+    const auto drawn = [](const char *text) {
+        for (const Drawn &d : g_drawn)
+            if (d.text.find(text) != std::string::npos) return true;
+        return false;
+    };
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    open_pd_trigger(ui, t);   // the page tries a wake
+    ui.tick(t += 200);
+    t = settle(ui, t);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, true);
+    CHECK_EQ(drawn("Waking charger"), true);
+    CHECK_EQ(drawn("OK wakes it"), false);
+    g_drawn.clear();
+    for (int i = 0; i < 100; i++) ui.tick(t += 100);   // 10 s, no offers
+    t = settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
+    CHECK_EQ(drawn("OK wakes it"), true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 2);
+    ui.pop_menu(t += 10);
+    held::reset();
+}
+
 static void test_pd_trigger_menu() {
     Ui &ui = fresh_ui();
     fill_pdos(7);
@@ -4212,6 +4256,7 @@ int main() {
     test_pd_trigger_asleep_row_wakes();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
+    test_pd_trigger_wake_without_answer();
     test_opp_rail_stale_is_dim();
     test_held_offers_survive_own_reattach();
     test_pd_trigger_refusals();

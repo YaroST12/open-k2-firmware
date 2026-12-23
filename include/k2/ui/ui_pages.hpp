@@ -1337,6 +1337,7 @@ private:
     uint32_t armed_at_ K2_BSS_INIT(0);    // PD: when the second-OK window opened (drains the CONFIRM bar)
     uint32_t bsig_ K2_BSS_INIT(0), ysig_ K2_BSS_INIT(0); // the stage's static part; the scan summary
     uint32_t session_ K2_BSS_INIT(0);
+    uint32_t wake_at_ K2_BSS_INIT(0);     // when waking_ was set
     std::size_t scan_step_ K2_BSS_INIT(0);
     std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
