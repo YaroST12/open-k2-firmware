@@ -129,6 +129,8 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 - Inline-load loop fix (PD detect while a load is inline).
 
 ## Current bugs
+- **The host render drivers cut a long `K2_DUMP` path** (seen 2026-12-23, open): under a directory of about 90 characters file names
+  lose their tail and frames overwrite each other without a word (3459 files instead of 3846). Dump into a short path until fixed.
 
 - **A sink, device or report-card identity with VID 0 still shows zeros** (2026-12-22, found by reading the code, not seen): the K2's device-name row and Sink tab `ID` row (`add_device_name`, `id_value`), PD trigger's identity rows (`VID 0000`), the web report card's `VID:PID` row and a saved cable's automatic name (`0x0000`). The cable views are fixed (2f4d11e6). Not fixed.
 - **`/api/frame` runs GUARD supply-set without `confirm=1`** (2026-12-22, found by reading the code): PD attach, FC and charger-test START need it over the network (K2_NET builds); the K2's own confirm byte still applies above 5 V. Not fixed.
@@ -1892,6 +1894,22 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
+  only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
+  of the base. 3846 host renders are identical. Bytes per step:
+  - 435d6991 -1968, ca0db8ba -848, fb01e8ae -200, c47993e4 -316, bcc761cd -316: `StrBuf::fmt<"...">` writes a text of several pieces in one
+    call, with conversions for levels, watts, exact decimals and revisions; the diagnosis texts and the Link rows use it.
+  - 0f54fce1 -1296, 9dc81024 -448: a literal text goes to its function as the low 16 bits of its address (`K2_R`).
+  - b8ea2add -2404: `strpack::names<>` (72 value-to-text functions) and `strpack::texts<>` (57 arrays) hold no pointers.
+  - 888730d6 -1264: one copy of duplicated bodies. 7ad5baa1 -944: one bit writer and field lists for the card and share records.
+  - d755a862 -320: the twin reader and writer share one pass over the record; a battery phase is copied as its struct.
+  - ddf640c2 -156: the text dictionary retrained on the new corpus.
+  - Dropped: a 16-bit first word for K2LOG (354 B at most, its table takes about 256); field tables for `remote_proto` (already
+    table-driven); `systick::millis()` and the `fusb302` accessors out of line (files outside this work); page constructors that skip zeroed members
+    (object lifetime).
+  - Validate on a K2: (1) `make perf-check` (not run); (2) texts and values on Link (all tabs), Home, Trigger, Guard, Cards, Twin,
+    Battery, Charger test (Tests, Results, Steps), PD Spec, Diagnosis and Settings; (3) saved twins and battery runs still open, and a new
+    one of each survives a reboot; (4) a card shared as QR decodes.
 - **Firmware size: 4.7 KB back** (2026-12-22, `k2/size-1222`, 4d75fa8d..415120e9; ARM build, host tests and boot emulator only).
   Image 792980 -> 788252 B (-4728) against the same base (30536350), .bss +0, main-loop stack 6216 -> 6192 B. No feature, text or
   test dropped. The per-commit bytes below were measured on the older base c1768f57.
@@ -3067,7 +3085,8 @@ D. Flash compaction levers still open (2026-12-22, none measured): the rest of `
    23bdd14d: zero stores of members beside a non-zero default, in `Evidence`, the sweep `Refiner`, `Summary`, the cable
    list and the row list); cold factoring in the largest -Oz UI and charger-test files; the guard pages' `value`/`put`
    switches as one offset table (`ui_guard.cpp`); other `sra-max-scalarization-size-Osize` values on the cold objects
-   alone (64 was the best of 32..256 on all objects).
+   alone (64 was the best of 32..256 on all objects). After the pass of 2026-12-23, also unmeasured: `LinesPage::paint_verdict`,
+   the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` / `build_base`, `gfx_fill` argument packing.
 E. Self-powered boot: run T24 (HID-powered boot stays passive), then T23 (`HW_TEST_PROCEDURES.md`).
 F. Hardware-verify the Not verified list, starting with the direct PPS step-down.
 G. Apple battery/serial readers and the "PD Compat." toggle.
