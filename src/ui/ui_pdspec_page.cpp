@@ -967,7 +967,7 @@ bool PdSpecPage::open_list_card(int i) {
     const PdSpecSession::RunRow &r = ss.run_row(i);
     if (r.flags & PdSpecSession::kRowSame) {
         StrBuf<48> s;
-        s.fmt<"Same list as list %u. Nothing measured">(r.ref ? r.ref : 1u);
+        s.fmt<"Nothing measured. See list %u">(r.ref ? r.ref : 1u);
         toast(FooterTone::Info, s.view());
         return true;
     }

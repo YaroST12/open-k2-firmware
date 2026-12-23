@@ -176,14 +176,18 @@ struct Toast {
         const bool edge_switch = (drawn || ink > 0) && at_top != ink_top;
         top = at_top;
         tone = t;
+        std::size_t n = msg.size();
         if (strpack::is_packed(msg)) {
-            const std::size_t n = strpack::decode(msg.data(), text, sizeof(text));
+            n = strpack::decode(msg.data(), text, sizeof(text));
             len = static_cast<uint8_t>(n < sizeof(text) - 1 ? n : sizeof(text) - 1);
         } else {
             len = static_cast<uint8_t>(msg.size() < sizeof(text) - 1 ? msg.size() : sizeof(text) - 1);
             for (uint8_t i = 0; i < len; i++) text[i] = msg[i];
             text[len] = '\0';
         }
+        // The buffer cuts here, before any paint sees the text: the no-truncation gate has to hear of it from here.
+        if (n > static_cast<std::size_t>(kToastCells)) K2_TRUNC_NOTE_HERE(::k2::trunc::Kind::Cut, view(), kToastTextPx);
+        static_cast<void>(n);
         // Full-width toast band on the same edge overwrites the previous band directly (no restore needed).
         erase_pending = erase_pending || edge_switch;
         until_ms = now_ms + dwell_ms;

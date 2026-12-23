@@ -836,6 +836,17 @@ void test_unlock_passes_present_in_turn() {
         CHECK_EQ(int(s.run_card(i)), 0);
     }
     CHECK_COND(s.run_row(0).v >= 5);
+    // The Lists page: the top offer's amps, and OK on a skipped row toasts a line that fits (test_report fails a cut one).
+    ui.goto_page(uint8_t(Page::Lines), g_now);
+    ui.push_menu(Menu::PdSpec, g_now + 10);
+    run(ui, 400);
+    PdSpecPage &p = *ui.pd_spec_page();
+    CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Lists));
+    while (p.list_selected() > 1) { ui.on_button(Button::Minus, ButtonEvent::Short, g_now += 30); run(ui, 60); }
+    while (p.list_selected() < 1) { ui.on_button(Button::Plus, ButtonEvent::Short, g_now += 30); run(ui, 60); }
+    ui.on_button(Button::Ok, ButtonEvent::Short, g_now += 30);
+    run(ui, 120);
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), "Nothing measured. See list 1");
     finish(ui);
 }
 

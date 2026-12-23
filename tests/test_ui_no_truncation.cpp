@@ -851,6 +851,58 @@ void test_card_spec_screens() {
     stub_cards_reset();
 }
 
+// PD Spec's Lists page after a START with Unlocks over one unchanged list (a plain row, two skipped ones): every row focused and
+// OK pressed on it, so the toasts of the skipped rows are drawn too.
+void test_spec_lists_screens() {
+    apply({"idle", 0, false, false, false});
+    stub_cards_reset();
+    g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 0; g_stub.vbus_ceiling_mv = 20000;
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2;
+    g_stub.caps.raw_header = 0x1181;
+    const std::uint32_t offers[] = {(100u << 10) | 300, (180u << 10) | 300, (300u << 10) | 300, (400u << 10) | 325};
+    for (int i = 0; i < 4; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offers[i]);
+    g_stub.sink = {};
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok;
+    g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ps_rdy_inferred = true;
+    g_stub.sink.held = g_stub.sink.auto_hold = true;
+    g_stub.tc_arm_result = transcap::ArmResult::Busy;
+    g_stub.model_ra = g_stub.ra_detach = true;
+    g_stub.ext.caps_ext.valid = true;
+    static Ui ui;
+    g_t += 1000;
+    ui.init(g_t);
+    auto run_ms = [&](int ms) { for (int t = 0; t < ms; t += 5) { g_t += 5; ui.tick(g_t); ui.store_poll(g_t, true); } };
+    run_ms(100);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start_waiting(1u << int(pdspec::Family::Pps), g_t, pdspec::kOptUnlocks)), int(pdspec::StartResult::Ok));
+    for (int i = 0; i < 2000 && (s.active() || s.unlock_pass() < 2 || s.running()); ++i) run_ms(100);
+    CHECK_EQ(s.run_rows(), 3);
+    for (int rot = 0; rot < 4; ++rot) {
+        g_t += 1000;
+        ui.set_rotation(static_cast<uint8_t>(rot), g_t);
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
+        CHECK_EQ(ui.push_menu(Menu::PdSpec, g_t), true);
+        draw_for_a_while(ui, "spec-lists", rot, "unlocks");
+        CHECK_EQ(int(ui.pd_spec_page()->stage()), int(PdSpecPage::Stage::Lists));
+        for (int row = 0; row < s.run_rows(); ++row) {
+            while (ui.pd_spec_page()->list_selected() != row) {
+                g_t += 150;
+                ui.on_button(ui.pd_spec_page()->list_selected() < row ? Button::Plus : Button::Minus, ButtonEvent::Short, g_t);
+                draw_for_a_while(ui, "spec-lists-row", rot, "unlocks");
+            }
+            if (s.run_row(row).flags & PdSpecSession::kRowSame) {   // the first row opens its card: the walk stays on the page
+                g_t += 150; ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
+                draw_for_a_while(ui, "spec-lists-toast", rot, "unlocks");
+                CHECK_EQ(ui.context().toast.view().empty(), false);
+                g_t += 5000; ui.tick(g_t);
+            }
+        }
+        ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
+    }
+    stub_cards_reset();
+}
+
 // PD Spec's Review "Last result" row over the longest card name (20 characters) and a name-less card (VID:PID), the row focused, then
 // opened on the card's section and left again.
 void test_spec_last_result_screens() {
@@ -1353,6 +1405,7 @@ int main() {
     test_card_screens();
     test_card_spec_screens();
     test_spec_last_result_screens();
+    test_spec_lists_screens();
     test_walk();
     CHECK_EQ(g_ps_results > 0, true);
     CHECK_EQ(g_spec_results > 0, true);
