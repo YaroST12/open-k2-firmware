@@ -199,6 +199,35 @@ void walk(Ui& ui, const char* name, int rot) {
     }
 }
 
+// A fixed level's line names the fuse as the amps limit, whole at the widest volts.
+void test_supply_fixed_line() {
+    for (const std::uint16_t mv : {std::uint16_t(5000), std::uint16_t(28000), std::uint16_t(48000)})
+        for (int rot = 0; rot < 4; rot++) {
+            world();
+            static pd::SourceCaps caps;
+            caps = {};
+            caps.valid = true;
+            caps.num_pdos = 3;
+            caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
+            caps.pdos[1] = {pd::PdoType::Fixed, 0x0008C1F4, 28000, 28000, 5000, 140000};
+            caps.pdos[2] = {pd::PdoType::Fixed, 0x000F01F4, 48000, 48000, 5000, 240000};
+            g_f.caps = &caps;
+            g_f.cap_mv = 48000;
+            sv().poll(g_f);
+            Ui& ui = fresh_ui(rot);
+            CHECK_EQ(int(sv().supply_set(mv, 1000, true)), int(gd::Res::Ok));
+            go(3000);
+            const GuardPage* p = open(ui, Menu::Supply);
+            char want[40], name[24];
+            std::snprintf(want, sizeof want, "Fixed %u.00V. Fuse limits amps", mv / 1000u);
+            CHECK(p->status() == want);
+            std::snprintf(name, sizeof name, "supply_fixed_%u", mv / 1000u);
+            dump(name, rot);
+            sv().supply_off();
+            go(3000);
+        }
+}
+
 void test_frames() {
     for (int rot = 0; rot < 4; rot++) {
         world();
@@ -255,6 +284,7 @@ void test_frames() {
 int main() {
     test_supply_keys();
     test_fuse_and_limit_keys();
+    test_supply_fixed_line();
     test_frames();
     return test_report("test_ui_guard");
 }

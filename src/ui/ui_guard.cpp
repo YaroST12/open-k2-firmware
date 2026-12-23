@@ -364,7 +364,7 @@ void GuardPage::compose() {
             line_.fmt<"%s%2V">(
                 p.level().step == 0 ? K2_R("Fixed ") : p.level().type == pd::PdoType::Pps ? K2_R("PPS ") : K2_R("AVS "),
                 p.req_mv());
-            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse is the amps limit") : K2_R(". Nearest below"));
+            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse limits amps") : K2_R(". Nearest below"));
             else if (p.mode() == gd::Mode::Cc) line_.fmt<" held at ">(), line_.fmt<"%2A">(p.set_ma());
         }
         break;
