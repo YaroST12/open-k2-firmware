@@ -21,6 +21,7 @@ UNREAD = {
     "steps_": "charger_test.cpp: read below count_ only",
     "idx_": "report_card_store.hpp: read below the entry count only",
     "list_": "ui_twin.hpp: TwinPage::Entry is private; its members are zeros and a twin::Outcome (checked)",
+    "slot_": "list_view.hpp: ListView::Slot is private; no default but its RowMemo (checked), init() marks every slot unpainted",
 }
 
 # member: the code that writes it before its first read.
