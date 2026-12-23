@@ -47,6 +47,7 @@ struct Facts {
     bool inline_sink = false;   // a live sink is attached on the far port (pd::Link::inline_mode)
     bool sink_seen = false;     // a sink's Request / Sink_Capabilities was decoded on CC (roles follow a power-role swap)
     bool charger = false;       // a source is attached or its capabilities were seen
+    bool drp_source = false;    // ... and it has a sink side to ask (DRP toggle or PDO1 Dual-Role Power)
     bool cable = false;         // e-marker data is held (read by VCONN or sniffed from the charger's own query)
     // What the last read of a cable that gave no identity says (k2/pd/cable_fact.hpp): a chip is there but silent, no chip,
     // or nothing can be said. Only the empty Cable tab reads it.
@@ -243,7 +244,8 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
         return {tx::kNoCharger, tx::kNoChargerL};
     case Tab::Sink:
         if (f.inline_sink) return {tx::kDevInUse, tx::kDevInUseL};
-        if (f.wait == raguard::WaitKind::DualRolePort) return {tx::kDualRole, tx::kDualRoleSinkL};
+        // A phone alone, or a dual-role charger: the port has a sink side, "Ask device" reads it (the Link slice's words).
+        if (f.wait == raguard::WaitKind::DualRolePort || f.drp_source) return {tx::kDualRole, tx::kDualRoleSinkHint};
         if (direct) return {tx::kNoDevice, tx::kNoDevDirectL};
         if (via_cable) return {tx::kNoDevice, tx::kNoDevViaL};
         return {tx::kNoDevice, tx::kNoDevL};

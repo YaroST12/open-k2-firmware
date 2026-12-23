@@ -2317,6 +2317,32 @@ static void test_widest_vendor_identify_all_rotations() {
     }
 }
 
+// A dual-role charger alone, before Identify: the Device page says what the Link slice says, and never opens blank.
+static void test_dual_role_device_page_agrees_with_link() {
+    for (const bool drp : {true, false}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        attach_charger(ui, t);
+        if (drp) { g_stub.caps.pdos[0].raw |= 1u << 29; g_stub.caps.rx_count++; }   // PDO1 Dual-Role Power
+        static std::string drawn;
+        drawn.clear();
+        trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+            drawn += text;
+            drawn += '\n';
+        });
+        ui.goto_page(kConnTabAlias + 2, t += 100);
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        settle(ui, t);
+        trunc::set_text_hook(nullptr);
+        dump_panel(drp ? "device_empty_drp" : "device_empty_none");
+        CHECK_COND((drawn.find("Dual-role port") != std::string::npos) == drp);
+        CHECK_COND((drawn.find("Ask to read sink caps") != std::string::npos) == drp);
+        CHECK_COND((drawn.find("No sink") != std::string::npos) != drp);
+        CHECK_EQ(cp(ui).result_rows(), 1);
+        CHECK(row_value_is(0, "not asked", kDim));
+    }
+}
+
 // The same inline setup but the sink answered (a GoodCRC / Request this attach): the verdict is Present, the
 // Sink tab keeps its rows and the pop-up's Identify stays offered - the no-PD gate does not touch a PD link.
 static void test_pd_present_keeps_identify_offered() {
@@ -6069,6 +6095,7 @@ int main() {
     test_widest_vendor_all_rotations();
     test_widest_vendor_identify_all_rotations();
     test_pd_present_keeps_identify_offered();
+    test_dual_role_device_page_agrees_with_link();
     test_single_tools_lock_one_tab();
     test_tools_rows_open_single_tools();
     test_svooc_trigger_rise_is_not_a_sink();

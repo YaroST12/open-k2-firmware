@@ -1040,6 +1040,8 @@ void ConnectionPage::sense(uint32_t now_ms) {
     trial_was_live_ = trial;
     wake_.sense(wake_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
     conn::apply_port_sense(raw_f, stable_ps);
+    const pd::SourceCaps &caps = held::shown_caps();
+    raw_f.drp_source = raw_f.charger && (fusb302::source_is_drp() || (caps.valid && caps.num_pdos && pd::id_pdo_drp(caps.pdos[0].raw)));
     facts_ = raw_f;
     // The one "PD present" verdict of this attach, cached for build_items / paint_body / the tests.
     verdict_ = link.pd_verdict();
@@ -2861,9 +2863,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         return;
     }
     s.dim = true;
-    const bool drp_src = f.charger && (fusb302::source_is_drp() ||
-                                       (d.caps && d.caps->valid && d.caps->num_pdos && pd::id_pdo_drp(d.caps->pdos[0].raw)));
-    if (f.wait == raguard::WaitKind::DualRolePort || drp_src) {
+    if (f.wait == raguard::WaitKind::DualRolePort || f.drp_source) {
         t.head.fmt<"Dual-role">();
         t.line.put(text::conn::kDualRoleSinkHint);
     } else {
@@ -3065,7 +3065,10 @@ void ConnectionPage::open_body(Body b) {
     body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
 }
 
-// An empty Info page: the dim headline and hint in its identity block, no fact or action rows.
+// The empty Device page's one row: a page never opens blank.
+void build_empty_sink_rows(Rows &R, const void *) { R.row<kDim, "not asked">(K2_R("Caps")); }
+
+// An empty Info page: the dim headline and hint in its identity block; the Device page adds what is missing.
 bool ConnectionPage::paint_empty(bool) {
     const conn::Empty e = conn::empty_state(tab_, facts_);
     const Surface &c = ctx_.content;
@@ -3073,7 +3076,8 @@ bool ConnectionPage::paint_empty(bool) {
     open_body(Body::Empty);
     if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, noop_build_rows, nullptr);
+    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st},
+                            tab_ == conn::Tab::Sink ? build_empty_sink_rows : noop_build_rows, nullptr);
 }
 
 bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink,
