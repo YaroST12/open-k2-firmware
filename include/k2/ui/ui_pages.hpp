@@ -974,11 +974,11 @@ public:
     kit::OppRailSpec opp_rail() const override { return {rail::kNum, 0, 0, kit::OppTelemetry::PeakSag}; }
     void invalidate() override;
 private:
-    struct CellState { uint16_t fg = kText; bool valid = false; char cur[10] = {}; };
+    struct CellState { uint16_t fg = kText; bool valid = false; char cur[16] = {}; };   // the widest cell: Alt
     void reset_cells();
     [[gnu::noinline]] bool put(int slot, std::string_view sv, uint16_t color);
     void paint_flow(bool live, power::Flow flow);
-    static constexpr int kFields = 15;   // V, A, W, then 6 rows x 2 receipt cells (Flow paints itself)
+    static constexpr int kFields = 15;   // V, A, W, then the 12 receipt cells (Flow paints itself)
     CellState f_[kFields];
     uint8_t flow_sig_ = 0xFF;
     uint8_t static_step_ K2_BSS_INIT(0);
@@ -1337,6 +1337,7 @@ private:
     uint32_t armed_at_ K2_BSS_INIT(0);    // PD: when the second-OK window opened (drains the CONFIRM bar)
     uint32_t bsig_ K2_BSS_INIT(0), ysig_ K2_BSS_INIT(0); // the stage's static part; the scan summary
     uint32_t session_ K2_BSS_INIT(0);
+    uint32_t wake_at_ K2_BSS_INIT(0);     // when waking_ was set
     std::size_t scan_step_ K2_BSS_INIT(0);
     std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)

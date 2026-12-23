@@ -21,8 +21,11 @@ namespace {
 namespace gd = guard;
 
 constexpr int16_t kTopY = 2, kLowY = 38, kLineY = 76, kListY = 92;   // the landscape map squeezes the pitch to 87 %
-constexpr int16_t kHeroX = 126, kWordX = 142;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
+constexpr int16_t kHeroX = 124, kWordX = 144;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
 constexpr unsigned kHeroChars = 5, kWordChars = 5, kLineChars = 33;
+// A five-letter word fills its cell: it stands clear of the unit on the left and of the body's right edge (208 px).
+constexpr int kMidAdvPx = 12;                              // advance of kMid (font_24; test_ui_guard checks it)
+static_assert(kWordX - (kHeroX + 3 + kMidAdvPx) >= 4 && kWordX + kWordChars * kMidAdvPx <= 204);
 constexpr uint32_t kDigitsMs = 250;
 
 enum class Fmt : uint8_t { Mv, Ma, Dw, Mwh, Mah, Ms, Sec, Count, Curve, Inline };
@@ -107,6 +110,24 @@ GuardPage::GuardPage(UiContext &c, Kind k)
     : PageBase(c, Page::Count, k == Kind::Supply ? rail::kSupply : k == Kind::Fuse ? rail::kFuse : rail::kChgLimit, Icon::Bolt), kind_(k) {}
 
 void GuardPage::enter() {
+    edit_ = fine_ = false;
+    armed_until_ = 0;
+    sel_ = n_ = 0;
+    seen_ = live_sig();
+    load();
+    build();
+}
+
+// The settings of this page's kind as the service holds them, folded into a word.
+uint32_t GuardPage::live_sig() const {
+    const gd::Service &s = sv();
+    if (kind_ == Kind::Supply) return s.supply().set_mv() | static_cast<uint32_t>(s.supply().set_ma()) << 16;
+    const bool fuse = kind_ == Kind::Fuse;
+    const void *c = fuse ? static_cast<const void *>(&s.fuse().cfg()) : &s.limiter().cfg();
+    return mix(2166136261u, std::string_view(static_cast<const char *>(c), fuse ? sizeof(gd::FuseCfg) : sizeof(gd::LimitCfg)));
+}
+
+void GuardPage::load() {
     const gd::Supply &p = sv().supply();
     mv_ = p.set_mv() ? p.set_mv() : 5000;
     ma_ = p.set_ma() ? p.set_ma() : 1000;
@@ -114,10 +135,18 @@ void GuardPage::enter() {
     if (!gd::valid(f_)) { f_ = {}; f_.oc_ma = 3000; }
     l_ = sv().limiter().cfg();
     if (!gd::valid(l_)) { l_ = {}; l_.tail_ma = 100; }
-    edit_ = fine_ = false;
-    armed_until_ = 0;
-    sel_ = n_ = 0;
-    build();
+}
+
+// The shell and the web write the same service: the page takes their settings when they change, and keeps to them while they are
+// armed or running. The value in an open editor stays the user's.
+void GuardPage::sync() {
+    const uint32_t sig = live_sig();
+    if (sig != seen_) armed_until_ = 0;   // a pending confirm was for the old values
+    else if (!locked()) return;
+    seen_ = sig;
+    const int32_t mine = edit_ ? value(cur()) : 0;
+    load();
+    if (edit_) put(cur(), mine);
 }
 
 bool GuardPage::locked() const {
@@ -364,7 +393,7 @@ void GuardPage::compose() {
             line_.fmt<"%s%2V">(
                 p.level().step == 0 ? K2_R("Fixed ") : p.level().type == pd::PdoType::Pps ? K2_R("PPS ") : K2_R("AVS "),
                 p.req_mv());
-            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse is the amps limit") : K2_R(". Nearest below"));
+            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse limits amps") : K2_R(". Nearest below"));
             else if (p.mode() == gd::Mode::Cc) line_.fmt<" held at ">(), line_.fmt<"%2A">(p.set_ma());
         }
         break;
@@ -404,6 +433,7 @@ void GuardPage::compose() {
 
 void GuardPage::update(uint32_t now_ms) {
     if (armed_until_ && static_cast<int32_t>(armed_until_ - now_ms) <= 0) armed_until_ = 0;
+    sync();
     build();
     if (full_ || now_ms - drawn_at_ >= kDigitsMs) {
         drawn_at_ = now_ms;
@@ -469,6 +499,7 @@ void GuardPage::act(bool confirm) {
 
 bool GuardPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
+    sync();                                              // act on what the service holds now
     const bool item = cur() >= Volts && cur() != Temp;
     switch (e.button) {
     case Button::Back:

@@ -1040,6 +1040,8 @@ void ConnectionPage::sense(uint32_t now_ms) {
     trial_was_live_ = trial;
     wake_.sense(wake_ps, raw_f.vbus_mv >= raguard::kVbusAttachedMv, own, now_ms);
     conn::apply_port_sense(raw_f, stable_ps);
+    const pd::SourceCaps &caps = held::shown_caps();
+    raw_f.drp_source = raw_f.charger && (fusb302::source_is_drp() || (caps.valid && caps.num_pdos && pd::id_pdo_drp(caps.pdos[0].raw)));
     facts_ = raw_f;
     // The one "PD present" verdict of this attach, cached for build_items / paint_body / the tests.
     verdict_ = link.pd_verdict();
@@ -1107,11 +1109,11 @@ constexpr bool answered_rows_fit() {
     return std::string_view("Replied").size() * 6 + 4 <= static_cast<std::size_t>(kValX - kKeyX);
 }
 static_assert(answered_rows_fit(), "the Replied row's key and value fit their columns");
-// The Cable tab's full-read rows: every key fits the 12 px key column and the fixed texts the value column. Appended
+// The full-read rows (Cable and Device): every key fits the 12 px key column and the fixed texts the value column. Appended
 // tags go through put_if_fits / put_tag; the table texts (U3 power, TBT speed) are walked by test_ui_no_truncation.
 constexpr bool cable_full_rows_fit() {
     for (std::string_view k : {"Temp", "U3 pwr", "Build", "USB", "Lanes", "SVIDs", "SVIDs 2", "TBT3", "TBT ext", "DP", "DP pins",
-                               "Mode", "Mode 2", "Plug 2"})
+                               "Mode", "Mode 2", "Plug 2", "Mfr", "Bat mfr", "Health", "Status"})
         if (k.size() * 6 + 4 > static_cast<std::size_t>(kValX - kKeyX)) return false;
     return std::string_view("max 255C off 255C").size() <= static_cast<std::size_t>(kValCells) &&
            std::string_view("Optical retimer").size() <= static_cast<std::size_t>(kValCells);
@@ -1247,15 +1249,23 @@ void put_tag(StrBuf<28> &v, std::string_view tag) {
 [[gnu::noinline]] void put_if_fits(StrBuf<28> &v, const char *tag) { put_if_fits(v, strpack::sv_of(tag)); }
 [[gnu::noinline]] void put_tag(StrBuf<28> &v, const char *tag) { put_tag(v, strpack::sv_of(tag)); }
 
-// Appends a Manufacturer_Info row (VID:PID alongside name clipped to kValCells, or VID:PID alone).
+// Appends a Manufacturer_Info row: VID:PID and the name beside it when both fit; else the ids, and the name whole on the
+// rows below (the device's own string can be longer than one row).
 void put_mfr_row(Rows &R, const char *key, const pd::ManufacturerInfo &mfr) {
-    if (mfr.name[0]) {
-        StrBuf<28> &v = R.add(key);
-        if (pd::real_vid(mfr.vid)) v.fmt<"%x4:%x4 ">(mfr.vid, mfr.pid);
-        for (std::size_t i = 0; i < sizeof mfr.name && mfr.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++)
-            v.put_char(mfr.name[i]);
-    } else if (mfr.vid || mfr.pid) {
-        put_id(R.add(key), mfr.vid, mfr.pid, nullptr);
+    const std::string_view name(mfr.name, std::find(std::begin(mfr.name), std::end(mfr.name), '\0'));
+    if (name.empty()) {
+        if (mfr.vid || mfr.pid) put_id(R.add(key), mfr.vid, mfr.pid, nullptr);
+        return;
+    }
+    StrBuf<28> *v = &R.add(key);
+    if (pd::real_vid(mfr.vid)) {
+        v->fmt<"%x4:%x4">(mfr.vid, mfr.pid);
+        if (v->view().size() + 1 + name.size() <= static_cast<std::size_t>(kValCells)) v->put_char(' ');
+        else v = &R.add("");
+    }
+    for (std::size_t at = 0; at < name.size(); at += kValCells) {
+        if (at) v = &R.add("");
+        v->put(name.substr(at, kValCells));
     }
 }
 
@@ -1721,7 +1731,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     const pd::ManufacturerInfo &batt_mfr = (iq_ok && iq.batt_mfr.valid) ? iq.batt_mfr
                                          : (id_cur && id_ext.batt_mfr.valid) ? id_ext.batt_mfr
                                          : ext.batt_mfr;
-    if (batt_mfr.valid && (batt_mfr.name[0] || batt_mfr.vid || batt_mfr.pid)) put_mfr_row(R, K2_P("Batt mfr"), batt_mfr);
+    if (batt_mfr.valid && (batt_mfr.name[0] || batt_mfr.vid || batt_mfr.pid)) put_mfr_row(R, K2_P("Bat mfr"), batt_mfr);
 
     // Status (SDB): internal temperature, thermal state, faults, and present power input.
     const pd::Status &st = (iq_ok && iq.status.valid) ? iq.status
@@ -2310,7 +2320,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             add_soc_chip(id, bat, bst, true);
 
             const char *fallback = d.k2_sink ? K2_P("Self-powered PD read") : K2_P("Standalone PD read");
-            const std::string_view tag = d.k2_sink ? std::string_view(" \xC2\xB7 self-powered") : std::string_view(" \xC2\xB7 standalone");
+            const std::string_view tag = d.k2_sink ? std::string_view(", self-powered") : std::string_view(", standalone");   // k2-plain: measured before it is appended
             if (pid.valid) {
                 put_line_id(id.line, pid.vid, pid.pid, has_vendor ? nullptr : pid.vendor.c_str());
                 // A name that did not fit the head sits on the line; it wins over the tag (whole or not at all).
@@ -2853,9 +2863,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         return;
     }
     s.dim = true;
-    const bool drp_src = f.charger && (fusb302::source_is_drp() ||
-                                       (d.caps && d.caps->valid && d.caps->num_pdos && pd::id_pdo_drp(d.caps->pdos[0].raw)));
-    if (f.wait == raguard::WaitKind::DualRolePort || drp_src) {
+    if (f.wait == raguard::WaitKind::DualRolePort || f.drp_source) {
         t.head.fmt<"Dual-role">();
         t.line.put(text::conn::kDualRoleSinkHint);
     } else {
@@ -3057,7 +3065,10 @@ void ConnectionPage::open_body(Body b) {
     body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
 }
 
-// An empty Info page: the dim headline and hint in its identity block, no fact or action rows.
+// The empty Device page's one row: a page never opens blank.
+void build_empty_sink_rows(Rows &R, const void *) { R.row<kDim, "not asked">(K2_R("Caps")); }
+
+// An empty Info page: the dim headline and hint in its identity block; the Device page adds what is missing.
 bool ConnectionPage::paint_empty(bool) {
     const conn::Empty e = conn::empty_state(tab_, facts_);
     const Surface &c = ctx_.content;
@@ -3065,7 +3076,8 @@ bool ConnectionPage::paint_empty(bool) {
     open_body(Body::Empty);
     if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, noop_build_rows, nullptr);
+    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st},
+                            tab_ == conn::Tab::Sink ? build_empty_sink_rows : noop_build_rows, nullptr);
 }
 
 bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink,

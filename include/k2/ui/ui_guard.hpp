@@ -38,6 +38,9 @@ private:
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     [[gnu::noinline]] void value_text(Id id);
     void build();                        // ids_ for the state, the cursor kept on its row
+    uint32_t live_sig() const;           // this kind's settings in the service, as a word
+    void load();                         // the working copy from the service
+    void sync();                         // ... again when someone else wrote them
     int32_t value(Id id) const;
     void put(Id id, int32_t v);
     void step(int dir);
@@ -51,7 +54,7 @@ private:
     uint8_t ids_[16] K2_BSS_ZERO;
     int n_ K2_BSS_INIT(0), sel_ K2_BSS_INIT(0);
     bool edit_ K2_BSS_INIT(false), fine_ K2_BSS_INIT(false), full_ = true;
-    uint32_t armed_until_ K2_BSS_INIT(0), drawn_at_ K2_BSS_INIT(0), sig_ K2_BSS_INIT(0);
+    uint32_t armed_until_ K2_BSS_INIT(0), drawn_at_ K2_BSS_INIT(0), sig_ K2_BSS_INIT(0), seen_ K2_BSS_INIT(0);
     uint16_t mv_ K2_BSS_INIT(0), ma_ K2_BSS_INIT(0);
     guard::FuseCfg f_;
     guard::LimitCfg l_;

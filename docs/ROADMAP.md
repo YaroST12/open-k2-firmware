@@ -83,7 +83,13 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms
   (Ripple 11). So it is the driver's detached work, by the code the CC scan. Not fixed.
 - **Battery: one paint pass over 20 ms** (2026-12-23, 48 V K2, 1.4.3-181, contract held: worst 19.6, 19.7 and 21.1 ms in three 10 s surveys;
-  PD service gap 3 ms). **Ripple: PD service gap 11 ms** in the same surveys, 1 ms over the ceiling. Not diagnosed; no older numbers.
+  PD service gap 3 ms). **Ripple: PD service gap 11 ms** in the same surveys, 1 ms over the ceiling. No older numbers. Causes, read from
+  the code and not traced on a K2. Battery: each second of a measuring run repaints the identity block outside the paint budget, on top of
+  the rows. **Fixed** 345ac65d (the block is budgeted like the rows; host-tested, **not verified on hardware**). Whether a run was measuring
+  in those surveys is not known; if none was, the cause is still open. Ripple: the sample capture blocks the loop with no PD service before
+  or after it. **Fixed** 320338be (one service round on each side of the capture; host-tested, **not verified on hardware**). The capture
+  itself stays about 8.6 ms at 1 and 2 ms/div, under the 10 ms ceiling with little margin. Validate: `loop` surveys of 10 s on Battery
+  while a run measures and on Ripple at 1 and 2 ms/div: worst pass under 20 ms, PD service gap under 10 ms, contract held.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** (2026-12-22, host test only: up to 11196 px in a Cards
   list, 1113 px in Spoof). Not diagnosed, not seen on a K2.
 - **The Trigger scan ends when the charger cuts VBUS after an SCP step** (open, found 2026-12-22, 36 V K2, fw 1.4.2-1305-30580717, charger with VID 0x2717, 65 W, 7 PDOs, K2 powered over USB). Log: `scan SCP ACCEPTED 5169mV`, `ACCP exit: reset, VBUS 5169 mV after 1 ms`, `AFC negotiating` at 191198 ms, VBUS 2225 mV 35 ms later, `stop: reset to 5V`; VBUS stayed at 0 V for the next 60 s. AFC, QC2, QC3, VOOC and QC3+ never ran. The charger test waits for a source to come back; `fc::Scanner::poll` stops on `SourceLost`.
@@ -136,6 +142,30 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 - Inline-load loop fix (PD detect while a load is inline).
 
 ## Current bugs
+- ~~**Bench supply: the status line is cut**~~ (2026-12-23, 48 V K2, 1.4.3-181, a 5 V dock): `Fixed 5.00V. Fuse is the amps ...`. **Fixed**
+  ea34b8b8 (`Fuse limits amps`; host-tested, **not verified on hardware**). Validate: the supply on at a fixed level shows the whole line.
+- ~~**Charge limit and Fuse show old settings when armed from outside**~~ (2026-12-23, same setup): a limit armed from the shell while the
+  page was open left `Time Off` until the page was entered again. The Fuse and Bench supply pages copy their settings the same way.
+  **Fixed** 0afffee0 (the pages follow the live settings; a value in an open editor stays; host-tested, **not verified on hardware**).
+  Validate: with each of the three pages open, arm it from the shell: the rows show the new settings.
+- ~~**Numbers > Readings cuts the USB speed**~~ (2026-12-23, same setup): `3.2 Gen2 1` for `3.2 Gen2 10G`. **Fixed** ef37d5bf (USB and
+  Alt take a whole row each, R and Flow share one; host-tested, **not verified on hardware**). Validate: a 10 Gbps cable with Alt Modes:
+  both values whole in all four rotations.
+- ~~**Chips lose their bottom edge in rotations 90 and 270**~~ (2026-12-23, same setup, the Cable page heading). **Fixed** bbbb309d (every
+  chip frame is drawn inside the mapped box, 12 or 13 px tall there; host-tested, **not verified on hardware**). Validate: the Link CABLE
+  heading with an EPR 40 Gbps cable in rotations 90 and 270.
+- ~~**A Trigger wake that brings no offers never ends**~~ (2026-12-23, same setup, dock detached): `PD offers waking / Charger asleep. OK
+  wakes it` stayed for more than 12 s with the OK key dim. **Fixed** 63e6ab09 (the note reads `Waking charger` while it tries, and after
+  5 s the row is `asleep` with OK usable; host-tested, **not verified on hardware**). Validate: the same: OK wakes it again after 5 s.
+- ~~**Sink details: the battery maker is cut and runs into its key**~~ (2026-12-23, same setup, after Identify): `Batt mfr042B:0211 Not
+  Suppo`, and a middle dot in the identity line. **Fixed** 5c98e768 (the name takes a second row when it does not fit; host-tested,
+  **not verified on hardware**). Validate: Identify on a phone or dock with battery information.
+- ~~**The Sink page says no sink where Link says dual-role**~~ (2026-12-23, same setup, before Identify): Link read `Dual-role / Ask to
+  read sink caps`, the page `No sink`, and `Sink details` opened a blank body. **Fixed** 9cf78a84 (host-tested, **not verified on
+  hardware**). `Save as twin` still says no sink: a charger's role bit alone is no device to save. Validate: the same dock before
+  Identify: page and Link agree, `Sink details` shows `Caps not asked`.
+- ~~**Fuse: `ARMED` touches the amps unit; Lines reads `PD PD3.x`**~~ (2026-12-23, same setup). **Fixed** 70e983c3, 228c182b and
+  781c106f (host-tested, **not verified on hardware**). Validate: the armed Fuse page and the Lines result on a PD contract.
 - **The host render drivers cut a long `K2_DUMP` path** (seen 2026-12-23, open): under a directory of about 90 characters file names
   lose their tail and frames overwrite each other without a word (3459 files instead of 3846). Dump into a short path until fixed.
 

@@ -263,7 +263,11 @@ void RipplePage::take_sample(uint32_t now_ms) {
         probe_hz_ = fast.pp() * 2 >= meter_.hi - meter_.lo ? fast.freq_hz : 0;
         probe_due_ = false;
     }
-    const ripple::Shot shot = ripple::analyze(w.buf, adc::capture_ripple(w.buf, code), tb, trig, w.cross);
+    // A 1 or 2 ms/div capture blocks for 8.6 ms: a PD service round either side keeps the gap to the capture itself.
+    lcd::pump();
+    const uint32_t sample_ns = adc::capture_ripple(w.buf, code);
+    lcd::pump();
+    const ripple::Shot shot = ripple::analyze(w.buf, sample_ns, tb, trig, w.cross);
     if (!shot.valid) return;
     const uint32_t hz = ripple::trusted_freq(code, shot.freq_hz, probe_hz_);
     const bool closed = meter_.add(shot, hz, vref, now_ms);

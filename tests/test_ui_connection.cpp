@@ -359,7 +359,7 @@ static void test_sink_tab_dual_role_port() {
     for (Topology o : {Topology::Unknown, Topology::DirectReceptacle, Topology::CableSingleCc, Topology::NoSource}) {
         const Empty em = empty_state(Tab::Sink, facts(false, false, false, o, false, raguard::WaitKind::DualRolePort));
         CHECK_STR(em.title, "Dual-role port");
-        CHECK_STR(em.hint, "Ask to identify device");
+        CHECK_STR(em.hint, "Ask to read sink caps");
         CHECK_EQ(k2::strpack::cells_rt(em.title) <= 15, 1);   // packed copy: the decoded text
         CHECK_EQ(k2::strpack::cells_rt(em.hint) <= 26, 1);
         CHECK_EQ(std::strstr(em.hint, "OK") == nullptr && std::strstr(em.hint, "START") == nullptr, 1);

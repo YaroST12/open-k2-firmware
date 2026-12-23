@@ -1914,8 +1914,9 @@ static void test_rail_link_icon_upright() {
     }
 }
 
-// A chip (solid or outlined) is its native w x 14 box in every rotation, all four edges whole: a landscape viewport squeezes
-// 240 rows into 208, so a stretched 1 px edge could map to no row at all. Every y over a full squeeze period is tried.
+// A chip (solid or outlined) is its native width and the height of its mapped box in every rotation, all four edges whole: a
+// landscape viewport squeezes 240 rows into 208, so a stretched 1 px edge could map to no row at all. Every y over a full
+// squeeze period is tried.
 // A short chip painted over a long one (the caller's ground first, the chip as its hole) leaves nothing of the long one.
 static void test_chip_native_in_every_rotation() {
     const Rect dests[4] = {{16, 0, 208, 240}, {0, 16, 240, 208}, {0, 0, 208, 240}, {0, 16, 240, 208}};   // rotations 0..3
@@ -1935,12 +1936,13 @@ static void test_chip_native_in_every_rotation() {
     for (int r = 0; r < 4; ++r)
         for (int16_t y = 60; y < 76; ++y) {
             ContentViewport viewport(dests[r], 208, 240);
+            const int h = ContentViewport::mapped_rect({20, y, 1, kit::kChipH}).h;   // 14, or 12..13 under the squeeze
             std::fill(std::begin(g_panel), std::end(g_panel), kBase);
             const int wf = kit::draw_chip_frame(s, 20, y, "EPR", kFrame, kInkC, kBg);
-            const bool frame_ok = whole_box(kFrame, wf, kit::kChipH);
+            const bool frame_ok = whole_box(kFrame, wf, h);
             std::fill(std::begin(g_panel), std::end(g_panel), kBase);
             const int ws = kit::draw_chip(s, 20, y, "PD3.x", kFill, kInkC);
-            const bool solid_ok = whole_box(kFill, ws, kit::kChipH);
+            const bool solid_ok = whole_box(kFill, ws, h);
             {   // it hangs from its mapped origin like text, so a chip column keeps the key column's left edge
                 const Rect o = ContentViewport::native_rect({20, y, 1, 1});
                 int l = 240, t = 240;
@@ -1968,8 +1970,8 @@ static void test_chip_native_in_every_rotation() {
         }
 }
 
-// A chip row that shrinks (the Lines verdict) wipes the old tail at chip height: under the squeeze the native chip hangs below
-// its mapped rows, and those rows must go too.
+// A chip row that shrinks wipes the old tail with a plain fill at chip height: under the squeeze the chip ends with its
+// mapped rows, so the fill takes all of it.
 static void test_chip_tail_erase() {
     const Surface s{0, 0, 208, 240};
     constexpr uint16_t kFill = 0x07E0, kShort = 0x001F, kInkC = 0xFFFF;
@@ -1978,11 +1980,39 @@ static void test_chip_tail_erase() {
             std::fill(std::begin(g_panel), std::end(g_panel), kBg);
             kit::draw_chip(s, 20, y, "PD3.x 100W", kFill, kInkC);
             const int w = kit::draw_chip(s, 20, y, "PD", kShort, kInkC);
-            kit::erase_chips(s, static_cast<int16_t>(20 + w), y, static_cast<int16_t>(208 - 20 - w), kBg);
+            gfx_fill(s, static_cast<int16_t>(20 + w), y, static_cast<int16_t>(208 - 20 - w), kit::kChipH, kBg);
             int left = 0;
             for (int i = 0; i < 240 * 240; i++) left += g_panel[i] == kFill;
             if (left) std::printf("  y %d: %d px of the long chip left\n", y, left);
             CHECK_EQ(left, 0);
+    }
+}
+
+// A squeeze drops rows under a chip, and whatever is painted below starts at the chip's logical bottom: the chip must end
+// there too, its frame closed and its word whole (the Cable heading's EPR and USB4 80G chips had no bottom edge).
+static void test_chip_frame_closed_in_landscape() {
+    const Surface s{0, 0, 208, 240};
+    constexpr uint16_t kFrameC = 0x07E0, kInkC = 0xF800, kBelow = 0x001F;
+    for (const char *word : {"EPR", "USB4 80G", "chg"}) {
+        std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+        kit::draw_chip_frame(s, 20, 40, word, kFrameC, kInkC, kBg);
+        int native_ink = 0;   // the word's pixels unsqueezed (every blend of the ink over kBg has red)
+        for (int i = 0; i < 240 * 240; i++) native_ink += g_panel[i] != kBase && g_panel[i] != kFrameC && g_panel[i] != kBg;
+        for (int16_t y = 0; y < 60; ++y) {
+            ContentViewport viewport({0, 16, 240, 208}, 208, 240);
+            std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+            const int w = kit::draw_chip_frame(s, 20, y, word, kFrameC, kInkC, kBg);
+            gfx_fill(s, 0, static_cast<int16_t>(y + kit::kChipH), 208, 20, kBelow);
+            const Rect m = ContentViewport::mapped_rect({20, y, static_cast<int16_t>(w), kit::kChipH});
+            int open = 0, ink = 0;
+            for (int x = 0; x < w; x++) open += (px(m.x + x, m.y) != kFrameC) + (px(m.x + x, m.y + m.h - 1) != kFrameC);
+            for (int r = 1; r + 1 < m.h; r++) open += (px(m.x, m.y + r) != kFrameC) + (px(m.x + w - 1, m.y + r) != kFrameC);
+            for (int i = 0; i < 240 * 240; i++)
+                ink += g_panel[i] != kBase && g_panel[i] != kFrameC && g_panel[i] != kBg && g_panel[i] != kBelow;
+            if (open || ink != native_ink) std::printf("  %s y %d: %d frame px open, ink %d of %d\n", word, y, open, ink, native_ink);
+            CHECK_EQ(open, 0);
+            CHECK_EQ(ink, native_ink);
+        }
     }
 }
 
@@ -2139,6 +2169,7 @@ int main() {
     test_verdict_cell();
     test_skip_strike();
     test_skip_strike_in_landscape();
+    test_chip_frame_closed_in_landscape();
     test_alert_band();
     test_action_cell();
     test_progress_bar();

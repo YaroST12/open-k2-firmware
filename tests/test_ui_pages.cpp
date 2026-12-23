@@ -1070,6 +1070,7 @@ struct Drawn {
     int y;
 };
 static std::vector<Drawn> g_drawn;
+static void dump_ui(const char *name, int rot);
 static void on_drawn(const Font *, std::string_view s, int, int ky, int, int, int, int, int, bool, unsigned) {
     g_drawn.push_back({std::string(s), ky});
 }
@@ -1090,7 +1091,9 @@ static void test_lines_dpdm_row_is_the_lines() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);
     settle(ui, 20500);
     trunc::set_text_hook(nullptr);
+    if (std::getenv("K2_DUMP")) dump_ui("lines_pd", 0);
     bool lines_word = false;
+    for (const Drawn &d : g_drawn) CHECK_COND(d.text.find("PD PD") == std::string::npos);   // the summary names PD itself
     int pd_rows = 0, pd_y = -1;
     for (const Drawn &d : g_drawn) {
         const std::string t = d.text.substr(std::min(d.text.find_first_not_of(' '), d.text.size()));   // a Field pads left
@@ -1834,6 +1837,52 @@ static void test_pd_trigger_asleep_row_wakes() {
     g_stub.pm.vbus_mv = 5000;
     settle(ui, t += 400);
     CHECK_EQ(int(ui.trigger_page()->pick().kind) != int(trig::Pick::NoPd), true);   // the offers are back in the list
+    ui.pop_menu(t += 10);
+    held::reset();
+}
+
+// A wake that brings nothing (no charger on the port) ends: the row's note and the OK key agree at every step.
+static void test_pd_trigger_wake_without_answer() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    fill_pdos(7);
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.reread_start_ok = true;
+    for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);
+    g_stub.caps = {};
+    g_stub.cc = 0;
+    g_stub.pm.vbus_mv = 0;   // unplugged
+    uint32_t t = 50000;
+    ui.tick(t);
+    const int asks = g_stub.rescan_requests + g_stub.reread_starts;
+    const auto drawn = [](const char *text) {
+        for (const Drawn &d : g_drawn)
+            if (d.text.find(text) != std::string::npos) return true;
+        return false;
+    };
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    open_pd_trigger(ui, t);   // the page tries a wake
+    ui.tick(t += 200);
+    t = settle(ui, t);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, true);
+    if (std::getenv("K2_DUMP")) dump_ui("trigger_waking", 0);
+    CHECK_EQ(drawn("Waking charger"), true);
+    CHECK_EQ(drawn("OK wakes it"), false);
+    g_drawn.clear();
+    for (int i = 0; i < 100; i++) ui.tick(t += 100);   // 10 s, no offers
+    t = settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    if (std::getenv("K2_DUMP")) dump_ui("trigger_woke_nothing", 0);
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
+    CHECK_EQ(drawn("OK wakes it"), true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 2);
     ui.pop_menu(t += 10);
     held::reset();
 }
@@ -2688,14 +2737,14 @@ static void test_detail_is_live_while_home_holds_last() {
         return h;
     };
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);                         // no frozen grey, no LAST pill
-    // Readings holds no line volts (the Lines view does, user 2026-12-05 Q6 B): six receipt rows, kBg below them (y 191..).
-    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));
+    // Readings holds no line volts (the Lines view does, user 2026-12-05 Q6 B): seven receipt rows, kBg below them (y 215..).
+    CHECK_EQ(count(16, 216, 224, 240, kBg), (224 - 16) * (240 - 216));
     a.cc1_mv = 3300; a.cc2_mv = 0; a.dp_mv = 600; a.dm_mv = 600;        // a charger's Rp appears: only the Lines view moves
     g_stub.adc = a;
     ui.tick(83000);
     ui.tick(83200);
     settle(ui, 83200);
-    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));    // no line cell appears under the receipt
+    CHECK_EQ(count(16, 216, 224, 240, kBg), (224 - 16) * (240 - 216));    // no line cell appears under the receipt
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);
     ui.on_button(Button::Ok, ButtonEvent::Short, 83250);                // entered, + the Lines view: it follows the lines live
     ui.on_button(Button::Plus, ButtonEvent::Short, 83260);
@@ -3901,6 +3950,75 @@ static void test_lines_numbers_entered_renders() {
     }
 }
 
+// A 2 ms/div capture blocks for 8.6 ms: a service round (USB and PD) runs right before and right after it, so the capture
+// is the whole gap (a K2 timed an 11 ms PD service gap on this page).
+static void test_ripple_slow_capture_is_serviced_around() {
+    Ui &ui = fresh_ui();
+    static unsigned captures, seen, unserved_before, unserved_after;
+    captures = unserved_before = unserved_after = 0;
+    seen = g_lcd_pumps;
+    g_stub.ripple_fn = [](std::span<std::uint16_t, adc::kRippleSamples> out, std::uint8_t code) -> std::uint32_t {
+        if (code == 7) {
+            captures++;
+            unserved_before += g_lcd_pumps == seen;
+            seen = g_lcd_pumps;
+        }
+        for (std::size_t i = 0; i < out.size(); i++) out[i] = std::uint16_t(2000 + (((i + captures * 7) / 32) % 2 ? 60 : 0));
+        return adc::sample_period_ns(code, adc::kAdcClockHz);
+    };
+    uint32_t t = 41000;
+    ui.goto_page(static_cast<uint8_t>(Page::Ripple), t += 100);
+    t = settle(ui, t);
+    const auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 50); t = settle(ui, t); };
+    key(Button::Ok);                        // the settings rows
+    key(Button::Plus);                      // Time / div
+    key(Button::Ok);
+    for (int i = 0; i < 8; i++) key(Button::Plus);   // 2 ms
+    key(Button::Back);
+    key(Button::Back);                      // the scope
+    captures = unserved_before = 0;
+    for (int i = 0; i < 100; i++) {
+        const unsigned before = captures;
+        seen = g_lcd_pumps;
+        ui.tick(t += 100);
+        if (captures != before) unserved_after += g_lcd_pumps == seen;
+        t = settle(ui, t);
+    }
+    CHECK_COND(captures > 10);
+    CHECK_EQ(unserved_before, 0u);
+    CHECK_EQ(unserved_after, 0u);
+    g_stub.ripple_fn = nullptr;
+}
+
+// Numbers > Readings holds the longest USB and Alt values whole in every rotation (a cut fails test_report).
+static void test_numbers_usb_alt_whole() {
+    struct { usblink::Family family; std::uint32_t mbps; bool dp; usblink::Tbt tbt; } static const kLinks[] = {
+        {usblink::Family::Usb32, 10000, true, usblink::Tbt::Tbt3},    // "3.2 Gen2 10G", "DP 4-lane, TB3/4"
+        {usblink::Family::Usb32, 5000, true, usblink::Tbt::Tbt5},     // "3.2 Gen1 5G", "DP 4-lane, TBT5"
+        {usblink::Family::Usb4v2, 80000, false, usblink::Tbt::None},  // "USB4v2 80G"
+    };
+    for (int rot = 0; rot < 4; rot++) {
+        int n = 0;
+        for (const auto &k : kLinks) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 41000;
+            g_stub.ul.family = k.family;
+            g_stub.ul.mbps = k.mbps;
+            g_stub.ul.conf = usblink::Confidence::Negotiated;
+            g_stub.ul.dp = g_stub.ul.dp_4lane = k.dp;
+            g_stub.ul.tbt = k.tbt;
+            ui.set_rotation(uint8_t(rot), t);
+            ui.goto_page(static_cast<uint8_t>(Page::Detail), t += 100);
+            for (int i = 0; i < 4; i++) ui.tick(t += 100);
+            t = settle(ui, t);
+            char name[24];
+            std::snprintf(name, sizeof name, "numbers_usb%d", n++);
+            dump_ui(name, rot);
+        }
+    }
+    g_stub.ul = {};
+}
+
 static void test_strip_fix_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < 4; rot++) {
@@ -4102,6 +4220,8 @@ int main() {
     test_pd_limit_renders();
     test_strip_fix_renders();
     test_lines_numbers_entered_renders();
+    test_numbers_usb_alt_whole();
+    test_ripple_slow_capture_is_serviced_around();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
     test_pd_limit_confirm_window();
@@ -4182,6 +4302,7 @@ int main() {
     test_pd_trigger_asleep_row_wakes();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
+    test_pd_trigger_wake_without_answer();
     test_opp_rail_stale_is_dim();
     test_held_offers_survive_own_reattach();
     test_pd_trigger_refusals();
