@@ -1811,7 +1811,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     table-driven); `systick::millis()` and the `fusb302` accessors out of line (files outside this work); page constructors that skip zeroed members
     (object lifetime).
   - **Seen 2026-12-23** (1.4.3-214-2c32dc0e, 48 V K2, a 5 V 3 A dock, no load): pages in 4 rotations (Link, Home, Trigger, guard, Cards, Twin, Battery, Scan review, PD Spec, Diag, Settings) draw their texts; saved twins export byte-identical after 3 reboots; card 3 QR decodes.
-  - **Still to verify**: `make perf-check` on a selftest image; a new saved twin and a new battery run survive a reboot.
+  - `make perf-check` 2026-12-23 (selftest image of 1.4.3-240, 48 V K2, 3 runs against 1.4.2-910): `lcd_paint` -40 %, `tu_fifo` -59 %; over the limit `systick` +31 % (readings scale with
+    the clock divider), `result_rows` +11 % (+36 us, more rows and helpers out of line), `pd_sink` +1.1 % (+2 us): accepted, baseline re-taken.
+  - **Still to verify**: a new saved twin and a new battery run survive a reboot.
 - **Firmware size: 4.7 KB back** (2026-12-22, `k2/size-1222`, 4d75fa8d..415120e9; ARM build, host tests and boot emulator only).
   Image 792980 -> 788252 B (-4728) against the same base (30536350), .bss +0, main-loop stack 6216 -> 6192 B. No feature, text or
   test dropped. The per-commit bytes below were measured on the older base c1768f57.
