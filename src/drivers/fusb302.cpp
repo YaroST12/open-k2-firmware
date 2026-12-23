@@ -545,7 +545,9 @@ namespace detail {
 
 std::uint8_t idle_rd() {
     if (g_st.lh || downstream_now() || g_st.cmd_detached) return 0;
-    const std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
+    std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
+    // "Both while no line is known" is one line at a time: Rd on both is the Debug Accessory signature (rd-rd-debug-accessory-latch).
+    if (run == (kPdwn1 | kPdwn2)) run = (g_st.force_cc != 0 ? g_st.force_cc : g_st.run_line) == 2 ? kPdwn2 : kPdwn1;
     const std::uint8_t own = std::uint8_t(g_st.pin_rd | run) & (kPdwn1 | kPdwn2);
     if (own != 0) return own;
     const std::uint8_t hold = g_st.idle_wake.line();
