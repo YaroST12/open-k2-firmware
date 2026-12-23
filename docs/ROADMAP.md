@@ -3223,6 +3223,12 @@ Per-charger results are in `CHARGER_QUIRKS.md`.
   two-point Home drop (DROP is sag-only). The e-marker read stays.
 
 ## Ideas not started
+- **QC4 / QC4+ / QC5 detection by what the charger answers** (2026-12-23, user question). Now: a label only, from the Discover Identity VID 0x05C6 plus a PPS
+  range (`report_card::qc_label`); a certified charger that reports its maker's own VID never gets it. Public charger-chip notes (NXP AN12139 and the
+  TEA19051BT data sheet) define QC4 as PD 3.0 + PPS + QC4 VDMs and QC4+ as that plus QC2 and QC3; the VDMs let the sink read the connector and adapter
+  temperatures. Steps: (1) look for SVID 0x05C6 in the Discover SVIDs answer too (assumed, not confirmed, that a QC4 charger lists it), keep it on the card like OPPO's
+  (`kSrcOppoSvid`), and say QC4+ only when QC2 / QC3 answered as well; (2) capture a Snapdragon phone inline on a certified QC4+ charger to get the VDM header and commands (nothing
+  sent by the K2); (3) then ask for the temperatures ourselves, never inline. Without a charger that answers, "likely" at most. Needs: a certified QC4+ / QC5 charger, a Snapdragon phone.
 
 All drive the output, so all are **HV**; none has run on a device. The actuators that can cut or limit a source
 are in docs/hardware/K2.md section 11. P1 to P3 (charge limiter, fuse, bench supply) are built: see "Power guard" under
