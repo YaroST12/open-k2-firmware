@@ -917,8 +917,8 @@ void TwinPage::layout_detail() {
 }
 
 // One KvTable row of the detail (docs/ui/UI_SYSTEM.md 9.2): Source, Gets, Wants, Limit, then the charger's and the device's
-// facts. Painted only when what it says differs from `sig` (what the panel shows there).
-void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
+// facts. Painted only when what it says differs from `sig` (what the panel shows there). False: the pass has no room for it.
+bool TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
     const Surface &s = ctx_.content;
     const Entry *e = det_entry();
     const bool have = e && e->have && e->out.kind != twin::Kind::None;
@@ -980,7 +980,7 @@ void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
         }
         const bool dev = k >= info_n_;
         const auto idx = static_cast<std::size_t>(dev ? k - info_n_ : k);
-        if (idx >= info_l_.size()) return;
+        if (idx >= info_l_.size()) return true;
         v = dev ? info_r_[idx].view() : info_l_[idx].view();
         if (v.empty()) v = "none";
         ink = v == "none" || v.ends_with(" none") ? kDim : kText;
@@ -990,12 +990,14 @@ void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
     }
     }
     const uint32_t h = mix(mix(mix(mix_u32(ink, 1), key), v), lv.view()) | 1u;
-    if (h == sig) return;
+    if (h == sig) return true;
+    if (ctx_.budget && !ctx_.budget->admit(s.w * kTwKv.pitch)) return false;
     sig = h;
     kit::kv_row_tail(s, kTwLine, y, key, v, ink, ours, lv.view());
+    return true;
 }
 
-// The detail body. A line repaints when what it says changed, the box under the lines when it moved or became another thing
+// The detail body, the box first (it answers the key), then the lines, as many as the pass has room for. A line repaints when what it says changed, the box under the lines when it moved or became another thing
 // (the action rows, the armed cell, the proof); between those only the RowList, the drain bar and the proof's VBUS move.
 void TwinPage::paint_detail(uint32_t now_ms) {
     layout_detail();
@@ -1020,31 +1022,19 @@ void TwinPage::paint_detail(uint32_t now_ms) {
             }
         }
     }
-    if (sig == 0) sig = 1;
+    sig |= 2;   // 0: nothing is on the panel, 1: a part of it
     const Surface &s = ctx_.content;
     if (det_sig_ == 0) {   // the panel holds none of the detail (invalidate): every line and the box paint again
+        det_sig_ = 1;
         box_sig_ = 0;
         line_sig_.fill(0);
         gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(kit::kBodyY - kit::kBelowBar), kBg);
-    }
-    if (sig != det_sig_ || (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_)) {
-        det_sig_ = sig;
-        draw_sig_mw_ = draw_mw_;
-        int16_t y = kit::kBodyY;
-        std::size_t at = 0;
-        for (int i = first_; i < line_count() && at < line_sig_.size(); i++, at++) {
-            const int16_t h = line_h(i);
-            if (y + h > box_y_) break;
-            paint_line(i, y, line_sig_[at]);
-            y = static_cast<int16_t>(y + h);
-        }
-        for (; at < line_sig_.size(); at++) line_sig_[at] = 0;
-        gfx_fill(s, 0, y, s.w, static_cast<int16_t>(box_y_ - y), kBg);   // (black over black stays off the wire)
     }
     // The box is cleared and set up again only when it moved or holds another thing: action rows, the armed cell, the proof.
     // (never 0: box_y_ is below the lines)
     const uint32_t box = (static_cast<uint32_t>(box_y_) << 2) | (arm_ != Arm::None ? 2u : static_cast<uint32_t>(run));
     if (box != box_sig_) {
+        if (ctx_.budget && !ctx_.budget->admit(s.w * (kFooterY - box_y_), true, true)) return;
         box_sig_ = box;
         cell_.init(s, kCellY, kCellH);
         vbus_sig_ = 0;
@@ -1080,11 +1070,14 @@ void TwinPage::paint_detail(uint32_t now_ms) {
             }
             static constexpr kit::KvLayout kInfoKv{0, kit::kInfoPitch, kit::kInfoTagX, nullptr, nullptr, kit::kInfoValueX, 21, Align::Left, true};
             const uint32_t ss = pg::mix_str(asked.view()) | 1u;
+            const auto room = [&] { return !ctx_.budget || ctx_.budget->admit(s.w * kit::kInfoPitch, true, true); };
             if (ss != step_sig_) {
+                if (!room()) return;
                 kit::kv_row(s, kInfoKv, static_cast<int16_t>(kCellY + 4), waking ? "Step" : K2_PSV("Asked"), asked.view().substr(1), kText);
                 step_sig_ = ss;
             }
             const uint32_t vs = pg::mix_str(v.view()) | 1u;
+            if (vs != vbus_sig_ && !room()) return;
             if (vs != vbus_sig_) kit::kv_row(s, kInfoKv, static_cast<int16_t>(kCellY + 24), "VBUS", v.view(), kVolt);
             vbus_sig_ = vs;
             vbus_next_ = now_ms + 250;   // at most 4 updates a second
@@ -1093,6 +1086,20 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         ctx_.rows.set_count(kActions);
         ctx_.rows.select(act_);
         ctx_.rows.draw(now_ms, ctx_.budget);
+    }
+    if (sig != det_sig_ || (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_)) {
+        int16_t y = kit::kBodyY;
+        std::size_t at = 0;
+        for (int i = first_; i < line_count() && at < line_sig_.size(); i++, at++) {
+            const int16_t h = line_h(i);
+            if (y + h > box_y_) break;
+            if (!paint_line(i, y, line_sig_[at])) return;   // the next pass goes on from here
+            y = static_cast<int16_t>(y + h);
+        }
+        for (; at < line_sig_.size(); at++) line_sig_[at] = 0;
+        gfx_fill(s, 0, y, s.w, static_cast<int16_t>(box_y_ - y), kBg);   // (black over black stays off the wire)
+        det_sig_ = sig;
+        draw_sig_mw_ = draw_mw_;
     }
 }
 

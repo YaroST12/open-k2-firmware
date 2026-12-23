@@ -51,11 +51,11 @@ void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
 // False: nothing of it lies in the strip a capture keeps (the screen is rendered once per strip: other rows are skipped).
 [[gnu::noinline]] bool stream_text(const Font &f, std::string_view text, int x, int y, int w, Cut b, uint16_t fg, uint16_t bg,
                                    const TextDir *turn) {
+    ContentViewport::Pause unscaled_glyphs;   // first: the strip is panel rows, like y
     uint16_t band_y = static_cast<uint16_t>(y + b.y0), band_h = static_cast<uint16_t>(b.y1 - b.y0 + 1);
     if (!lcd::clip_to_band(band_y, band_h)) return false;
     b.y0 = band_y - y;
     b.y1 = b.y0 + band_h - 1;
-    ContentViewport::Pause unscaled_glyphs;
     const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
     Slice sl{b.x0, b.x1 - b.x0 + 1};
     lcd::stream_begin(static_cast<uint16_t>(x + b.x0), static_cast<uint16_t>(y + b.y0), static_cast<uint16_t>(x + b.x1), static_cast<uint16_t>(y + b.y1));

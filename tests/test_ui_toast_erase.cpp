@@ -163,7 +163,13 @@ static Writes writes(const Band &b) {
 }
 
 // While a toast is up nothing of the page goes into its band, whatever repaints under it, and when it goes the band alone is
-// written: the page under it comes back in the pass that takes the pill off, and nothing else is touched.
+// written: the page under it comes back in the pass that takes the pill off, and nothing else is touched. No word that lies outside
+// the rectangle is even rendered in that pass (2026-12-23 on the K2: the whole page was, 27 ms for one pill in Prove live).
+static Band g_close;
+static int g_close_out;
+static void close_text(const Font *, std::string_view, int, int, int, int ny, int, int h, int dir, bool, unsigned) {
+    g_close_out += dir < 0 && (ny + h <= g_close.y0 || ny > g_close.y1);   // (the rails' turned words are not the page's)
+}
 static void run_band(Where w, const char *name, uint8_t rot, bool top) {
     Ui &ui = fresh_ui(rot);
     uint32_t t = 20000;
@@ -203,12 +209,18 @@ static void run_band(Where w, const char *name, uint8_t rot, bool top) {
     CHECK_EQ(broken, 0);
     lcd_meter_reset();
     const unsigned long wire0 = g_lcd_wire_px;
+    g_close = b;
+    g_close_out = 0;
+    trunc::set_text_hook(close_text);
     ui.tick(t += 4000);   // the lapse: one pass
     while (ui.painting()) ui.tick(t += 2);
+    trunc::set_text_hook(nullptr);
+    if (g_close_out) printf("%s rot %u %s close: %d words rendered outside the band\n", name, rot, top ? "top" : "bottom", g_close_out);
+    CHECK_EQ(g_close_out, 0);
     const Writes close = writes(b);
     int first_y = -1;
     const int left = diff_px(base, first_y);
-    if (rot == 0 && !top) printf("close %s rot 0: %u px in the band, %u outside, %lu px on the wire\n", name, close.inside, close.outside, g_lcd_wire_px - wire0);
+    if (rot == 0 && !top) printf("close %s rot 0: %u px in the band, %u outside, %lu px on the wire, %u asked\n", name, close.inside, close.outside, g_lcd_wire_px - wire0, g_meter_sent);
     if (close.outside || left)
         printf("%s rot %u %s close: %u px written outside the band, %d px differ from the page (first y=%d)\n",
                name, rot, top ? "top" : "bottom", close.outside, left, first_y);

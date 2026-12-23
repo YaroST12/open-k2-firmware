@@ -637,6 +637,36 @@ void test_result_stays_until_another_charger() {
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");
 }
 
+// Prove live from the list to the verdict: no single pass paints the page whole. Each phase (armed, running, ended) lays its lines and
+// its box out over the passes the frame budget gives.
+void test_prove_passes_are_bounded() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        reset();
+        add_three();
+        Ui &ui = open_page();
+        ui.set_rotation(rot, g_t);
+        for (int i = 0; i < 40; i++) step(ui, 10);
+        open_twin(ui, 0);
+        int over = 0;
+        const auto pass = [&](const char *what, auto &&f) {
+            const unsigned px0 = g_lcd_pixels;
+            f();
+            const unsigned px = g_lcd_pixels - px0;
+            const unsigned cap = what == std::string_view("arm") ? 30000 : 20000;   // the armed cell alone fills 12288
+            if (px > cap) std::printf("rot %u %s t=%u: %u px asked in one pass, at most %u\n", rot, what, g_t, px, cap);
+            over += px > cap;
+        };
+        const auto settle = [&](const char *what, int ms) { for (int t = 0; t < ms; t += 5) pass(what, [&] { step(ui, 5); }); };
+        pass("arm", [&] { press(ui, Button::Ok); });
+        settle("armed", 300);
+        pass("start", [&] { press(ui, Button::Ok); });
+        for (int i = 0; i < 3000 && twin_hw::live_running(); i++) pass("run", [&] { step(ui, 5); });
+        settle("ended", 4000);
+        CHECK_EQ(over, 0);
+        ui.set_rotation(0, g_t);
+    }
+}
+
 // The run asked PPS 11 V 3 A (no AVS level listed yet), the prediction on the longer list says AVS 15 V 2 A: the result is what was granted.
 void test_proved_says_what_was_granted() {
     ugreen(true);
@@ -1573,6 +1603,7 @@ int main() {
     test_details_page();
     test_arm_confirm_run();
     test_result_stays_until_another_charger();
+    test_prove_passes_are_bounded();
     test_proved_says_what_was_granted();
     test_skipped_says_so();
     test_reject_is_a_fail();
