@@ -4480,6 +4480,36 @@ bool soft_reset_on_the_wire() {
     return false;
 }
 
+// The source's Soft_Reset inside the attach sniff (Anker A120M after a charger test's legacy exit, 2026-12-23: Rd back on, the
+// Soft_Reset 173 ms later, three PHY copies 1.5 ms apart) was refused ("TX refused (passive)") and ended in its Hard Reset. It ends
+// the sniff: that copy had no GoodCRC and is dropped, the PHY retry is accepted.
+void test_a_soft_reset_inside_the_attach_sniff_is_answered() {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // the sniff holds Auto-CRC off
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    push_frame(0xE0, ctl_msg(0x0D, 0), {});
+    for (int i = 0; i < 6; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC on for the resend
+    CHECK_EQ(usb_has("TX refused"), false);
+    CHECK_EQ(g_phy.sent, 1);
+    bool accept = false;
+    for (std::size_t i = 0; i + 6 < g_txfifo.size(); i++)
+        if (g_txfifo[i] == 0x12 && g_txfifo[i + 1] == 0x12 && g_txfifo[i + 2] == 0x12 && g_txfifo[i + 3] == 0x13) {   // SOP
+            const unsigned h = g_txfifo[i + 5] | (unsigned(g_txfifo[i + 6]) << 8);
+            accept |= (h & 0x1F) == 3 && ((h >> 12) & 7) == 0;
+        }
+    CHECK_EQ(accept, true);
+    CHECK_EQ(find_from("PHY RETRY") >= 0 && find_from("PHY RETRY") < find_from("W 06=01"), true);   // the Accept answers the retry
+    g_txfifo.clear();
+    send_caps_5v3a();                                        // the source re-announces after our Accept
+    for (int i = 0; i < 4; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    end_start_test();
+}
+
 bool wrote_rd_change_to_sw0(unsigned pin) {   // any SWITCHES0 write that takes the pinned Rd away or adds the other line
     for (const std::string& s : g_log)
         if (s.rfind("W 02=", 0) == 0 && (std::stoul(s.substr(5), nullptr, 16) & 3u) != pin) return true;
@@ -9692,6 +9722,7 @@ int main() {
     test_first_request_does_not_wait_for_the_sources_rp();
     test_a_goodcrc_to_something_else_never_answers_dropped_caps(false);
     test_a_goodcrc_to_something_else_never_answers_dropped_caps(true);
+    test_a_soft_reset_inside_the_attach_sniff_is_answered();
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
