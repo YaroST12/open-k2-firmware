@@ -3,7 +3,8 @@
 // The hardware sections of tools/web_qa_real.mjs (--sections): each step does its work through the real page, then holds what the
 // page shows against the K2's own readout over the same link (k2_remote through the relay). Nothing here asks for more than 5 V.
 // "guard" switches the K2's output on: a source that offers 5 V, no sink behind the K2, and fuse, limit and supply all idle first;
-// it leaves them off with the rules it found. The other sections only detach and attach the K2.
+// it leaves them off with the rules it found. Rules live in the K2's RAM and an empty set cannot be armed, so when the rules found
+// were empty the run reboots the K2 at its end. The other sections only detach and attach the K2.
 
 export const SECTIONS = ["dashboard", "datalink", "guard", "ripple"];
 
@@ -162,6 +163,20 @@ export function limitArgv(c) {
     "--start", String(c.start_ma / 1000), "--tail-s", String(c.tail_s)];
 }
 
+// What puts the found rules back over the ones the K2 has now: the argv to send, and the sets that were empty before. Arming is
+// the only way to store a rule and an empty set cannot be armed: only a reboot gives that one back.
+export function restorePlan(found, now) {
+  const kinds = [["fuse", "fuse", fuseArgv, (c) => c.ov_mv || c.uv_mv || c.oc_ma || c.op_mw],
+    ["limit", "charge-limit", limitArgv, (c) => c.mwh || c.mah || c.secs || c.tail_ma]];
+  const send = [], empty = [];
+  for (const [kind, cmd, argv, has] of kinds) {
+    if (JSON.stringify(found[kind]) === JSON.stringify(now[kind])) continue;
+    if (has(found[kind])) send.push(argv(found[kind]), [cmd, "off"]);
+    else empty.push(kind);
+  }
+  return { send, empty };
+}
+
 export async function guard(q) {
   const t = tools(q);
   const supply = async () => (await q.k(["supply", "status"])).supply;
@@ -285,13 +300,18 @@ export async function guard(q) {
       if ((await fuse()).state !== "off") await q.k(["fuse", "off"]);
       if ((await limit()).on) await q.k(["charge-limit", "off"]);
       let f = await fuse(), l = await limit();
-      const c = found.fuse, m = found.limit;
-      if (JSON.stringify(f.cfg) !== JSON.stringify(c) && (c.ov_mv || c.uv_mv || c.oc_ma || c.op_mw)) { await q.k(fuseArgv(c)); await q.k(["fuse", "off"]); f = await fuse(); }
-      if (JSON.stringify(l.cfg) !== JSON.stringify(m) && (m.mwh || m.mah || m.secs || m.tail_ma)) { await q.k(limitArgv(m)); await q.k(["charge-limit", "off"]); l = await limit(); }
+      const plan = restorePlan(found, { fuse: f.cfg, limit: l.cfg });
+      for (const argv of plan.send) await q.k(argv);
+      if (plan.send.length) { f = await fuse(); l = await limit(); }
+      if (plan.empty.length) {
+        d.reboot = "the " + plan.empty.join(" and ") + " rules were empty before: the run reboots the K2 at its end";
+        q.rebootAtEnd(plan.empty);
+      }
+      const same = (kind, cfg) => plan.empty.includes(kind) || JSON.stringify(cfg) === JSON.stringify(found[kind]);
       const s = (await t.wait("output off", async (note) => { const x = await supply(); note(x); return x.state === "off" && x.mv < 500 ? x : null; })).value;
       d.k2 = { supply: s.state, mv: s.mv, fuse: f.state, fuse_cfg: f.cfg, limit_on: l.on, limit_cfg: l.cfg };
       q.must(f.state === "off" && !l.on, "fuse " + f.state + ", limit " + l.on);
-      q.must(JSON.stringify(f.cfg) === JSON.stringify(c) && JSON.stringify(l.cfg) === JSON.stringify(m), "the rules differ from those found: " + JSON.stringify(d.k2));
+      q.must(same("fuse", f.cfg) && same("limit", l.cfg), "the rules differ from those found: " + JSON.stringify(d.k2));
     }, CARD);
   }
 }

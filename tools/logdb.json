@@ -1127,6 +1127,7 @@
   "1130": "[RMT] pd attach: port taken, %u mV dropped\n",
   "1131": "[RMT] pd attach: list in, asking %u mV\n",
   "1132": "[PD] Dual-role port on CC: its Rp comes and goes\n",
-  "1133": "[PD] pd attach: no Rp on CC%u, Rd tries CC%u\n"
+  "1133": "[PD] pd attach: no Rp on CC%u, Rd tries CC%u\n",
+  "1134": "[PDSPEC] cable: e-marker read on this attach, %u mA %u mV\n"
  }
 }

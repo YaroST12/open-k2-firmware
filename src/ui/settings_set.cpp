@@ -53,7 +53,8 @@ setwire::Values read(const Ui& ui) {
     setwire::Values s;
     s.usb_now = setwire::usb_flags(usbcfg::current);
     s.v[at(Id::UsbLink)] = setwire::usb_flags(usbcfg::stored());
-    s.v[at(Id::Autorotate)] = static_cast<std::uint16_t>(ui.rotation_locked() ? 1u + ui.rotation() : 0u);
+    // the target: a written angle is painted on the next pass, after this read has answered the write
+    s.v[at(Id::Autorotate)] = static_cast<std::uint16_t>(ui.rotation_locked() ? 1u + ui.target_rotation() : 0u);
     s.v[at(Id::RotateButtons)] = ui.rotate_buttons() ? 1 : 0;
     const unsigned sm = static_cast<unsigned>(power::smoothing_preset());
     s.v[at(Id::Smoothing)] = static_cast<std::uint16_t>(sm < smoothing::kPresetCount ? sm : 0);

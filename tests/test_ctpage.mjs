@@ -231,3 +231,13 @@ test("Depth and Presets: PD only selects PD units, Deep updates test_level, and 
   assert.match(plan, /PD only/);
   await page.eval(`${$("ctr-back")}.click()`);
 });
+
+test("a stopped run whose plan is still being read: the results card says it is loading", { skip }, async () => {
+  await page.eval("__fake.rowDelayMs = 500; __fake.begin(" + JSON.stringify(PLAN) + "); __fake.advance(3); __fake.end('stopped', 'user')");
+  await page.until(`/Reading the test plan: [0-9]+ of/.test(${$("ctr-gridhead")}.textContent)`, 6000, "the plan being read");
+  const card = await text("ct-results");
+  assert.doesNotMatch(card, /Results changed/, "nothing changed: " + card);
+  assert.match(card, /Reading the test plan/, card);
+  await page.eval("__fake.rowDelayMs = 15");
+  await page.until(`${$("ct-results")}.textContent === ""`, 20000, "the plan read: the run view's grid shows the run");
+});

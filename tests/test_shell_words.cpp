@@ -565,11 +565,17 @@ void get_twin(std::uint8_t seq, const twin::Twin& t) {   // the record in GET pa
         reply(remote::Cmd::Twin, {remote::kTwGet, seq, p},
               [&](auto o) { return twin::wire::encode_chunk(seq, p, std::span<const std::uint8_t>(rec.data(), n), o); });
 }
+// vid_pid() of the base: an identity that is none prints as k2_remote prints it (pd::real_vid).
+void print_vid_pid(std::uint16_t vid, std::uint16_t pid) {
+    if (pd::real_vid(vid)) tput(K2_P("vid=%04X pid=%04X"), unsigned(vid), unsigned(pid));
+    else tput(K2_P("vid=none pid=none"));
+}
 // twin_print() of the base; o == nullptr: the charger offered no list.
 void print_twin(std::uint8_t seq, const twin::Twin& t, bool predict_it, const twin::Outcome* o) {
     if (!predict_it) {
-        tput(K2_P("#%u %s  vid=%04X pid=%04X pdos=%u\r\n"), unsigned(seq), t.name.data(), unsigned(t.vid), unsigned(t.pid),
-             unsigned(t.num_pdos));
+        tput(K2_P("#%u %s  "), unsigned(seq), t.name.data());
+        print_vid_pid(t.vid, t.pid);
+        tput(K2_P(" pdos=%u\r\n"), unsigned(t.num_pdos));
         return;
     }
     if (!o) {
@@ -595,7 +601,7 @@ std::vector<Lib> library() {
     l.push_back({2, make_twin("Pixel 9", 0x18D1, 0x4EE1), true, a});
     l.push_back({5, make_twin("Dock with a long nam", 0x17EF, 0x3071), true, b});
     l.push_back({7, make_twin("Camera", 0x04A9, 0x32D2), true, c});
-    l.push_back({9, make_twin("Watch", 0x05AC, 0x12A8), false, {}});
+    l.push_back({9, make_twin("Watch", 0, 0), false, {}});
     return l;
 }
 void list_reply(const std::vector<Lib>& l) {
@@ -748,16 +754,17 @@ void words_twin_actions() {
         begin(c.name, c.action);
         std::vector<std::uint8_t> req{remote::kTwLearn, c.how, std::uint8_t(c.dry ? remote::kTwLearnDry : 0)};
         for (const char* p = c.typed; *p; p++) req.push_back(std::uint8_t(*p));
-        twin::Twin t = make_twin(*c.typed ? c.typed : "Phone 3", 0x2717, 0xFF40);
+        const bool anon = c.how == 1;   // a sniffed device that never said who it is
+        twin::Twin t = make_twin(*c.typed ? c.typed : "Phone 3", anon ? 0 : 0x2717, anon ? 0 : 0xFF40);
         twin::Result r;
         r.seq = 6; r.existed = c.existed; r.unchanged = c.unchanged; r.err = c.err;
         reply(remote::Cmd::Twin, req, [&](auto o) { return twin::wire::encode_learn(std::uint8_t(c.res), std::uint8_t(c.err), r, t, o); });
         if (c.res == twin_hw::Learn::Store) done(twin::err_name(c.err));
         else if (c.res != twin_hw::Learn::Ok) done(twin_hw::name(c.res));
         else {
-            tput(K2_P("twin %s #%u %s vid=%04X pid=%04X pdos=%u%s%s\r\n"), c.dry ? K2_P("learned (dry, not saved)") : K2_P("saved"),
-                 unsigned(r.seq), t.name.data(), unsigned(t.vid), unsigned(t.pid), unsigned(t.num_pdos),
-                 r.existed ? K2_P(" updated") : "", r.unchanged ? K2_P(" unchanged") : "");
+            tput(K2_P("twin %s #%u %s "), c.dry ? K2_P("learned (dry, not saved)") : K2_P("saved"), unsigned(r.seq), t.name.data());
+            print_vid_pid(t.vid, t.pid);
+            tput(K2_P(" pdos=%u%s%s\r\n"), unsigned(t.num_pdos), r.existed ? K2_P(" updated") : "", r.unchanged ? K2_P(" unchanged") : "");
             done(nullptr);
         }
         end();

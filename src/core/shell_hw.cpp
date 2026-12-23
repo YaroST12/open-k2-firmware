@@ -891,11 +891,18 @@ bool g_twin_started = false;   // this shell started a live proof: closing the p
 // The numbers in the library, ascending.
 unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return storage::twin_list(seqs); }
 
+// An identity that is none prints as k2_remote prints it, never as zeros.
+[[gnu::noinline]] void twin_vid_pid(std::uint16_t vid, std::uint16_t pid) {
+    if (pd::real_vid(vid)) tput(K2_P("vid=%04X pid=%04X"), unsigned(vid), unsigned(pid));
+    else tput(K2_P("vid=none pid=none"));
+}
+
 // `#2 Pixel 9  27W PPS  full  pos 6 9000mV 3000mA`, or the plain identity when `predict_it` is off.
 [[gnu::noinline]] void twin_print(std::uint8_t seq, const twin::Twin& t, bool predict_it) {
     if (!predict_it) {
-        tput(K2_P("#%u %s  vid=%04X pid=%04X pdos=%u\r\n"), unsigned(seq), t.name.data(), unsigned(t.vid), unsigned(t.pid),
-             unsigned(t.num_pdos));
+        tput(K2_P("#%u %s  "), unsigned(seq), t.name.data());
+        twin_vid_pid(t.vid, t.pid);
+        tput(K2_P(" pdos=%u\r\n"), unsigned(t.num_pdos));
         return;
     }
     twin::Outcome o;
@@ -972,9 +979,9 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
                                                             : twin_hw::learn_from_sniff(c.name, !c.dry);
     if (l.how == twin_hw::Learn::Store) return twin::err_name(l.store.err);
     if (l.how != twin_hw::Learn::Ok) return twin_hw::name(l.how);
-    tput(K2_P("twin %s #%u %s vid=%04X pid=%04X pdos=%u%s%s\r\n"), c.dry ? K2_P("learned (dry, not saved)") : K2_P("saved"),
-         unsigned(l.store.seq), l.twin.name.data(), unsigned(l.twin.vid), unsigned(l.twin.pid), unsigned(l.twin.num_pdos),
-         l.store.existed ? K2_P(" updated") : "", l.store.unchanged ? K2_P(" unchanged") : "");
+    tput(K2_P("twin %s #%u %s "), c.dry ? K2_P("learned (dry, not saved)") : K2_P("saved"), unsigned(l.store.seq), l.twin.name.data());
+    twin_vid_pid(l.twin.vid, l.twin.pid);
+    tput(K2_P(" pdos=%u%s%s\r\n"), unsigned(l.twin.num_pdos), l.store.existed ? K2_P(" updated") : "", l.store.unchanged ? K2_P(" unchanged") : "");
     return nullptr;
 }
 
