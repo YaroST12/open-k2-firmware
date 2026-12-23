@@ -3398,15 +3398,16 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             auto& cut = steps_[cut_index_];
             cut.verdict = Verdict::Fail; cut.reason = Reason::ShutOff; cut.measured_mv = 0; env_.record(cut);
             skip_pending(Reason::ShutOff); stop_run(State::Done); cut_index_ = SIZE_MAX;
+        } else if (fc_owned_ && !pd_owned_ && !selfpwr_ && mode_ == Mode::Legacy && !rel_rd_ && !in.inline_load && in.vbus_mv >= kFcLeftMinMv &&
+                   !safe5(in.vbus_mv)) {
+            K2LOG("[CT] release left VBUS at %dmV: Rd off\n", int(in.vbus_mv));
+            rel_rd_ = true; end_detach(in);
         } else if (in.vbus_mv >= 0 && in.vbus_mv < kUnsafeLowMv) {
             stop_run(State::Stopped, Reason::Lost, true);
         } else if (safe5(in.vbus_mv) && !in.inline_load && in.cap_mv >= 5000) {
             end_sag_recovery(in);
             pd_owned_ = fc_owned_ = recover_ = false;
             if (stopping_) stop_run(State::Stopped); else next(in);
-        } else if (fc_owned_ && !pd_owned_ && !selfpwr_ && mode_ == Mode::Legacy && !rel_rd_ && !in.inline_load && in.vbus_mv >= 0 && !safe5(in.vbus_mv)) {
-            K2LOG("[CT] release left VBUS at %dmV: Rd off\n", int(in.vbus_mv));
-            rel_rd_ = true; end_detach(in);
         } else unsafe(Reason::Release);
     }
 }

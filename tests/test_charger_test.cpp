@@ -7148,6 +7148,23 @@ static void test_release_that_leaves_vbus_up_falls_back_to_an_rd_off() {
         }
     }
 }
+// A release that leaves the output under vSafe5V with the source still on it (a QC3 charger stayed at 3.8 V after the 0 V D+/D-
+// reset) takes the same Rd off: the run goes on. A port that is dark, or on a 2 V standby, stays a lost source.
+static void test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off() {
+    for (const int mv : {3000, 3806, 4700, 2999, 0}) {
+        Fake f; ct::Runner r(f);
+        const auto o = with_units(ct::bit(A::Qc2) | ct::bit(A::Fcp), {ct::Unit::Qc2, ct::Unit::Fcp});
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        f.release_ok = false;
+        CHECK_EQ(run_until(f, r, [&] { return f.fc_releases >= 1; }, 100000), true);
+        f.in.vbus_mv = mv; f.in.fc_state = k2::fc::State::Idle; f.release_ok = true;
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy() || r.state() == ct::State::Unsafe; }, 300000), true);
+        const bool left_up = mv >= 3000;
+        CHECK_EQ(int(r.state()), int(left_up ? ct::State::Done : ct::State::Stopped));
+        CHECK_EQ(int(r.reason() == ct::Reason::Lost), int(!left_up));
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Fcp, ct::Verdict::Pass, ct::Reason::None, false) > 0, left_up);
+    }
+}
 // pattern rp-without-vbus (a charger's top C port): Rp is on the line but VBUS does not come after the Rd. The Rd is cycled
 // kLegacyNoVbusMs into the attach, not after kLegacyGiveUpMs. Without an Rp (a dead port) the 20 s wait stays.
 static void test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early() {
@@ -10512,7 +10529,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();
