@@ -335,8 +335,8 @@ class PdosEprList(unittest.TestCase):
 
         def pdo(i):
             p = bytearray(19)
-            p[0], p[1], p[2], p[3], p[4] = 1, 2, len(live), i, 1
-            p[5:9] = live[i].to_bytes(4, "little")
+            p[0], p[1], p[2], p[3], p[4] = 1, 2, len(live), i, 1 if live else 0
+            p[5:9] = (live[i] if live else 0).to_bytes(4, "little")
             return bytes(p)
 
         class Link:
@@ -368,6 +368,16 @@ class PdosEprList(unittest.TestCase):
         e = kr.cmd_pdos(link, None)["epr_list"]
         self.assertEqual((e["held"], e["listed"], [p["pos"] for p in e["pdos"]]), (True, False, [8, 9]))
         self.assertIn("held (no live list", kr.render("pdos", kr.cmd_pdos(link, None)))
+
+    def test_held_list_with_no_live_one(self):
+        # After a run the port is released: no live list, the K2 still holds the EPR one (hardware 2026-12-23)
+        link, sent = self.link([], self.EPR, held=True)
+        r = kr.cmd_pdos(link, None)
+        self.assertIn((kr.CMD_DEBUG_EPR_INFO, b"\x00"), sent)
+        self.assertEqual((r["pdos"], r["epr_list"]["held"], [p["pos"] for p in r["epr_list"]["pdos"]]), ([], True, [8, 9]))
+        self.assertIn("EPR PDO 8: 28V 5A", kr.render("pdos", r))
+        link, _ = self.link([], [], held=False)
+        self.assertNotIn("epr_list", kr.cmd_pdos(link, None))   # nothing held: no line about it
 
     def test_refused_ask_is_not_listed(self):
         link, _ = self.link(self.LIVE, [])

@@ -3210,7 +3210,9 @@ def cmd_pdos(link, a):
     pdos = [first] if first else []
     for i in range(1, head["num_pdos"]):
         pdos.append(decode_pdo(link.call(CMD_GET_PDOS, bytes([i])).payload)[1])
-    epr = _epr_list(link, pdos) if pdos else None
+    epr = _epr_list(link, pdos)
+    if epr and not pdos and not epr["held"]:
+        epr = None   # no list at all: nothing to say beside it
     return {**head, "pdos": pdos, **({"epr_list": epr} if epr else {}), **_link_fields(link, ("stale", "waiting", "age_s", "inline"))}
 
 
