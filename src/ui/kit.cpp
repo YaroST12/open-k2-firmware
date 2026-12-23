@@ -1031,6 +1031,13 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     invalidate();
 }
 
+void ResultGrid::set_bottom(int16_t bottom) {
+    if (bottom == bottom_) return;
+    gfx_fill(surf_, 0, bottom, surf_.w, static_cast<int16_t>(bottom_ - bottom), kBg);   // nothing when it grows
+    bottom_ = bottom;
+    end_y_ = -1;
+}
+
 void ResultGrid::invalidate() {
     for (bool &v : valid_) v = false;
     end_y_ = -1;

@@ -119,6 +119,7 @@ private:
     bool laid_ K2_BSS_INIT(false);                  // the stage's static part is on screen
     bool hero_fine_ K2_BSS_INIT(false);
     bool foot_shown_ K2_BSS_INIT(false);            // a Caution / Error footer is on screen (its end repaints the stage)
+    bool foot_stays_ K2_BSS_INIT(false);            // Results: a status holds the footer, the grid ends above it
     uint8_t res_sel_ K2_BSS_INIT(0);                // Results: the unit under the cursor (spectext::pair_item); Warning: the choice
     uint8_t res_stop_ K2_BSS_INIT(0);               // pdspec::Stop of the result on show
     FooterTone foot_tone_ K2_BSS_INIT(FooterTone::Info);

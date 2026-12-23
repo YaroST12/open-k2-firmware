@@ -81,10 +81,9 @@ void draw_label_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h
 // A pill: the font 12 word centred in a w x h box of `fill`, ringed by a 1 px `frame` unless it equals the fill. Native width in
 // every rotation (ContentViewport::native_box): under a stretch `ground` takes the rest of the mapped box. It hangs
 // from its mapped origin like text, no taller than its mapped box (never under its 12 px text cell); `centred`: across its
-// mapped box instead and at its full height (the toast). `was`: the pill stands on the panel with this word and these colours: only
-// moved digits are sent (digits_moved, else the pill whole).
+// mapped box instead and at its full height (the toast).
 void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, std::string_view text, uint16_t ink,
-                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred = false, std::string_view was = {});
+                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred = false);
 
 // w x h sparkline of `w` samples (oldest first, each 0..h-1): bg box, three rule lines, a fill
 // under the trace in `tint`, and a one-pixel trace in `color`.
@@ -156,6 +155,7 @@ inline void draw_footer_cached(const Surface &s, FooterTone tone, std::string_vi
 // ---- Floating transient Toast pill (Option B: 16 px pill, bottom-center overlay, ~2.5 s auto-expiry) ----
 constexpr int16_t kToastH = 16;
 constexpr int16_t kToastMarginBottom = 4;
+constexpr int16_t kPillTop = kFooterY - kToastH - kToastMarginBottom;   // a pill that stays: a grid under it ends here (ResultGrid::set_bottom)
 constexpr uint32_t kToastDefaultMs = 2500;
 constexpr int kToastCells = (kTwinContentW - 24) / static_cast<int>(kLabelAdv);   // 30 cells of font 12 in 208 px
 constexpr int kToastTextPx = kToastCells * static_cast<int>(kLabelAdv);           // 180 px

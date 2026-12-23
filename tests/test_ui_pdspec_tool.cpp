@@ -228,6 +228,45 @@ void test_results_navigation_and_toast() {
     CHECK_EQ(p.result_selected(), PdSpecPage::kItems - 1);
 }
 
+void dump(const char *frame, uint8_t rot);
+
+// A status that stays ("Same as saved run x2") floats over the foot of the page: the grid ends above it, so the focused cell shows
+// whole wherever the cursor is, the last row included.
+void test_results_stay_clear_of_a_lasting_footer() {
+    for (int rot = 0; rot < 4; rot++) {
+        fixture(); g_now = 1000; stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(uint8_t(rot), g_now);
+        PdSpecPage &p = open(ui);
+        for (int n = 0; n < 2; n++) {
+            CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+            for (int i = 0; i < 400 && ui.pd_spec().running(); i++) run(ui, 200);
+            run(ui, 1000);
+        }
+        CHECK_EQ(int(p.stage()), int(Stage::Results));
+        CHECK_STR(foot(ui).c_str(), "Same as saved run x2");
+        // the pill's top in panel rows; the body is 240 rows, squeezed to 16..223 between the rails when they lie across
+        const bool wide = rot % 2 != 0;
+        const int pill = kFooterY - kToastH - kToastMarginBottom, pill_y = wide ? 16 + pill * 208 / 240 : pill;
+        int under = 0, unseen = 0;
+        for (int i = 0; i < PdSpecPage::kItems; i++) {
+            run(ui, 60);
+            int above = 0;
+            for (int y = wide ? 16 : 0; y < (wide ? 224 : 240); y++)
+                for (int x = wide ? 0 : 16; x < (wide ? 240 : 224); x++)
+                    if (g_panel[y * 240 + x] == kFocusFill) (y < pill_y ? above : under)++;
+            unseen += above < 300;
+            press(ui, Button::Plus);
+        }
+        CHECK_EQ(p.result_selected(), PdSpecPage::kItems - 1);
+        CHECK_EQ(under, 0);
+        CHECK_EQ(unseen, 0);
+        run(ui, 60);
+        dump("results_same_last", uint8_t(rot));
+    }
+    stub_cards_reset();
+}
+
 // Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
 // byte); a short OK toasts the check.
 void test_long_ok_shares_the_result() {
@@ -1023,6 +1062,7 @@ int main() {
     test_start_follow_stop();
     test_rows_cover_every_check();
     test_results_navigation_and_toast();
+    test_results_stay_clear_of_a_lasting_footer();
     test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();

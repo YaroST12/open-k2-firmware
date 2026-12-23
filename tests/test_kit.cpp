@@ -5,6 +5,7 @@
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "k2/ui/kit.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include <algorithm>
@@ -2134,7 +2135,45 @@ void test_window_bar() {
 }
 } // namespace
 
+// A status that stays floats over the foot of the page (Spoof, Battery, the twin list). A row list ends above it by its geometry:
+// the last row, focused and open, keeps its name, tail and note clear of the pill (the landscape squeeze lets the pill touch the
+// lowest row of the note's descenders, no more).
+static void test_last_row_clears_a_lasting_pill() {
+    Model m;
+    fill_model(m, 12);
+    for (int i = 0; i < 12; i++) m.text[i] = "Copy gjpqy", m.note[i] = "Copy gjpqy gjpqy gjpqy gjp";
+    for (const bool wide : {false, true})
+        for (const int16_t y : {kit::kBodyY, static_cast<int16_t>(kit::kBodyY + kit::kRowH), kit::kPlaceListY}) {
+            std::fill(std::begin(g_panel), std::end(g_panel), kBase);
+            kit::RowList l;
+            const Surface c = wide ? Surface{0, 0, 208, 240} : Surface{16, 0, 208, 240};
+            std::vector<uint16_t> before;
+            const auto draw = [&] {
+                l.init(c, y, row_fn, &m);
+                l.set_count(12);
+                l.select(11);
+                l.draw(1000);
+                before = snap();
+                draw_toast(c, FooterTone::Ok, "Same as saved run x65535");
+            };
+            if (wide) { ContentViewport viewport({0, 16, 240, 208}, 208, 240); draw(); }
+            else draw();
+            lcd::pill_hold = {};
+            int rows = 0;
+            for (int py = 0; py < 240; py++) {
+                bool lost = false;
+                for (int x = wide ? 8 : 24; x < (wide ? 232 : 216); x++) {   // between the focus bar and the scroll lane
+                    const uint16_t was = before[py * 240 + x];
+                    lost |= was != px(x, py) && was != kFocusFill && was != kBg && was != kBase;
+                }
+                rows += lost;
+            }
+            CHECK_EQ(rows <= (wide ? 1 : 0), 1);
+        }
+}
+
 int main() {
+    test_last_row_clears_a_lasting_pill();
     test_edit_tail();
     test_edit_tail_clears_the_note();
     test_verdict_cell_kind_badge();

@@ -698,6 +698,9 @@ public:
     ResultGrid() { zero_all(this); end_y_ = -1; }
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
+    // The rows end at `bottom` from now on: kPillTop while a status that stays covers the foot of the page, so show() keeps the
+    // focused row clear of it. What the grid showed below goes.
+    void set_bottom(int16_t bottom);
     // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.
     void pin_heading(bool on) { pinned_ = on; head_sig_ = 0; }
     void set_count(int n) { count_ = n < 0 ? 0 : n; }

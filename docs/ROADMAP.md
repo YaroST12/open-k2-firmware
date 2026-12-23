@@ -271,6 +271,23 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
+  run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **not verified on
+  hardware**): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
+  earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under
+  its stop reason. The row lists with a status that stays (Spoof, Battery, the Sink library) end above it by their geometry, note
+  line included; in landscape the pill touches the lowest pixel row of that note's descenders (`test_kit`). Validate: run PD Spec
+  twice on one charger so that "Same as saved run x2" shows; walk the cursor to the last check and back in portrait and landscape:
+  the focused cell is whole at every step. The same with "Storage full. Run unsaved" when it comes up.
+- ~~**One Prove live pass took 27 ms: a pill's close rendered the whole page**~~ (2026-12-23, 48 V K2, 1.4.3-332: page_ms 26.7,
+  page_px 51968, one pass over 20 ms). When a pill goes, one pass paints its rectangle from the page, and the words outside it were to
+  be skipped; on every page with a content surface they were rendered and thrown away, and the ground was filled whole
+  (49920 px). **Fixed** on `k2/redraw2` (`test_ui_toast_erase`, `test_ui_twin`; **not verified on hardware**): words and ground are
+  cut to the pill's rows. The twin's detail also paints its box first and its lines as the pass has room (the start and the result
+  had the lines and the box in one pass: 19100 and 16200 px; now 7900 and 8200). Arming still takes 28000 px, 12300 of them the
+  armed cell's new colour. Validate: Sink library > a sink > Prove live on a UGREEN 65W, `debug loop` reset before OK: page_ms
+  under 15 and no pass over 20 ms from the arm to the result; the pill's band is whole after "Asks for ..." goes, in portrait
+  and landscape.
 - ~~**A row under a toast was painted over the pill, and the toast's close repainted the whole page**~~ (2026-12-23,
   1.4.3-292, filmed at 120 FPS: Link > Charger, landscape with the strip at the top, a `pd rescan` running). While
   "Reading charger n/m" was up, the changed "Mfr" row showed for a few frames as a dark patch on the pill; at the close

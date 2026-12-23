@@ -683,6 +683,7 @@ void PdStressPage::paint_results() {
         grid_.invalidate();
         laid_ = true;
     }
+    grid_.set_bottom(foot_tone_ == FooterTone::Caution ? kPillTop : kFooterY);   // the stop's reason stays: no row under it
     grid_.set_count(result_rows());
     grid_.show(res_sel_);
     grid_.draw();
@@ -720,6 +721,7 @@ void PdStressPage::update(uint32_t now_ms) {
     if (confirm_until_ != 0 && static_cast<int32_t>(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window ran out
     if (!bar_drawn_) bar();
     title_badge(false);
+    compose_footer(now_ms);
     switch (stage_) {
     case Stage::Setup: paint_setup(); break;
     case Stage::Review: paint_review(now_ms); break;
@@ -727,7 +729,6 @@ void PdStressPage::update(uint32_t now_ms) {
     case Stage::Results: paint_results(); break;
     case Stage::Detail: paint_detail(); break;
     }
-    compose_footer(now_ms);
     if (foot_tone_ == FooterTone::Caution || foot_tone_ == FooterTone::Error)
         draw_footer_cached(ctx_.content, foot_tone_, foot_text_.view(), foot_);
 }
