@@ -19,6 +19,7 @@
 #include "k2/core/paint_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
@@ -137,21 +138,10 @@ void Ui::pump_paint(uint32_t now_ms) {
         opp_mask_ = 0;
         opp_pending_ = false;
     }
-    const bool toast_was_drawn = ctx_.toast.drawn;
-    const int toast_px0 = bg ? bg->spent : -1;
     kit::set_browse(ring_view_);
-    current().update(now_ms);
-    // Covered: the body painted, and a panel window crossed the pill since it was last drawn (paint_meter.hpp overlay watch).
-    const bool body_painted = (!bg || bg->spent != toast_px0) && paint::meter.watch_hit();
-    const bool toast_dirty = !ctx_.toast.drawn || (toast_was_drawn && body_painted);
+    current().update(now_ms);   // under a pill that is up this paints nothing (pill_hold.hpp): it is never drawn over
     if (bg && bg->more) {
-        // A slice that covered the pill raises it again at once, so it never disappears mid-scroll; one that missed it costs nothing.
-        if ((toast_dirty || rotation_notice_drawn_) && ctx_.toast.active(now_ms) && !fctrig::paint_critical()) {
-            ctx_.toast.drawn = false;
-            draw_toast_overlay(now_ms);
-        } else if (toast_was_drawn && body_painted) {
-            ctx_.toast.drawn = false;
-        }
+        if (!ctx_.toast.drawn && ctx_.toast.active(now_ms) && !fctrig::paint_critical()) draw_toast_overlay(now_ms);
         paint_pending_ = true;
         return;
     }
@@ -161,10 +151,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     paint_pending_ = false;
     draw_release_notice();
     draw_rotation_notice(now_ms);
-    if ((toast_dirty || rotation_notice_drawn_) && ctx_.toast.active(now_ms) && !fctrig::paint_critical()) {
-        ctx_.toast.drawn = false;
-        draw_toast_overlay(now_ms);
-    }
+    if (!ctx_.toast.drawn && ctx_.toast.active(now_ms) && !fctrig::paint_critical()) draw_toast_overlay(now_ms);
     sync_panel();
     if (uses_opp_rail()) sync_opp_rail();
     if (timing_in_flight_) {
@@ -205,6 +192,7 @@ void Ui::repaint(uint32_t now_ms) {
     BudgetScope scope(*this);
     hold_shown_ = false;
     forget_chrome();   // the panel may have slept: nothing on it counts
+    ctx_.toast.drawn = false;   // a live pill goes on again; what is under it stays owed to the page
     // An opaque page paints every pixel of the content and the strip every pixel of its slots (the switch into one skips the
     // erase for the same reason, test_ui_capture checks both pixel for pixel): the full-screen clear would only be overdraw.
     if (depth_ == 0 ? page_opaque(page_) : menu_opaque(menu())) {
@@ -430,7 +418,11 @@ UiAction Ui::tick(uint32_t now_ms) {
 #else
     const bool spec_note = false;
 #endif
-    if (pdstress_note_ && !(stress_note || spec_note)) { current().invalidate(); paint_pending_ = true; }   // the note goes: the page repaints its own footer
+    if (pdstress_note_ && !(stress_note || spec_note)) {   // the note goes: its rectangle, and the page repaints its own footer
+        lcd::pill_hold.drop(false, lcd::Pill::Status);
+        current().invalidate();
+        paint_pending_ = true;
+    }
     pdstress_note_ = stress_note || spec_note;
     // The battery recorder's running dot (draw_release_notice): when the run stops, the page repaints whole once, so whatever
     // the dot covered (a bar, a hero) comes back.
@@ -459,15 +451,15 @@ UiAction Ui::tick(uint32_t now_ms) {
             if (!paint_pending_ && rotation_notice_until_ && static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0) {
                 rotation_notice_until_ = 0;
                 notice_ = nullptr;
-                current().invalidate();
-                paint_pending_ = true;
-                pump_paint(now_ms);
+                lcd::pill_hold.drop(false, lcd::Pill::Status);
             }
-            const bool lapsed = ctx_.toast.expired(now_ms);
-            if (!paint_pending_ && !fctrig::paint_critical() && (lapsed || ctx_.toast.erase_pending)) {
-                if (lapsed) ctx_.toast.clear();
-                restore_under_toast();
-                pump_paint(now_ms);
+            if (!paint_pending_ && !fctrig::paint_critical()) {   // the page is whole on the panel: a pill that went can go now
+                if (ctx_.toast.expired(now_ms)) ctx_.toast.clear();
+                if (ctx_.toast.erase_pending) draw_toast_overlay(now_ms);
+                if (lcd::pill_hold.stale()) {
+                    pump_paint(now_ms);   // a row the idle hook changed behind the paint above goes out first: the restore drops it
+                    if (!paint_pending_) restore_pills(now_ms);
+                }
             }
             if (hold_shown_) hold_shown_ = false;
             const uint32_t dt = now_us() - t0;

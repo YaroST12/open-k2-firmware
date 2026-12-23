@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_twin.hpp"
+#include "k2/drivers/pill_hold.hpp"
 
 #include <algorithm>
 
-#include "k2/core/paint_meter.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -1209,7 +1209,7 @@ void TwinPage::update(uint32_t now_ms) {
         close_detail();
         return;
     }
-    // The floating pill is drawn without erasing: when its text or tone changes the old one is cleared and the body repaints.
+    // The floating pill draws over its own last one; only when it goes does the page under it come back (Ui::restore_pills).
     compose_footer();
     const bool has_toast = foot_tone_ != FooterTone::Info && !foot_text_.view().empty();
     bool foot_changed = false;
@@ -1217,18 +1217,15 @@ void TwinPage::update(uint32_t now_ms) {
         uint32_t sg = mix_u32(static_cast<uint32_t>(foot_tone_) * 31u + 1u);
         sg = mix(sg, foot_text_.view());
         foot_changed = !foot_.valid || foot_.needs(sg);
-        if (toast_drawn_ && (foot_changed || !has_toast)) {
-            draw_footer(ctx_.content, FooterTone::Info, {});   // clears the band the old pill sat in
-            toast_drawn_ = false;
-            ctx_.rows.invalidate();
-            det_sig_ = 0;
-        }
         foot_.sig = sg;
         foot_.valid = true;
     }
-    const uint32_t px0 = paint::meter.px_count();
+    if (toast_drawn_ && !has_toast) {
+        lcd::pill_hold.drop(false, lcd::Pill::Status);
+        toast_drawn_ = false;
+    }
     if (details_) {
-        if (det_sig_ == 0) {   // opened, scrolled, reloaded or under a new pill: lay out again over a clean body
+        if (det_sig_ == 0) {   // opened, scrolled or reloaded: lay out again over a clean body
             pg::clear_body(ctx_.content, kit::kBelowBar);
             layout_details();
             det_sig_ = 1;
@@ -1243,8 +1240,7 @@ void TwinPage::update(uint32_t now_ms) {
         ctx_.rows.select(sel_);
         ctx_.rows.draw(now_ms, ctx_.budget);
     }
-    const bool body_hit = paint::meter.px_count() != px0 && paint::meter.watch_hit();
-    if (has_toast && (!toast_drawn_ || foot_changed || body_hit)) {
+    if (has_toast && (!toast_drawn_ || foot_changed)) {
         draw_toast(ctx_.content, foot_tone_, foot_text_.view());
         toast_drawn_ = true;
     }

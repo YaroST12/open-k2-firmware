@@ -9640,6 +9640,34 @@ void test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach() {
     port_end();
 }
 
+// Link's Ask takes over a 5 V contract of the K2's own that nobody holds any more (hardware 2026-12-23: `pd attach`, the
+// Charger test page passed in the ring, "[EMKRA] refused: contract"). Its release_run() is rd_for_run(false) with no run.
+void test_ask_takes_over_a_leftover_5v_contract() {
+    const auto attach = [] {
+        reread_style_boot();
+        fusb302::unit_attach(false);                     // `pd attach` with no list yet
+        g_reg[0x40] = 0x20;
+        ready_on_fresh_caps();                           // the K2's own Request for PDO 1
+    };
+    attach();
+    CHECK_EQ(fusb302::sink_status().auto_hold, true);
+    CHECK_EQ(fusb302::ra_set(true), true);               // while the Rd is the attach's: its own answer, no refusal
+    attach();
+    fusb302::rd_for_run(false);                          // the page is left
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::sink_status().held, false);
+    CHECK_EQ(fusb302::ra_set(true), false);              // every other caller keeps the refusal
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
+    CHECK_EQ(fusb302::ra_set(true, true), true);
+    CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(fusb302::ra_set(false), true);
+    start_attach_to_ready(1);
+    trigger_9v();                                        // a real owner: a level above 5 V
+    CHECK_EQ(fusb302::ra_set(true, true), false);
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
+    CHECK_EQ(int(fusb302::sink_status().mv), 9000);
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_run_rd_is_on_one_line_and_finds_either();
@@ -10007,6 +10035,7 @@ int main() {
     test_port_cable_ends_when_something_else_takes_the_port();
     test_port_cable_pending_attach_is_cancelled_by_detach_and_cleared_by_stop();
     test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach();
+    test_ask_takes_over_a_leftover_5v_contract();   // last: it leaves a live Ra-mode attach behind
     return test_report("test_fusb302_scan");
 }
 

@@ -1998,7 +1998,7 @@ emkra::Ctx ra_ctx_now() {
 }
 }  // namespace
 
-bool ra_set(bool on) {
+bool ra_set(bool on, bool take_over) {
     if (!on && g_st.ra_early && !g_st.ra) {
         g_st.ra_early = false;
         pins::cc_vconn_gnd.write(g_st.vconn_applied);
@@ -2017,7 +2017,9 @@ bool ra_set(bool on) {
         K2LOG("[EMKRA] off\n");
         return true;
     }
-    const emkra::Refuse why = emkra::check(ra_ctx_now());
+    emkra::Ctx ctx = ra_ctx_now();
+    if (take_over && pd::plain_5v(sink().status())) ctx.self_hold = true;
+    const emkra::Refuse why = emkra::check(ctx);
     g_st.ra_refused = why;
     if (why != emkra::Refuse::None) {
         K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));

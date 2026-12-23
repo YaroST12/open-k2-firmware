@@ -287,7 +287,10 @@ public:
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
     enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
-    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
+    // `take_over`: the explicit Ask, whose note says VBUS drops: a 5 V contract of the K2's own that nobody owns does not keep
+    // the Ra off (fusb302::ra_set). A refusal puts the spoof back as it was.
+    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over = false);
+    PresentResult ask_epr_offers(uint32_t now_ms);   // Link > Charger's Ask and the remote's `action epr-read`
     static bool present_reboots();                  // the charger powers the K2: present_cable's re-attach reboots it
     // A 5 A identity was presented on this attach and the charger still offers nothing above 3 A: the cable is not the limit.
     bool cable_kept_3a() const;
@@ -676,7 +679,9 @@ private:
     void draw_opp_slot(unsigned slot);
     bool opp_shown(unsigned slot) const;   // the rail slot on the panel is up to date
     void draw_toast_overlay(uint32_t now_ms);
-    bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
+    void restore_pills(uint32_t now_ms);   // the rectangles of the pills that went, painted from the page in one pass
+    // The FC release line (draw_release_notice): a safety line, so no toast or notice is drawn over it.
+    bool release_line_up() const { return fc_release_.busy() && menu() != Menu::Trigger; }
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
     bool battery_dot() const;     // a battery run is in progress and the page may carry its dot
     static constexpr int16_t kBattDot = 5;

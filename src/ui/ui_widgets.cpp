@@ -7,8 +7,8 @@
 #include "k2/ui/ui_types.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/text.hpp"
-#include "k2/core/paint_meter.hpp"
 #include "k2/drivers/lcd.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/ui/blend.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include "k2/ui/gfx.hpp"
@@ -299,25 +299,25 @@ void draw_footer(const Surface &s, FooterTone tone, std::string_view text K2_TRU
 }
 
 void draw_toast_at(const Surface &s, FooterTone tone, std::string_view text, bool top K2_TRUNC_DEF) {
-    paint::meter.watch_record();   // the pill's panel rectangle: Ui::pump_paint re-raises it only after a paint that crossed it
+    lcd::pill_hold.pill_begin();   // the pill takes its panel rectangle: nothing under it paints while it is up
     if (s.x && ContentViewport::stretched()) {
         ContentViewport::Pause panel_space;
         toast_pill(s, tone, text, false, top K2_TRUNC_ARG);
     } else {
         toast_pill(s, tone, text, false, top K2_TRUNC_ARG);
     }
-    paint::meter.watch_set();
+    lcd::pill_hold.pill_end(top);
 }
 
 void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
-    paint::meter.watch_record();
+    lcd::pill_hold.pill_begin();
     if (s.x && ContentViewport::stretched()) {
         ContentViewport::Pause panel_space;
         toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
     } else {
         toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
     }
-    paint::meter.watch_set();
+    lcd::pill_hold.pill_end(false);
 }
 
 // Fieldbook masthead: no fill (the band is the ground), the 12 px icon at x8, the title in font 16 at x8 (x26 behind
