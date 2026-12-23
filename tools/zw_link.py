@@ -9,7 +9,9 @@ usage: zw_link.py --target ELF --pins PINS_LD --fill FILL_LD --link CMD --place 
 --place CMD   the shell command that writes PINS_LD.new and FILL_LD.new from the last link (nm + tools/zw_place.py)
 
 The placement read from a link that did not have it yet (a fresh build, or --match sizing its slack from an estimate) settles
-on the next link or the one after it, so up to two relinks follow the last link without a placement. A placement can stop
+on the next link or the one after it. GCC numbers some sections per link (.rodata.CSWTCH.9, .rodata.C.2.0), so a placement
+read from other code can name one that has moved on: every link is checked, the last one too, and up to three relinks follow the
+last link without a placement. One that still moves after them is reported and kept. A placement can stop
 linking: one left in an incremental build dir by other code, or one read from a link that still had such a placement (the
 K2_SELFTEST=1 window assert then fails). Either way the image is linked once without any placement and the loop starts
 again from that link, as a fresh build does. A link that fails without a placement is a real error.
@@ -20,7 +22,7 @@ import os
 import subprocess
 import sys
 
-RELINKS = 2   # relinks after the last link without a placement (a fresh build links three times at most)
+RELINKS = 3   # relinks after the last link without a placement (a fresh build takes two; one more when names moved meanwhile)
 
 
 def converge(link, place, pins, fill, log=print, relinks=RELINKS):
@@ -46,14 +48,19 @@ def converge(link, place, pins, fill, log=print, relinks=RELINKS):
     else:
         recovered = False
     left = relinks
-    names = iter(("second", "third", "fourth", "fifth", "sixth"))
-    while left > 0:
+    names = iter(("second", "third", "fourth", "fifth", "sixth", "seventh"))
+    while True:
         if not place():
             return False
         new_pins, new_fill = pins + ".new", fill + ".new"
         if filecmp.cmp(new_pins, pins, shallow=False) and filecmp.cmp(new_fill, fill, shallow=False):
             os.remove(new_pins)
             os.remove(new_fill)
+            return True
+        if left == 0:
+            os.remove(new_pins)
+            os.remove(new_fill)
+            log("zero-wait placement not stable after the last relink: kept as linked")
             return True
         os.replace(new_pins, pins)
         os.replace(new_fill, fill)
@@ -69,7 +76,6 @@ def converge(link, place, pins, fill, log=print, relinks=RELINKS):
             return False
         clean = True
         left = relinks
-    return True
 
 
 def main(argv=None):

@@ -55,6 +55,21 @@ class ConvergeTest(unittest.TestCase):
         self.assertEqual(r.links, ["", "A1", "A2"])
         self.assertFalse(Path(r.pins + ".new").exists())
 
+    def test_the_last_relink_is_checked_too(self):
+        # A name GCC numbers per link (.rodata.CSWTCH.9) that changed in the last allowed link: the pins must follow it.
+        r = self.rig("OLD", {"OLD": "A1", "A1": "A2", "A2": "A3", "A3": "A3"})
+        self.assertTrue(r.run())
+        self.assertEqual(r.links, ["OLD", "A1", "A2", "A3"])
+        self.assertEqual(r.linked, Path(r.fill).read_text())
+
+    def test_a_placement_that_never_settles_says_so(self):
+        r = self.rig("A", {"A": "B", "B": "A"})
+        self.assertTrue(r.run())
+        self.assertEqual(r.links, ["A", "B", "A", "B"])
+        self.assertTrue(any("not stable" in m for m in r.log))
+        self.assertFalse(Path(r.fill + ".new").exists())
+        self.assertEqual(Path(r.fill).read_text(), "B")   # the fragments are those of the image
+
     def test_stable_placement_links_once(self):
         r = self.rig("A2", FRESH)
         self.assertTrue(r.run())
