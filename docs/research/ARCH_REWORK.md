@@ -537,7 +537,9 @@ per page (Home 17, Diag 3):
 | Ripple | | 40.3 | 43.8 (30.3 to 67.7) | | +9 % |
 
 Ripple's plot was repaired after this (a587cfbc: ground first, then each column's own span). Emulator, ms: from USB link 34.4 to 17.7, Battery 42.0 to 30.1,
-Graphs 44.9 to 23.5, Detail 45.4 to 32.0, Trigger 44.8 to 31.0; worst pass 9.0. A K2 has not timed it yet.
+Graphs 44.9 to 23.5, Detail 45.4 to 32.0, Trigger 44.8 to 31.0; worst pass 9.0. On the same K2 and dock,
+1.4.3-254-27daa7c1, over USB: Ripple from Battery 28.3 (27.7 to 31.2, 8 switches; the first two after a boot 47.5 and 41.7), Home 35.2, Link 43.4, charger test 23.2,
+Graphs 29.2 (3 each).
 
 Opened with keys, 7 each (4 for Lines, Ripple and Link in the last column). There is no older key measurement, and the page before differs from the table
 above, so the two do not compare. A `k2_remote press` skips the clock boost of a real key's press; the core held at 240 MHz stands in for a real key:

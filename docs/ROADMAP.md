@@ -135,20 +135,28 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   48 V K2 on a Thunderbolt 3 dock, contract held, opened over USB, median of 7, Home 17; under the 240 MHz build): Home 34.1 ms (-40 %), Link 45.1 (-47 %),
   Graphs 30.2 (-43 %), charger test 23.9 (-44 %), Detail 23.3 (-48 %), Settings 22.2 (-51 %), Lines 24.6 (-49 %). Ripple was not faster than on 1.4.3-181 (43.8
   against 40.3, 30 to 68): each one-pixel column was painted full height, and again when the scale or the ink changed. **Fixed** a587cfbc (bare ground, then the
-  trace; emulator 34.4 to 17.7 ms from USB link, 42.0 to 30.1 from Battery, 45.4 to 32.0 from Detail; **not verified** on a K2: open Ripple 7 times and compare). Worst pass with a contract 16.5 ms, PD service gap 9 ms (both Ripple; other pages 14.5 and 5). 30 switches with a key held, 10
+  trace; emulator 34.4 to 17.7 ms from USB link, 42.0 to 30.1 from Battery, 45.4 to 32.0 from Detail; **verified on hardware**
+  2026-12-23, 1.4.3-254-27daa7c1, same K2 and dock, over USB: from Battery, contract held, 8 switches, 28.3 ms, 27.7 to 31.2; the first two after a boot 47.5 and
+  41.7; from other pages 15 to 50. 60 s on the page: worst pass 12 ms and PD service gap 9 ms, attached and detached alike). Worst pass with a contract 16.5 ms, PD service gap 9 ms (both Ripple; other pages 14.5 and 5). 30 switches with a key held, 10
   rotations and 3 times dim, off and wake: no fault, no `[LCD]` line, 0 DMA stalls in 432,000 transfers. **Not verified:** the panel itself. Validate: look at
   it after switches in every rotation, with a key held, and after dim, off and wake (a screenshot renders again). Key presses and bounds: docs/research/ARCH_REWORK.md.
 - ~~**Trigger blocks the loop 460 ms after `pd detach`**~~ (2026-12-23, 48 V K2, 1.4.3-240-d59318c4). Opening the page asks the charger for its offers:
   `fusb302::rescan()` waits 450 ms with `delay_ms` (PD service gap 451 ms), and then the attach is refused, `detached by command`. Not new code. **Fixed**
-  6aa3fc7e (**not verified** on a K2): detached by command, a rescan does nothing and says so; else its CC cycle (300 ms open, 150 ms settle, as before) runs in
+  6aa3fc7e (**refusal verified on hardware** 2026-12-23, 1.4.3-254-27daa7c1, 48 V K2: worst pass 12 ms, PD service gap 3 ms after `pd detach`; the log says
+  `nothing done: detached by command`; **the stepped CC cycle not verified**: with a contract a Refresh asks for the offers, and on this dark dock it presents Rd,
+  so none of 6 Refreshes cycled CC): detached by command, a rescan does nothing and says so; else its CC cycle (300 ms open, 150 ms settle, as before) runs in
   steps from the main loop, and whoever takes the chip meanwhile waits the rest out first. Still blocking, on purpose: the cycle of a K2 that lives on the
   charger's VBUS (Refresh, Read as EPR cable, the attached cable read), which dies in it, and the lab shell's `pd silent` and `cc open`. Validate:
-  `pd detach`, `page trigger`, `debug loop`: no pass over 20 ms; then a Refresh on a dark charger still wakes it.
+  `pd detach`, `page trigger`, `debug loop`: no pass over 20 ms; then a Refresh that logs `Cycling CC lines` brings the contract back.
 - **The pass that finds a charger takes about 20 ms** (2026-12-23, 48 V K2, 1.4.3-240-d59318c4). Trigger had just woken the charger: worst pass 23.2 ms, PD
   service gap 11 ms. The log puts the attach there: page open at 2384907 ms, scan "live" at 4917, active CC at 4923, Rd at 4924. A scan step that sees a source
   runs the rest of the scan at once, then the 5 ms measurement settle of the attach. Read from log and code; the stage was not timed, and
   `tools/page_emu.py` has no charger to show it. No line is attached until that pass ends, so no PD message can be late. Left: steps here would delay the first
-  Request. Ripple read 20.9 ms once in the same survey, 17.6 in two others; its slow time base blocks 8.6 ms for one capture. Recheck after a587cfbc.
+  Request. Ripple read 20.9 ms once in the same survey, 17.6 in two others; its slow time base blocks 8.6 ms for one capture. On 1.4.3-254 a wake from Trigger took 12.8 ms at worst (gap 11) and Ripple 12.
+- **Link: one pass of 20.8 ms** (2026-12-23, 48 V K2, 1.4.3-254-27daa7c1): a Refresh with the contract held, once in 4; 13.2 ms at worst over the other 3. Not traced.
+- **Opening Link does not wake a dark dock that toggles roles** (2026-12-23, 48 V K2, 1.4.3-254-27daa7c1, Thunderbolt 3 dock released, VBUS 0, CC1 between 0.6 and
+  3.3 V): opened twice, 3.5 and 9 s, no `dark port: waking`; Trigger woke the same dock in 0.3 s and Refresh on Link does too. Read from the code, not traced: since
+  2026-12-14 a dual-role port is left out of `conn::wake_candidate()` on purpose, so a phone is not made to charge the K2. Open: Trigger has no such rule.
 - ~~**A pass of 15 to 21 ms while nothing is attached**~~ (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike). **Fixed** 9142763e (**verified on hardware** 2026-12-23, 1.4.3-240-d59318c4, 48 V K2, source lost by itself, 12 pages: PD service gap 3 to 6 ms, was 16 to 23; no pass of 18 ms or more; 40 of 40 `pd attach` got a contract; a direct plug not tried): the unattached CC scan runs as steps, one a pass, and each measurement's wait falls between passes. No Rd stands on the line between two steps and the Rd probe (5 ms) stays inside one, so the charger sees the same pulses; only the gaps between samples can grow by a pass. Validate: nothing attached, `debug loop --reset` then `debug stages`: no `fusb302` pass of 15 ms or more; then a charger attach, `pd attach` and a direct plug behave as before.
   Not the page: on 1.4.3-181 (2026-12-23) the PD service gap was 16 to 23 ms on each of the 10 pages surveyed while detached, about two
   passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms
