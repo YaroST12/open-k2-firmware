@@ -914,13 +914,20 @@ void SettingsPage::paint_identity() {
     kit::paint_ident(ctx_.content, id, false, id_sig_, ctx_.budget, kit::kBelowBar);
 }
 
+namespace {
+// Out of line: the Snapshot lives only while the record is written, not under the Share page's paint.
+[[gnu::noinline]] std::size_t boot_info_record(std::span<std::uint8_t> buf) {
+    bootinfo::Snapshot snap;
+    bootinfo::collect(snap);
+    return bootinfo::format(snap, {reinterpret_cast<char *>(buf.data()), bootinfo::kQrMax + 1});
+}
+}  // namespace
+
 // Boot info: the K2B1 record (the boot screen's QR) of this boot, shared as QR codes.
 bool SettingsPage::share_boot_info() {
     std::span<std::uint8_t> buf = ctx_.ui->share_buffer();
     if (buf.size() < bootinfo::kQrMax + 1) return false;
-    bootinfo::Snapshot snap;
-    bootinfo::collect(snap);
-    const std::size_t len = bootinfo::format(snap, {reinterpret_cast<char *>(buf.data()), bootinfo::kQrMax + 1});
+    const std::size_t len = boot_info_record(buf);
     return ctx_.ui->open_share(qrshare::Type::BootInfo, qrshare::kSchemaBootInfo, "Boot info", len, ctx_.now);   // k2-plain: share title is memcpy'd
 }
 

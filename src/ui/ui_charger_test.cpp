@@ -3416,10 +3416,19 @@ void ChargerTestPage::sync_proposal(uint32_t now) {
     s_.update_summary(in);
 }
 
-void ChargerTestPage::share_card() {
+namespace {
+// Out of line: only the record needs the Card (400 B), and the Share page's paint must not stand on it.
+[[gnu::noinline]] bool card_record(std::uint16_t no, std::span<std::uint8_t> out, std::size_t &len) {
     report_card::Card card;
-    if (!report_card::hw::get(s_.card_no_, card)) return;
-    const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
+    if (!report_card::hw::get(no, card)) return false;
+    len = qrshare::records::card(card, out);
+    return true;
+}
+}  // namespace
+
+void ChargerTestPage::share_card() {
+    std::size_t len = 0;
+    if (!card_record(s_.card_no_, ctx_.ui->share_buffer(), len)) return;
     const char *const title = s_.card_name_[0] ? s_.card_name_ : "Card";
     if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
         K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");

@@ -218,7 +218,8 @@ void open_stores() {
     init_rings();
 }
 
-fsmaint::Check check() {
+// Out of line, like scrub(): the store objects live on this frame, not on the remote dispatcher's, which a page change sits on.
+[[gnu::noinline]] fsmaint::Check check() {
     report_card::hw::abandon();   // a stepped card write is not a damaged file (its .tmp); its owner starts it again
     const scratch::Lease lease(K2_R("fs.check"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
@@ -228,7 +229,7 @@ fsmaint::Check check() {
     return c;
 }
 
-fsmaint::Scrub scrub() {
+[[gnu::noinline]] fsmaint::Scrub scrub() {
     report_card::hw::abandon();   // the repack moves the files a stepped card write stands on; its owner starts it again
     const scratch::Lease lease(K2_R("fs.scrub"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
