@@ -595,7 +595,7 @@ int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::
         const int16_t dx = static_cast<int16_t>(text_width(f, text.substr(0, at)));
         const uint16_t col = u == 'V' ? kVolt : u == 'A' ? kAmp : u == 'W' ? kWatt : ink;
         const std::string_view run = text.substr(at, end - at);
-        if (!gfx_text_change(s, f, x, y, {was.data() + at, was.empty() ? 0 : run.size()}, run, col, bg, false, TextDir::Ccw, dx))
+        if (!gfx_text_change(s, f, x, y, was.empty() ? was : was.substr(at, run.size()), run, col, bg, false, TextDir::Ccw, dx))
             gfx_text(s, f, x, y, run, col, bg, dx);
         at = end;
     }
