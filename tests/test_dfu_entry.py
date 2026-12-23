@@ -299,6 +299,21 @@ class RealEnvState(unittest.TestCase):
         self.assertEqual(kf.ensure_dfu(env, 2, 0.1, 0.0), "entered-dfu")
 
 
+class ReEnumeratedBetweenPolls(unittest.TestCase):
+    def test_bootloader_strings_prove_the_detach_that_fell_between_two_polls(self):
+        # the app detaches and the bootloader enumerates while one ping of the app times out: no poll sees an empty bus
+        seq = [[APP], [APP], [BOOT]]
+        pings = iter([None, kf.ProtocolError("HID write failed: Connection timed out")])
+
+        def ping():
+            e = next(pings)
+            if e:
+                raise e
+        env = kf.RealDfuEnv(enumerate_fn=lambda: seq.pop(0) if len(seq) > 1 else seq[0], ping_fn=ping, request_fn=lambda: None)
+        env.sleep = lambda s: None
+        self.assertEqual(kf.ensure_dfu(env, 2, 0.1, 0.0), "entered-dfu")
+
+
 class RetryReport(unittest.TestCase):
     def test_every_attempt_is_reported_as_it_happens(self):
         lines = []

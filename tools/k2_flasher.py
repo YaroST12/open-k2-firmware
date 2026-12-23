@@ -1123,9 +1123,10 @@ def ensure_dfu(env, timeout_s=10.0, poll_s=0.1, settle_s=0.5):
     "unreachable" (enumerated as the app, but this host cannot open its remote channel: env.cause says why),
     "bootloader" or "none" (nothing enumerated).
     After DFU_ENTER the app detaches from USB and resets: the old device must DISAPPEAR and a new
-    one appear, then `settle_s` passes before the caller sends the first frame. A bootloader that
-    answers without a prior disappearance is the host's stale enumeration of the app and is not
-    trusted (its USB stack never got a fresh enumeration).
+    one appear, then `settle_s` passes before the caller sends the first frame. A device with the
+    bootloader's USB strings (env.boot_strings) is that new one even when no poll saw the gap. Any
+    other "bootloader" without a prior disappearance is the host's stale enumeration of the app and
+    is not trusted (its USB stack never got a fresh enumeration).
     Returns "already-dfu" or "entered-dfu"; raises DfuEntryError otherwise.
     """
     st = env.state()
@@ -1150,7 +1151,8 @@ def ensure_dfu(env, timeout_s=10.0, poll_s=0.1, settle_s=0.5):
         if last == "none":
             gone = True
         elif last == "bootloader":
-            if gone:
+            # the bootloader's own USB strings are a new enumeration: the detach fell between two polls
+            if gone or getattr(env, "boot_strings", False):
                 env.sleep(settle_s)
                 return "entered-dfu"
             raise DfuEntryError(
@@ -1263,6 +1265,7 @@ class RealDfuEnv:
             kind = classify_enumeration(self.enumerate_fn())
         except Exception:
             kind = "unknown"
+        self.boot_strings = kind == "bootloader"
         if kind in ("none", "bootloader"):
             return kind
         try:
