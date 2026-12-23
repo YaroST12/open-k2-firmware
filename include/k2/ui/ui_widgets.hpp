@@ -81,9 +81,10 @@ void draw_label_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h
 // A pill: the font 12 word centred in a w x h box of `fill`, ringed by a 1 px `frame` unless it equals the fill. Native width in
 // every rotation (ContentViewport::native_box): under a stretch `ground` takes the rest of the mapped box. It hangs
 // from its mapped origin like text, no taller than its mapped box (never under its 12 px text cell); `centred`: across its
-// mapped box instead and at its full height (the toast).
+// mapped box instead and at its full height (the toast). `was`: the pill stands on the panel with this word and these colours: only
+// moved digits are sent (digits_moved, else the pill whole).
 void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, std::string_view text, uint16_t ink,
-                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred = false);
+                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred = false, std::string_view was = {});
 
 // w x h sparkline of `w` samples (oldest first, each 0..h-1): bg box, three rule lines, a fill
 // under the trace in `tint`, and a one-pixel trace in `color`.

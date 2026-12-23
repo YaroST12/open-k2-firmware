@@ -189,28 +189,37 @@ void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::st
 }
 
 namespace {
-// One changed cell of a field: only its glyph_change_box (text.hpp) is rendered and sent, at the panel place gfx_text gives the
-// cell (the cell offset keeps the advance native in every rotation).
-void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int cell, char was, char now,
-                              uint16_t fg, uint16_t bg) {
+// One changed cell of a string: only its glyph_change_box (text.hpp) is rendered and sent. (x, y): the string's place as gfx_text
+// takes it and `at` the cell's px in it (native in every rotation); `turn`: the top-left of a gfx_text_rot cell, f.height wide.
+void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int at, char was, char now,
+                       uint16_t fg, uint16_t bg, const TextDir *turn = nullptr) {
     CellBox b{};
     if (!glyph_change_box(f, static_cast<unsigned char>(was), static_cast<unsigned char>(now), b)) return;   // two inkless keys
+    Rect cell = {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), f.height, f.adv};
     struct { int x0, y0, x1, y1; } u{b.x0, b.y0, b.x1, b.y1};
-    const int rows = std::min<int>(f.height, s.h - y);
-    const Rect native = ContentViewport::native_rect(
-        {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), static_cast<int16_t>(f.adv), static_cast<int16_t>(rows)},
-        cell * f.adv);
-    u.x0 = std::max(u.x0, 0); u.y0 = std::max(u.y0, 0);
-    u.x1 = std::min<int>(u.x1, native.w - 1); u.y1 = std::min<int>(u.y1, native.h - 1);
+    if (!turn) {
+        cell = ContentViewport::native_rect({cell.x, cell.y, static_cast<int16_t>(f.adv), std::min<int16_t>(f.height, static_cast<int16_t>(s.h - y))}, at);
+    } else if (*turn == TextDir::Ccw) {
+        u = {b.y0, f.adv - 1 - b.x1, b.y1, f.adv - 1 - b.x0};
+    } else {
+        u = {f.height - 1 - b.y1, b.x0, f.height - 1 - b.y0, b.x1};
+    }
+    u.x1 = std::min<int>(u.x1, cell.w - 1); u.y1 = std::min<int>(u.y1, cell.h - 1);
     if (u.x0 > u.x1 || u.y0 > u.y1) return;
     ContentViewport::Pause unscaled_glyphs;
     const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
     Slice sl{u.x0, u.x1 - u.x0 + 1};
-    lcd::stream_begin(static_cast<uint16_t>(native.x + u.x0), static_cast<uint16_t>(native.y + u.y0),
-                      static_cast<uint16_t>(native.x + u.x1), static_cast<uint16_t>(native.y + u.y1));
-    render_rows_fast(f, std::string_view(&now, 1), u.y0, u.y1 + 1, f.adv, lut, emit_lcd_slice, &sl);
+    lcd::stream_begin(static_cast<uint16_t>(cell.x + u.x0), static_cast<uint16_t>(cell.y + u.y0),
+                      static_cast<uint16_t>(cell.x + u.x1), static_cast<uint16_t>(cell.y + u.y1));
+    const std::string_view glyph(&now, 1);
+    if (!turn) render_rows_fast(f, glyph, u.y0, u.y1 + 1, f.adv, lut, emit_lcd_slice, &sl);
+    for (int r = u.y0; turn && r <= u.y1; r++) {
+        uint16_t col[kMaxLineH];
+        render_rotated_row(f, glyph, *turn, r, lut, col);
+        emit_lcd_slice(col, f.height, &sl);
+    }
     lcd::stream_end();
-    K2_TEXT_DRAWN(f, std::string_view(&now, 1), s.x + x + cell * f.adv, s.y + y, native.x, native.y, f.adv, rows, -1);
+    K2_TEXT_DRAWN(f, glyph, s.x + x + (turn ? 0 : at), s.y + y, cell.x, cell.y, cell.w, cell.h, turn ? static_cast<int>(*turn) : -1);
 }
 
 // One diff key per cell: ASCII as is, a wider glyph folded into 0x80..0xFF (the fonts' few, the arrows and the degree sign,
@@ -220,19 +229,28 @@ constexpr char kBlanks[FieldBase::kMaxChars + 1] = "                            
 static_assert(sizeof kBlanks == FieldBase::kMaxChars + 1);
 }  // namespace
 
+bool digits_moved(std::string_view was, std::string_view now) {
+    if (was.empty() || was.size() != now.size()) return false;
+    for (std::size_t i = 0; i < now.size(); i++)
+        if (was[i] != now[i] && (was[i] < '0' || was[i] > '9' || now[i] < '0' || now[i] > '9')) return false;
+    return true;
+}
+
 bool gfx_text_change(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view was, std::string_view now,
-                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir) {
+                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir, int16_t cell_offset) {
     if (was.size() != now.size()) return false;
-    std::size_t from = 0, to = now.size();   // the changed run (ASCII readings: a byte is a glyph)
-    while (from < to && was[from] == now[from]) from++;
-    while (to > from && was[to - 1] == now[to - 1]) to--;
-    if (from == to) return true;
-    const std::string_view run = now.substr(from, to - from);
-    // the run's place: what reads before it (a string turned to read up starts at its end: what reads after it)
-    const int16_t at = static_cast<int16_t>(text_width(f, rotated && dir == TextDir::Ccw ? now.substr(to) : now.substr(0, from)));
-    K2_OVERLAP_OK;   // the run takes its own cells of the string on the panel
-    if (!rotated) gfx_text(s, f, x, y, run, fg, bg, at);
-    else gfx_text_rot(s, f, x, static_cast<int16_t>(y + at), run, fg, bg, dir);
+    for (std::size_t i = 0; i < now.size(); i++)
+        if (was[i] != now[i] && static_cast<unsigned char>(was[i] | now[i]) >= 0x80) return false;
+    K2_OVERLAP_OK;   // a glyph takes its own cell of the string on the panel
+    // a string turned to read up starts at its end
+    int at = rotated && dir == TextDir::Ccw ? text_width(f, now) - f.adv : cell_offset;
+    for (std::size_t i = 0; i < now.size(); i++) {
+        if ((now[i] & 0xC0) == 0x80) continue;   // the rest of a wider glyph: one cell
+        if (was[i] != now[i]) {
+            paint_cell_damage(s, f, x, static_cast<int16_t>(rotated ? y + at : y), at, was[i], now[i], fg, bg, rotated ? &dir : nullptr);
+        }
+        at += rotated && dir == TextDir::Ccw ? -f.adv : f.adv;
+    }
     return true;
 }
 
@@ -276,7 +294,7 @@ void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y, uint8
     K2_FIELD_SCOPE(static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(&f)) * 31u + static_cast<unsigned>((s.x + x) * 257 + s.y + y));
     if (damage) {
         for (int i = first; i <= last; i++)
-            if (was[i] != next[i]) paint_cell_damage(s, f, x, y, i, was[i], next[i], fg, bg);
+            if (was[i] != next[i]) paint_cell_damage(s, f, x, y, i * f.adv, was[i], next[i], fg, bg);
         return;
     }
     if (ascii) {

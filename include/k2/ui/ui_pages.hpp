@@ -1120,7 +1120,7 @@ private:
     uint32_t id_sig_ K2_BSS_INIT(0);       // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ K2_BSS_INIT(0);    // scroll thumb's (first, total) as painted
     std::array<uint32_t, 5> slice_sig_ K2_BSS_ZERO; // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
-    uint32_t contract_ = 0;                         // the contract box's heading on the panel: its reading moves several times a second
+    kit::SecHold contract_;                         // the contract box on the panel: its reading moves several times a second
     std::array<int16_t, 5> sec_y_ K2_BSS_ZERO;      // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
     uint32_t reset_armed_until_ K2_BSS_INIT(0);     // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ K2_BSS_INIT(false);   // gap below RowList at kPlaceListY cleared once per Actions entry
@@ -1341,7 +1341,8 @@ private:
     std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
     trig::Pick pick_ K2_BSS_ZERO;
-    uint32_t rsig_[5] K2_BSS_ZERO;        // the key/value rows last painted
+    uint32_t rsig_[5] K2_BSS_ZERO;        // the key/value rows last painted: the key and the ink, ...
+    StrBuf<24> rval_[5];                  // ... and the value (its digits move with the reading)
     K2_BSS_OBJ(SmallField<8>, hero_);
     K2_BSS_OBJ(SmallField<8>, vbus_v_);
     StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn

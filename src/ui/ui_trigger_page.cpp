@@ -602,10 +602,12 @@ void TriggerPage::paint_kv(const Kv *rows, int n) {
     const Surface &c = ctx_.content;
     bool last = fresh_;
     for (int i = 0; i < n; i++) {
-        const uint32_t sig = pg::mix_cstr(pg::mix_str(mix_u32(rows[i].ink), rows[i].val.view()), rows[i].key) | 1u;
-        if (sig == rsig_[i]) continue;
+        const uint32_t sig = pg::mix_cstr(mix_u32(rows[i].ink), rows[i].key) | 1u;
+        const std::string_view was = sig == rsig_[i] ? rval_[i].view() : std::string_view{};
+        if (sig == rsig_[i] && was == rows[i].val.view()) continue;
         rsig_[i] = sig;
-        kit::kv_row_units(c, kTrKv, kit::kv_row_y(kTrKv, i), rows[i].key, rows[i].val.view(), rows[i].ink);
+        kit::kv_row_units(c, kTrKv, kit::kv_row_y(kTrKv, i), rows[i].key, rows[i].val.view(), rows[i].ink, was);
+        rval_[i] = rows[i].val;
         last |= i == n - 1;
     }
     if (last) gfx_fill(c, 0, kit::kv_row_y(kTrKv, n), c.w, 1, kRule);

@@ -61,11 +61,13 @@ void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char 
 // panel's MADCTL is not touched. Nothing is drawn when the box does not fit the surface (reported to the gate).
 void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
                   uint16_t fg, uint16_t bg, TextDir dir K2_TRUNC_DECL);
+// A reading that stands on the panel as `was` moved by digits alone: same length, same words, units and runs.
+bool digits_moved(std::string_view was, std::string_view now);
 // A reading moved: the panel holds `was` at this place, font and colours and `now` is as long (both ASCII where they differ).
-// Sends the changed run alone (rotated: as gfx_text_rot) and returns true; false (nothing sent) when that does not hold: the
-// caller paints in full. Only for a pass that draws to the panel (not a capture, not the erase replay).
+// Sends only what the changed glyphs moved (rotated: as gfx_text_rot, no offset) and returns true; false (nothing sent) when that
+// does not hold: the caller paints in full. Only for a pass that draws to the panel (not a capture, not the erase replay).
 bool gfx_text_change(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view was, std::string_view now,
-                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir);
+                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir, int16_t cell_offset = 0);
 
 // y of the line-box top so that the text baseline lands on `baseline`.
 constexpr int16_t top_for_baseline(const Font &f, int16_t baseline) {
