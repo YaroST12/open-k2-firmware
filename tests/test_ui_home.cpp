@@ -886,13 +886,34 @@ static void test_drop_and_sag_cards() {
         run(u2, 30);
         CHECK_TRUE(ink_logical(u2, kBoxX[2] + 4, kBoxTop + 20, kBoxW - 8, 16, kInk) > 10);   // 0.20 V from sag_level_mv
     }
-    // Centered hero text: unit at x169..180, no stale pixels when digit count changes (60.00 -> --).
+    // A unit takes no space from its number (user 2026-12-23): 3 px behind a hero or sub-hero field, flush in a box.
+    {
+        Ui &u4 = home_ui();
+        u4.set_home_boxes({hm::BoxKind::Pd, hm::BoxKind::Dpdm, hm::BoxKind::Energy});
+        live_pd(false, 20000, 3000);
+        g_stub.adc->dp_mv = g_stub.adc->dm_mv = 50;
+        run(u4, 40);
+        dump("2c", "units");
+        const auto first_ink = [&](int lx, int ly, int lh, uint16_t c) {   // first inked column from lx on
+            for (int x = lx; x < 224; ++x)
+                if (ink_logical(u4, x, ly, 1, lh, c)) return x;
+            return -1;
+        };
+        const int w_ink = first_ink(163, 32, 24, kWatt);                   // "60.00W": the digit field ends x162
+        CHECK_TRUE(w_ink >= 166 && w_ink <= 167);                          // the glyph's cell starts 3 px behind it
+        CHECK_TRUE(first_ink(hm::kSubX1[0] - 15, 98, 16, kVolt) <= hm::kSubX1[0] - 11);
+        CHECK_TRUE(first_ink(hm::kSubX1[1] - 15, 98, 16, kAmp) <= hm::kSubX1[1] - 11);
+        // Box rows: "0.05V" ends at the decimal column plus two decimals and the unit follows, as "5.79Wh" does.
+        CHECK_TRUE(ink_logical(u4, kBoxX[1] + 58, kBoxTop + 21, 6, 16, k2::kDim) > 0);
+        CHECK_EQ(ink_logical(u4, kBoxX[1] + 64, kBoxTop + 21, 6, 16, k2::kDim), 0);
+    }
+    // Centered hero text: unit at x166..177, no stale pixels when digit count changes (60.00 -> --).
     {
         Ui &u3 = home_ui();
         live_pd(false, 20000, 3000);                                      // 60.00 W (5 chars, kWatt)
         run(u3, 15);
-        CHECK_TRUE(ink_logical(u3, 169, 32, 12, 24, kWatt) > 20);         // centered unit W
-        CHECK_EQ(ink_logical(u3, 181, 21, 42, 30, kWatt), 0);             // right margin clear
+        CHECK_TRUE(ink_logical(u3, 166, 32, 12, 24, kWatt) > 20);         // centered unit W
+        CHECK_EQ(ink_logical(u3, 178, 21, 45, 30, kWatt), 0);             // right margin clear
         g_stub.pm_online = false;                                         // NoMeter: "--" (2 chars)
         run(u3, 15);
         CHECK_EQ(ink_logical(u3, 43, 21, 72, 30, kWatt), 0);              // leading char slots cleared cleanly

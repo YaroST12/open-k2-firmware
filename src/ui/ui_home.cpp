@@ -33,7 +33,7 @@ namespace {
 constexpr uint16_t tone(hm::Mode m, uint16_t live) { return m == hm::Mode::Live ? live : m == hm::Mode::Stale ? kStale : kFaint; }
 
 // ---- quantity cells (slot 0 = hero, 1 / 2 = side-by-side sub-heroes) ---------------------------
-constexpr int16_t kHeroDigitX = 43, kHeroDigitTop = 21, kHeroUnitX = 169, kHeroUnitTop = 32;   // font_48 baseline 51
+constexpr int16_t kHeroDigitX = 43, kHeroDigitTop = 21, kHeroUnitX = 166, kHeroUnitTop = 32;   // font_48 baseline 51
 constexpr int16_t kHeroRows = 30;                     // font_48 line height
 constexpr int16_t kSubDigitTop = 91, kSubUnitTop = 98;   // font_24 baseline 110, font_16 unit baseline 110
 constexpr int16_t kSubRows = 24;                      // font_24 line height
@@ -42,7 +42,7 @@ constexpr int16_t kPillRight = 222, kPillY = 1, kPillBoxH = 17;
 constexpr int16_t kHeroArrowX = 14, kHeroArrowY = 26, kHeroArrowBox = 18;
 constexpr int16_t kHeroLabelX = 10, kSubLabelDx = 5;
 constexpr int16_t kMaxRightHero = 219;
-static_assert(kHeroDigitX + kDigitChars * 24 - 1 == 162, "hero digits end at x162");
+static_assert(kHeroDigitX + kDigitChars * 24 == kHeroUnitX - kit::kHeroUnitGap, "hero unit 3 px behind the digit field");
 static_assert(kHeroArrowX + kHeroArrowBox <= kHeroDigitX, "hero arrow clears centered hero digits");
 static_assert(hm::kSubX0[0] + 35 + kDigitChars * 12 - 1 <= hm::kSubX1[0] - 15, "left sub-hero digits clear unit");
 
@@ -121,7 +121,7 @@ constexpr Slot slot_of(int s) {
                   : Slot{hm::kSubX0[1], hm::kSubX1[1], hm::kSubX1[1], hm::kSubY0, hm::kSubY1, static_cast<int16_t>(hm::kRule2Y + 1), hm::kSubColX0[1]};
 }
 constexpr int16_t sub_digit_x(int col) { return static_cast<int16_t>(hm::kSubX1[col] - 15 - kDigitChars * 12); }
-constexpr int16_t sub_unit_x(int col) { return static_cast<int16_t>(hm::kSubX1[col] - 11); }
+constexpr int16_t sub_unit_x(int col) { return static_cast<int16_t>(hm::kSubX1[col] - 15 + kit::kHeroUnitGap); }
 
 uint32_t sig_items(uint32_t h, std::span<const hm::Item> items) {
     for (const hm::Item &i : items) {
@@ -756,7 +756,7 @@ struct HomePage::BoxPen {
         const int16_t top = static_cast<int16_t>(y0 + (r == 0 ? 21 : 43));
         text(kSmall, static_cast<int16_t>(dec_x - static_cast<int>(sp.int_part.size()) * kSmall.adv), top, sp.int_part, col);
         text(kSmall, dec_x, top, sp.rest, col);
-        const int16_t ux = static_cast<int16_t>(rx + 1 - static_cast<int>(unit.size()) * kLabelFont.adv);
+        const int16_t ux = static_cast<int16_t>(dec_x + static_cast<int>(sp.rest.size()) * kSmall.adv);   // no space
         text(kLabelFont, ux, static_cast<int16_t>(top + kSmall.ascent - kLabelFont.ascent), unit, col == kInk ? kDim : col);
     }
 };

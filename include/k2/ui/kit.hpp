@@ -734,8 +734,10 @@ private:
 
 // ---- HeroReadout ---------------------------------------------------------------------------------------------------------
 // 48 / 64 px digits right-aligned in a `chars`-wide Field box whose RIGHT edge is `x`, with the unit in S24 on the digits'
-// baseline 3 px behind it. `full` (first paint, a colour change, a repaint after an erase) re-initialises the field and draws
+// baseline kHeroUnitGap px behind it. `full` (first paint, a colour change, a repaint after an erase) re-initialises the field and draws
 // the unit; otherwise only the characters that changed repaint.
+// The one gap between a hero's digit box and its unit, on every page.
+inline constexpr int16_t kHeroUnitGap = 3;
 struct HeroSpec {
     const Font *digits = nullptr;
     int16_t x = 0, y = 0;       // right edge of the digit box, top of the digit line
