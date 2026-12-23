@@ -970,6 +970,8 @@ sentences. The web and the docs follow LPS-100 in full.
 - **Notices, toasts and help read as sentences.** A state followed by an action or a verdict is two clauses, never a
   colon reveal: `Load attached. Unplug it`, `Stopped. VBUS too high`, `Charger asleep. OK wakes it`. Pattern:
   `[state]. [cause or action]`.
+- **Detached by USB** (`pd detach`): Trigger reads `Detached by USB. OK attaches`, Link `Detached by USB`. A key (OK on Trigger,
+  Reset & re-read, Reset link) or a USB command attaches; opening a page does not.
 - **No splices.** No `;`, `·` or dash between clauses: `Every 100mV at 1A. Opt-in`. A `·` stays only between metadata
   items (`Standalone PD read · no PD seen`).
 - **State the positive** (`Refresh or a test wakes a sleeping charger`). Keep a negation for a failure, an absence or a
