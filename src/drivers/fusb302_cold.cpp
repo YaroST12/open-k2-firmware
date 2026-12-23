@@ -917,6 +917,7 @@ void legacy_only(bool on) {
     if (on == g_st.legacy_only) return;
     g_st.legacy_only = on;
     if (!on) return;
+    rescan_finish();
     K2LOG("[PD] Legacy-only: dropping PD (CC open), sink policy off\n");
     g_st.prep.abort();
     sink().detach();
@@ -935,29 +936,57 @@ void legacy_only(bool on) {
 
 std::uint32_t pd_quiet_ms() { return std::uint32_t(systick::millis() - g_st.last_rx_ms); }
 
+namespace detail {
+// The rescan's plan from where it stands: one pass takes the ops that are due, `wait` takes them all. The strict > keeps a delay at least
+// its length whatever the tick's phase.
+void rescan_run(bool wait) {
+    auto& r = g_st.retry;
+    g_st.retry_lock = emk_retry::Lock::InPass;
+    for (const auto plan = pd::rescan_plan(false); r.op < plan.size(); r.op++) {
+        const pd::Op op = plan[r.op];
+        if (op.kind == pd::OpKind::Delay) {
+            const std::uint32_t gone = systick::millis() - r.t;
+            if (gone <= op.value) {
+                if (!wait) { g_st.retry_lock = emk_retry::Lock::Owned; return; }
+                delay_ms(op.value - gone);
+            }
+        } else if (op.value) {
+            cc_switches(false, cc_mask());
+        } else {
+            pins::cc1_switch.clear();
+            pins::cc2_switch.clear();
+        }
+        r.t = systick::millis();
+    }
+    g_st.retry_lock = emk_retry::Lock::Off;
+    g_st.detach.reset();
+    g_st.new_source = true;
+}
+}  // namespace detail
+
 void rescan() {
-    if (g_st.legacy_only) return;
+    if (g_st.legacy_only || cmd_detach_refuses()) return;
     if (downstream_now()) {
         K2LOG("[PD] Rescan (inline): passive, waiting for the next Source_Capabilities\n");
         g_st.new_source = true;
         return;
     }
+    if (rescan_running()) return;
     K2LOG("[PD] Rescan requested: Cycling CC lines\n");
-    for (const pd::Op& op : pd::rescan_plan(false)) {
-        switch (op.kind) {
-            case pd::OpKind::CcSwitches:
-                if (op.value) { cc_switches(false, cc_mask()); }
-                else { pins::cc1_switch.clear(); pins::cc2_switch.clear(); }
-                break;
-            case pd::OpKind::Delay: delay_ms(op.value); break;
-        }
-    }
-    g_st.detach.reset();
-    g_st.new_source = true;
+    if (g_st.retry_lock == emk_retry::Lock::Owned) retry_preempt(__builtin_return_address(0));
+    auto& r = g_st.retry;
+    r = {};
+    r.owner = EmkRetry::Owner::Rescan;
+    r.t = systick::millis();
+    rescan_run(false);
 }
+
+bool rescan_running() { return g_st.retry_lock != emk_retry::Lock::Off && g_st.retry.owner == EmkRetry::Owner::Rescan; }
+void rescan_finish() { if (rescan_running()) rescan_run(true); }
 
 bool cc_open(std::uint32_t ms) {
     if (downstream_now() || ms < 1 || ms > 1000) return false;
+    rescan_finish();
     K2LOG("[PD] CC open %u ms\n", static_cast<unsigned>(ms));
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
@@ -1345,6 +1374,7 @@ namespace detail {
 void retry_service() {
     auto& r = g_st.retry;
     if (g_st.retry_lock != er::Lock::Owned) return;
+    if (r.owner == Owner::Rescan) { rescan_run(false); return; }
     g_st.retry_lock = er::Lock::InPass;
     const std::uint32_t now = systick::millis();
     if (r.owner == Owner::Probe) {
@@ -1398,6 +1428,7 @@ void retry_service() {
 
 void retry_preempt(const void* by) {
     auto& r = g_st.retry;
+    if (r.owner == Owner::Rescan) { rescan_run(true); return; }   // never cut short: the taker goes on after the settle, as after a blocking one
     if (r.owner == Owner::Gap) {   // the cycle ends early: the caller gets the chip with the path back
         K2LOG("[EMK] CC cycle: ended early, chip taken by 0x%08X\n", unsigned(reinterpret_cast<std::uintptr_t>(by)));
         gap_end();
@@ -1427,6 +1458,7 @@ void retry_preempt(const void* by) {
 
 bool cable_retry_start(bool direct) {
     auto& r = g_st.retry;
+    rescan_finish();
     if (g_st.retry_lock != er::Lock::Off || g_st.cable_read) return false;
     if (direct) {
         r = {};
@@ -1528,6 +1560,7 @@ bool scan_launch(bool full, std::uint8_t restarts) {
 }  // namespace
 
 bool cable_scan_start(bool full) {
+    rescan_finish();
     if (ra_probe_running() && !g_st.retry.verdict) {   // a presence pulse yields to Read cable (put back, its check unclear)
         g_st.retry_lock = er::Lock::Off;
         rap_abort();
@@ -1585,6 +1618,7 @@ bool cable_scan_finish() {
 }
 
 bool cable_gap_start(std::uint32_t ms) {
+    rescan_finish();
     if (downstream_now() || g_st.retry_lock != er::Lock::Off || ms < 1 || ms > 1000) return false;
     K2LOG("[PD] CC open %u ms\n", static_cast<unsigned>(ms));
     pins::cc1_switch.clear();
@@ -2052,6 +2086,7 @@ pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
     }
     const std::int32_t vbus = g_st.vbus_mv.get();
     g_st.cmd_line = g_st.active_cc;
+    if (rescan_running()) g_st.retry_lock = emk_retry::Lock::Off;   // its open path stays open from here: no pulse of it between
     cc_open_begin(0);   // the line opens here, before any bookkeeping: this instant is the one reported
     g_st.cmd_detached_at = systick::millis();
     g_st.cmd_detached = true;

@@ -1617,6 +1617,7 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
 }
 
 void scan_continue() {
+    if (g_st.retry_lock == emk_retry::Lock::Owned && g_st.retry.owner == EmkRetry::Owner::Rescan) { rescan_run(false); return; }
     if (g_st.scan_step != 0 && g_st.retry_lock == emk_retry::Lock::Off) scan_if_due();
 }
 void scan_service(std::int32_t vbus_mv) {

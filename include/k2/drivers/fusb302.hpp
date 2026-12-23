@@ -119,13 +119,17 @@ void service();
 // late-attach captures). vbus_mv (>= 0, a direct reading) is fed to pd::ScanPace first; -1 = no reading. Does nothing
 // while a line is attached; otherwise the same gates as poll()'s scan (ScanPace due, no Rd hold, no idle-wake reading window).
 void scan_service(std::int32_t vbus_mv);
-// The next step of an unattached scan in flight, once its settle is over; nothing otherwise. Every main-loop pass.
+// The next step of an unattached scan or a rescan in flight, once its settle is over; nothing otherwise. Every main-loop pass.
 void scan_continue();
 
-// Standalone: open the CC lines for ~150 ms so the source re-sends its capabilities, then
-// re-detect. Inline (set_inline(true)): purely passive. No Rd change, no CC switch, no
-// transmit; it only arms "the next Source_Capabilities is a new source".
+// Standalone: open the CC lines for 300 ms so the source re-sends its capabilities, then 150 ms of settle (pd::rescan_plan). It
+// starts here and runs from the main loop (service(), scan_continue()); whoever takes the chip meanwhile waits it out first, so a
+// charger always sees the whole cycle. Inline (set_inline(true)): purely passive. No Rd change, no CC switch, no transmit; it only
+// arms "the next Source_Capabilities is a new source". Detached by command: refused, nothing done.
 void rescan();
+bool rescan_running();
+// Waits the running rescan out (up to 450 ms); returns at once without one.
+void rescan_finish();
 // Open both CC lines for `ms` (1..1000, blocking), then close them and arm a new-source rescan.
 // False (nothing done) while inline or when ms is out of range.
 bool cc_open(std::uint32_t ms);

@@ -80,6 +80,7 @@ void listen_lost();
 void boot_note(std::uint8_t kind, std::uint8_t val);
 // The cable-alone retry (fusb302_cold.cpp): its pass from service(), and the end it takes when anyone else touches the chip.
 void retry_service();
+void rescan_run(bool wait);
 [[gnu::noinline]] void retry_preempt(const void* by);
 bool wr(Reg r, std::uint8_t v);
 bool rd(Reg r, std::uint8_t& v);
@@ -198,7 +199,7 @@ struct EmkRetry {
     std::uint32_t owner_t = 0;      // the owner's last cable_retry_poll()
     std::uint32_t acks0 = 0;
     // The stepped one-shot scan (k2/pd/emk_scan.hpp) and the attached miss's CC cycle hold the same lock: `owner` says whose.
-    enum class Owner : std::uint8_t { Retry, Scan, Gap, Probe } owner{};
+    enum class Owner : std::uint8_t { Retry, Scan, Gap, Probe, Rescan } owner{};
     emk_scan::Phase sphase{};
     emk_scan::Cursor scur{};
     emk_attached::Plan plan{};
@@ -211,6 +212,7 @@ struct EmkRetry {
     std::uint16_t gap_ms = 0;       // the CC cycle's length
     bool wait = false;              // a stepped read another chip user took: restarts once the link is quiet (lock Off meanwhile)
     std::uint8_t restarts = 0;
+    std::uint8_t op = 0;            // the rescan's place in pd::rescan_plan
     emk_scan::Cut cut{};
     std::uint32_t wait_t = 0, taker = 0;   // when it was taken, and by whom (return address)
     // The found cable's session in steps (phases SessFlush / SessWait): the full read's cursor and the request in flight.

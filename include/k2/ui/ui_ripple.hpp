@@ -41,10 +41,11 @@ private:
 
     void init_fields(const Surface &S);
     void forget_plot();
+    void bare_plot(bool blank);
+    void paint_grid(const Surface &S, int16_t plot_w, int16_t plot_h);
     void clear_env();
     void fit_screen(const Surface &S);
-    void ground_scope(const Surface &S);
-    void reset_scope(const Surface &S);
+    void reset_scope(const Surface &S, bool blank);
     void set_marks(uint16_t vref);
     void settings_rows();
     void take_sample(uint32_t now_ms);
@@ -58,6 +59,7 @@ private:
                   ripple::ColSpan col, uint16_t trace_ink);
     void paint_footer();
 
+    static constexpr uint8_t kGridDue = 0xFE, kGrounded = 0xFF;
     // Member order is flash: 1-byte, 2-byte, 4-byte scalars first (Thumb-1 ldrb/ldrh/ldr), arrays last.
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     uint8_t settings_sel_ K2_BSS_INIT(0);
@@ -71,6 +73,8 @@ private:
     bool redraw_ = true;                // the next capture is drawn even without a trigger
     bool frame_ok_ K2_BSS_INIT(false);
     bool plot_dirty_ = true;
+    uint8_t ground_y_ = kGrounded;      // the ground from the frame down: rows laid, then kGridDue: the plot's grid is next
+    bool recolor_ K2_BSS_INIT(false);   // the trace changed its ink: a column that stands is painted too
     int16_t screen_w_ K2_BSS_INIT(0);
     int16_t screen_h_ K2_BSS_INIT(0);
     uint16_t mv_per_div_ K2_BSS_INIT(0);   // of the drawn trace, 0 before the first

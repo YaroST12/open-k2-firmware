@@ -39,8 +39,9 @@ bool cycle(bool bridged) {
         }
         K2LOG("[RESCAN] bridged cycle: Rescan marker written, opening CC\n");
     }
-    fusb302::rescan();
+    fusb302::rescan();   // runs from the main loop (fusb302::rescan_running())
     if (bridged) {
+        fusb302::rescan_finish();   // the K2 dies in this one: no loop to keep turning, and the marker stays until it is over
         // Still here: a USB host or a bench supply fed the K2 through the gap. The marker is the follower's again.
         rdcomeback::end_reattach();
         K2LOG("[RESCAN] K2 survived the gap: marker handed back\n");
@@ -52,6 +53,10 @@ bool cycle(bool bridged) {
 
 Result request() {
     using rescanbridge::Way;
+    if (fusb302::cmd_detached() || fusb302::rescan_running()) {
+        K2LOG("[RESCAN] nothing done: %s\n", fusb302::cmd_detached() ? K2_P("detached by command") : K2_P("a CC cycle runs"));
+        return Result::Busy;
+    }
     const std::uint32_t now = systick::millis();
     switch (g_flow.start(facts(), now, fusb302::caps_count())) {
     case Way::Passive:
@@ -78,6 +83,7 @@ bool present(ctcable::Choice cable) {
     }
     K2LOG("[RESCAN] present: Rescan marker with cable %u/%u, opening CC\n", unsigned(cable.kind), unsigned(cable.seq));
     fusb302::rescan();
+    fusb302::rescan_finish();
     rdcomeback::end_reattach();   // still here: a host fed the K2 through the gap
     K2LOG("[RESCAN] K2 survived the gap: marker handed back\n");
     return true;

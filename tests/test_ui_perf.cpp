@@ -635,6 +635,60 @@ static void test_view_switch_paint() {
     }
 }
 
+// Ripple's plot repaints a column's own span: a new scale, the held ink and the envelope's bands each end on the picture a full
+// repaint draws, and none of the first two paints the plot's ground again (~44000 px as full columns).
+static void test_ripple_plot_paint() {
+    static unsigned amp;
+    amp = 20;
+    fixture();
+    g_stub.ripple_fn = [](std::span<std::uint16_t, adc::kRippleSamples> out, std::uint8_t code) -> std::uint32_t {
+        for (std::size_t i = 0; i < out.size(); i++) out[i] = std::uint16_t(2000 + ((i / 32) % 2 ? amp : 0));
+        return adc::sample_period_ns(code, adc::kAdcClockHz);
+    };
+    for (const bool envelope : {false, true}) {
+        amp = 20;
+        Ui ui;
+        ui.init(1000);
+        ui.set_rotation(0, 1000);
+        uint32_t now = 2000;
+        const auto settle = [&] { for (int i = 0; i < 30; ++i) { now += kPageTickMs; ui.tick(now); while (ui.painting()) ui.tick(now); } };
+        ui.goto_page(static_cast<uint8_t>(Page::Ripple), now);
+        settle();
+        const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, now += 50); settle(); };
+        if (ui.ring_view()) key(Button::Ok);
+        if (envelope) {
+            key(Button::Ok);
+            for (int i = 0; i < 4; i++) key(Button::Plus);
+            key(Button::Ok);
+            key(Button::Back);
+        }
+        // The settings rows and back: the same picture on fresh ground (a rotation would refit a held one).
+        const auto repainted = [&] {
+            const std::vector<uint16_t> before(g_panel, g_panel + 240 * 240);
+            key(Button::Ok);
+            key(Button::Back);
+            unsigned diff = 0;
+            for (int i = 0; i < 240 * 240; i++) diff += before[i] != g_panel[i];
+            return diff;
+        };
+        CHECK_EQ(repainted(), 0u);
+        const auto step = [&](const char *name, unsigned max_px, const auto &act) {
+            g_lcd_pixels = 0;
+            act();
+            const unsigned px = g_lcd_pixels, diff = repainted();
+            std::printf("ripple %s%s: %u px, incremental vs repainted diff=%u\n", name, envelope ? " (envelope)" : "", px, diff);
+            CHECK_EQ(diff, 0u);
+            if (!envelope) CHECK_EQ(px <= max_px, true);
+            settle();
+        };
+        step("scale step", 27500, [&] { amp = 300; settle(); });
+        step("held", 10000, [&] { key(Button::Ok, ButtonEvent::Long); });
+        step("live again", 10000, [&] { key(Button::Ok, ButtonEvent::Long); });
+        step("scale back", 33500, [&] { amp = 20; settle(); });
+    }
+    g_stub.ripple_fn = nullptr;
+}
+
 // Stepping out of an entered ring page that already is what the ring view shows (its top level, first sub-page, nothing
 // scrolled or in flight) repaints only what differs: the key strip, the rail's title and the list focus (browse shows none).
 static void test_ring_leave_paint() {
@@ -1025,6 +1079,7 @@ int main() {
     test_convergence();
     test_ring_leave_paint();
     test_view_switch_paint();
+    test_ripple_plot_paint();
     test_trigger_pick_budgets();
     test_charger_page_flicker();
     test_wizard_budgets();

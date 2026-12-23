@@ -1827,7 +1827,7 @@ void Ui::refresh_action_views(uint32_t now_ms) {
 bool Ui::wake_source() {
     // A running re-read is the wake already: a rescan over it would cycle CC in its attach.
     if (ports_busy()) return false;   // run_action logged it
-    if (reset_gap_ || fusb302::reread_status().state == pd::RereadState::Running) {
+    if (reset_gap_ || fusb302::rescan_running() || fusb302::reread_status().state == pd::RereadState::Running) {
         K2LOG("[RESCAN] busy: a re-read or a link reset is in flight\n");
         return false;
     }

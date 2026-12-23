@@ -25,6 +25,7 @@ constexpr int16_t kRow1Y = 4;
 constexpr uint8_t kSettingRows = 5;   // Capture, Time / div, Scale, Trigger, Envelope
 constexpr int16_t kMarkW = 4;         // the window's extremes: a dash this long at the left edge
 constexpr int16_t kRow2Y = 26;
+constexpr int16_t kStripH = 16;       // the plot's ground a strip at a time: 3840 px
 
 int16_t plot_w_for(const Surface &S) {
     return std::clamp<int16_t>(static_cast<int16_t>(S.w - 4), 1, RipplePage::kMaxPlotW);
@@ -102,19 +103,10 @@ void RipplePage::draw_static() {
     } else {
         ContentViewport::Pause unscaled;
         const Surface &S = ctx_.screen;
-        if (!ctx_.blank) ground_scope(S);
-        reset_scope(S);
+        if (!ctx_.blank) gfx_fill(S, 0, 0, S.w, kFrameY, kBg);   // the readout rows; paint_plot() lays the rest
+        reset_scope(S, ctx_.blank);
     }
     foot_elem_.invalidate();
-}
-
-// The ground of the scope view but for the plot, whose columns paint every pixel of theirs: the readout rows and the screen's edge
-// round the frame.
-void RipplePage::ground_scope(const Surface &S) {
-    gfx_fill(S, 0, 0, S.w, kFrameY, kBg);
-    gfx_fill(S, 0, kFrameY, kFrameX, static_cast<int16_t>(S.h - kFrameY), kBg);
-    gfx_fill(S, static_cast<int16_t>(S.w - 1), kFrameY, 1, static_cast<int16_t>(S.h - kFrameY), kBg);
-    gfx_fill(S, 0, static_cast<int16_t>(S.h - 1), S.w, 1, kBg);
 }
 
 void RipplePage::invalidate() {
@@ -128,17 +120,31 @@ void RipplePage::invalidate() {
     if (settings_open_) ctx_.rows.invalidate();
 }
 
-// Every plot column repaints from the left on the next pass.
+// What the plot shows is unknown: every column repaints from the left, full height, on the next pass.
 void RipplePage::forget_plot() {
-    for (ripple::ColSpan &c : shown_) c = {ripple::kNoCol, ripple::kNoCol};
+    shown_.fill({ripple::kNoCol, ripple::kNoCol});
+    ground_y_ = kGrounded;
     plot_col_ = 0;
     last_trace_ink_ = 0;
     plot_dirty_ = true;
 }
 
-void RipplePage::clear_env() {
-    for (ripple::ColSpan &c : env_) c = {ripple::kNoCol, ripple::kNoCol};
+// The plot starts from bare ground (`blank`: it is that already): the ground in strips, the grid, then each column's own span and
+// nothing round it (full columns were ~40000 px for ~5000 lit).
+constexpr ripple::ColSpan kBare{ripple::kNoCol, 0};
+void RipplePage::bare_plot(bool blank) {
     forget_plot();
+    shown_.fill(kBare);
+    ground_y_ = blank ? kGridDue : 0;
+}
+
+void RipplePage::clear_env() {
+    bool drawn = false;
+    for (ripple::ColSpan &c : env_) {
+        drawn = drawn || c.lo != ripple::kNoCol;
+        c = {ripple::kNoCol, ripple::kNoCol};
+    }
+    if (drawn) forget_plot();   // its bands go; a trace alone is known column by column
 }
 
 // The plot takes the size of screen `S`. A held picture has no next capture to be drawn from, so it is stretched to fit.
@@ -158,12 +164,12 @@ void RipplePage::fit_screen(const Surface &S) {
     init_fields(S);
 }
 
-// The scope view laid out for screen `S` with every paint cache dropped (the caller grounds the screen).
-void RipplePage::reset_scope(const Surface &S) {
+// The scope view laid out for screen `S` with every paint cache dropped (the caller grounds the screen, the plot too if `blank`).
+void RipplePage::reset_scope(const Surface &S, bool blank) {
     fit_screen(S);
     frame_ok_ = false;
     chip_sig_ = 0;
-    forget_plot();
+    bare_plot(blank);
 }
 
 void RipplePage::settings_rows() {
@@ -207,7 +213,7 @@ void RipplePage::exit_settings() {
     ContentViewport::Pause unscaled;
     const Surface &S = ctx_.screen;
     gfx_fill(S, 0, 0, S.w, S.h, kBg);
-    reset_scope(S);
+    reset_scope(S, true);
     vpp_f_.invalidate();
     freq_f_.invalidate();
     vrms_f_.invalidate();
@@ -383,6 +389,19 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
     gfx_stream_col(S, static_cast<int16_t>(kPlotX + x), static_cast<int16_t>(kPlotY + y0), span_h, buf);
 }
 
+// The grid on bare ground, as draw_col() has it: three dotted rows, then the three dotted columns whole.
+void RipplePage::paint_grid(const Surface &S, int16_t plot_w, int16_t plot_h) {
+    for (int16_t q = 1; q <= 3; q++) {
+        const int16_t y = static_cast<int16_t>(plot_h * q / 4), step = q == 2 ? 2 : 4;
+        uint16_t buf[kMaxPlotW] = {};
+        static_assert(kBg == 0);
+        for (int16_t x = 0; x < plot_w; x = static_cast<int16_t>(x + step)) buf[x] = kRule;
+        gfx_stream_row(S, kPlotX, static_cast<int16_t>(kPlotY + y), plot_w, buf);
+    }
+    for (int16_t q = 1; q <= 3; q++)
+        draw_col(S, static_cast<int16_t>(plot_w * q / 4), plot_w, plot_h, 0, static_cast<int16_t>(plot_h - 1), {ripple::kNoCol, 0}, 0);
+}
+
 bool RipplePage::paint_plot() {
     const Surface &S = ctx_.screen;
     const int16_t frame_w = static_cast<int16_t>(S.w - 2);
@@ -390,6 +409,12 @@ bool RipplePage::paint_plot() {
     const int16_t plot_w = plot_w_for(S);
     const int16_t plot_h = plot_h_for(S);
 
+    // Whole rows, edge to edge and before the frame: cells of the panel's black map that are black stay off the wire.
+    for (const int16_t rows = static_cast<int16_t>(S.h - kFrameY); ground_y_ < rows; ground_y_ = static_cast<uint8_t>(ground_y_ + kStripH)) {
+        const int16_t h = std::min<int16_t>(kStripH, static_cast<int16_t>(rows - ground_y_));
+        if (!budget_ok(ctx_.budget, S.w * h, true)) return false;
+        gfx_fill(S, 0, static_cast<int16_t>(kFrameY + ground_y_), S.w, h, kBg);
+    }
     if (!frame_ok_) {
         if (!budget_ok(ctx_.budget, frame_w * 2 + frame_h * 2, true)) return false;
         draw_frame(S, kFrameX, kFrameY, frame_w, frame_h, 1, kRule);
@@ -400,17 +425,24 @@ bool RipplePage::paint_plot() {
     const bool hold = ctx_.keep.ripple.hold;
     const uint16_t trace_ink = !have_sample_ ? kRule : hold ? kStale : meter_.out.below_floor ? kDim : kOk;
     if (trace_ink != last_trace_ink_) {
-        forget_plot();
+        plot_col_ = 0;
+        recolor_ = true;
         last_trace_ink_ = trace_ink;
+    }
+    if (ground_y_ != kGrounded) {
+        if (!budget_ok(ctx_.budget, 3 * (plot_w + plot_h), true)) return false;
+        paint_grid(S, plot_w, plot_h);
+        ground_y_ = kGrounded;
     }
     for (int16_t x = static_cast<int16_t>(plot_col_); x < plot_w; x++) {
         const ripple::ColSpan want = have_sample_ ? cols_[x]
                                                   : ripple::ColSpan{static_cast<uint8_t>((plot_h - 1) / 2),
                                                                     static_cast<uint8_t>((plot_h - 1) / 2)};
-        if (shown_[x] == want) continue;
+        const ripple::ColSpan was = shown_[x];
+        if (was == want && !recolor_) continue;
         int16_t y0 = 0;
         int16_t y1 = static_cast<int16_t>(plot_h - 1);
-        if (shown_[x].lo != ripple::kNoCol) {
+        if (was.lo != ripple::kNoCol || was == kBare) {
             int16_t lo = plot_h;
             int16_t hi = -1;
             auto expand = [&](ripple::ColSpan s) {
@@ -419,8 +451,12 @@ bool RipplePage::paint_plot() {
                     hi = std::max<int16_t>(hi, s.hi);
                 }
             };
-            expand(shown_[x]);
+            expand(was);
             expand(want);
+            if (was == kBare) {
+                if (ctx_.keep.ripple.envelope) expand(env_[static_cast<size_t>(x / kEnvStep)]);
+                if (x < kMarkW && have_sample_) { expand({marks_.lo, marks_.lo}); expand({marks_.hi, marks_.hi}); }
+            }
             if (lo > hi) {
                 shown_[x] = want;
                 continue;
@@ -437,7 +473,7 @@ bool RipplePage::paint_plot() {
         shown_[x] = want;
     }
     plot_col_ = 0;
-    plot_dirty_ = false;
+    plot_dirty_ = recolor_ = false;
     return true;
 }
 
@@ -539,7 +575,7 @@ bool RipplePage::on_event(Event e) {
         cfg.hold = !cfg.hold;
         chip_sig_ = 0;
         foot_elem_.invalidate();
-        forget_plot();
+        plot_dirty_ = true;   // the trace in the held ink
         if (!cfg.hold) cap_due_ = true;
         return true;
     }
