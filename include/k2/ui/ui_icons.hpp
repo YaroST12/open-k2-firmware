@@ -31,8 +31,8 @@ inline uint8_t icon_alpha(Icon icon, int r, int c) {
 
 inline void icon_palette(uint16_t fg, uint16_t bg, uint16_t out[4]) {
     out[0] = bg;
-    out[1] = blend565(fg, bg, 85);
-    out[2] = blend565(fg, bg, 170);
+    out[1] = blend565(fg, bg, 5);    // blend565 takes 0..15
+    out[2] = blend565(fg, bg, 10);
     out[3] = fg;
 }
 
