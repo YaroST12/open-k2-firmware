@@ -1137,7 +1137,7 @@ void test_card_screens() {
                     int level_rows = 0;
                     for (size_t r = 0; r < g.row_count; ++r) {
                         if (g.rows[r].kind != rl::CompactKind::Levels) continue;
-                        ++level_rows;
+                        level_rows += g.rows[r].part != rl::Part::Unrun;   // the "Skipped" lines repeat a level row's kind
                         CHECK_EQ(rl::levels_footer(g.rows[r], rl::row_label(g, r)).len <= rl::kFooterChars, true);
                     }
                     CHECK_EQ(level_rows, 2);

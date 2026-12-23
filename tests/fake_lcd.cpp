@@ -4,6 +4,7 @@
 #include "fake_lcd.h"
 #include "k2/core/paint_meter.hpp"
 #include "k2/drivers/black_map.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/ui/pixel_sink.hpp"
 #include <algorithm>
@@ -213,6 +214,40 @@ unsigned long g_lcd_wire_px, g_lcd_wire_windows;
 // must agree in it, on every test that paints. Its window runs as the ST7789's does.
 namespace {
 std::uint16_t g_asked[LCD_WIDTH * LCD_HEIGHT], g_wired[LCD_WIDTH * LCD_HEIGHT];
+std::map<Stack, TraceCount> g_wire_trace;
+const bool g_wire_trace_on = std::getenv("K2_WIRE_TRACE") != nullptr;
+
+// The wire meter: per pixel of the open frame, the colour it had before the frame and whether it was written / flashed.
+struct WireMeter {
+    static constexpr std::uint8_t kWritten = 1, kFlashed = 2;
+    bool on = false;
+    WireUse use;
+    unsigned long long windows0 = 0;
+    std::uint16_t start[LCD_WIDTH * LCD_HEIGHT]{};
+    std::uint8_t state[LCD_WIDTH * LCD_HEIGHT]{};
+    std::uint32_t touched[LCD_WIDTH * LCD_HEIGHT]{};
+    std::uint32_t n = 0;
+    void put(unsigned at, std::uint16_t v) {
+        const std::uint16_t shown = g_wired[at];
+        const bool again = state[at] & kWritten;
+        ++use.sent;
+        use.same += shown == v;
+        use.twice += again;
+        use.waste += shown == v || again;
+        if (g_wire_trace_on) {
+            TraceCount &tc = g_wire_trace[g_stack];
+            ++tc.sent;
+            tc.rewritten += shown == v || again;
+        }
+        if (!again) {
+            state[at] = kWritten;
+            start[at] = shown;
+            touched[n++] = at;
+        } else if (shown != start[at] && shown != v) {
+            state[at] |= kFlashed;
+        }
+    }
+} g_wm;
 struct WirePanel {
     unsigned x0 = 0, y0 = 0, x1 = 0, y1 = 0, cx = 0, cy = 0;
     bool pending = false;
@@ -225,7 +260,10 @@ struct WirePanel {
         if (pending) { pending = false; ++g_lcd_wire_windows; }
         g_lcd_wire_px += n;
         for (std::uint32_t i = 0; i < n; ++i) {
-            if (cx < unsigned(LCD_WIDTH) && cy < unsigned(LCD_HEIGHT)) g_wired[cy * LCD_WIDTH + cx] = px ? px[i] : color;
+            if (cx < unsigned(LCD_WIDTH) && cy < unsigned(LCD_HEIGHT)) {
+                if (g_wm.on) g_wm.put(cy * LCD_WIDTH + cx, px ? px[i] : color);
+                g_wired[cy * LCD_WIDTH + cx] = px ? px[i] : color;
+            }
             if (++cx > x1) { cx = x0; if (++cy > y1) cy = y0; }
         }
     }
@@ -253,12 +291,47 @@ void filtered(const std::uint16_t *px, std::uint16_t color, std::uint32_t n) {
 }  // namespace
 LcdIdleHook lcd_idle_hook() { return g_idle_hook; }
 
+// What lcd.cpp puts on the wire once a held pill's rectangle is taken out (pill_hold.hpp): the window and its pixels.
+namespace {
+struct PanelDown {
+    static void begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+        if (g_lcd_timing) {
+            if (g_lcd_timing->serial) { t_dma_wait(); t_spend(g_lcd_timing->call_us + g_lcd_timing->window_us); }
+        }
+        check_wired();
+        g_skip.begin(g_wire, x0, y0, x1, y1);   // recorded only, as lcd.cpp does
+        if (g_lcd_timing && g_lcd_timing->serial) g_twin_pending = false;
+        g_ask.window(x0, y0, x1, y1);
+        ensure_panel();
+        g_panel_sink.window(x0, y0, x1, y1);
+        g_wx0 = g_cx = x0; g_wy0 = g_cy = y0; g_wx1 = x1; g_wy1 = y1;
+        if (g_trace_on || g_census_on || g_wire_trace_on) { g_stack.fill(nullptr); backtrace(g_stack.data(), kFrames); }
+        if (g_census_on) {
+            census_close_window();
+            g_cwin = &g_census[{g_census_label, g_stack}];
+            ++g_cwin->windows;
+            ++g_frame_windows;
+            g_cwin_w = g_wx1 - g_wx0 + 1;
+        }
+    }
+    static void put(const std::uint16_t *px, std::uint16_t color, std::uint32_t n) {
+        if (g_erase) color = 0;
+        filtered(g_erase ? nullptr : px, color, n);
+        g_lcd_pixels += n;
+        meter_write(n, px, color);
+        if (!g_erase && px) g_panel_sink.push(px, n);
+        else g_panel_sink.fill(color, n);
+    }
+};
+}  // namespace
+
 namespace k2::lcd {
 
 void set_sink(const Sink* sink) { g_sink = sink; }
 const Sink* get_sink() { return g_sink; }
 bool sink_band(std::uint16_t& first, std::uint16_t& last) {
-    if (!g_sink || !g_sink->band) return false;
+    if (!g_sink) return pill_hold.rows(first, last);
+    if (!g_sink->band) return false;
     g_sink->band(&first, &last);
     return true;
 }
@@ -266,25 +339,7 @@ bool sink_band(std::uint16_t& first, std::uint16_t& last) {
 void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     g_lcd_windows++;
     if (g_sink) { g_sink_work.begins++; g_sink->begin(x0, y0, x1, y1); return; }
-    k2::paint::meter.panel_window(x0, y0, x1, y1);
-    if (g_lcd_timing) {
-        if (g_lcd_timing->serial) { t_dma_wait(); t_spend(g_lcd_timing->call_us + g_lcd_timing->window_us); }
-    }
-    check_wired();
-    g_skip.begin(g_wire, x0, y0, x1, y1);   // recorded only, as lcd.cpp does
-    if (g_lcd_timing && g_lcd_timing->serial) g_twin_pending = false;
-    g_ask.window(x0, y0, x1, y1);
-    ensure_panel();
-    g_panel_sink.window(x0, y0, x1, y1);
-    g_wx0 = g_cx = x0; g_wy0 = g_cy = y0; g_wx1 = x1; g_wy1 = y1;
-    if (g_trace_on || g_census_on) { g_stack.fill(nullptr); backtrace(g_stack.data(), kFrames); }
-    if (g_census_on) {
-        census_close_window();
-        g_cwin = &g_census[{g_census_label, g_stack}];
-        ++g_cwin->windows;
-        ++g_frame_windows;
-        g_cwin_w = g_wx1 - g_wx0 + 1;
-    }
+    pill_hold.begin(PanelDown{}, x0, y0, x1, y1);
 }
 
 void stream_pixels(std::span<const std::uint16_t> px) {
@@ -295,16 +350,7 @@ void stream_pixels(std::span<const std::uint16_t> px) {
         return;
     }
     if (g_lcd_timing) t_spend(static_cast<double>(px.size()) * g_lcd_timing->px_cpu_us);   // the caller rendered them, sent or not
-    filtered(g_erase ? nullptr : px.data(), 0, static_cast<std::uint32_t>(px.size()));
-    g_lcd_pixels += static_cast<unsigned>(px.size());
-    meter_write(static_cast<std::uint32_t>(px.size()), px.data());
-    if (g_erase) {
-        static const std::uint16_t black[64] = {};
-        for (std::size_t i = 0; i < px.size(); i += 64)
-            g_panel_sink.push(black, static_cast<std::uint32_t>(std::min<std::size_t>(64, px.size() - i)));
-        return;
-    }
-    g_panel_sink.push(px.data(), static_cast<std::uint32_t>(px.size()));
+    pill_hold.put(PanelDown{}, px.data(), 0, static_cast<std::uint32_t>(px.size()));
 }
 
 void stream_fill(std::uint16_t color, std::uint32_t count) {
@@ -314,11 +360,7 @@ void stream_fill(std::uint16_t color, std::uint32_t count) {
         g_sink->fill(color, count);
         return;
     }
-    filtered(nullptr, g_erase ? std::uint16_t{0} : color, count);
-    g_lcd_pixels += count;
-    meter_write(count, nullptr, color);
-    if (g_erase) color = 0;
-    g_panel_sink.fill(color, count);
+    pill_hold.put(PanelDown{}, nullptr, color, count);
 }
 
 void stream_end() {
@@ -341,6 +383,7 @@ void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t 
 }
 
 void fill(std::uint16_t color) {
+    pill_hold.forget();
     g_clearing = true;
     fill_rect(0, 0, kWidth, kHeight, color);
     g_clearing = false;
@@ -350,7 +393,10 @@ void clear_strip(std::uint16_t y, std::uint16_t h, std::uint16_t color) {
     fill_rect(0, y, kWidth, h, color);
     g_clearing = false;
 }
-void set_rotation(std::uint8_t) { g_skip.forget(); }
+void set_rotation(std::uint8_t) {
+    g_skip.forget();
+    pill_hold.forget();
+}
 void set_idle_hook(void (*hook)()) { g_idle_hook = hook; }
 void pump() {
     g_lcd_pumps++;
@@ -373,6 +419,37 @@ bool set_spi_div(unsigned divider) {
 }
 
 }  // namespace k2::lcd
+
+WireUse lcd_wire_frame() {
+    WireUse u = g_wm.use;
+    for (std::uint32_t i = 0; i < g_wm.n; ++i) {
+        const std::uint32_t at = g_wm.touched[i];
+        u.flash += (g_wm.state[at] & WireMeter::kFlashed) != 0;
+        g_wm.state[at] = 0;
+    }
+    u.windows = g_lcd_wire_windows - g_wm.windows0;
+    g_wm.windows0 = g_lcd_wire_windows;
+    g_wm.n = 0;
+    g_wm.use = {};
+    return u;
+}
+void lcd_wire_meter(bool on) {
+    lcd_wire_frame();
+    g_wm.on = on;
+}
+void lcd_wire_trace_dump(const char *label) {
+    for (const auto &[stack, c] : g_wire_trace) {
+        if (!c.rewritten) continue;
+        std::printf("TRACE %s sent=%u rewritten=%u", label, c.sent, c.rewritten);
+        for (void *a : stack) {
+            Dl_info info;
+            if (!a || !dladdr(a, &info)) break;
+            std::printf(" %lx", static_cast<unsigned long>(static_cast<char *>(a) - static_cast<char *>(info.dli_fbase)));
+        }
+        std::printf("\n");
+    }
+    g_wire_trace.clear();
+}
 
 void lcd_meter_reset() {
     g_meter_sent = g_meter_unique = 0;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_viewport.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/core/hot.h"
 #include <algorithm>
 
@@ -132,8 +133,11 @@ void ContentViewport::begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) 
     active->y0_ = y0;
     active->width_ = static_cast<uint16_t>(x1 - x0 + 1);
     active->column_ = active->row_ = 0;
-    active->has_band_ = active->previous_ && active->previous_->band;
-    if (active->has_band_) active->previous_->band(&active->band_first_, &active->band_last_);
+    if (!active->previous_) active->has_band_ = lcd::pill_hold.rows(active->band_first_, active->band_last_);   // a restore pass
+    else {
+        active->has_band_ = active->previous_->band != nullptr;
+        if (active->has_band_) active->previous_->band(&active->band_first_, &active->band_last_);
+    }
 }
 void ContentViewport::pixels(const uint16_t* px, uint32_t count) {
     if (active->destination_.w == active->logical_w_ && active->destination_.h == active->logical_h_) {

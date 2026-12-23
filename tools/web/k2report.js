@@ -698,13 +698,15 @@ var K2Report = (function () {
     Object.keys(card.groups || {}).forEach(function (k) { var v = card.groups[k].verdict; if (v === "partial") v = "pass"; if (t[v] !== undefined) t[v]++; });
     return t;
   }
-  // The step counts of the K2's Results header (ui_charger_test.cpp counts / skip_cells): pass, caution (a fold, a step-walk miss, a
-  // transition flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip; a Light run's listed rows and a
-  // PD kind never offered (the "No offer" row) are counted apart, as the header leaves them out. null without steps.
+  // The step counts of the K2's Results header (ui_charger_test.cpp counts): pass, caution (a fold, a step-walk miss, a transition
+  // flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip (what the grid's "Skipped" lines list);
+  // a Light run's listed PD offers and a PD kind never offered (the "No offer" row) are counted apart. null without steps.
+  // The VOOC ceiling readout a card carries: the levels it claimed read as reached, not as skipped.
+  function cardSvooc(card) { return (card && card.deep && card.deep.svooc) || null; }
   var SWEEP_PASS_MV = 100;   // result_layout::kSweepPassMv
   function stepTally(steps, card) {
     if (!steps || !steps.length) return null;
-    var rows = cardWireRows(steps), t = G().tallyOf(rows), capped = 0, none = 0, dev = 0, worst = {};
+    var rows = cardWireRows(steps), t = G().tallyOf(rows, cardSvooc(card)), capped = 0, none = 0, dev = 0, worst = {};
     // The APDO's worst sweep error (result_layout::sweep_worst_mv): each sweep step's range ends at its target, so ranges join by
     // hi_mv and kind; the parts of one APDO share the worst.
     rows.forEach(function (r, i) {
@@ -720,7 +722,7 @@ var K2Report = (function () {
       if (neverOffered(r)) none++;
       if (r.result === "pass" && G().isSweep(r) && r.reason === "none" && (worst[steps[i].pos] || 0) > SWEEP_PASS_MV) dev++;
     });
-    return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.noted, none: none, steps: steps.length };
+    return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.adv, none: none, steps: steps.length };
   }
   // result_layout::never_offered on a remote row (CtGrid's own test, which tallyOf leaves out).
   function neverOffered(r) { return r.result === "skip" && (r.reason === "Class A only (12 V max)" || (r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r))); }
@@ -788,7 +790,7 @@ var K2Report = (function () {
     if (!t) { var gt = groupTally(card); return tally(gt) + hintWrap(countsText(gt, "group") + ". No steps recorded, so groups are counted"); }
     c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
       [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
-    // the steps outside the four counts, each said in words (ctgrid.js isNoted, neverOffered)
+    // the steps outside the four counts, each said in words (ctgrid.js advertised, neverOffered)
     var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run because the charger does not offer that mode" : "",
                 t.listed ? units(t.listed, "step") + " listed but not tested. A Light run only reads the offer" : ""].filter(Boolean);
     return K.tallyHtml(c) + hintWrap(more.join(". "));
@@ -816,7 +818,7 @@ var K2Report = (function () {
     // in the record ("Every recorded field" below) and the K2 shell.
     var steps = o.cardSteps || null;
     if (steps && steps.length) {
-      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
+      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w, cardSvooc(card)));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
     var secs = C().sections(card), note = secs.reduce(function (a, s) { return s.note || a; }, "");
@@ -1032,10 +1034,11 @@ var K2Report = (function () {
   var CARD_AVAIL = 153;
   // The finished-run fold; no fact line (the K2's card page builds its grid with no facts) but the Deep checks the steps carry (.deep,
   // format 5): Cable, D+/D-, Switch. pdpW: the card's PDP for the 5 A cable note (0 = unknown).
-  function cardGridLines(steps, pdpW) {
-    return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL, deep: steps && steps.deep, pdp_w: pdpW || 0 });
+  function cardGridLines(steps, pdpW, svooc) {
+    return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL, deep: steps && steps.deep, pdp_w: pdpW || 0,
+                                             oemWatts: true, svooc: svooc });
   }
-  function cardGridHtml(steps, pdpW) { return K.resultGridHtml(cardGridLines(steps, pdpW)); }
+  function cardGridHtml(steps, pdpW, svooc) { return K.resultGridHtml(cardGridLines(steps, pdpW, svooc)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {

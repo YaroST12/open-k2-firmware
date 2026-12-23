@@ -1998,7 +1998,7 @@ emkra::Ctx ra_ctx_now() {
 }
 }  // namespace
 
-bool ra_set(bool on) {
+bool ra_set(bool on, bool take_over) {
     if (!on && g_st.ra_early && !g_st.ra) {
         g_st.ra_early = false;
         pins::cc_vconn_gnd.write(g_st.vconn_applied);
@@ -2017,7 +2017,9 @@ bool ra_set(bool on) {
         K2LOG("[EMKRA] off\n");
         return true;
     }
-    const emkra::Refuse why = emkra::check(ra_ctx_now());
+    emkra::Ctx ctx = ra_ctx_now();
+    if (take_over && pd::plain_5v(sink().status())) ctx.self_hold = true;
+    const emkra::Refuse why = emkra::check(ctx);
     g_st.ra_refused = why;
     if (why != emkra::Refuse::None) {
         K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));
@@ -3174,7 +3176,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     set_cc_mask(pd::self_power_mask(c.mask, pinned));
     cc_switches(false, cc_mask());
     const int i = c.line - 1;
-    g_st.active_cc = std::uint8_t(c.line);
+    g_st.active_cc = g_st.run_line = std::uint8_t(c.line);
     const bool by_wake = g_st.idle_wake.line() != 0;
     g_st.idle_wake.on_attach(c.line);
     if (!seek_move) {
@@ -3186,7 +3188,10 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
             K2LOG("[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n", unsigned(c.line));
     }
     if (pinned || seek_move) apply_rd();
-    else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
+    else {   // a run's single Rd goes with the line picked
+        const bool single = g_st.rd_start && (rd_both == kPdwn1 || rd_both == kPdwn2);
+        wr(kSwitches0, std::uint8_t((single ? (i == 0 ? kPdwn1 : kPdwn2) : rd_both) | (i == 0 ? kMeasCc1 : kMeasCc2)));
+    }
     g_st.wake_attach = by_wake && !pinned && !seek_move;
     delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
     std::uint8_t status0 = 0;
@@ -3225,12 +3230,15 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
 unsigned cc_scan_step() {
     const std::uint8_t rd_both = idle_rd();
     const bool pinned = g_st.pin_rd != 0;
+    // A run's single Rd that the scan may move: only the line it is on can be a source (an open Rp reads VCONN level, anything else
+    // without our Rd is coupled or floating).
+    const bool movable = g_st.rd_start && !pinned && !g_st.ra && !g_st.is_inline && g_st.force_cc == 0 && (rd_both == kPdwn1 || rd_both == kPdwn2);
     std::array<pd::CcSample, 6>& samples = g_st.scan_samples;
     const unsigned at = g_st.scan_step;   // 1 + 2 * sample, + 1 while the MDAC settles at the VCONN level
     unsigned n = 0;
     if (at == 0) {
         wr(kMeasure, kMdac210mV);
-        g_st.scan_floating = 0;
+        g_st.scan_floating = g_st.scan_high = 0;
     } else {
         n = (at - 1) / 2;
         const std::uint8_t mask = pd::kCcScanMasks[n / 2];
@@ -3250,7 +3258,7 @@ unsigned cc_scan_step() {
         } else {
             std::uint8_t hi = 0;
             rd(kStatus0, hi);
-            if (hi & kComp) comp = false;
+            if (hi & kComp) { comp = false; g_st.scan_high |= std::uint8_t(1u << (line - 1)); }
             wr(kMeasure, kMdac210mV);
         }
         // A hit with no Rd of ours is only a voltage on a high-impedance net: a floating line reads anything (CC2 ~1.7 V with
@@ -3258,7 +3266,9 @@ unsigned cc_scan_step() {
         // net drops to 0. Far under tCCDebounce, so no source acts on it; never inline or under another Rd owner, never with
         // VBUS up (a live link). The boot scan runs before the first VBUS feed: ask the power monitor directly, so a live
         // link is never probed.
-        if (comp && rd_both == 0 && !inline_now() && idle_owner_free() && !g_st.lh) {   // one Rd line only: never both (the Debug Accessory signature)
+        // A run's single Rd tries the other line the same way.
+        const bool off_line = movable && !(rd_both & (line == 1 ? kPdwn1 : kPdwn2));
+        if (comp && ((rd_both == 0 && idle_owner_free()) || off_line) && !inline_now() && !g_st.lh) {   // one Rd line only: never both (the Debug Accessory signature)
             std::int32_t vb = g_st.vbus_mv.get();
             if (vb < 0 && g_st.vbus_source) vb = g_st.vbus_source();
             if (vb < pd::kDarkVbusMv) {
@@ -3267,10 +3277,11 @@ unsigned cc_scan_step() {
                 delay_ms(5);   // MEAS_CC settle with the Rd, real ms
                 std::uint8_t loaded = 0;
                 rd(kStatus0, loaded);
-                wr(kSwitches0, meas);   // the Rd off before anything else waits
+                wr(kSwitches0, off_line ? std::uint8_t(rd_both | meas) : meas);   // the Rd off (a run's: back) before anything else waits
                 if (loaded & kComp) status0 = loaded;   // BC_LVL means something only under an Rd
                 else { comp = false; g_st.scan_floating |= std::uint8_t(1u << (line - 1)); }
             }
+            else if (off_line) comp = false;   // VBUS up, no probe: a level without our Rd is no source
         }
         samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
     }
@@ -3340,14 +3351,34 @@ unsigned cc_scan_step() {
     g_st.active_cc = 0;
     set_cc_mask(3);
     cc_switches(false, cc_mask());
-    wr(kSwitches0, rd_both);
+    // Nothing on the run's line: its Rd goes to the other one when an open Rp shows there (a source, a sleeping port; once per dwell,
+    // so two such lines cannot chase it), else after the dwell a sleeping port needs under it (a source with no Rp until it sees an Rd).
+    bool follow = false;
+    if (movable && cut == 0) {
+        const std::uint8_t other = rd_both == kPdwn1 ? 2 : 1;
+        follow = (g_st.scan_high & other) != 0 && !g_st.run_line_sig;
+        if (follow || systick::millis() - g_st.run_line_ms >= pd::kSlowWakeDwellMs) {
+            g_st.run_line = other;
+            g_st.run_line_sig = follow;
+            g_st.run_line_ms = systick::millis();
+        }
+    }
+    wr(kSwitches0, movable ? idle_rd() : rd_both);
+    if (follow) {
+        K2LOG("[PD] run Rd to CC%u: an open Rp shows there\n", unsigned(g_st.run_line));
+        g_st.scan_pace.kick();
+    }
     return 0;
 }
 
 // The whole scan at once, from the start: the boot, a START's wait loop, the end of a commanded detach.
 void detect_cc_orientation() {
-    g_st.scan_step = 0;
-    while (const unsigned ms = cc_scan_step()) delay_ms(ms);
+    for (int pass = 0; pass < 2; ++pass) {   // the second: the run's Rd just followed an open Rp to the other line
+        g_st.scan_step = 0;
+        const std::uint8_t line = g_st.run_line;
+        while (const unsigned ms = cc_scan_step()) delay_ms(ms);
+        if (g_st.active_cc != 0 || g_st.run_line == line || !g_st.run_line_sig) break;
+    }
 }
 
 bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_st.lh; }
@@ -3405,6 +3436,7 @@ bool set_rd_for_run(bool on, bool keep_scan) {
         g_st.crc_on = false;
     }
     g_st.rd_start = on;
+    if (on) { g_st.run_line_ms = systick::millis(); g_st.run_line_sig = false; }
     if (!on && !keep_scan) g_st.scanned_valid = false;
     if (on) g_st.start_requested = false;
     else if (g_st.start_requested) { g_st.start_requested = false; sink().release(systick::millis()); }
@@ -3425,6 +3457,8 @@ void detach_reset(std::uint8_t status0) {
         K2LOG("[PD] hand-back silence over: detach\n");
     }
     g_st.scan_pace.scanned(systick::millis());
+    g_st.run_line_ms = systick::millis();   // a run's Rd stays on the line it lost for one dwell (cc_scan_step)
+    g_st.run_line_sig = false;
     g_st.cable_asked = false;
     if (g_st.ra && !emkra::survives_detach(g_st.ra_run)) {
         g_st.ra = g_st.ra_port = false;
@@ -3539,8 +3573,8 @@ void cmd_detach_end() {
     g_st.cmd_detached = false;
     g_st.rd_hold.cancel();
     cc_open_close(false);
-    // The source's Rp names the line BEFORE our Rd goes on: with no line known a run's Rd would go on both, the Debug Accessory
-    // signature (quirk rd-rd-debug-accessory-latch). A source that shows no Rp keeps the line it was on.
+    // The source's Rp names the line BEFORE our Rd goes on (a run's Rd waits on one line, never both). A source that shows no Rp
+    // keeps the line it was on.
     detect_cc_orientation();
     // With the Ra on, CC1 is taken: the Rd goes on CC2 alone, whichever line the last attach had.
     if (g_st.active_cc == 0 && g_st.cmd_line != 0 && !g_st.ra) apply_cc_choice({true, 3, g_st.cmd_line}, false, 0);

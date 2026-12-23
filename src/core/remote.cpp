@@ -414,7 +414,8 @@ remote::StateInfo Remote::state() {
     s.reset_flags = sysreset::reset_flags() & 0xFC000000u;   // CTRLSTS reset-cause bits 26..31 only
     s.inline_cause = static_cast<uint8_t>(link.inline_cause());
     const pd::Survey &sv = survey::state();   // the web's "Reading charger n/m", as the Connection page's status line
-    s.survey_flags = uint8_t((sv.running() ? 1 : 0) | (survey::auto_due() ? 2 : 0) | (fusb302::cmd_detached() ? remote::kStatePdDetached : 0));
+    s.survey_flags = uint8_t((sv.running() ? 1 : 0) | (survey::auto_due() ? 2 : 0) | (ui_.cable_kept_3a() ? remote::kStateCableKept3a : 0) |
+                             (fusb302::cmd_detached() ? remote::kStatePdDetached : 0));
     s.survey_resolved = static_cast<uint8_t>(std::min(sv.resolved(), 255u));
     s.survey_planned = static_cast<uint8_t>(std::min(sv.planned(), 255u));
     return s;
@@ -590,7 +591,7 @@ uint8_t Remote::link_reset(bool confirm) {   // the K2 row's call; the page's ow
 }
 
 uint8_t Remote::epr_read() {
-    return static_cast<uint8_t>(ui_.present_cable({ctcable::Kind::Builtin, 1}, systick::millis()));   // the built-in EPR 50V 5A
+    return static_cast<uint8_t>(ui_.ask_epr_offers(systick::millis()));
 }
 
 setwire::Values Remote::settings() { return settings::read(ui_); }

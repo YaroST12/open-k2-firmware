@@ -75,10 +75,10 @@ K2 side: pulse 2250 us, gap 2250 us (`qc.hpp`: "not in the spec: set equal to pu
 | QC4 | USB PD with PPS | sink-side features only (dual charge, thermal balance) | RE |
 | QC4+ | PD PPS plus INOV | PPS-only input, backward compatible | RE |
 | QC5 | PD PPS | fine-step input regulation by the upstream supply | RE |
-| Proprietary handshake | none found | no VDM, SVID, vendor PDO or extended message | RE |
+| Proprietary handshake | QC4 VDMs on the CC line (public source, 2026-12-23) | "QC4 = USB-PD3 + PPS + QC4 VDMs; QC4+ = the same + QC2 + QC3": in QC4 mode the sink can ask the charger for its connector and adapter temperatures. SVID and command codes not published there | NXP TEA19051BT data sheet rev. 1 (2018-02-13) and application note AN12139 rev. 1 (2018-04-23), both public |
 
 Conclusion: QC4 and later are PD 3.0 PPS adapters plus sink-side optimisation, not D+/D- protocols. Inferred:
-any Qualcomm-specific part would be a vendor VDM or a PPS-range property; nothing confirms one.
+the VDMs carry Qualcomm's SVID 0x05C6. The sink-side sources show none; the charger-side ones above confirm that QC4 VDMs exist.
 
 ## 5. Causes of QC3 overshoot and QC3+ 9 V timeouts (all inferred)
 
@@ -116,7 +116,7 @@ when PPS and the HVDCP flag coincide.
 | # | Item | Suggestion | Basis |
 |---|---|---|---|
 | 1 | QC3 loop confirmation | after each batch wait until VBUS is stable (e.g. 3 samples within 50 mV) before the next batch, not a fixed 40 ms | inferred |
-| 2 | QC3 final approach | single pulses for the last 1-2 steps, stop at target - 100 mV | inferred |
+| 2 | QC3 final approach | single pulses for the last 1-2 steps, QC3 at the nearest level, QC3+ at target - 100 mV | inferred |
 | 3 | Pass band | asymmetric, wider on undershoot (e.g. -300/+150 mV) instead of +-300 mV | inferred |
 | 4 | Cross-check | expected pulse count (target - 5000) / learned step as an open-loop bound; abort if VBUS exceeds it by more than 1 step | RE |
 | 5 | Re-detect after QC | return to 5 V, hold 500 ms before any further detection | RE |

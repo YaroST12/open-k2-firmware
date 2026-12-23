@@ -24,6 +24,7 @@
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/link.hpp"
@@ -301,6 +302,7 @@ void Ui::configure_rotation(bool automatic, uint8_t rotation) {
     rotation_notice_until_ = 0;
     notice_ = nullptr;
     rotation_notice_drawn_ = false;
+    lcd::pill_hold.drop(false, lcd::Pill::Status);   // (with no turn to make, nothing else clears the screen)
     const uint8_t target = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
     requested_rotation_ = static_cast<uint8_t>(target + 1);
     K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(target) * 90);
@@ -327,7 +329,7 @@ void Ui::rotation_gesture(uint32_t now_ms) {
 
 void Ui::draw_rotation_notice(uint32_t now_ms) {
     if (!rotation_notice_until_ ||
-        static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0) return;
+        static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0 || release_line_up()) return;
     ContentViewport viewport = content_viewport();
     StrBuf<24> notice;
     if (notice_) notice.put(notice_);   // a refusal note (refuse_menu) shares the toast and its timer
@@ -339,30 +341,45 @@ void Ui::draw_rotation_notice(uint32_t now_ms) {
     rotation_notice_drawn_ = true;
 }
 
-// A pill that ended or shrank left its pixels over the page, which has no framebuffer to restore them from: wipe the band and
-// repaint the page (static chrome included) through the normal paint pipeline, then the live toast goes on top again.
-bool Ui::restore_under_toast() {
-    ctx_.toast.drop_erase();
-    ctx_.toast.drawn = false;
-    if (depth_ == 0 && page_ == Page::ChargerTest && !ctx_.toast.ink_top) {   // it repaints what it had in the band itself
-        top_as<ChargerTestPage>().toast_erased(erase_toast(ctx_.content));
-        return false;
+// A pill that went leaves its rectangle on the panel, and there is no framebuffer to restore it from: the page under it is
+// painted again in one pass with only that rectangle open (pill_hold.hpp), wiped and drawn before the loop goes on. Unbudgeted:
+// the painters skip the rows outside it, so little more than the rectangle goes on the wire. Call it only right after a whole
+// pump_paint: what this pass "paints" outside the rectangle never reaches the panel, so it has to be there already.
+void Ui::restore_pills(uint32_t now_ms) {
+    if (paint_off_ || !lcd::pill_hold.restore_begin()) return;
+    PaintBudget *const saved_budget = ctx_.budget;
+    ctx_.budget = nullptr;
+    ctx_.rows.set_budget(nullptr);
+    {
+        ContentViewport viewport = content_viewport();
+        gfx_fill(ctx_.content, 0, 0, ctx_.content.w, ctx_.content.h, kBg);
+        current().invalidate_for_capture();
+        ctx_.blank = true;
+        ctx_.keep_status = true;   // a status that showed once stays shown (status_toast)
+        current().draw_static();
+        ctx_.keep_status = false;
+        kit::set_browse(ring_view_);
+        current().update(now_ms);
+        ctx_.blank = false;
+        draw_release_notice();   // the notices and a live toast that share the rectangle go back on top
+        draw_rotation_notice(now_ms);
+        ctx_.toast.drawn = false;
+        draw_toast_overlay(now_ms);
     }
-    toast_clear_pending_ = true;
-    static_pending_ = true;
-    ctx_.keep_status = true;
-    current().invalidate_for_capture();
-    paint_pending_ = true;
-    return true;
+    lcd::pill_hold.restore_end();
+    ctx_.budget = saved_budget;
+    ctx_.rows.set_budget(saved_budget);
 }
 
 void Ui::draw_toast_overlay(uint32_t now_ms) {
-    if (ctx_.toast.erase_pending) {
-        if (restore_under_toast()) return;   // the repaint raises the toast again once the page is back
+    if (ctx_.toast.erase_pending) {   // dropped, or moved to the other edge: its old rectangle is owed to the page
+        lcd::pill_hold.drop(ctx_.toast.ink_top, lcd::Pill::Toast);
+        ctx_.toast.drop_erase();
     }
-    if (!ctx_.toast.active(now_ms)) return;
+    if (!ctx_.toast.active(now_ms) || release_line_up()) return;   // the FC release line owns the band while it is up
     uint16_t first = 0, last = 0;
     if (ctx_.toast.drawn && !ContentViewport::panel_band(first, last)) return;
+    const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Toast);
     if (ctx_.toast.top) draw_toast_at(ctx_.content, ctx_.toast.tone, ctx_.toast.view(), true);
     else draw_toast(ctx_.content, ctx_.toast.tone, ctx_.toast.view());
     ctx_.toast.drawn = true;
@@ -745,6 +762,7 @@ void Ui::erase_outgoing(uint32_t now_ms, PageIf &outgoing) {
     draw_rotation_notice(now_ms);
     draw_toast_overlay(now_ms);
     lcd::set_erase(false);
+    lcd::pill_hold.forget();   // the pills above were drawn in black: nothing is theirs any more
 }
 
 void Ui::reset_paint_pipeline() {
@@ -759,6 +777,7 @@ void Ui::reset_paint_pipeline() {
     clear_y_ = clear_y1_ = 0;
     chrome_gaps_pending_ = false;
     toast_clear_pending_ = false;
+    lcd::pill_hold.forget();   // a clear or another page: the incoming paint takes the whole panel
     static_pending_ = false;
     ctx_.keep_status = false;
     panel_pending_ = false;
@@ -1107,18 +1126,35 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     return oc;
 }
 
-uint32_t opp_cell_sig(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) {
+// All of a rail cell's look but its reading; opp_cell_sig adds that.
+[[gnu::noinline]] uint32_t opp_cell_layout(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) {
     uint32_t h = mix_u32(static_cast<uint32_t>(opp_edge) | (static_cast<uint32_t>(pos) << 4) |
                    (static_cast<uint32_t>(c.masthead) << 24) |
                    (static_cast<uint32_t>(c.dot_count) << 25) | (static_cast<uint32_t>(c.dot_cur) << 28) |
                    (static_cast<uint32_t>(c.active) << 31));
     h = mix_u32(h, static_cast<uint32_t>(c.spot) | (static_cast<uint32_t>(c.value_color) << 16));
     h = mix_u32(h, c.tag_color | (static_cast<uint32_t>(c.link) << 16));
-    h = mix(h, c.tag);
-    h = mix(h, c.value);
-    return h | 1u;
+    return mix(h, c.tag);
 }
+uint32_t opp_cell_sig(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) { return mix(opp_cell_layout(opp_edge, pos, c), c.value) | 1u; }
 }  // namespace
+
+// Draws rail slot i. A reading that moved inside an unchanged cell (same tag, colours, length) sends only its glyphs.
+void Ui::paint_opp(unsigned i, const Surface &s, PanelEdge opp_edge, TextDir dir, const kit::OppCell &c, uint32_t sig) {
+    RailText *t = nullptr;
+    std::string_view was;
+    if (i > 0 && c.value.size() <= sizeof t->value) {   // not the title cell
+        t = &opp_text_[i - 1];
+        const uint32_t layout = mix_u32(opp_cell_layout(opp_edge, panel_is_column(opp_edge) ? s.y : s.x, c), static_cast<uint32_t>(c.value.size()));
+        // the record is of the paint opp_sig_ speaks for (a capture, or a longer value, leaves it behind); a capture paints all
+        if (t->sig == opp_sig_[i] && t->layout == layout && ContentViewport::to_panel()) was = {t->value, c.value.size()};
+        t->sig = sig;
+        t->layout = layout;
+    }
+    opp_sig_[i] = sig;
+    kit::draw_opp_slot(s, opp_edge, dir, i, c, was);
+    if (t) std::memcpy(t->value, c.value.data(), c.value.size());
+}
 
 void Ui::draw_opp_slot(unsigned slot) {
     if (slot > 3 || !uses_opp_rail()) return;
@@ -1127,8 +1163,7 @@ void Ui::draw_opp_slot(unsigned slot) {
     const OppCells oc = build_opp_cells(ctx_, opp_spec(), !ring_view_, pc_state_);
     const TextDir dir = rail_text_dir(orient_.edge);
     const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, dir, slot);   // slot 0 is the title in every rotation
-    opp_sig_[slot] = opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]);
-    kit::draw_opp_slot(surface_of(sr), opp_edge, dir, slot, oc.c[slot]);
+    paint_opp(slot, surface_of(sr), opp_edge, dir, oc.c[slot], opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]));
 }
 
 bool Ui::opp_shown(unsigned slot) const {
@@ -1154,8 +1189,7 @@ void Ui::sync_opp_rail() {
         const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, dir, i);
         const uint32_t sig = opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[i]);
         if (sig == opp_sig_[i]) continue;
-        opp_sig_[i] = sig;
-        kit::draw_opp_slot(surface_of(sr), opp_edge, dir, i, oc.c[i]);
+        paint_opp(i, surface_of(sr), opp_edge, dir, oc.c[i], sig);
     }
 }
 
@@ -1521,9 +1555,11 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     switch (a) {
     case Action::PdRescan: {
         // A spoof armed: a Get_Source_Cap would keep the list of the cable the charger read at its attach; present the identity.
-        const PresentResult pr = present_armed(now_ms);
+        // A press: like the Ask it takes over a 5 V contract nobody holds; a level somebody asked for and the supply's 5 V keep the Ra off.
+        const PresentResult pr = present_armed(now_ms, !pd::user_hold(fusb302::sink_status()) && !guard::hw::service().holds());
         if (pr == PresentResult::Busy) return false;
-        if (pr == PresentResult::Refused && ctx_.cables.armed()) present_say(emkra::spoof_not_shown(present_why_), now_ms);   // then the plain one
+        spoof_unshown_ = pr == PresentResult::Refused && ctx_.cables.armed();   // then the plain one
+        if (const char *why = spoof_unshown()) present_say(why, now_ms);
         const bool ok = pr == PresentResult::Started || pr == PresentResult::Comeback || wake_source();
         if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
         if (!ok) return false;
@@ -1712,6 +1748,7 @@ bool Ui::link_reset_inline() const {
 }
 
 Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered, bool inline_known) {
+    spoof_unshown_ = false;
     if (ports_busy() || reset_gap_) return LinkResetResult::Busy;
     const bool inl = inline_known || link_reset_inline();
     if (inl) {
@@ -2068,26 +2105,48 @@ bool Ui::land_emarker_read(uint32_t now_ms) {
     return true;
 }
 
-Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
+bool Ui::present_reboots() { return fusb302::pin_rd() != 0 && !usb::configured(); }
+
+bool Ui::cable_kept_3a() const { return present_kept_ != 0 && present_kept_ == fusb302::session(); }
+
+Ui::PresentResult Ui::ask_epr_offers(uint32_t now_ms) {
+    return present_cable({ctcable::Kind::Builtin, 1}, now_ms, true);   // the built-in EPR 50V 5A, the CT dialog's default
+}
+
+Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over) {
     if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
-    if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
+    const char *const busy = port_owner_busy()   ? K2_P("a run or a tool has the port")
+                             : survey::running() ? K2_P("the charger read runs")
+                             : present_.active() || fusb302::reread_status().state == pd::RereadState::Running ? K2_P("a re-read runs")
+                             : take_over && guard::hw::service().holds() ? K2_P("the supply is on")   // its 5 V is not the K2's to drop
+                                                                         : nullptr;
+    if (busy) {   // a remote caller sees only the status
+        K2LOG("[LINK] present refused: %s\n", busy);
         return PresentResult::Busy;
+    }
+    present_why_ = emkra::Refuse::None;
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
+    const bool had = ctx_.cables.armed();
+    const ctcable::Choice prev = ctx_.cables.armed_choice();
+    const auto refused = [&] {   // a refusal puts the spoof back as it was
+        if (!had || (!(prev == ctcable::canonical(c)) && ctx_.cables.arm(prev, f, name) != CableIdentityList::ArmErr::Ok)) ctx_.cables.disarm();
+        return PresentResult::Refused;
+    };
     // A K2 the charger powers dies in the gap: the bridged Refresh carries the identity through its comeback boot.
-    if (fusb302::pin_rd() != 0 && !usb::configured()) {
+    if (present_reboots()) {
         if (ctx_.cables.arm(c, f, name) != CableIdentityList::ArmErr::Ok) return PresentResult::Refused;
         eekeep::spoof_user_armed(c);
-        return rescan::present(c) ? PresentResult::Comeback : PresentResult::Refused;
+        return rescan::present(c) ? PresentResult::Comeback : refused();
     }
     bool already = false, ra_ok = false;
-    present_why_ = emkra::Refuse::None;
-    if (ctx_.cables.present(c, f, name, already, ra_ok) != CableIdentityList::ArmErr::Ok || !ra_ok) {
+    if (ctx_.cables.present(c, f, name, already, ra_ok, take_over) != CableIdentityList::ArmErr::Ok || !ra_ok) {
         if (!ra_ok) present_why_ = fusb302::ra_refusal();
         K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
-        return PresentResult::Refused;
+        return refused();
     }
     eekeep::spoof_user_armed(c);
+    if (take_over) trigger_forget();   // a 5 V pick of the trigger page went with the contract
     fusb302::rd_gap_begin(pd::kRdOffGapMs);   // the Ra already detached the attach; the CC path opens so the source sees a real one
     present_.begin_gap(now_ms);
     K2LOG("[LINK] present: identity %u/%u + Ra, Rd off %u ms (VBUS %d mV)\n", unsigned(c.kind), unsigned(c.seq), unsigned(pd::kRdOffGapMs),
@@ -2101,9 +2160,11 @@ static_assert([] {
     return true;
 }(), "a refused-spoof toast must fit the toast");
 
-Ui::PresentResult Ui::present_armed(uint32_t now_ms) {
+const char *Ui::spoof_unshown() const { return spoof_unshown_ ? emkra::spoof_not_shown(present_why_) : nullptr; }
+
+Ui::PresentResult Ui::present_armed(uint32_t now_ms, bool take_over) {
     ctx_.cables.sync();
-    return ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms) : PresentResult::Refused;
+    return ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms, take_over) : PresentResult::Refused;
 }
 
 void Ui::present_say(const char *text, uint32_t now_ms) {
@@ -2149,13 +2210,15 @@ void Ui::present_poll(uint32_t now_ms) {
         break;
     case pd::PresentRead::Act::Done: {
         const pd::SourceCaps &c = fusb302::caps();
-        const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-        const bool limited = rdintent::link_cable_limited(c, ce.valid ? std::max<uint32_t>(ce.pdp_w, ce.epr_pdp_w) : 0u);
+        const bool limited = !rdintent::offers_above_ceiling(c);
+        const bool read = c.valid && in.ready && !present_noisy_ && present_asked_;
         const char *msg = !c.valid || !in.ready ? K2_P("No contract. Retry")
                         : present_noisy_       ? K2_P("Cable busy. Retry")
                         : !present_asked_      ? K2_P("Cable not asked")
                         : limited              ? K2_P("Charger kept 3A")
                                                : K2_P("EPR cable read");
+        // Only a 5 A identity rules the cable out.
+        present_kept_ = read && limited && ctcable::facts(emk_spoof::record()).max_ma >= 5000 ? fusb302::session() : 0;
         K2LOG("[LINK] present: done, asked %d, limited %d\n", int(present_asked_), int(limited));
         present_say(msg, now_ms);
         break;
@@ -2288,7 +2351,10 @@ void Ui::refresh(uint32_t now_ms) {
 }
 
 void Ui::draw_release_notice() {
-    if (fc_release_.busy() && menu() != Menu::Trigger) {
+    const bool releasing = release_line_up();
+    if (!releasing) lcd::pill_hold.drop(false, lcd::Pill::Safety);
+    if (releasing) {
+        const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Safety);   // a passing toast never hides it
         const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
         draw_toast(ctx_.content, unsafe ? FooterTone::Error : FooterTone::Caution,
                    unsafe ? K2_PSV("Unsafe VBUS. Unplug source") : K2_PSV("FC releasing. Verify 5V"));

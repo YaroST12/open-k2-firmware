@@ -3,6 +3,7 @@
 // Host tests for the UI v2 primitives: pure geometry first, then pixels on the fake panel.
 #include "test_util.h"
 #include "fake_lcd.h"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/ui/ui_widgets.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -17,7 +18,10 @@
 using namespace k2;
 
 static const Surface kScr = {0, 0, 240, 240};
-static void clear(uint16_t c = 0) { for (auto &p : g_panel) p = c; }
+static void clear(uint16_t c = 0) {
+    for (auto &p : g_panel) p = c;
+    lcd::pill_hold.forget();   // a wiped panel holds no pill (pill_hold.hpp)
+}
 static uint16_t px(int x, int y) { return g_panel[y * LCD_WIDTH + x]; }
 
 static void test_single_pass_updates() {
@@ -129,7 +133,7 @@ static void test_icon() {
     CHECK_EQ(px(5 + 8, 7 + 5), pal[3]);
     CHECK_EQ(px(5 + 9, 7 + 5), pal[3]);
     CHECK_EQ(px(5 + 12, 7 + 5), 0x0001);  // outside the box: the clear colour
-    CHECK_EQ(kIconCount, 25);
+    CHECK_EQ(kIconCount, 27);
     CHECK_EQ(static_cast<int>(Icon::Sand) + 1, kIconCount);   // Sand (the PC-link hourglass fill) is the last icon
 }
 
@@ -323,7 +327,7 @@ static void test_role_badge() {
     CHECK_STR(std::string(role_badge(2, buf)).c_str(), "Rd pin CC2");  // a leftover lab pin names its line
     CHECK_STR(std::string(role_badge(3, buf)).c_str(), "PAS");         // never both lines: anything else is passive
     clear(0x0004);
-    draw_status_left(kScr, false, Icon::Bolt, "Home", 132, role_badge(2, buf));   // the badge fits the bar
+    draw_status_left(kScr, false, Icon::Full, "Home", 132, role_badge(2, buf));   // the badge fits the bar
     bool badge_ink = false;
     for (int y = 0; y < kBarH - 1; y++) for (int x = 67; x < 132; x++) if (px(x, y) == kDim) badge_ink = true;
     CHECK_EQ(badge_ink, 1);
@@ -339,7 +343,7 @@ static void test_status_bar() {
     CHECK_EQ(kBarH, 21);                       // 20 px masthead + the 1 px accent rule below it
 
     clear(0x0004);
-    draw_status_left(kScr, false, Icon::Bolt, "Home");
+    draw_status_left(kScr, false, Icon::Full, "Home");
     bool volt = false;
     for (int y = 0; y < kBarH - 1; y++) for (int x = kMastTitleX; x < 48; x++) if (px(x, y) == kInk) volt = true;
     CHECK_EQ(volt, 1);                         // the page name on the left
@@ -351,7 +355,7 @@ static void test_status_bar() {
 
     clear(0x0004);
     std::array<char, 8> v5{}, v3{};            // fixed slots: same start x for any value
-    draw_status_left(kScr, false, Icon::Bolt, "X");   // the rule belongs to the title pass
+    draw_status_left(kScr, false, Icon::Full, "X");   // the rule belongs to the title pass
     draw_top_readout(kScr, StatusReadout::Live, "20.0V", "1.52A");
     volt = false;
     bool amp = false, vkey = true, akey = true;
@@ -451,7 +455,7 @@ static void test_readout_delta() {
     // Pixels: whole paint of reading 1, delta to reading 2 == whole paint of reading 2; only the changed cells were sent.
     for (uint8_t r = 0; r < 4; ++r) {
         clear(0x0004);
-        draw_status_left(kScr, false, Icon::Bolt, "X");
+        draw_status_left(kScr, false, Icon::Full, "X");
         ReadoutShown shown;
         draw_top_readout(kScr, StatusReadout::Live, "20.0V", "1.52A", Arrow::Idle, r, shown);
         CHECK_EQ(shown.valid, true);
@@ -460,7 +464,7 @@ static void test_readout_delta() {
         CHECK_EQ(g_lcd_pixels - before, (10u + 6u + 24u) * 12u);   // three spans, the 12 glyph rows only
         std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
         clear(0x0004);
-        draw_status_left(kScr, false, Icon::Bolt, "X");
+        draw_status_left(kScr, false, Icon::Full, "X");
         draw_top_readout(kScr, StatusReadout::Live, "20.1V", "1.6A", Arrow::Down, r);
         int diff = 0;
         for (int i = 0; i < 240 * 240; i++) diff += got[i] != g_panel[i];

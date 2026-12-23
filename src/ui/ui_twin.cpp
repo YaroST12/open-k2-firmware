@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_twin.hpp"
+#include "k2/drivers/pill_hold.hpp"
 
 #include <algorithm>
 
-#include "k2/core/paint_meter.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -101,6 +101,8 @@ constexpr uint32_t kLearnWaitMs = 15000;   // an alone-Identify: contract wait (
 // One KvTable: font-16 rows on the InfoBlock pitch (20 px), keys at x6, values from x66 (17 cells to x202).
 constexpr kit::KvLayout kTwKv{0, kit::kInfoPitch, 6, nullptr, nullptr, static_cast<int16_t>(202 - 17 * 8), 17, Align::Left};
 static_assert(6 + 7 * 8 < kTwKv.value_x, "the longest key (Charger) ends before the values");
+// The same columns for a line that lays its whole row (the detail repaints line by line, not the body at once).
+constexpr kit::KvLayout kTwLine{0, kit::kInfoPitch, 6, nullptr, nullptr, kTwKv.value_x, 17, Align::Left, true};
 constexpr const char *kTwinWord = "Twin";   // the key of the open twin's own name
 constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the proof box (the charger test's START box)
 static_assert(all_fit_p(kLimit, 8, 17 * 8), "a limit word fits the value box");
@@ -182,7 +184,6 @@ void TwinPage::draw_static() {
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
     } else if (detail_) {
-        det_sig_ = 0;
         draw_next_ = 0;   // sample the live draw at once
         cell_.invalidate();
         vbus_sig_ = 0;
@@ -379,8 +380,8 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
         out.state = static_cast<uint8_t>(cell);
     } else if (e.have) {   // the detail page's colour rule (present::rating)
         out.marker = kit::Marker::Icon;
-        out.icon = Icon::Bolt;
-        out.marker_color = grade_ink(e.out);
+        out.marker_color = grade_ink(e.out);   // shape and colour both tell the grade: dot, diamond, ring
+        out.icon = out.marker_color == kOk ? Icon::Full : out.marker_color == kCaution ? Icon::Partial : Icon::Poor;
     }
     if (!focused) return;
     entry_note(e, this_running, row_note_);
@@ -910,72 +911,84 @@ void TwinPage::layout_detail() {
     box_y_ = kit::kBodyY;
 }
 
-// One KvTable row of the detail (docs/ui/UI_SYSTEM.md 9.2): Source, Gets, Wants, Limit, then the charger's and the device's facts.
-void TwinPage::paint_line(int i, int16_t y) {
+// One KvTable row of the detail (docs/ui/UI_SYSTEM.md 9.2): Source, Gets, Wants, Limit, then the charger's and the device's
+// facts. Painted only when what it says differs from `sig` (what the panel shows there).
+void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
     const Surface &s = ctx_.content;
     const Entry *e = det_entry();
     const bool have = e && e->have && e->out.kind != twin::Kind::None;
+    std::string_view key, v;
+    uint16_t ink = kText;
+    bool ours = true;
+    StrBuf<8> num;
+    StrBuf<16> lv;   // the level after line 1's watts, in its unit colours
     switch (i) {
     case 0:   // the twin's name (external data: fitted, never a gate failure)
-        kit::kv_row(s, kTwKv, y, kTwinWord, e ? std::string_view(e->name.data()) : std::string_view{}, kText);
-        return;
+        key = kTwinWord;
+        if (e) v = std::string_view(e->name.data());
+        ours = false;
+        break;
     case 1: {   // "33W 11V3A": the watts in the prediction's grade ink (present::rating), the level in its unit colours
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
         // A prediction built from the device's own Request is what it asked for (its contract's power), not what it draws.
         const bool asked = e && e->have && e->out.observed;
-        const char *word = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
-        StrBuf<8> v;
-        if (have) v.fmt<"%wW">(e->out.mw);
-        else v.put(empty_word(1));
-        kit::kv_row(s, kTwKv, y, word, v.view(), have ? grade_ink(e->out) : kDim, true);
-        if (have) {
-            StrBuf<16> lv;
-            lv.fmt<" %lV %lA">(e->out.mv, e->out.ma);
-            kit::draw_units_text(s, kSmall, static_cast<int16_t>(kTwKv.value_x + text_width(kSmall, v.view())),
-                                 static_cast<int16_t>(y + kit::row_text_y(kTwKv.pitch, kSmall.height)), lv.view(), kText, kBg);
-        }
-        return;
+        key = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
+        if (have) num.fmt<"%wW">(e->out.mw);
+        else num.put(empty_word(1));
+        v = num.view();
+        ink = have ? grade_ink(e->out) : kDim;
+        if (have) lv.fmt<" %lV %lA">(e->out.mv, e->out.ma);
+        break;
     }
     case 2: {   // what the device wants; no sink PDOs learned: its live draw stands there instead, never "0W"
-        uint16_t ink = e && e->have && det_pdos_ ? grade_ink(e->out) : kText;
-        StrBuf<8> v;
+        ink = e && e->have && det_pdos_ ? grade_ink(e->out) : kText;
         const bool unknown = det_pdos_ == 0;
-        if (!unknown) v.fmt<"%wW">(det_want_mw_);
-        else if (draw_mw_ == kNoDraw) { v.fmt<"none">(); ink = kDim; }
-        else if (draw_mw_ < 10000) v.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
-        else v.fmt<"%wW">(draw_mw_);
-        kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);
-        return;
+        if (!unknown) num.fmt<"%wW">(det_want_mw_);
+        else if (draw_mw_ == kNoDraw) { num.fmt<"none">(); ink = kDim; }
+        else if (draw_mw_ < 10000) num.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
+        else num.fmt<"%wW">(draw_mw_);
+        key = unknown ? K2_P("Draws") : K2_P("Wants");
+        v = num.view();
+        break;
     }
     case 3: {   // what limits the contract
-        std::string_view w = empty_word(3);
-        if (have) w = kLimit[static_cast<int>(e->out.limiter) & 3];
-        kit::kv_row(s, kTwKv, y, K2_P("Limit"), w, have ? kText : kDim, true);
-        return;
+        key = K2_P("Limit");
+        v = empty_word(3);
+        if (have) v = kLimit[static_cast<int>(e->out.limiter) & 3];
+        else ink = kDim;
+        break;
     }
     default: {   // the AVS order caution (when it applies), the charger's offer rows, then the device's wants rows; "none" (nothing known) is dim
         int k = i - 4;
         if (late_lines()) {
             if (k == 0) {
-                kit::kv_row(s, kTwKv, y, kNoteKey, kAvsLate, kCaution);
-                return;
+                key = kNoteKey;
+                v = kAvsLate;
+                ink = kCaution;
+                ours = false;
+                break;
             }
             k--;
         }
         const bool dev = k >= info_n_;
         const auto idx = static_cast<std::size_t>(dev ? k - info_n_ : k);
         if (idx >= info_l_.size()) return;
-        std::string_view v = dev ? info_r_[idx].view() : info_l_[idx].view();
+        v = dev ? info_r_[idx].view() : info_l_[idx].view();
         if (v.empty()) v = "none";
-        const bool dim = v == "none" || v.ends_with(" none");
-        kit::kv_row(s, kTwKv, y, idx ? "" : dev ? K2_P("Device") : K2_P("Charger"), v, dim ? kDim : kText);
-        return;
+        ink = v == "none" || v.ends_with(" none") ? kDim : kText;
+        key = idx ? "" : dev ? K2_P("Device") : K2_P("Charger");
+        ours = false;
+        break;
     }
     }
+    const uint32_t h = mix(mix(mix(mix_u32(ink, 1), key), v), lv.view()) | 1u;
+    if (h == sig) return;
+    sig = h;
+    kit::kv_row_tail(s, kTwLine, y, key, v, ink, ours, lv.view());
 }
 
-// The detail body. The lines and the action box repaint together when what they show changed (a key, the library, the charger,
-// a verdict); otherwise only the RowList, the armed cell's drain bar and the proof's VBUS move.
+// The detail body. A line repaints when what it says changed, the box under the lines when it moved or became another thing
+// (the action rows, the armed cell, the proof); between those only the RowList, the drain bar and the proof's VBUS move.
 void TwinPage::paint_detail(uint32_t now_ms) {
     layout_detail();
     const Entry *e = det_entry();
@@ -1001,35 +1014,45 @@ void TwinPage::paint_detail(uint32_t now_ms) {
     }
     if (sig == 0) sig = 1;
     const Surface &s = ctx_.content;
-    if (sig != det_sig_) {
+    if (det_sig_ == 0) {   // the panel holds none of the detail (invalidate): every line and the box paint again
+        box_sig_ = 0;
+        line_sig_.fill(0);
+        gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(kit::kBodyY - kit::kBelowBar), kBg);
+    }
+    if (sig != det_sig_ || (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_)) {
         det_sig_ = sig;
         draw_sig_mw_ = draw_mw_;
         int16_t y = kit::kBodyY;
-        gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(box_y_ - kit::kBelowBar), kBg);
-        for (int i = first_; i < line_count(); i++) {
+        std::size_t at = 0;
+        for (int i = first_; i < line_count() && at < line_sig_.size(); i++, at++) {
             const int16_t h = line_h(i);
             if (y + h > box_y_) break;
-            paint_line(i, y);
+            paint_line(i, y, line_sig_[at]);
             y = static_cast<int16_t>(y + h);
         }
-        gfx_fill(s, 0, box_y_, s.w, static_cast<int16_t>(kFooterY - box_y_), kBg);
+        for (; at < line_sig_.size(); at++) line_sig_[at] = 0;
+        gfx_fill(s, 0, y, s.w, static_cast<int16_t>(box_y_ - y), kBg);   // (black over black stays off the wire)
+    }
+    // The box is cleared and set up again only when it moved or holds another thing: action rows, the armed cell, the proof.
+    // (never 0: box_y_ is below the lines)
+    const uint32_t box = (static_cast<uint32_t>(box_y_) << 2) | (arm_ != Arm::None ? 2u : static_cast<uint32_t>(run));
+    if (box != box_sig_) {
+        box_sig_ = box;
         cell_.init(s, kCellY, kCellH);
         vbus_sig_ = 0;
         step_sig_ = 0;
-        if (arm_ == Arm::None && !run) {
+        // What the new content leaves of the box is cleared: under the armed cell, around the proof's two rows, under the list.
+        int16_t from = static_cast<int16_t>(kCellY + kCellH);
+        if (arm_ == Arm::None && run) {
+            gfx_fill(s, 0, kCellY, s.w, 4, kBg);
+            from = static_cast<int16_t>(kCellY + 4 + 2 * kit::kInfoPitch);
+        } else if (arm_ == Arm::None) {
+            from = kit::list_end(box_y_);
             ctx_.rows.init(s, box_y_, &TwinPage::row_fn, this);
             ctx_.rows.restart();
             ctx_.rows.invalidate();
         }
-    } else if (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_) {
-        draw_sig_mw_ = draw_mw_;
-        if (first_ <= 2) {
-            const int16_t y2 = static_cast<int16_t>(kit::kBodyY + (2 - first_) * kTwKv.pitch);
-            if (y2 + kTwKv.pitch <= box_y_) {
-                gfx_fill(s, 0, y2, s.w, kTwKv.pitch, kBg);
-                paint_line(2, y2);
-            }
-        }
+        gfx_fill(s, 0, from, s.w, static_cast<int16_t>(kFooterY - from), kBg);
     }
     if (arm_ != Arm::None) {
         pg::draw_countdown(cell_, arm_ == Arm::Prove ? K2_PSV("PROVE?") : arm_ == Arm::Delete ? K2_PSV("DELETE?") : arm_ == Arm::Learn ? K2_PSV("LEARN?") : K2_PSV("RESET?"),
@@ -1189,10 +1212,9 @@ void TwinPage::update(uint32_t now_ms) {
         if (twin_hw::live().reason() == live::Reason::NoOffer) say(kFooters[kFootNoOffer], kCaution);   // the woken charger never listed
     }
     const bool wake_ok = twin_hw::can_wake(ctx_.ui->twin_ctx(now_ms));
-    if (wake_ok != wake_ok_ && !running()) {   // (held while a proof runs: every re-attach flips it) a charger waits on the plug (or left): the notes and footers that say so repaint
+    // A charger waits on the plug (or left): the lines, notes and footers that say so repaint by what they hold.
+    if (wake_ok != wake_ok_ && !running()) {   // (held while a proof runs: every re-attach flips it)
         wake_ok_ = wake_ok;
-        ctx_.rows.invalidate();
-        det_sig_ = 0;
     }
     if (learn_wait_ && (!fusb302::identify_busy() || static_cast<int32_t>(now_ms - learn_wait_until_) >= 0)) learn_wait_end();
     if (iq_wait_ && !twin_hw::inline_running()) learn_inline_end();   // the sequencer bounds its own time (pd::kIqTotalMs)
@@ -1209,7 +1231,7 @@ void TwinPage::update(uint32_t now_ms) {
         close_detail();
         return;
     }
-    // The floating pill is drawn without erasing: when its text or tone changes the old one is cleared and the body repaints.
+    // The floating pill draws over its own last one; only when it goes does the page under it come back (Ui::restore_pills).
     compose_footer();
     const bool has_toast = foot_tone_ != FooterTone::Info && !foot_text_.view().empty();
     bool foot_changed = false;
@@ -1217,18 +1239,15 @@ void TwinPage::update(uint32_t now_ms) {
         uint32_t sg = mix_u32(static_cast<uint32_t>(foot_tone_) * 31u + 1u);
         sg = mix(sg, foot_text_.view());
         foot_changed = !foot_.valid || foot_.needs(sg);
-        if (toast_drawn_ && (foot_changed || !has_toast)) {
-            draw_footer(ctx_.content, FooterTone::Info, {});   // clears the band the old pill sat in
-            toast_drawn_ = false;
-            ctx_.rows.invalidate();
-            det_sig_ = 0;
-        }
         foot_.sig = sg;
         foot_.valid = true;
     }
-    const uint32_t px0 = paint::meter.px_count();
+    if (toast_drawn_ && !has_toast) {
+        lcd::pill_hold.drop(false, lcd::Pill::Status);
+        toast_drawn_ = false;
+    }
     if (details_) {
-        if (det_sig_ == 0) {   // opened, scrolled, reloaded or under a new pill: lay out again over a clean body
+        if (det_sig_ == 0) {   // opened, scrolled or reloaded: lay out again over a clean body
             pg::clear_body(ctx_.content, kit::kBelowBar);
             layout_details();
             det_sig_ = 1;
@@ -1243,8 +1262,7 @@ void TwinPage::update(uint32_t now_ms) {
         ctx_.rows.select(sel_);
         ctx_.rows.draw(now_ms, ctx_.budget);
     }
-    const bool body_hit = paint::meter.px_count() != px0 && paint::meter.watch_hit();
-    if (has_toast && (!toast_drawn_ || foot_changed || body_hit)) {
+    if (has_toast && (!toast_drawn_ || foot_changed)) {
         draw_toast(ctx_.content, foot_tone_, foot_text_.view());
         toast_drawn_ = true;
     }

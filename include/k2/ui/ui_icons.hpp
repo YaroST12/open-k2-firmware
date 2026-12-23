@@ -5,12 +5,13 @@
 
 namespace k2 {
 
-enum class Icon : uint8_t { Bolt, Cable, Warn, Check, Cross, Phone, Chip, Plug, Brick, Pd, Res, Emark,
+// Full, Partial, Poor: the grade shapes (filled dot, diamond, ring); Full alone also marks the offer in use.
+enum class Icon : uint8_t { Full, Partial, Poor, Cable, Warn, Check, Cross, Phone, Chip, Plug, Brick, Pd, Res, Emark,
                             Blackbox, Report, Ghost, Usb, Rotate, Wave, Info, Meter, Battery, Socket, Monitor, Glass, Sand };
 
 // Socket..Sand: the PC-link icon (Glass is the hourglass outline, Sand its fill).
 constexpr int kIconSize = 12;
-constexpr int kIconCount = 25;
+constexpr int kIconCount = 27;
 // One row is 12 pixels of 2 bits in 3 bytes, low byte first (a row in 4 bytes wastes one in four).
 constexpr int kIconRowBytes = 3;
 extern const uint8_t kIconBits[kIconCount][kIconSize * kIconRowBytes];
@@ -31,8 +32,8 @@ inline uint8_t icon_alpha(Icon icon, int r, int c) {
 
 inline void icon_palette(uint16_t fg, uint16_t bg, uint16_t out[4]) {
     out[0] = bg;
-    out[1] = blend565(fg, bg, 85);
-    out[2] = blend565(fg, bg, 170);
+    out[1] = blend565(fg, bg, 5);    // blend565 takes 0..15
+    out[2] = blend565(fg, bg, 10);
     out[3] = fg;
 }
 

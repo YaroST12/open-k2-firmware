@@ -213,7 +213,7 @@ BUTTONS = {"back": 0, "minus": 1, "ok": 2, "plus": 3}
 ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
            "twin-save": 7,   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
            "link-reset": 8,  # the place pages' Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
-           "epr-read": 9}    # Link > Charger "Read as EPR cable": the EPR 50V 5A identity presented by a re-attach
+           "epr-read": 9}    # Link > Charger "Ask for 5A/EPR offers": the EPR 50V 5A identity presented by a re-attach
 # Actions the firmware refuses without the confirm byte (remote::action_needs_confirm): they raise VBUS above 5 V.
 ACTIONS_NEED_CONFIRM = ("fc-scan",)
 
@@ -742,6 +742,7 @@ def decode_state(p):
         st["inline_cause"] = INLINE_CAUSES[p[53]] if p[53] < len(INLINE_CAUSES) else str(p[53])
     if len(p) >= 57:                              # the charger survey ("Reading charger n/m"), after the inline cause
         st["survey"] = {"running": bool(p[54] & 1), "due": bool(p[54] & 2), "resolved": p[55], "planned": p[56]}
+        st["cable_kept_3a"] = bool(p[54] & 0x04)  # asked as a 5 A cable, the charger kept 3 A on this attach
         st["pd_detached"] = bool(p[54] & 0x80)    # detached by `pd detach`; this byte because the link flags are full
     return st
 

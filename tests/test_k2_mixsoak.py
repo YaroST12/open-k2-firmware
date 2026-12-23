@@ -471,6 +471,20 @@ class BaselineTest(unittest.TestCase):
         k2.up += 60000
         self.assertIn("behind the host clock", base.check()["reboot"])
 
+    def test_slow_reads_after_the_ping_are_no_reboot(self):
+        k2 = FakeK2()
+        base = ms.Baseline(k2, CAPS)
+        self.assertIsNone(base.check()["reboot"])
+
+        def slow(k):   # a loaded host: 30 s between the ping and the end of the reads (2026-12-23, a false reboot)
+            k.t += 30
+            k.up += 30000
+            return ms.Reply(0, {"psp_now": 7000, "psp_low": 5800, "msp_low": 900, "fs_free": 40, "level": "ok"})
+        k2.script[("memory",)] = slow
+        self.assertIsNone(base.check()["reboot"])
+        del k2.script[("memory",)]
+        self.assertIsNone(base.check()["reboot"])
+
     def test_lock_held_elsewhere_ends_the_session(self):
         k2 = FakeK2()
         k2.script[("memory",)] = ms.Reply(2, None, "K2 busy: /tmp/k2-device.lock held by pid 1")

@@ -497,12 +497,13 @@ private:
     uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
     void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
     bool vid_wait();               // launch() reads the charger's ID (VID) before the list check and the run when none is decoded yet
-    void start_failed(const char* why);              // passive again on Review, the reason on the footer
-    void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
+    // `rd`: the START took the Rd (release_run); false on the first press, which takes nothing.
+    void start_failed(const char* why, bool rd);     // passive again on Review, the reason on the footer
+    void start_failed(charger_test::Reason, const char* busy, int vbus_mv, bool rd = true);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
     [[gnu::noinline]] void begin_run();              // the run itself
     [[gnu::noinline]] bool apply_cable(ctcable::Choice);   // arm the identity and turn the Ra mode on; false = refused (message set)
-    void release_run();            // Rd, Ra mode and a dialog-armed spoof back to passive
+    void release_run(bool rd = true);   // Rd (when a run or START had it), Ra mode and a dialog-armed spoof back to passive
     void guard_sample(uint32_t now);                 // one CC reading into the Ra guard's peak window
     raguard::Topology guard_topology(uint32_t now, bool log = true);  // what the lines say about the charger (cable / direct), judged now
     void fill_cable_names();            // the saved names of the rows the Cable list shows (never loaded while painting)
@@ -718,7 +719,6 @@ public:
     ~ChargerTestPage() { s_.bind_view(nullptr); }
     unsigned bar_rescales() const { return bar_.rescales(); }   // host tests
     const kit::BarModel &bar_model() const { return bar_.model(); }
-    void toast_erased(int16_t band_y);   // Ui wiped the toast band from band_y down: what this page had there paints again
     void enter() override { s_.enter(); }
     void draw_static() override;
     void update(uint32_t now_ms) override;
@@ -1126,6 +1126,7 @@ private:
     uint32_t id_sig_ K2_BSS_INIT(0);       // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ K2_BSS_INIT(0);    // scroll thumb's (first, total) as painted
     std::array<uint32_t, 5> slice_sig_ K2_BSS_ZERO; // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
+    uint32_t contract_ = 0;                         // the contract box's heading on the panel: its reading moves several times a second
     std::array<int16_t, 5> sec_y_ K2_BSS_ZERO;      // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
     uint32_t reset_armed_until_ K2_BSS_INIT(0);     // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ K2_BSS_INIT(false);   // gap below RowList at kPlaceListY cleared once per Actions entry
@@ -1439,7 +1440,7 @@ class CtSettingsPage final : public PageBase {
 public:
     enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
     static constexpr int kRows = static_cast<int>(Row::Count);
-    explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
+    explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup) {}
     void enter() override;
     void leave() override;
     void draw_static() override;
@@ -1502,7 +1503,7 @@ public:
     static constexpr int tool_index(int item) { return item > kLimitRow ? item - kLimRows : item; }   // list item -> bench::tools() index
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }
-    explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
+    explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools), sel_(c.keep.tools_sel) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;

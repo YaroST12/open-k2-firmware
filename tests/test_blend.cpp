@@ -3,6 +3,7 @@
 // Host tests for the glyph alpha blend (RGB565, 4-bit alpha).
 #include "test_util.h"
 #include "k2/ui/blend.hpp"
+#include "k2/ui/ui_icons.hpp"
 
 using namespace k2;
 
@@ -36,7 +37,21 @@ static void test_monotonic_and_lut() {
     }
 }
 
+// An icon's edge levels lie between its ink and its ground in every channel (2026-12-23: a red bolt had yellow edges).
+static void test_icon_palette() {
+    uint16_t pal[4];
+    icon_palette(0xF800, 0x0000, pal);
+    CHECK_EQ(pal[0], 0x0000);
+    CHECK_EQ(pal[1], 10 << 11);
+    CHECK_EQ(pal[2], 21 << 11);
+    CHECK_EQ(pal[3], 0xF800);
+    icon_palette(0x07E0, 0x0000, pal);
+    CHECK_EQ(pal[1], 21 << 5);
+    CHECK_EQ(pal[2], 42 << 5);
+}
+
 int main() {
+    test_icon_palette();
     test_endpoints();
     test_midpoints();
     test_monotonic_and_lut();

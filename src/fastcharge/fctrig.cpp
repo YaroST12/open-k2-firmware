@@ -295,6 +295,9 @@ void HwEnv::log_qc3(int vbus_mv, int pending_mv, int step_mv, int n) {
 void HwEnv::log_qc3_floor(int floor_mv, int target_mv) {
     K2LOG("[QC3] floor %d mV: down pulses no longer move VBUS (asked %d mV)\n", floor_mv, target_mv);
 }
+void HwEnv::log_qc3_rest(int level_mv, int target_mv) {
+    K2LOG("[QC3] holds %d mV: pulses move nothing (asked %d mV)\n", level_mv, target_mv);
+}
 void HwEnv::log_qc3_coarse(int step_mv) {
     K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
 }
@@ -438,6 +441,9 @@ struct HwEnv final : fc::Env {
     }
     void log_qc3_floor(int floor_mv, int target_mv) override {
         K2LOG("[QC3] floor %d mV: down pulses no longer move VBUS (asked %d mV)\n", floor_mv, target_mv);
+    }
+    void log_qc3_rest(int level_mv, int target_mv) override {
+        K2LOG("[QC3] holds %d mV: pulses move nothing (asked %d mV)\n", level_mv, target_mv);
     }
     void log_qc3_coarse(int step_mv) override {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);

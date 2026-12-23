@@ -33,6 +33,21 @@ def _skip_run(protocols, reason="PD active: use QC port"):
     return {"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps}
 
 
+def test_light_run_levels_nobody_asked_are_skipped():
+    # User 2026-12-23: a level that was not run is skipped, whatever the reason; only a PD offer a Light run listed is named apart.
+    def step(protocol, mv, result, reason="none"):
+        return {"protocol": protocol, "pos": 1 if protocol.startswith("pd") else 0, "result": result, "reason": reason, "detail_reason": "none",
+                "detail": 0, "target_mv": mv, "measured_mv": mv if result == "pass" else 0, "request_ma": 2250, "continuous": False, "raw_pdo": 0}
+    run = {"run_id": 3, "state": "done", "reason": "none", "evidence": {}, "level": "light", "steps": [
+        step("pd3x-fixed", 9000, "skip", "advertised"), step("qc3", 5000, "pass"), step("qc3", 9000, "skip", "light run: not asked"),
+        step("scp", 10000, "skip", "advertised"), step("scp", 12000, "skip", "advertised")]}
+    text = charger_summary.summarize(run)
+    assert "1 pass, 0 fail, 3 skip, 1 advertised, not asked (Light run)" in text, text
+    assert "9V advertised" in text or "advertised, not asked" in text
+    assert "- QC3: 5V ✓, 9V skipped" in text, text
+    assert "- SCP: skipped, light run: not asked" in text, text
+
+
 def test_vendor_protocols_have_friendly_names():
     protos = ["vooc-5v-handshake", "svooc-5v-handshake", "svooc65-5v-handshake", "ufcs", "vivo"]
     text = charger_summary.summarize(_skip_run(protos))
@@ -599,8 +614,8 @@ def _light_step(proto, pos, mv, result, reason="none", raw_pdo=0):
 
 
 def test_a_light_run_counts_what_it_did_not_ask_apart_from_the_skips():
-    # A Light run asks for 5 V only: the PD 9 V row is "advertised", the QC2 9 V row "light run: not asked". Neither is a skip
-    # of a test the user chose, so the counts line names them apart, and their rows say what they are.
+    # A Light run asks for 5 V only: the PD 9 V row is "advertised" and named apart, the QC2 and AFC 9 V levels nobody asked are
+    # skips (user 2026-12-23).
     steps = [_light_step("pd3x-fixed", 1, 5000, "pass", raw_pdo=_fixed_pdo(3000, 5000)),
              _light_step("pd3x-fixed", 2, 9000, "skip", "advertised", raw_pdo=_fixed_pdo(3000, 9000)),
              _light_step("qc2", 0, 5000, "pass"),
@@ -608,12 +623,11 @@ def test_a_light_run_counts_what_it_did_not_ask_apart_from_the_skips():
              _light_step("afc", 0, 9000, "skip", "light run: not asked")]
     text = charger_summary.summarize({"run_id": 3, "state": "done", "reason": "none", "evidence": {}, "steps": steps,
                                       "level": "light"})
-    assert "2 pass, 0 fail, 0 skip, 3 not asked (Light run) · done" in text
+    assert "2 pass, 0 fail, 2 skip, 1 advertised, not asked (Light run) · done" in text
     assert "- PD: 5V 3A ✓, 9V 3A advertised" in text
-    assert "- QC2: 5V ✓, 9V not asked" in text
+    assert "- QC2: 5V ✓, 9V skipped" in text
     assert "Scope: Light run, nothing asked above 5 V, no load" in text
-    assert "- AFC: not asked (Light run)" in text
-    assert "skipped" not in text
+    assert "- AFC: skipped, light run: not asked" in text
     # a results export (k2_remote charger-test results --out) carries the run's level in selection.run_level
     run = {"run_id": 3, "state": "done", "reason": "none", "evidence": {}, "steps": steps,
            "selection": {"run_level": "light", "level": "medium"}}

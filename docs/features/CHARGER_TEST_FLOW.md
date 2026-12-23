@@ -70,8 +70,8 @@ another. The runner does this:
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
   wait, so this does not depend on the runner's gap.
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
-  the last QC3 steps use single pulses, the aim is target - 100 mV, the pass band is -300 / +150 mV, and a level above the
-  expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
+  the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
+  band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
 - A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
@@ -267,12 +267,12 @@ OEM protocols are read by the power levels they name, never by a protocol versio
 - **VOOC family.** Once a run has ended, Results shows the family as one group: the detection chip (the "detected" row) and then
   one chip per level, `VOOC 20W`, `SVOOC 50W`, `SVOOC 65W`, `SVOOC 100W`, `SVOOC 120W`. The Running grid keeps
   the unit rows. A family that never answered folds into the "No reply" row as the one word `VOOC`.
-- **What a level can say.** The K2 draws no current, so no level ever passes:
+- **What a level can say.** The K2 draws no current, so a level is claimed, not measured:
   - *claimed*: the Deep ceiling stage kept the session going under an ask of at least the level's watts
-    (claim = `vmax_mv x word x 100 mA`, rounded to whole watts). It is framed (`Noted`), never green.
+    (claim = `vmax_mv x word x 100 mA`, rounded to whole watts). Its chip is green (user 2026-12-23).
   - *not reached*: the ceiling run ran its course (judged, stopped, time cap) below the level. Dim.
   - *not tested*: anything else, including every level of a Light run (detection only, at 5 V) and VOOC 20W
-    (the ceiling stage only asks SuperVOOC words). Struck, like a skip.
+    (the ceiling stage only asks SuperVOOC words). Struck, and listed in Results' `Skipped` lines.
   The Results footer of the level row reads `up to 120W claimed`, `50-120W not reached` or `50-120W not tested`.
 - **SCP and UFCS** chips carry the watts the protocol names: SCP from its current write (`10V 22.5W`), UFCS from the
   mode's current (`11V 44W`). Within a family the run summary ranks by those claimed watts (`SCP 22.5W`).
@@ -612,6 +612,14 @@ the pick that was made.
      `No reply` / `Skipped` rows (`result_layout` `display_rank`, a stable sort of the rows when `OemNotes::fold`; ctgrid.js
      `DISPLAY_RANK` when not live). The run order is unchanged; only the drawing reorders, and the Running grid keeps the
      plan's order so its live row never jumps.
+   - **Skipped levels** (user 2026-12-23: "We shouldn't have blank black fields, if they were not run they should indicate as
+     Skipped"). Finished Results keep on a unit's line only what was run, measured, claimed or advertised. Every other level of
+     the unit (a Light run's unasked legacy levels, UFCS and SCP levels known from adapter data, an OEM level not tested, a
+     level skipped for the cable or a refusal) is listed in the unit's `Skipped` line: the family word, then the levels struck,
+     SCP watts over them. A family with no result at all is one word on the `Skipped` words row. The head's skip count is the
+     number of entries listed (`result_layout::skipped_count`). A wrapped line repeats its label, a wrapped `Skipped` line its family word too. Running keeps every level on
+     its unit's line, struck; Steps keeps one row per level with "Listed" or "Not run" and the claimed watts in its toast.
+     The web (card page, finished grid) does the same; `charger_summary.py` words each such level "skipped".
    - The rows (Running grid, Results, Steps filter) come from the step list alone (`result_layout::build`). The runner walks that
      list by index, so the list is the execution order, and a Running row stands where the plan first runs one of its steps. No copy
      of the order exists: QC2 is followed by QC2 Class B, QC3 by QC3 Class B, a custom unit order (`charger-units`) moves the rows
@@ -631,7 +639,7 @@ the pick that was made.
      line as the header. A folded row (`No reply`, `Skipped`, `No D+/D-`, `No offer`) lists the units it names, without a header.
    - A fact row lists, under its own grid lines, the steps of the protocol it is about (`result_layout::FactOf`, user 2026-11-30).
      It has at most two grid lines: every fact's words fit two lines in all four rotations (user 2026-11-30), and a second line
-     carries no label, as on the grid. `SV cap` lists the VOOC family (VOOC, SVOOC, SVOOC65), `SOURCE rebalanced Nx` (read from PD
+     repeats the label, as on the grid. `SV cap` lists the VOOC family (VOOC, SVOOC, SVOOC65), `SOURCE rebalanced Nx` (read from PD
      data) every PD step. Only these two facts show, a result and a caution about the run (user, 2026-12-10). The identity facts
      (QC label, OEM name, OPPO SVID, SCP cap, OPPO cable word, Mi auth) stay in the record and the shell.
    - The K2 fact words are short (units with no space, quantities one space apart): `SV cap <=11.0V 10.9A 120W` (an abort:

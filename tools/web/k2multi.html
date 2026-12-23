@@ -1229,6 +1229,7 @@ var K2Proto = (function () {
     }
     // 57 bytes: the charger survey after the reset flags and inline cause ("Reading charger n/m"); null on older firmware
     st.survey = p.length >= 57 ? { running: !!(p[54] & 1), due: !!(p[54] & 2), resolved: p[55], planned: p[56] } : null;
+    st.cable_kept_3a = p.length >= 57 && !!(p[54] & 4);   // asked as a 5 A cable, the charger kept 3 A on this attach
     return st;
   }
 
@@ -1728,7 +1729,7 @@ var K2Proto = (function () {
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
-  // ACTION 9 (epr-read) answers Ui::PresentResult: Link > Charger "Read as EPR cable".
+  // ACTION 9 (epr-read) answers Ui::PresentResult: Link > Charger "Ask for 5A/EPR offers".
   var EPR_READ_RESULTS = ["started", "comeback", "inline", "busy", "refused"];
   function settingText(s, v) {
     if (s.kind === "toggle" || s.kind === "pick") return v < s.choices.length ? s.choices[v] : String(v);
@@ -3043,7 +3044,7 @@ var K2Proto = (function () {
     var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
     return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
   };
-  // Read as EPR cable (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
+  // Ask for 5A/EPR offers (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
   // the offers read after it).
   K2Remote.prototype.eprRead = async function () {
     var p = (await this.link.call(CMD.ACTION, [9], { timeoutMs: ACTION_TIMEOUT_MS })).payload;

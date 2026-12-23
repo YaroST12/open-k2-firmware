@@ -1033,17 +1033,22 @@ static void test_results_selection_moves_and_view_follows_it() {
     CHECK_EQ(ui.charger_test_cursor(), 0); CHECK_EQ(ui.list_state().offset, 0);
     CHECK_EQ(lines > ui.list_state().visible, true);   // the case under test: more lines than the grid shows (it scrolls by pixel height)
     uint32_t t = 1000100;
-    for (int i = 1; i < lines; ++i) {
+    std::vector<int> stops{0};   // one press per row: a wrapped row's later lines are no stop of their own
+    for (int n = 1; n < lines; ++n) {
         const int was = ui.list_state().offset, shown = ui.list_state().visible;
         press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t);
-        CHECK_EQ(ui.charger_test_cursor(), i);                                       // one line per press
+        const int i = ui.charger_test_cursor();
+        if (i == stops.back()) break;   // the last row
+        CHECK_EQ(i > stops.back() && i <= stops.back() + 2, true);
+        stops.push_back(i);
         const auto s = ui.list_state();
         CHECK_EQ(i >= s.offset && i < s.offset + s.visible, true);                   // the selected line is always on screen
         if (i < was + shown) CHECK_EQ(s.offset, was);                                // scrolls only when it would leave the view
         CHECK_EQ(s.offset >= was, true);
     }
-    for (int i = lines - 2; i >= 0; --i) {
-        const int was = ui.list_state().offset;
+    CHECK_EQ(stops.back() >= lines - 2, true);
+    for (int n = int(stops.size()) - 2; n >= 0; --n) {
+        const int was = ui.list_state().offset, i = stops[size_t(n)];
         press(ui, Button::Minus); ui.tick(t += 100); settle(ui, t);
         CHECK_EQ(ui.charger_test_cursor(), i);
         const auto s = ui.list_state();
@@ -1709,14 +1714,31 @@ static void test_level_shows_on_review() {
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
 // Results keeps Running's run strip with no clock: done/total, then pass / caution (amber, only when any) / fail / skip (no
-// never-offered step, no Light listing), each count where strip_layout puts it, dim at 0.
+// The entries the "Skipped" lines list, counted off a host Layout of the finished grid (not by skipped_count, the code under test):
+// a unit's line its chips, the words row its words.
+static unsigned listed_skips(std::span<const ct::Step> steps) {
+    result_layout::Layout l;
+    result_layout::OemNotes oem;
+    oem.headers = false;
+    oem.vooc_watts = true;   // these runs have no ceiling stage: every VOOC level reads not tested
+    result_layout::build(l, steps, oem);
+    unsigned n = 0;
+    for (size_t r = 0; r < l.row_count; ++r) {
+        const auto& row = l.rows[r];
+        char dec[sizeof row.label];
+        const bool words = row.part != result_layout::Part::Unrun && strpack::unpack(row.label, dec) == "Skipped";
+        for (unsigned i = row.first; i < unsigned(row.first) + row.count; ++i)
+            n += words || (row.part == result_layout::Part::Unrun && l.tokens[i].chip && !l.tokens[i].glue);
+    }
+    return n;
+}
 static void check_results_strip(Ui& ui) {
     const auto& r = ui.charger_test_results();
-    unsigned pass = 0, fail = 0, caution = 0, skip = 0;
+    unsigned pass = 0, fail = 0, caution = 0;
+    const unsigned skip = listed_skips(r.steps());
     for (const auto& s : r.steps()) {
         const bool c = result_layout::caution(s, r.sweep_view());
         caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
-        skip += s.verdict == ct::Verdict::Skip && !result_layout::never_offered(s) && !result_layout::noted(s);
     }
     const auto work = result_layout::run_progress(r.steps());
     const unsigned n[4] = {pass, caution, fail, skip};
@@ -1747,11 +1769,11 @@ static void test_results_strip_is_runnings() {
         for (uint32_t t = 1500; t <= 120000; t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         // Results keeps Running's strip with no clock: done/total at x6, then each counter's verdict glyph and its count, where
-        // strip_layout puts them (a count of 0 dim). The run had no pass and no fail: "0" "0" "4", all dim.
+        // strip_layout puts them (a count of 0 dim). The run had no pass and no fail, and the unit is one "Skipped" entry: "1".
         check_results_strip(ui);
         const auto work = result_layout::run_progress(ui.charger_test_results().steps());
-        const unsigned n[4] = {0, 0, 0, 4};
-        check_text_at(kSmall, runlay::kStripY, "4", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[3]);
+        const unsigned n[4] = {0, 0, 0, 1};
+        check_text_at(kSmall, runlay::kStripY, "1", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[3]);
         no_operations();
         ct::legacy_tune_reset();
     }
@@ -1949,6 +1971,8 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     press(ui, Button::Back); ui.tick(t += 100); calm();
     mark(ct::Verdict::Skip);
     open_steps();
+    press(ui, Button::Back); ui.tick(t += 100); calm();   // the way back rebuilds the grid from the marked steps
+    open_steps();
     CHECK_EQ(volt_ink(), 0);           // a skipped step shows the placeholder, not 12.0V
     dump_screen("skip_steps");         // K2_DUMP
     CHECK_EQ(ok_toast(ui, t) == "Not run", true);   // a skip with no reason: never a bare "SKIP:"
@@ -2029,6 +2053,9 @@ static void test_epr_fail_reasons_fit_the_step_toast() {
                 auto& w = const_cast<ct::Step&>(s);
                 w.verdict = ct::Verdict::Skip; w.reason = ct::Reason::EprRefused; w.detail = uint8_t(base + code); w.measured_mv = 0;
             }
+            top(ui, t); calm();
+            press(ui, Button::Ok); ui.tick(t += 100); calm();
+            press(ui, Button::Back); ui.tick(t += 100); calm();   // the way back rebuilds the grid from the marked steps
             top(ui, t); calm();
             press(ui, Button::Ok); ui.tick(t += 100); calm();
             CHECK_EQ(ui.charger_test_stage(), 7);
@@ -2137,6 +2164,125 @@ static void test_light_listing_is_not_counted_as_skips() {
     (void)caution; (void)skip;
     check_results_strip(ui);
 }
+// The UGREEN 65W Light run of 2026-12-23: QC3, SCP (adapter data: 5, 10, 12, 4.5 V) and VIVO. Nothing above 5 V is asked.
+static void dump_screen(const char* name);
+// The user's Light run (2026-12-23): QC3, SCP with adapter data, VIVO detect. Ends on Results.
+static void light_legacy_run(Ui& ui, uint8_t rot, uint32_t& t) {
+    fixture();
+    g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 12000, .min_ma = 1000, .max_ma = 2250, .valid = true};
+    constexpr uint8_t units[] = {uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Scp), uint8_t(ct::Unit::Vivo)};
+    g_stub.fc_start_hook = [](int proto) { g_stub.fc_status_fail = proto == int(fc::Proto::Vivo) ? int(fc::Fail::Detected) : 0; };
+    ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
+    CHECK_EQ(ui.charger_test_set_units(units), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    bool shot = false;   // K2_DUMP: light_running_rot<r>, the SCP unit running: its levels nobody asks stay on its line, struck
+    for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) {
+        ui.tick(t);
+        const auto& r = ui.charger_test_results();
+        if (shot || r.index() >= r.steps().size() || r.steps()[r.index()].algorithm != ct::Algorithm::Scp || r.state() != ct::State::Holding) continue;
+        shot = true;
+        for (int i = 0; i < 8; ++i) ui.tick(t += 100);
+        char name[32];
+        std::snprintf(name, sizeof name, "light_running_rot%u", unsigned(rot));
+        dump_screen(name);
+    }
+    g_stub.fc_start_hook = nullptr;
+    g_stub.fc_status_fail = 0;
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+}
+// The full plan at each level, on a charger that answers PD, SCP and vivo: the head counts what the "Skipped" lines list, whatever
+// the rotation. K2_DUMP: full_<level>_rot<r>_p<n>, one frame per screenful of the Results grid.
+static void test_full_runs_list_what_the_head_counts() {
+    struct Lv { const char* name; ct::Level level; };
+    for (const Lv lv : {Lv{"light", ct::Level::Light}, Lv{"medium", ct::Level::Medium}, Lv{"deep", ct::Level::Deep}})
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            fixture();
+            g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 12000, .min_ma = 1000, .max_ma = 2250, .valid = true};
+            g_stub.fc_start_hook = [](int proto) { g_stub.fc_status_fail = proto == int(fc::Proto::Vivo) ? int(fc::Fail::Detected) : 0; };
+            Ui ui; uint32_t t = 0;
+            ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+            CHECK_EQ(ui.charger_test_set_level(uint8_t(lv.level)), true);
+            review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+            for (t = 1500; t <= 1800000 && ui.charger_test_busy(); t += 100) {
+                const auto& r = ui.charger_test_results();
+                const ctsweep::Live live = r.sweep_live();
+                if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+                else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                         (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+                    g_stub.pm.vbus_mv = int(r.steps()[r.index()].mv);
+                else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;
+                ui.tick(t);
+            }
+            g_stub.fc_start_hook = nullptr;
+            g_stub.fc_status_fail = 0;
+            CHECK_EQ(ui.charger_test_busy(), false);
+            CHECK_EQ(ui.charger_test_stage(), 6);
+            const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
+            calm();
+            if (rot == 0) check_results_strip(ui);   // the strip's positions there are portrait's
+            int offset = -1, page = 0;
+            for (int i = 0; i < ui.list_state().count; ++i) {
+                const auto s = ui.list_state();
+                if (s.offset != offset && (offset < 0 || s.offset >= offset + 3 || i + 1 >= s.count)) {
+                    offset = s.offset;
+                    char name[48];
+                    std::snprintf(name, sizeof name, "full_%s_rot%u_p%d", lv.name, unsigned(rot), page++);
+                    dump_screen(name);
+                }
+                press(ui, Button::Plus, t += 100); ui.tick(t += 400); calm();
+            }
+            char name[48];
+            std::snprintf(name, sizeof name, "full_%s_rot%u_end", lv.name, unsigned(rot));
+            dump_screen(name);
+        }
+}
+static void test_light_run_unrun_levels() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui ui; uint32_t t = 0;
+        light_legacy_run(ui, rot, t);
+        char name[32];
+        std::snprintf(name, sizeof name, "light_unrun_rot%u", unsigned(rot));
+        dump_screen(name);
+        check_results_strip(ui);
+        if (rot) continue;
+        const auto steps = ui.charger_test_results().steps();
+        CHECK_EQ(result_layout::skipped_count(steps, result_layout::OemNotes{}), 8u);   // QC3 2, SCP 3, VIVO 2, the QC3B word
+        CHECK_EQ(listed_skips(steps), 8u);
+        // What ran stays in its unit's row, green; every level the Light run never asked is struck on a "Skipped" line of its unit
+        result_layout::Layout l; result_layout::OemNotes oem; oem.headers = false;
+        result_layout::build(l, steps, oem);
+        std::string said;
+        for (size_t r = 0; r < l.row_count; ++r) {
+            const auto& row = l.rows[r];
+            if (!row.count) continue;
+            char dec[sizeof row.label];
+            said += std::string(strpack::unpack(row.label, dec));
+            for (unsigned k = row.first; k < unsigned(row.first) + row.count; ++k) {
+                const auto& tok = l.tokens[k];
+                said += ' ';
+                said += tok.text;
+                if (tok.chip) CHECK_EQ(int(tok.tone), int(row.part == result_layout::Part::Unrun ? result_layout::Tone::Skip : result_layout::Tone::Pass));
+            }
+            said += ';';
+        }
+        CHECK_STR(said.c_str(), "QC3 5V;SCP 5V;VIVO detected;Skipped QC3 9V 12V;Skipped SCP 10V 22.5W 12V 27W 4.5V 10.1W;"
+                                "Skipped VIVO 9V 11V;Skipped QC3B;");
+        // the watts the adapter claimed stay reachable: the SCP line's Steps, OK on a level
+        const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
+        std::string toast;
+        for (unsigned k = 0; k < 20 && toast.find("claimed") == std::string::npos; ++k) {
+            top(ui, t); move(ui, k, t); calm();
+            press(ui, Button::Ok, t += 100); calm();
+            if (ui.charger_test_stage() != 7) continue;
+            toast = ok_toast(ui, t);
+            settle(ui, t);
+            press(ui, Button::Back, t += 100); calm();
+        }
+        CHECK_EQ(toast.find("22.5W claimed") != std::string::npos, true);
+    }
+}
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
 // that follows every request (a clean PD-only run with the sweep on): every Results line opened, at the four rotations, plus the
 // list scrolled. K2_DUMP=dir writes dir/k2_fam_rot<r>_line<k>[_scrolled].panel (tools/panel2png.py makes the PNGs); without K2_DUMP
@@ -2165,9 +2311,9 @@ static std::vector<bool> line_lists(std::span<const ct::Step> steps, const ctswe
     if (pd) {
         result_layout::RowTokens rt;
         result_layout::row_tokens(g, ln[size_t(line)].row(), steps, view, rt);
-        p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u);
+        p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u, cr.part);
     } else if (folded) p = result_layout::collapsed_pick(g, ln[size_t(line)].row(), steps);
-    for (size_t i = 0; i < steps.size(); ++i) out[i] = pd || folded ? result_layout::line_has(p, steps, i) : result_layout::row_has(cr, steps[i]);
+    for (size_t i = 0; i < steps.size(); ++i) out[i] = pd || folded ? result_layout::line_has(p, steps, i) : result_layout::row_lists(cr, steps, i);
     return out;
 }
 // The word a Results line's footer and its Steps page's footer start with: a PD line's kind ("PPS", "AVS", "EPR AVS", "PD"), else the
@@ -2183,8 +2329,8 @@ static std::string line_label(std::span<const ct::Step> steps, const ctsweep::Vi
     if (cr.kind == result_layout::CompactKind::Pd) {
         result_layout::RowTokens rt;
         result_layout::row_tokens(g, ln[size_t(line)].row(), steps, view, rt);
-        const auto p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u);
-        return std::string(strpack::unpack(result_layout::line_word(p, steps), dec));
+        const auto p = result_layout::line_pick(rt, ln[size_t(line)], steps, cr.mv & 1u, cr.part);
+        if (cr.part != result_layout::Part::Unrun) return std::string(strpack::unpack(result_layout::line_word(p, steps), dec));
     }
     return std::string(strpack::unpack(result_layout::row_label(g, ln[size_t(line)].row()), dec));
 }
@@ -2279,17 +2425,22 @@ static void test_scp_sweep_results_scene() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     dump_screen("scp_steps");
-    {   // only the header's first line has a label: the continuation line wears no stray sweep "S" (seen on the K2, 2026-12-08)
+    {   // both lines of the header wear the label (user 2026-12-23), only the first the sweep "S" (seen on the K2, 2026-12-08)
         const int bottom = family_list_top();
-        int runs = 0;
+        int runs = 0, width[4]{};
         bool prev = false;
         for (int y = kit::kBodyY; y < bottom; ++y) {
             bool ink = false;
-            for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ink = ink || PANEL[y * LCD_WIDTH + x] == kDim || PANEL[y * LCD_WIDTH + x] == kOk;   // label text, the mark
+            for (int x = 16; x < 16 + kit::kResultLabelW; ++x)
+                if (PANEL[y * LCD_WIDTH + x] == kDim || PANEL[y * LCD_WIDTH + x] == kOk) {   // label text, the mark
+                    ink = true;
+                    if (runs < 4) width[runs + !prev - 1] = std::max(width[runs + !prev - 1], x - 16);
+                }
             runs += ink && !prev;
             prev = ink;
         }
-        CHECK_EQ(runs, 1);
+        CHECK_EQ(runs, 2);
+        CHECK_EQ(width[0] > width[1], true);   // "SCP" and its "S" against "SCP" alone
     }
     for (int k = 0; k < 5; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
     dump_screen("scp_steps_sweep");
@@ -2484,9 +2635,14 @@ static void test_deep_checks_reach_the_journal_meta(int v = 0) {
     for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }   // the grid's bottom
     for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
     dump_screen(v ? "deep_results_end_ok" : "deep_results_end");
-    for (int i = 0; i < 3; i++) { press(ui, Button::Minus, t += 200); ui.tick(t += 100); }   // None, Switch, D+/D-, Cable
-    press(ui, Button::Ok, t += 200);   // the Cable row's reads in words, as a toast
-    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
+    // Up from the end to the Cable row (the "Skipped" lines sit below the notes): its OK reads the cable in words, as a toast
+    for (int up = 0; up < 24; ++up) {
+        press(ui, Button::Ok, t += 200);
+        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
+        if (ui.charger_test_stage() == 6 && !toast_says(ui).empty()) break;
+        if (ui.charger_test_stage() == 7) press(ui, Button::Back, t += 200);
+        press(ui, Button::Minus, t += 200); ui.tick(t += 100);
+    }
     if constexpr (ct::kCableCheck) CHECK_STR(std::string(toast_says(ui)).c_str(), v ? "Same offer on every cable" : "Over 3A w/o e-marker");
     dump_screen(v ? "deep_results_cable_toast_ok" : "deep_results_cable_toast");
     g_stub.fc_lines = -1;
@@ -2863,9 +3019,11 @@ static void test_every_step_is_on_some_results_line() {
     bool vooc_planned = false;
     for (const auto& s : steps) vooc_planned |= s.algorithm == A::SuperVooc;
     CHECK_EQ(vooc_planned, true);   // the default plan runs the VOOC family, or the fold check below proves nothing
+    int prev = -1;
     for (unsigned k = 0; k < 40; ++k) {
         top(ui, t); move(ui, k, t); settle(ui, t);
-        if (ui.charger_test_cursor() != k) break;
+        if (int(ui.charger_test_cursor()) == prev) break;   // past the last row
+        prev = int(ui.charger_test_cursor());
         press(ui, Button::Ok, t); settle(ui, t);
         if (ui.charger_test_stage() != 7) continue;
         std::vector<size_t> listed;
@@ -3011,9 +3169,11 @@ static void test_a_pd_line_opens_its_own_steps() {
         std::vector<int> owners(steps.size(), 0);
         unsigned pd_lines = 0, range_lines = 0, fixed_lines = 0, epr_lines = 0, skipped_rows = 0, none_rows = 0;
         unsigned dumped = 0;
+        int prev = -1;
         for (unsigned k = 0; k < 40; ++k) {
             top(ui, t); move(ui, k, t); settle(ui, t);
-            if (ui.charger_test_cursor() != k) break;   // past the last line
+            if (int(ui.charger_test_cursor()) == prev) break;   // past the last line
+            prev = int(ui.charger_test_cursor());
             CHECK_EQ(view_says(ui, ""), true);   // the cursor raises no summary (user, 2026-11-29)
             press(ui, Button::Ok, t); settle(ui, t);
             if (ui.charger_test_stage() != 7) continue;
@@ -3124,7 +3284,7 @@ static void test_a_pd_line_opens_its_own_steps() {
         CHECK_EQ(range_lines >= 2u, true);   // the PPS line (both APDOs) and the AVS line (SPR, and EPR with the EPR cable)
         CHECK_EQ(fixed_lines >= 1u, true);
         CHECK_EQ(epr_lines, mode == 0 ? 1u : 0u);
-        CHECK_EQ(skipped_rows, mode == 2 ? 1u : 0u);   // the EPR levels over the cable
+        CHECK_EQ(skipped_rows, mode == 2 ? 2u : 0u);   // the EPR levels over the cable: the PD block's row and its "Skipped" line
         CHECK_EQ(none_rows, mode == 1 ? 1u : 0u);      // the placeholders of kinds an SPR source never offered
         size_t pd_steps = 0, once = 0;
         for (size_t i = 0; i < steps.size(); ++i) {
@@ -4343,6 +4503,20 @@ static void test_an_old_journal_resumes_without_the_default_sweep() {
     Ui ui; ui.charger_test_set_level(uint8_t(ct::Level::Deep)); ui.init(0); ui.set_rotation(0, 0); ui.tick(1000);
     CHECK_EQ(ui.charger_test_stage(), kResumeStage);
     CHECK_EQ(ui.charger_test_selection() & (1u << 31), 0u);
+}
+// K2_DUMP: the Resume stage while it waits for the charger, charger-powered (self) and host-powered, every rotation. dump_screen()
+// checks each for cut and overlapping text.
+static void dump_screen(const char* name);
+static void test_resume_stage_renders() {
+    for (const bool self : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        interrupted_run(self);
+        g_stub.self_powered = self; g_stub.pm.vbus_mv = 0;
+        Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000);
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+        CHECK_EQ(ui.charger_test_stage(), kResumeStage);
+        char name[32]; std::snprintf(name, sizeof name, "ct_resume_%s_r%u", self ? "self" : "host", unsigned(rot));
+        dump_screen(name);
+    }
 }
 // The identity of a charger-powered run (spoof + Ra on CC1, Rd pinned on CC2 by PLUS) is re-armed by the resume.
 static void test_resume_rearms_the_cable_identity() {
@@ -5791,6 +5965,36 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0xCFCu, 0xCCCu);   // every scene but the EPR AVS hold (bit 8) came up; no PPS / AVS sweep (bits 4, 5): PD Spec's
     ct::legacy_tune_reset();
+}
+// The Running view's pass window of a sweep point: +-150 mV for the QC3 sweep (its levels sit up to half a 200 mV pulse off the
+// request), +-100 mV for every other sweep.
+static void test_qc3_sweep_window_is_150mv() {
+    six_pdo_fixture();
+    constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Qc3)};
+    Ui ui; open(ui); settle(ui, 1050);
+    CHECK_EQ(ui.charger_test_set_units(kUnits), true);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    unsigned seen = 0, wrong = 0;
+    for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy() && seen < 40; t += 100) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = 5000;
+        ui.tick(t);
+        const ctsweep::Live now = r.sweep_live();
+        const kit::BarModel* m = ui.charger_test_bar();
+        if (!m || ui.painting() || !now.active || !now.set_mv || now.set_mv != live.set_mv || m->band_hi < m->band_lo) continue;
+        if (m->lo_mv >= now.set_mv || m->hi_mv <= now.set_mv) continue;   // the scale of the point before: latched a beat later
+        ++seen;
+        wrong += m->band_lo != now.set_mv - 150 || m->band_hi != now.set_mv + 150;
+    }
+    CHECK_EQ(seen > 10, true);
+    CHECK_EQ(wrong, 0u);
 }
 // The window bar keeps its scale through a row: it rescales only when the row (or interlude) changes, when a walk starts and once when
 // its base is reached, never on a reading. A Deep run on the 9-PDO EPR offer, VBUS on every target, and again 1.5 V below them.
@@ -7641,10 +7845,10 @@ static void test_vooc_family_results_read_watts_levels() {
                             const int top_y = family_list_top();
                             if (top_y < kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2) std::fprintf(stderr, "[sv-cap] list top %d\n", top_y);
                             CHECK_EQ(top_y >= kit::kBodyY + kit::kResultRowH + kit::kResultRowH / 2, true);   // the second line too
-                            int ink = 0;   // the second line carries no label of its own, as on the grid
+                            int ink = 0;   // the second line repeats the label, as on the grid
                             for (int y = kit::kBodyY + kit::kResultRowH + 2; y < kit::kBodyY + 2 * kit::kResultRowH - 2; ++y)
                                 for (int x = 4; x < kit::kResultLabelW - 4; ++x) ink += PANEL[y * LCD_WIDTH + x] != kBg;
-                            CHECK_EQ(ink, 0);
+                            CHECK_EQ(ink > 0, true);
                         }
                         std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_svcap", lv, unsigned(rot)); dump_panel(name);
                     }
@@ -7757,21 +7961,27 @@ static void test_xiaomi_unit_scenes() {
         // one Xiaomi row on every case: the chain row plus each mode the diff found (bank: PPS 11V 3A->5A; fh22: none; cuk: both
         // PPS APDOs 5A->6A; nosvid: the chain row alone, skipped)
         const FamilyPick mi = pick_family(ui, "Xiaomi");
-        CHECK_EQ(mi.line >= 0, true);
-        CHECK_EQ(mi.count, unsigned(c.modes) + 1);
+        // a chain that did not run leaves no row (a "Skipped" word); cuk's row holds the chain, its two skipped modes a "Skipped" line
+        const std::string_view who = c.name;
+        const bool no_row = who == "nosvid" || who == "noauth";
+        CHECK_EQ(mi.line >= 0, !no_row);
+        if (!no_row) CHECK_EQ(mi.count, who == "cuk" ? 1u : unsigned(c.modes) + 1);
         {   // the grid row: the unlocked modes alone; "auth" passed when nothing unlocked, skipped when the chain did not run
             result_layout::Layout l; result_layout::build(l, ui.charger_test_results().steps());
             std::string g;
             result_layout::Tone first = result_layout::Tone::Dim;
-            for (size_t i = 0; i < l.rows.size(); ++i) {
-                if (l.rows[i].header || std::string_view(l.rows[i].label) != "Xiaomi") continue;
-                first = l.tokens[l.rows[i].first].tone;
-                for (unsigned k = l.rows[i].first; k < unsigned(l.rows[i].first) + l.rows[i].count; ++k) { if (!g.empty()) g += ' '; g += l.tokens[k].text; }
+            for (size_t i = 0; i < l.row_count; ++i) {   // its row, or its "Skipped" line past the family word
+                const auto& row = l.rows[i];
+                const bool left = row.part == result_layout::Part::Unrun && std::string_view(l.tokens[row.first].text) == "Xiaomi";
+                if (row.header || (std::string_view(row.label) != "Xiaomi" && !left)) continue;
+                if (g.empty()) first = l.tokens[row.first + left].tone;
+                for (unsigned k = row.first + unsigned(left); k < unsigned(row.first) + row.count; ++k) { if (!g.empty()) g += ' '; g += l.tokens[k].text; }
             }
             const std::string_view n = c.name;
-            CHECK_STR(g.c_str(), n == "bank" ? "55W" : n == "fh22" || n == "nosvid" || n == "noauth" ? "auth" : n == "cuk" ? "66W cable 120W cable" : "66W 120W");
-            if (n == "fh22") CHECK_EQ(int(first), int(result_layout::Tone::Pass));
-            if (n == "nosvid" || n == "noauth") CHECK_EQ(int(first), int(result_layout::Tone::Skip));
+            // a chain that did not run is the "Skipped" row's word "Xiaomi", no row of its own
+            const bool word = n == "nosvid" || n == "noauth";
+            CHECK_STR(g.c_str(), n == "bank" ? "55W" : n == "fh22" ? "auth" : word ? "" : n == "cuk" ? "auth 66W cable 120W cable" : "66W 120W");
+            if (n == "fh22" || n == "cuk") CHECK_EQ(int(first), int(result_layout::Tone::Pass));
         }
         {   // one Xiaomi entry on the grid the page builds, no OEM row (identity facts are the shell's, user 2026-12-10)
             const auto steps = ui.charger_test_results().steps();
@@ -7786,7 +7996,8 @@ static void test_xiaomi_unit_scenes() {
                 mi += lbl == "Xiaomi" || lbl == "Mi Turbo";
                 oem_rows += lbl == "OEM";
             }
-            CHECK_EQ(mi, 1u);
+            const std::string_view n = c.name;
+            CHECK_EQ(mi, n == "nosvid" || n == "noauth" ? 0u : 1u);
             CHECK_EQ(oem_rows, 0u);
         }
         unsigned modes = 0, cable_skips = 0, tested = 0;
@@ -7818,7 +8029,7 @@ static void test_xiaomi_unit_scenes() {
                 const std::string_view n = c.name;
                 int blue = 0;
                 for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) blue += g_panel[i] == kit::kKindFill[int(kit::OfferKind::Fc)];
-                CHECK_EQ(blue > 0, n != "nosvid" && n != "noauth" && n != "cuk");
+                CHECK_EQ(blue > 0, n != "nosvid" && n != "noauth");
             }
             if (line >= 0) {   // the row's Steps and its first mode's toast, every rotation
                 press(ui, Button::Ok); ui.tick(t += 100); calm();
@@ -8492,7 +8703,8 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
             CHECK_EQ(listed.empty(), false);
             std::vector<bool> on(steps.size(), false);
             for (size_t i : listed) { on[i] = true; if (owns_by_label(label, steps[i]) != 1) std::fprintf(stderr, "[per-row] %s lists step %zu (%s)\n", label.c_str(), i, result_layout::display_name(steps[i].algorithm)); CHECK_EQ(owns_by_label(label, steps[i]), 1); }
-            for (size_t i = 0; i < steps.size(); ++i) if (owns_by_label(label, steps[i]) == 1) CHECK_EQ(bool(on[i]), true);   // and all of them
+            // and all of them but the levels nothing was measured on: those are its "Skipped" line's
+            for (size_t i = 0; i < steps.size(); ++i) if (owns_by_label(label, steps[i]) == 1) CHECK_EQ(bool(on[i]), !result_layout::in_skipped(steps, i));
             const bool first = std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end();
             if (first) { seen_rows.push_back(label); for (size_t i : listed) ++owners[i]; }
             if (ui.rotation() == 0) {   // the row's own grid line heads the list (PANEL reads rotation 0)
@@ -8512,7 +8724,10 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         } else if (fact_protocol(label) >= 0) {
             check_fact_steps(ui, t, label, steps, listed);
             opened.push_back("fact:" + label);
-        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "None") {
+        } else if (label == "Skipped") {   // one line per unit, then the units with nothing measured: each line once (the cursor's)
+            opened.push_back(label);
+            for (size_t i : listed) if ((ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) && result_layout::in_skipped(steps, i)) ++owners[i];
+        } else if (label == "No reply" || label == "No D+/D-" || label == "None") {
             if (std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end()) {
                 seen_rows.push_back(label);
                 for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
@@ -8582,8 +8797,13 @@ static void test_every_results_row_opens_only_its_own_steps() {
             }
             const auto p = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::collapsed_pick(g, ln[k].row(), ss) : result_layout::LinePick{};
             for (size_t i = 0; i < sn; ++i) {
-                const bool has = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::line_has(p, ss, i) : result_layout::row_has(cr, ss[i]);
-                if (cr.kind != result_layout::CompactKind::Collapsed) CHECK_EQ(has, owns_by_label(label, ss[i], false) == 1);   // the card's grid: one row per VOOC unit
+                const bool has = cr.kind == result_layout::CompactKind::Collapsed ? result_layout::line_has(p, ss, i) : result_layout::row_lists(cr, ss, i);
+                const bool unrun = cr.part == result_layout::Part::Unrun;
+                if (cr.kind != result_layout::CompactKind::Collapsed) {   // the card's grid: one row per VOOC unit, its "Skipped" line by the unit
+                    char d2[24];
+                    const std::string unit = unrun ? std::string(strpack::unpack(result_layout::display_name(A(cr.algo)), d2)) : label;
+                    CHECK_EQ(has, owns_by_label(unit, ss[i], false) == 1 && result_layout::in_skipped(ss, i) == unrun);
+                }
                 if (has && (ct::group(ss[i].algorithm) != ct::Group::Pd || ss[i].hunt)) ++own[i];
             }
         }
@@ -8637,7 +8857,43 @@ static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
     }
 }
 
+// The Rd and the hold of a `pd attach` or a Link read are not the page's: passing it in the ring took them off and the 5 V contract went
+// 30 s later (hardware 2026-12-23). A run's own Rd still goes with the page (test_start_presents_rd).
+static void test_leaving_without_a_run_keeps_a_foreign_rd() {
+    const auto attached = [] { g_stub.rd_run = true; g_stub.rd_run_changes = 0; };
+    const auto kept = [] { CHECK_EQ(g_stub.rd_run, true); CHECK_EQ(g_stub.rd_run_changes, 0); };
+    for (int how = 0; how < 4; ++how) {
+        fixture(); attached();
+        Ui ui; open(ui);
+        if (how) review(ui);
+        if (how == 2) { start_press(ui, 1300); CHECK_EQ(ui.charger_test_stage(), 4); }   // the confirm window is open, nothing taken yet
+        if (how == 3) { g_stub.pm.vbus_mv = 9000; ui.tick(1250); start_press(ui, 1300); kept(); }   // the first press refused: a 9 V contract
+        ui.goto_page(static_cast<uint8_t>(Page::Home), 1500);
+        kept();
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1600);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), 1700);
+        kept();
+    }
+    {   // a run stopped here, then somebody attached: the finished run owns nothing any more
+        fixture();
+        Ui ui; open(ui); review(ui);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        CHECK_EQ(ui.charger_test_stop(1500) == ChargerTestSession::Stopped::Run, true);
+        uint32_t t = 1500;
+        for (; t < 30000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_busy(), false);
+        ui.tick(t += 100);
+        attached();
+        ui.goto_page(static_cast<uint8_t>(Page::Home), t += 100);
+        kept();
+    }
+}
+
 int main() {
+    test_leaving_without_a_run_keeps_a_foreign_rd();
+    test_light_run_unrun_levels();
+    test_full_runs_list_what_the_head_counts();
     test_a_unit_attach_that_read_the_cable_asks_for_the_list();
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
@@ -8668,7 +8924,7 @@ int main() {
     test_planned_reattach();
     test_resume_unattended_goes_on_by_itself();
     test_self_powered_vbus_loss_keeps_the_journal_open();
-    test_resume_rearms_the_cable_identity();
+    test_resume_stage_renders(); test_resume_rearms_the_cable_identity();
     test_a_handover_reboot_takes_the_best_line();
     test_resume_boot_arm_refused_is_retried_by_the_resume();
     test_boot_arms_the_selected_identity_when_self_powered();
@@ -8808,6 +9064,7 @@ int main() {
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();
     test_silent_qc_reads_no_reply_not_a_fail();
+    test_qc3_sweep_window_is_150mv();
     test_open_dpdm_lines_read_one_cause();
     test_xiaomi_unit_scenes();
     test_transient_current_spike_does_not_abort_run();

@@ -112,7 +112,7 @@ private:
     int late_lines() const { const Entry *e = det_entry(); return e && e->have && e->out.avs_late ? 1 : 0; }   // the AVS order caution row
     int line_count() const { return 4 + late_lines() + 2 * info_n_; }
     int16_t line_h(int i) const;
-    [[gnu::noinline]] void paint_line(int i, int16_t y);
+    [[gnu::noinline]] void paint_line(int i, int16_t y, uint32_t &sig);
     void layout_detail();                                    // first_ and the action box for the focused action
     [[gnu::noinline]] void paint_detail(uint32_t now_ms);
     [[gnu::noinline]] void build_info(const twin::Twin &det);                  // the charger (left) and device (right) fact columns of the open twin
@@ -166,6 +166,8 @@ private:
     uint32_t draw_sig_mw_ = 0xFFFFFFFFu;                     // draw_mw_ last painted on line 1
     uint32_t draw_next_ K2_BSS_INIT(0);                      // next time the draw is sampled for the body's repaint signature
     uint32_t step_sig_ K2_BSS_INIT(0);                       // proof box Step/Asked signature (0 = unpainted)
+    uint32_t box_sig_ K2_BSS_INIT(0);                        // where the action box is and what it holds (0 = unpainted)
+    std::array<uint32_t, 12> line_sig_ K2_BSS_ZERO;          // what each body line on the panel says (0 = unpainted)
     void arm(Arm a);   // the confirm window opens: a second OK within Ui::kConfirmWindowMs acts
     static void grid_fn(void *ctx, int index, kit::ResultRowSpec &out);
     void layout_details();                                   // places the grid and the rows for dfirst_

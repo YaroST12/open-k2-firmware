@@ -1906,6 +1906,9 @@ class ActivePd(unittest.TestCase):
         st = kr.decode_state(bytes(state))
         self.assertTrue(st["pd_detached"])
         self.assertFalse(st["survey"]["running"])
+        self.assertFalse(st["cable_kept_3a"])
+        state[54] = 0x04
+        self.assertTrue(kr.decode_state(bytes(state))["cable_kept_3a"])
 
     def test_attach_clamps_to_36000mv(self):
         link = self.Link({kr.CMD_PD_ATTACH: self.TRIG})

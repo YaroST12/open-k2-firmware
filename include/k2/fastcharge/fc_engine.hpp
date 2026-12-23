@@ -138,6 +138,7 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
     K2_FC_ENV_VIRTUAL void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
     K2_FC_ENV_VIRTUAL void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
+    K2_FC_ENV_VIRTUAL void log_qc3_rest(int /*level_mv*/, int /*target_mv*/) {}   // QC3 pulses move nothing; the level is inside the band
     K2_FC_ENV_VIRTUAL void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
@@ -219,6 +220,7 @@ struct HwEnv final {
     void log_reg(std::uint8_t reg, std::uint8_t value);
     void log_qc3(int vbus_mv, int pending_mv, int step_mv, int n);
     void log_qc3_floor(int floor_mv, int target_mv);
+    void log_qc3_rest(int level_mv, int target_mv);
     void log_qc3_coarse(int step_mv);
     void log_plus_coarse(int step_mv);
     void log_scp_floor(int floor_mv, int target_mv);
@@ -438,6 +440,7 @@ private:
     UKind utx_kind_ K2_BSS_INIT(UKind::Main);
     std::uint8_t utx_id_ K2_BSS_INIT(0);
     std::uint8_t uretx_ K2_BSS_INIT(0);                     // retransmits of it so far
+    std::uint8_t uhs_ K2_BSS_INIT(0);                       // handshakes of this session that only looked answered (our own echo)
     bool uwait_ K2_BSS_INIT(false);                         // the main message was ACKed: its answer is due at due_ms_
     bool usoft_ K2_BSS_INIT(false);                         // a Soft_Reset was already spent on this negotiation
     bool usrst_ K2_BSS_INIT(false);                         // the source's Soft_Reset was already answered with a new opening since the last Power_Ready
@@ -489,7 +492,7 @@ private:
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
-    bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
+    bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandAboveMv; }   // held at the QC3 floor
     void patch_scp_current();
     void scp_fresh_start();
     void hold_poll(std::uint32_t now);

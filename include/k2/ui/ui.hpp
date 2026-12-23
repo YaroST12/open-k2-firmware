@@ -283,12 +283,20 @@ public:
     bool emarker_is_vconn() const;
     // The retry read the cable: the bookkeeping of a VCONN read that found it (run_action's success path).
     void emk_retry_read(uint32_t now_ms);
-    // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
+    // Link > Charger "Ask for 5A/EPR offers", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
     enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
-    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
-    PresentResult present_armed(uint32_t now_ms);   // the armed spoof's identity (Refused: none armed)
+    // `take_over`: the explicit Ask, whose note says VBUS drops: a 5 V contract of the K2's own that nobody owns does not keep
+    // the Ra off (fusb302::ra_set). A refusal puts the spoof back as it was.
+    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over = false);
+    PresentResult ask_epr_offers(uint32_t now_ms);   // Link > Charger's Ask and the remote's `action epr-read`
+    static bool present_reboots();                  // the charger powers the K2: present_cable's re-attach reboots it
+    // A 5 A identity was presented on this attach and the charger still offers nothing above 3 A: the cable is not the limit.
+    bool cable_kept_3a() const;
+    PresentResult present_armed(uint32_t now_ms, bool take_over = false);   // the armed spoof's identity (Refused: none armed)
+    // The last PdRescan ran plain with a spoof armed: why the charger was not shown it (the caller's toast), else null.
+    const char *spoof_unshown() const;
     bool present_active() const { return present_.active(); }
     // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
     // the global paging is off and a short BACK pops it. push_menu fails when the stack is full.
@@ -672,8 +680,11 @@ private:
     bool pop_to(unsigned keep_depth, uint32_t now_ms);
     void draw_opp_slot(unsigned slot);
     bool opp_shown(unsigned slot) const;   // the rail slot on the panel is up to date
+    void paint_opp(unsigned i, const Surface &s, PanelEdge opp_edge, TextDir dir, const kit::OppCell &c, uint32_t sig);
     void draw_toast_overlay(uint32_t now_ms);
-    bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
+    void restore_pills(uint32_t now_ms);   // the rectangles of the pills that went, painted from the page in one pass
+    // The FC release line (draw_release_notice): a safety line, so no toast or notice is drawn over it.
+    bool release_line_up() const { return fc_release_.busy() && menu() != Menu::Trigger; }
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
     bool battery_dot() const;     // a battery run is in progress and the page may carry its dot
     static constexpr int16_t kBattDot = 5;
@@ -791,6 +802,7 @@ private:
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
+    uint32_t present_kept_ K2_BSS_INIT(0);      // the attach session cable_kept_3a() holds for (0: none)
     int hold_px_ K2_BSS_INIT(-1);               // progress fill drawn so far
     int hold_left_ K2_BSS_INIT(-1);             // countdown drawn so far
     int16_t clear_y_ K2_BSS_INIT(0);
@@ -825,6 +837,7 @@ private:
     bool present_asked_ K2_BSS_INIT(false);
     emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);            // the Ra's refusal behind the last Refused (None: not the Ra)
     bool present_noisy_ K2_BSS_INIT(false);
+    bool spoof_unshown_ K2_BSS_INIT(false);
 #if K2_PDLIMIT
     bool lim_comeback_scrub_ K2_BSS_INIT(false);
     bool lim_refused_ K2_BSS_INIT(false);       // the give-up lim_refused_poll() acted on
@@ -833,6 +846,8 @@ private:
     uint64_t paint_px0_ K2_BSS_INIT(0);
     uint32_t slot_sig_[4] K2_BSS_ZERO;
     uint32_t opp_sig_[4] K2_BSS_ZERO;           // what each slot of the strip and the rail shows on the panel now; 0 = not known
+    struct RailText { uint32_t sig, layout; char value[8]; };
+    RailText opp_text_[3] K2_BSS_ZERO;          // slots 1..3 as last painted: their opp_sig_, the look but the reading, the reading
     static constexpr uint32_t kChromeKeepMs = 60'000;
     uint32_t chrome_ms_ K2_BSS_INIT(0);         // both drawn from scratch
     bool chrome_covered_ K2_BSS_INIT(false);    // the page on the panel draws over both (hides_strip)

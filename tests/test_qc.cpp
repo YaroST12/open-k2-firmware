@@ -161,15 +161,18 @@ static void test_pass_band_is_asymmetric() {
     CHECK_EQ(qc::in_pass_band(9151, 9000), false);
 }
 
-static void test_plan_stops_below_target() {
-    // From 5 V to 9 V in 200 mV steps: stop at the first level at or under target - 100 mV (tie goes to the lower one).
-    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 5000, 9000, 200), 19);
-    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8800, 9000, 200), 0);     // inside the band: hold
-    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8700, 9000, 200), 0);
+static void test_plan_aims_at_the_nearest_level() {
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 5000, 9000, 200), 20);    // the level at the target, not one short of it
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8800, 9000, 200), 1);
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8900, 9000, 200), 0);     // halfway between two levels: stay
     CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 9100, 9000, 200), 0);
-    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8600, 9000, 200), 1);
-    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 9200, 9000, 200), -1);    // above +150: one pulse back down
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8890, 9000, 200), 0);     // 20 mV nearer is meter noise: stay
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 8880, 9000, 200), 1);     // 40 mV nearer: go
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 9120, 9000, 200), -1);
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 9200, 9000, 200), -1);
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 5119, 9000, 200), 19);    // 8919: 81 mV off, 9119 is 119
     CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 9000, 7000, 200), -10);
+    CHECK_EQ(qc::plan_pulses(qc::Mode::Qc3, 3700, 3600, 200), 0);
 }
 
 static void test_plan_with_coarse_steps() {
@@ -215,7 +218,7 @@ int main() {
     test_settle_tracker_needs_three_spaced_samples();
     test_settle_tracker_rejects_a_slow_slew();
     test_pass_band_is_asymmetric();
-    test_plan_stops_below_target();
+    test_plan_aims_at_the_nearest_level();
     test_plan_with_coarse_steps();
     test_plan_qc3plus_keeps_the_fine_loop();
     test_batches_leave_single_pulses_for_the_end();

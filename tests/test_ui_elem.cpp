@@ -52,13 +52,13 @@ static void test_icon_cell() {
     IconCell cell;
     cell.init(s, 8, 30);
     g_lcd_pixels = 0;
-    cell.draw(Icon::Bolt, kOk, kBg);
+    cell.draw(Icon::Full, kOk, kBg);
     const unsigned first = g_lcd_pixels;
     CHECK_EQ(first > 0u, 1);
     g_lcd_pixels = 0;
-    cell.draw(Icon::Bolt, kOk, kBg);       // unchanged: no pixels
+    cell.draw(Icon::Full, kOk, kBg);       // unchanged: no pixels
     CHECK_EQ(g_lcd_pixels, 0u);
-    cell.draw(Icon::Bolt, kOk, kFocusT);   // bg changed: repaints
+    cell.draw(Icon::Full, kOk, kFocusT);   // bg changed: repaints
     CHECK_EQ(g_lcd_pixels > 0u, 1);
     g_lcd_pixels = 0;
     cell.draw(Icon::Warn, kOk, kFocusT);   // icon changed: repaints

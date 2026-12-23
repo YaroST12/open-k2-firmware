@@ -8,6 +8,7 @@
 
 #include "k2/battery/battery_hw.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/ui/qrshare.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -158,6 +159,7 @@ void BatteryPage::draw_static() {
 void BatteryPage::invalidate() {
     foot_.invalidate();
     full_ = true;
+    pill_sig_ &= 1u;   // (a hash has bit 0 set)
     ctx_.rows.invalidate();
 }
 
@@ -308,21 +310,15 @@ void BatteryPage::update(uint32_t now_ms) {
                              sv.storage_full());
     }
     const bool pill = tone != FooterTone::Info && !f.view().empty();
-    // A pill floats over the rows and a new one never covers the old one's ends: repaint the rows under it first.
-    if (!pill ? !pill_.view().empty() : pill_.view() != f.view()) {
-        if (!pill_.view().empty()) {
-            const int16_t gap = kit::list_end(kit::kPlaceListY);   // under the list nothing else paints
-            gfx_fill(ctx_.content, 0, gap, ctx_.content.w, static_cast<int16_t>(kFooterY - gap), kBg);
-            ctx_.rows.invalidate();
-        }
-        pill_.clear();
-        if (pill) pill_.put(f.view());
-    }
+    if (!pill && pill_sig_) lcd::pill_hold.drop(false, lcd::Pill::Status);   // gone: the page under it comes back
     sel_ = std::clamp(sel_, 0, count() - 1);
     ctx_.rows.set_count(count());
     ctx_.rows.select(sel_);
     ctx_.rows.draw(now_ms, ctx_.budget);
-    if (pill) draw_toast(ctx_.content, tone, f.view());
+    // Drawn when new or changed: nothing paints over it while it is up (pill_hold.hpp).
+    const uint32_t ps = pill ? pg::mix_str(f.view()) | 1u : 0u;
+    if (pill && ps != pill_sig_) draw_toast(ctx_.content, tone, f.view());
+    pill_sig_ = ps;
 }
 
 // ---- events ---------------------------------------------------------------------------------------------------------------
