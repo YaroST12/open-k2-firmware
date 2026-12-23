@@ -1,6 +1,6 @@
 # Main-loop architecture rework
 
-Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after; black over black measured on a K2; painting beside the wire, predicted.
+Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after; black over black measured on a K2; painting beside the wire, predicted and measured.
 
 > **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
 > `src/core/main_loop.cpp`. Steps 5 to 7 are open.
@@ -514,6 +514,53 @@ not modelled:
   took 640 B from the stack region, which the gate refuses, and saved at most 1.4 ms (Link).
 - Ripple is not faster: 33.8 ms from USB link (35.3 before), 45.7 from Detail (43.9 before). It repaints one-pixel columns over whatever ink was there.
 - The panel after each of 13 page switches is pixel-identical to the build before, in the emulator.
+
+#### Painting beside the wire, 2026-12-23: measured
+
+1.4.3-240-d59318c4, same K2, dock, page order and method as on 1.4.3-181: contract held, automatic clock, whole-page paint in ms. Opened over USB, 7 switches
+per page (Home 17, Diag 3):
+
+| Page | 1.4.3-73, 240 MHz | 1.4.3-181 | Now: median (range) | Against -73 | Against -181 |
+|---|---|---|---|---|---|
+| Home | 56.7 | 55.3 | 34.1 (27.0 to 68.9) | -40 % | -38 % |
+| Link | 84.7 | 58.5 | 45.1 (34.4 to 45.7) | -47 % | -23 % |
+| Graphs | 53.1 | 49.6 | 30.2 (25.6 to 31.5) | -43 % | -39 % |
+| Charger test | 42.7 | 45.0 | 23.9 (22.8 to 24.9) | -44 % | -47 % |
+| Detail | 45.1 | 32.2 | 23.3 (20.4 to 29.4) | -48 % | -28 % |
+| Settings | 45 to 46.5 | 36.9 | 22.2 (19.6 to 27.4) | -51 % | -40 % |
+| Lines | 47.8 | 36.1 | 24.6 (23.0 to 27.9) | -49 % | -32 % |
+| Diag | | 44.5 | 30.0 (29.7 to 30.9) | | -33 % |
+| Trigger | | 37.0 | 23.9 (20.2 to 32.1) | | -35 % |
+| Tools | | 32.4 | 19.4 (13.8 to 26.1) | | -40 % |
+| USB link | | 36.9 | 25.1 (19.0 to 29.0) | | -32 % |
+| Battery | | 38.7 | 29.6 (15.8 to 30.5) | | -24 % |
+| Ripple | | 40.3 | 43.8 (30.3 to 67.7) | | +9 % |
+
+Opened with keys, 7 each (4 for Lines, Ripple and Link in the last column). There is no older key measurement, and the page before differs from the table
+above, so the two do not compare. A `k2_remote press` skips the clock boost of a real key's press; the core held at 240 MHz stands in for a real key:
+
+| Page, from | As a real key (240 MHz held) | `k2_remote press`, automatic clock |
+|---|---|---|
+| Home, from K2 | 31.5 | 40.6 |
+| Numbers, from Home | 26.6 | 37.5 |
+| Lines, from Numbers | 26.5 | 27.9 |
+| Graphs, from Numbers | 21.0 | 25.6 |
+| Ripple, from Graphs | 45.7 | 62.5 |
+| Link, from Graphs | 16.7 | 21.7 |
+| Charger test, from Tools | 19.9 | 24.9 |
+| Trigger, from Tools | 24.3 | 28.6 |
+| Battery, from Tools | 25.8 | 30.1 |
+| Tools, back from Trigger | 21.7 | 25.5 |
+| USB link, from K2 | 17.6 | 21.4 |
+| K2, back from USB link | 19.1 | 22.8 |
+
+- The 30 % goal is met on all seven pages that have a 240 MHz figure. The prediction was 5 ms or more too high for Home, Link, the charger test and Settings,
+  and 4 to 5 too low for Lines.
+- Loop survey, contract held, worst of three rounds of 10 s: pass 16.5 ms and PD service gap 9 ms on Ripple; elsewhere at most 14.5 and 5. Source lost by itself,
+  7 s a page: at most 17.6 ms and 6 (16 to 23 before the CC scan was stepped). Trigger is the exception, ROADMAP "Current bugs".
+- Attaches: 20 of 20 at each clock, no Hard Reset; Request after 1.4 ms at the median, worst 2.0, with the automatic clock; 1.8 and 2.6 forced to 120 MHz.
+- Main stack 3464 B free of 7744 at the deepest (3888 on 1.4.3-181, whose session opened no page by key), interrupt stack 1096 of 1344. No DMA stall.
+- One protocol scan: 1 pass, 0 fail, 28 skip.
 
 Two differences from the host:
 

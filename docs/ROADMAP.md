@@ -131,13 +131,17 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Lines and Detail switch 23 to 24 % faster than on 1.4.3-160, Settings 14 %, Graphs 8 %, Home 6 %, Link 3 %, the charger test no faster
   (docs/research/ARCH_REWORK.md). Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
   screenshot renders again and cannot show them).
-- **Page switches 30 % under the 240 MHz build: predicted, not measured** (2026-12-23, da604f1d and the seven perf commits after it, **not verified** on a K2). Expected
-  whole-page paint with a contract, opened over USB: Home 39 to 40 ms (aim 39.7), Graphs 28 to 35 (37.2), charger test 29 (29.9), Settings 27 (32.0), Lines 20
-  (33.5), Detail 24 (31.6), Link 51 (59.3). Home is on the line and the charger test has under 1 ms to spare. A button had the full clock before, so it gains about 3 ms
-  less. New code to watch: the queue in front of the LCD DMA, polled without an interrupt, and strip and rail slots that stay from page to page
-  (drawn again after 60 s at the latest). Model and bounds: docs/research/ARCH_REWORK.md. Validate: the paint times and loop survey per page
-  as on 1.4.3-181; worst pass under 20 ms, PD service gap under 10 ms; then the panel check of the entry above, with a key held during a switch.
-- ~~**A pass of 15 to 21 ms while nothing is attached**~~ (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike). **Fixed** 9142763e (host-tested, **not verified on hardware**): the unattached CC scan runs as steps, one a pass, and each measurement's wait falls between passes. No Rd stands on the line between two steps and the Rd probe (5 ms) stays inside one, so the charger sees the same pulses; only the gaps between samples can grow by a pass. Validate: nothing attached, `debug loop --reset` then `debug stages`: no `fusb302` pass of 15 ms or more; then a charger attach, `pd attach` and a direct plug behave as before.
+- **Page switches 30 % under the 240 MHz build** (da604f1d and the seven perf commits after it). **Times verified on hardware** 2026-12-23 (1.4.3-240-d59318c4,
+  48 V K2 on a Thunderbolt 3 dock, contract held, opened over USB, median of 7, Home 17; under the 240 MHz build): Home 34.1 ms (-40 %), Link 45.1 (-47 %),
+  Graphs 30.2 (-43 %), charger test 23.9 (-44 %), Detail 23.3 (-48 %), Settings 22.2 (-51 %), Lines 24.6 (-49 %). Ripple is not faster than on 1.4.3-181 (43.8
+  against 40.3, wide spread). Worst pass with a contract 16.5 ms, PD service gap 9 ms (both Ripple; other pages 14.5 and 5). 30 switches with a key held, 10
+  rotations and 3 times dim, off and wake: no fault, no `[LCD]` line, 0 DMA stalls in 432,000 transfers. **Not verified:** the panel itself. Validate: look at
+  it after switches in every rotation, with a key held, and after dim, off and wake (a screenshot renders again). Key presses and bounds: docs/research/ARCH_REWORK.md.
+- **Trigger blocks the loop 460 ms after `pd detach`** (2026-12-23, 48 V K2, 1.4.3-240-d59318c4). Opening the page asks the charger for its offers:
+  `fusb302::rescan()` waits 450 ms with `delay_ms` (PD service gap 451 ms), and then the attach is refused, `detached by command`. Not new code. When the
+  contract had ended by itself the page's worst pass was 23.2 ms and the gap 11 ms (cause not traced); Ripple read 20.9 ms once in the same survey, 17.6 in two
+  others. Not fixed. Validate: `pd detach`, `page trigger`, `debug loop`: no pass over 20 ms.
+- ~~**A pass of 15 to 21 ms while nothing is attached**~~ (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike). **Fixed** 9142763e (**verified on hardware** 2026-12-23, 1.4.3-240-d59318c4, 48 V K2, source lost by itself, 12 pages: PD service gap 3 to 6 ms, was 16 to 23; no pass of 18 ms or more; 40 of 40 `pd attach` got a contract; a direct plug not tried): the unattached CC scan runs as steps, one a pass, and each measurement's wait falls between passes. No Rd stands on the line between two steps and the Rd probe (5 ms) stays inside one, so the charger sees the same pulses; only the gaps between samples can grow by a pass. Validate: nothing attached, `debug loop --reset` then `debug stages`: no `fusb302` pass of 15 ms or more; then a charger attach, `pd attach` and a direct plug behave as before.
   Not the page: on 1.4.3-181 (2026-12-23) the PD service gap was 16 to 23 ms on each of the 10 pages surveyed while detached, about two
   passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms
   (Ripple 11). So it was the driver's detached work, by the code the CC scan.
