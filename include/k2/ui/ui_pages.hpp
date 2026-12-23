@@ -148,6 +148,7 @@ struct UiContext {
     // --- Hot 32-bit/16-bit scalars in offset 20..124 (16-bit Thumb ldr/str) ---
     Ui *ui K2_BSS_INIT(nullptr);
     PaintBudget *budget K2_BSS_INIT(nullptr);   // active per-pass slice budget; nullptr during atomic screenshots/boot
+    bool slice = false;   // update() goes on with a paint, milliseconds after the call before: what a tick refreshes can wait for the next one
     uint32_t now K2_BSS_INIT(0);                // time of the event being dispatched
     std::int32_t vbus_fast_mv K2_BSS_INIT(0);   // VBUS without the 2.5 s average: every judgement of a VBUS transition reads this, pm is display
     uint32_t cap_mv = 5000;                     // highest voltage a request may ask for (power monitor limits)
@@ -656,6 +657,7 @@ private:
     // --- Medium session structs & buffers (all < 2400 B) ---
     charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
     charger_test::Summary summary_;
+    uint32_t summary_ms_ = 0;   // when the page refreshed it
     StrBuf<32> message_;
     K2_BSS_OBJ(report_card::ListWarn, warn_);         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
     pd::StartWait wait_;                             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry

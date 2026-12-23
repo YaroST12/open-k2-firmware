@@ -826,7 +826,9 @@ bool Ui::paint_more(uint32_t now_ms) {
     BudgetScope scope(*this);
     const uint32_t t0 = now_us();
     ctx_.now = now_ms;
+    ctx_.slice = true;
     pump_paint(now_ms);
+    ctx_.slice = false;
     const uint32_t dt = now_us() - t0;
     if (dt > field_max_us_) field_max_us_ = dt;
     if (timing_pending_) log_timing(now_ms);
