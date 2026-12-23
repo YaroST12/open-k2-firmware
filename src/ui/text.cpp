@@ -204,45 +204,24 @@ int render_row(const Font &f, std::string_view s, int row, const uint16_t (&lut)
 }
 
 namespace {
-constexpr int kFastMaxChars = 40;
 constexpr int kFastMaxPx = 240;
+constexpr int kFastMaxChars = 40;   // kFastMaxPx of the narrowest font (6 px)
+// One line at a time: the LCD idle hook, which runs between two rows, paints nothing (the stack gate would report the cycle).
 const Glyph *g_fast_glyphs[kFastMaxChars];
 Pix g_fast_pix[kFastMaxChars];
 uint16_t g_fast_line[kFastMaxPx];
-bool g_fast_busy = false;
-
-[[gnu::noinline]] void render_rows_slow(const Font &f, std::string_view s, int row0, int row1, int px,
-                                        const uint16_t (&lut)[16], RowEmitFn emit, void *ctx) {
-    constexpr int kChunk = 80;
-    uint16_t line[kChunk];
-    for (int r = row0; r < row1; r++) {
-        for (int x0 = 0; x0 < px; x0 += kChunk) {
-            const int n = render_row_span(f, s, r, lut, line, x0, kChunk < px - x0 ? kChunk : px - x0);
-            if (n <= 0) break;
-            emit(line, n, ctx);
-        }
-    }
-}
 }  // namespace
 
 void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int px,
                              const uint16_t (&lut)[16], RowEmitFn emit, void *ctx) {
-    if (g_fast_busy || px <= 0 || px > kFastMaxPx || f.adv <= 0) {
-        render_rows_slow(f, s, row0, row1, px, lut, emit, ctx);
-        return;
-    }
+    px = std::min(px, kFastMaxPx);
     int n_chars = 0;
     int pen = 0;
-    for (size_t i = 0; i < s.size() && pen < px;) {
-        if (n_chars >= kFastMaxChars) {
-            render_rows_slow(f, s, row0, row1, px, lut, emit, ctx);
-            return;
-        }
+    for (size_t i = 0; i < s.size() && pen < px && n_chars < kFastMaxChars;) {
         g_fast_glyphs[n_chars++] = find_glyph(f, next_codepoint(s, i));
         pen += f.adv;
     }
     const int render_px = pen < px ? pen : px;
-    g_fast_busy = true;
     for (int r = row0; r < row1; r++) {
         for (int x = 0; x < render_px; x++) g_fast_line[x] = lut[0];
         for (int c = 0; c < n_chars; c++) {
@@ -269,7 +248,6 @@ void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int
         }
         emit(g_fast_line, render_px, ctx);
     }
-    g_fast_busy = false;
 }
 
 int render_column(const Font &f, std::string_view s, int col, const uint16_t (&lut)[16], uint16_t *out) {
@@ -309,6 +287,13 @@ void render_rotated_row(const Font &f, std::string_view s, TextDir d, int sy, co
     render_column(f, s, p0.x, lut, out);
     if (d == TextDir::Cw) {
         for (int a = 0, b = f.height - 1; a < b; a++, b--) { uint16_t t = out[a]; out[a] = out[b]; out[b] = t; }
+    }
+}
+
+void render_rows_turned(const Font &f, std::string_view s, TextDir d, int row0, int row1, const uint16_t (&lut)[16], RowEmitFn emit, void *ctx) {
+    for (int r = row0; r < row1; r++) {
+        render_rotated_row(f, s, d, r, lut, g_fast_line);
+        emit(g_fast_line, f.height, ctx);
     }
 }
 

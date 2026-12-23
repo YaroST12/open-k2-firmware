@@ -1993,7 +1993,10 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   the scroll thumb sends the rows it left and took. Tools list 39400 to 25300, K2 page list 52300 to 34300, a value editor 28800
   to 5300, Cards 21200 to 17400, twin list 7100 to 5900. The PD Spec Results scene never opened that page (its START was refused, it
   walked Home and Link): the 83000 B/s of the first pass was theirs. The real page wastes 9800 while its cursor walks, and a run
-  9800 (the stage changes paint whole). Image +650 B, .bss -120 B, the proof and footer fixes of the same branch included. Left, by size: Link's offer list while it
+  9800 (the stage changes paint whole). Image +220 B, .bss -120 B, the proof, footer
+  and pill fixes of the same branch included. The text painter's fallback for a second text inside a first is gone (nothing paints
+  from the LCD idle hook): the stack gate did not follow its callback before, so it read 6232 B where the path was about 6650; now
+  it follows it and reads 6352 B, 8 B under the limit. Left, by size: Link's offer list while it
   scrolls (34700), the K2 page list, twin Details (25400) and detail (22700), Cards (grid cells with a new cursor place). Validate by
   eye on the K2, portrait and landscape: walk the Tools, K2, Library, Sink library and Trigger lists up and down with fast presses:
   no old note, tail or mark is left beside a new one, the open row's ground is whole; Setup > Test level, OK, +/-: no line of the
