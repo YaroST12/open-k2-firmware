@@ -1942,11 +1942,11 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   outcomes and keeps its Rd.
   **Partly verified** 2026-12-23, 1.4.3-307-1ac3be1a, 48 V K2, host-powered, UGREEN 65W direct plug: the overview shows `CABLE 3A`; the Actions lead with the row and its
   note; the first ask moved 20 V 3 A to 20 V 3.25 A and PPS 5-11 V from 3 A to 4.5 A ("present: done, asked 1, limited 0"); a detach and attach brought the 3 A list and the tag back.
-  Open: the toast, a second ask (fixed below), a charger-powered K2.
+  1.4.3-316-e5f5e6ce, same setup: the toast "EPR cable read" shows, and the ask works on a source that had gone dark (Rd off for 30 s). Open: a charger-powered K2.
   - **Refused on an unowned 5 V contract** (2026-12-23, 1.4.3-307-1ac3be1a, 48 V K2, UGREEN 65W direct plug, host-powered): the action worked once after
     `pd attach`; after `pd detach`, `pd attach`, two visits to Charger test in the ring and back to Link it logged `[EMKRA] refused: contract`.
     Leaving Charger test ends its (idle) session, which takes the Rd off and drops the hold; the 5 V contract stays, owned by nobody, and the Ra mode
-    refused it. **Fixed** in this branch (`test_fusb302_scan`, `test_ui_connection_page`; **not verified on hardware**): the press takes over a 5 V
+    refused it. **Fixed** 0a60629e (`test_fusb302_scan`, `test_ui_connection_page`; **verified on hardware** 2026-12-23, 1.4.3-316-e5f5e6ce, 48 V K2, UGREEN 65W: `pd attach`, two visits to Charger test, `action epr-read`: started, "present: done, asked 1, limited 0", 20 V 3.25 A; the 9 V refusal not tried): the press takes over a 5 V
     PDO 1 non-EPR contract, held or not; a level above 5 V, EPR, the supply, a trigger or a run still refuse; a refusal puts the spoof back. Validate:
     `pd attach`, page from Link through Charger test and back, OK on the action: VBUS drops once and the toast comes; with 9 V held
     (`pd request`): `Ra refused. Contract live`, the charger stays at 9 V.
@@ -1960,8 +1960,8 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     plain rescan runs and the toast reads `Spoof not shown. Contract`. The page's own wake takes nothing over. Validate: a 5 A spoof armed, `pd attach`,
     `pd release`, Link > Charger > Reset & re-read: VBUS drops once, `[LINK] present: done, asked 1`; the same with 9 V held: the toast, 9 V stays.
 
-- **No black cells in the charger test's Results** (2026-12-23, `k2/bugs-1223`; host tests and renders only, **not verified on
-  hardware**). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run
+- **No black cells in the charger test's Results** (2026-12-23, `k2/bugs-1223`; **Light run seen on hardware** 2026-12-23, 1.4.3-316-e5f5e6ce,
+  48 V K2, UGREEN 65W: PD, PPS and AVS green, nine Skipped words, the head counts 9; SCP and VIVO levels not seen). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run
   drew QC3 9V 12V, SCP 10V 12V 4.5V and VIVO 9V 11V as framed Noted cells beside a green "5V" and "detected". Now a unit's line
   holds only what was run, claimed or advertised; every other level is listed in the unit's `Skipped` line (family, struck
   levels, SCP watts), the head's skip count is the number listed, a wrapped line repeats its label, a claimed OEM level is green.
