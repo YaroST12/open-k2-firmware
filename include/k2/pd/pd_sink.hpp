@@ -328,6 +328,11 @@ constexpr bool run_left_hold(const SinkStatus& s, bool run_left) {
     return run_left && !user_hold(s) && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
 }
 
+// The list the chain replaced is the one the source sent another for within this long of the chain's last command (hardware
+// 2026-12-23, a chain that ends at step 8 without authenticating: the source lists again by itself 0.5 s later). A later change is
+// the source's own, a throttle.
+inline constexpr std::uint32_t kXiaomiRelistMs = 2000;
+
 // What the sink saw of the Xiaomi (SVID 0x2717) chain and what its last Request met, kept for the charger test's "hunt evidence"
 // (docs/features/CHARGER_TEST_FLOW.md): a refused 6 A request is explained from it, not guessed. Times are the sink's `now` stamps; 0 =
 // did not happen. The Request half records EVERY Request that went on the wire (not only a Xiaomi source's); the chain half stays
@@ -357,6 +362,17 @@ struct XiaomiTrace {
     std::array<std::uint32_t, 7> pre{};
     std::uint8_t n_pre = 0;
     std::uint8_t finish = 0;          // the step that finished the chain: 8 (0x27170208 payload 1) or 0x0A (0x2717020A); 0 = not
+    // What the K2's own chain did to the source's offer, whatever the chain's outcome (the held list and the device twin read it;
+    // `pre` above is only set by a chain that authenticates). `opened`: the SPR list in force at the first chain command the K2
+    // answered; `relisted`: the source then sent another one (kXiaomiRelistMs); `own_at`: that chain's last command.
+    std::array<std::uint32_t, 7> opened{};
+    std::uint32_t own_at = 0;
+    std::uint8_t n_opened = 0;
+    bool relisted = false;
+    // The list the chain replaced; empty when it replaced none.
+    std::span<const std::uint32_t> replaced() const {
+        return relisted ? std::span(opened).first(n_opened < opened.size() ? n_opened : opened.size()) : std::span<const std::uint32_t>{};
+    }
 };
 
 class Sink {
@@ -576,6 +592,7 @@ private:
     void send_ctl(std::uint8_t type);       // queue a control message of our own
     void queue_get_caps(std::uint32_t now);   // the Get_Source_Cap of request_source_caps, past its gate
     void xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now);   // the chain is done: fetch the new caps
+    void note_relist(std::uint32_t now);    // XiaomiTrace::relisted, on a Source_Capabilities after the chain
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
     void answer_epr_sink_caps(unsigned chunk = 0);
     void answer_revision();
@@ -683,7 +700,7 @@ private:
     TxMsg last_tx_;
     TxMsg tx_;
     TxMsg ans_;
-    XiaomiTrace xm_;                  // diagnostics only: nothing in the sink reads it back
+    XiaomiTrace xm_;                  // what happened, for others to read: no decision of the sink rests on it
     SinkStatus st_;
     AppleReadout ap_;
 #if K2_OPPO_PROBE

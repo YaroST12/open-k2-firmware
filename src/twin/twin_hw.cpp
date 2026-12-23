@@ -181,7 +181,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.now = c.now;
     in.vbus_mv = c.vbus_fast_mv;
     in.caps = &fusb302::caps();   // the real list, never the debug fake one
-    in.before_chain = twin::live::before_chain(fusb302::xiaomi_trace());
+    in.before_chain = fusb302::xiaomi_trace().replaced();
     in.epr = &fusb302::epr_info_list();   // the EPR list read beside it (invalid until asked: the run asks after each attach)
     in.caps_seq = fusb302::caps_count();
     in.sink = fusb302::sink_status();
@@ -240,7 +240,7 @@ bool predict(const twin::Twin& t, twin::Outcome& out) {
 
 pd::SourceCaps offered(const twin::Twin& t) {
     std::span<const std::uint32_t> before;
-    if (!pd::is_fake()) before = twin::live::before_chain(fusb302::xiaomi_trace());
+    if (!pd::is_fake()) before = fusb302::xiaomi_trace().replaced();
     return twin::live::offered_caps(t, pd::active_caps(), before);
 }
 

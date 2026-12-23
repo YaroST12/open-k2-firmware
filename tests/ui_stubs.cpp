@@ -760,7 +760,7 @@ struct StubTwinEnv final : twin::live::Env {
         switch (e) {
         case Ev::Dark: vbus = 0; break;
         case Ev::Attach:   // a new attach with the K2's chain off: the source lists what it listed before the chain
-            if (const auto before = twin::live::before_chain(g_stub.xm); !before.empty()) {
+            if (const auto before = g_stub.xm.replaced(); !before.empty()) {
                 g_stub.caps.num_pdos = static_cast<std::uint8_t>(before.size());
                 g_stub.caps.pdos = {};
                 for (std::size_t i = 0; i < before.size(); i++) g_stub.caps.pdos[i] = pd::decode_pdo(before[i]);
@@ -786,7 +786,7 @@ struct StubTwinEnv final : twin::live::Env {
         in.now = c.now;
         in.vbus_mv = g_stub.caps.valid ? vbus : 0;   // a charger that has not listed holds VBUS dark
         in.caps = &g_stub.caps;
-        in.before_chain = twin::live::before_chain(g_stub.xm);
+        in.before_chain = g_stub.xm.replaced();
         in.epr = g_stub.epr_info_caps.valid ? &g_stub.epr_info_caps : nullptr;
         in.facts = stub_facts();
         in.caps_seq = seq;
@@ -805,7 +805,7 @@ bool source_is_device() {
     return pd::source_is_device(g_stub.inl, g_stub.caps.valid, g_stub.caps.num_pdos ? g_stub.caps.pdos[0].raw : 0u);
 }
 pd::SourceCaps offered(const twin::Twin& t) {
-    return twin::live::offered_caps(t, g_stub.caps, twin::live::before_chain(g_stub.xm));
+    return twin::live::offered_caps(t, g_stub.caps, g_stub.xm.replaced());
 }
 bool predict(const twin::Twin& t, twin::Outcome& out) {
     if (!g_stub.caps.valid || source_is_device()) return false;

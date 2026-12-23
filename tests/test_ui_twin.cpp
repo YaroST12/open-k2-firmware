@@ -116,7 +116,7 @@ void open_twin(Ui &ui, int index) {
     while (ui.painting()) step(ui, 2);
 }
 
-// The source's list once the K2's own vendor chain ran (no AVS), and the list from before it, still in the sink's record.
+// The source's list once the K2's own vendor chain ran (no AVS), and the list it replaced, in the sink's record.
 void charger_after_chain() {
     static const uint32_t after[] = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC940323Cu, 0xC9902D37u};
     static const uint32_t before[] = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xE004B12Cu, 0xC8DC323Cu, 0xC1A42D3Cu};
@@ -125,8 +125,8 @@ void charger_after_chain() {
     g_stub.caps.spec_rev = 2;
     for (uint32_t w : after) g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
     g_stub.xm = {};
-    g_stub.xm.authed = g_stub.xm.reannounced = true;
-    for (uint32_t w : before) g_stub.xm.pre[g_stub.xm.n_pre++] = w;
+    for (uint32_t w : before) g_stub.xm.opened[g_stub.xm.n_opened++] = w;
+    g_stub.xm.relisted = true;   // whatever the chain's outcome (test_pd_sink_xiaomi drives the sink to this record)
 }
 
 // A device that never speaks the vendor's SVID is offered the list from before the chain: the prediction and the proof

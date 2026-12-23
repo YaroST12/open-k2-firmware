@@ -985,13 +985,13 @@ static void test_charger_tab_shows_the_list_after_the_vendor_chain() {
     ui.tick(t);
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().pdos[2].raw, before[2]);
-    g_stub.xm.authed = true;                 // the chain finished; the source has not sent its list again yet
-    for (std::size_t i = 0; i < 3; i++) g_stub.xm.pre[i] = before[i];
-    g_stub.xm.n_pre = 3;
+    // The sink's record of its chain (test_pd_sink_xiaomi drives the sink to it): no other list yet.
+    for (std::size_t i = 0; i < 3; i++) g_stub.xm.opened[i] = before[i];
+    g_stub.xm.n_opened = 3;
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().pdos[2].raw, before[2]);
     offer(after);
-    g_stub.xm.reannounced = true;
+    g_stub.xm.relisted = true;
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().pdos[2].raw, after[2]);
     CHECK_EQ(held::offer_throttled(), false);

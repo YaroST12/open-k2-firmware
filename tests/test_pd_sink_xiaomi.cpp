@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for Xiaomi Mi Turbo Charge authentication (SVID 0x2717).
+#include <algorithm>
 #include <vector>
 
+#include "k2/pd/pd_held.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/xiaomi_auth.hpp"
 #include "test_util.h"
@@ -1096,6 +1098,110 @@ static void test_trace_keeps_the_pre_auth_list_and_the_finish_step() {
     }
 }
 
+// A 65 W source that moves its offer behind the chain (hardware 2026-12-23): the first list, and the one it sends by itself
+// about 0.5 s after a chain that ends at step 8 without ever authenticating.
+constexpr std::array<std::uint32_t, 7> kBeforeChain = {0x0801912C, 0x0002D12C, 0x0004B12C, 0x0006412C,
+                                                       0xE004B12C, 0xC0DC323C, 0xC1A42D3C};
+constexpr std::array<std::uint32_t, 7> kAfterChain = {0x0801912C, 0x0002D12C, 0x0004B12C, 0x0006412C,
+                                                      0xC0DC323C, 0xC140323C, 0xC1902D37};
+
+// A Source_Capabilities with these words: the engine decodes the list before the sink sees the message.
+static void source_lists(Rig& r, std::span<const std::uint32_t> words) {
+    std::array<std::uint8_t, 28> buf{};
+    r.caps.num_pdos = std::uint8_t(words.size());
+    for (std::size_t i = 0; i < words.size(); i++) {
+        r.caps.pdos[i] = decode_pdo(words[i]);
+        for (std::size_t b = 0; b < 4; b++) buf[4 * i + b] = std::uint8_t(words[i] >> (8 * b));
+    }
+    r.sink.on_message(Sop::Sop, make_header(kDataSourceCap, std::uint8_t(words.size()), 2) | (1u << 8),
+                      std::span(buf).first(words.size() * 4), r.now);
+    r.pump();
+    if (r.sink.status().state == SinkState::Requesting) { r.ctl(kCtlAccept); r.ctl(kCtlPsRdy); }   // the sink's answer is taken
+}
+
+// The 5 V contract on the first list, the SVIDs ACK with 0x2717, our opener, steps 1..7 and a step 8 that does not finish:
+// our 0x2717010A meets Not_Supported.
+static void chain_without_auth(Rig& r) {
+    source_lists(r, kBeforeChain);
+    start_chain(r);
+    r.run(250);
+    for (std::uint8_t cmd = 1; cmd <= 7; cmd++) { xiaomi_cmd(r, cmd); r.run(10); }
+    xiaomi_cmd_w(r, 8, 0);
+    r.ctl(kCtlNotSupported);
+}
+
+static bool replaced_is(const XiaomiTrace& t, std::span<const std::uint32_t> want) {
+    return std::ranges::equal(t.replaced(), want);
+}
+
+static void test_a_chain_that_never_authenticates_still_records_the_list_it_replaced() {
+    Rig r;
+    chain_without_auth(r);
+    const XiaomiTrace& t = r.sink.xiaomi_trace();
+    CHECK_EQ(t.replaced().empty(), true);   // nothing moved yet
+    HeldOffers held;
+    held.capture_settled(r.caps, SourceCaps{}, r.now, false);
+    r.run(490);
+    source_lists(r, kAfterChain);
+    CHECK_EQ(t.authed, false);
+    CHECK_EQ(t.reannounced, false);
+    CHECK_EQ(replaced_is(t, kBeforeChain), true);
+    // The held store on the record: the first list was never a peak to keep, the 55 W one takes over.
+    held.superseded(t.replaced(), r.caps);
+    for (int i = 0; i < 4; i++) held.capture_settled(r.caps, SourceCaps{}, r.now += 300, false);
+    CHECK_EQ(max_caps_mw(held.caps()), 60000u);
+    CHECK_EQ(held.caps().pdos[4].raw, kAfterChain[4]);
+    CHECK_EQ(held.throttled(), false);
+}
+
+static void test_a_list_change_without_the_chain_is_no_replacement() {
+    // No chain at all: a throttle.
+    Rig r;
+    source_lists(r, kBeforeChain);
+    build_contract(r);
+    source_lists(r, kAfterChain);
+    CHECK_EQ(r.sink.xiaomi_trace().replaced().empty(), true);
+    // A chain that changed nothing, and a throttle long after it.
+    Rig q;
+    chain_without_auth(q);
+    q.run(100);
+    source_lists(q, kBeforeChain);
+    CHECK_EQ(q.sink.xiaomi_trace().replaced().empty(), true);
+    q.run(kXiaomiRelistMs);
+    source_lists(q, kAfterChain);
+    CHECK_EQ(q.sink.xiaomi_trace().replaced().empty(), true);
+}
+
+static void test_the_replaced_list_belongs_to_one_attach_and_one_offer() {
+    for (int kind = 0; kind < 3; ++kind) {
+        Rig r;
+        chain_without_auth(r);
+        r.run(490);
+        source_lists(r, kAfterChain);
+        const XiaomiTrace& t = r.sink.xiaomi_trace();
+        CHECK_EQ(replaced_is(t, kBeforeChain), true);
+        r.run(kXiaomiRelistMs + 100);
+        source_lists(r, kAfterChain);   // repeated later: it stands
+        CHECK_EQ(replaced_is(t, kBeforeChain), true);
+        if (kind == 0) r.sink.detach();
+        else if (kind == 1) r.sink.on_hard_reset_rx(r.now);
+        else source_lists(r, kBeforeChain);   // the source is back on it: nothing is replaced
+        CHECK_EQ(t.replaced().empty(), true);
+    }
+}
+
+static void test_an_authenticated_chain_records_the_replaced_list_too() {
+    Rig r;
+    source_lists(r, kBeforeChain);
+    start_chain(r);
+    r.run(250);
+    for (std::uint8_t cmd = 1; cmd <= 7; cmd++) { xiaomi_cmd(r, cmd); r.run(10); }
+    xiaomi_cmd_w(r, 8, 1);
+    source_lists(r, kAfterChain);
+    CHECK_EQ(r.sink.xiaomi_trace().reannounced, true);
+    CHECK_EQ(replaced_is(r.sink.xiaomi_trace(), kBeforeChain), true);
+}
+
 static void test_set_mi_key_persists_and_selects_key() {
     Rig r;
     CHECK_EQ(int(r.sink.mi_key()), int(mi::kActiveKeyIndex));
@@ -1190,5 +1296,9 @@ int main() {
     test_unanswered_010a_does_not_swallow_a_later_not_supported();
     test_trace_keeps_the_pre_auth_list_and_the_finish_step();
     test_set_mi_key_persists_and_selects_key();
+    test_a_chain_that_never_authenticates_still_records_the_list_it_replaced();
+    test_a_list_change_without_the_chain_is_no_replacement();
+    test_the_replaced_list_belongs_to_one_attach_and_one_offer();
+    test_an_authenticated_chain_records_the_replaced_list_too();
     return test_report("test_pd_sink_xiaomi");
 }

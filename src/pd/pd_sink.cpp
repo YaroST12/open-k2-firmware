@@ -9,6 +9,7 @@
 #include "k2/core/hot.h"
 #include "k2/core/log.hpp"
 #include "k2/pd/pd_ext.hpp"
+#include "k2/pd/pd_held.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_reply.hpp"
 #include "k2/pd/xiaomi_auth.hpp"
@@ -63,6 +64,14 @@ void with_role(TxMsg& m, bool dfp) {
     m.header = std::uint16_t((m.header & ~0x20u) | (dfp ? 0x20u : 0u));
 }
 #endif
+
+// The words of the list in force, up to the 7 SPR positions; returns their number, 0 with no list.
+std::uint8_t offer_words(const SourceCaps* c, std::array<std::uint32_t, 7>& out) {
+    if (!c || !c->valid) return 0;
+    const std::size_t n = std::min({std::size_t(c->num_pdos), c->pdos.size(), out.size()});
+    for (std::size_t i = 0; i < n; ++i) out[i] = c->pdos[i].raw;
+    return std::uint8_t(n);
+}
 
 }  // namespace
 
@@ -1111,6 +1120,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             const bool asked_sr = sr_wait_;
             sr_wait_ = false;   // the caps after our Soft_Reset arrived
             if (xiaomi_authed_ && !xm_.reannounced) { xm_.reannounced = true; xm_.reannounce_at = now; }
+            if (xm_.n_opened) note_relist(now);
             const bool solicited = get_cap_sent_;
 #if K2_OPPO_PROBE
             // A source that restarts with its caps has ended our DR_Swap AMS: the Accept to come is the Request's.
@@ -1648,6 +1658,8 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     if (cmd_type != 0) return;  // only REQ from source
     if (!source_has_xiaomi_svid_) note_xiaomi_svid(now);
     xm_.last_step = std::uint8_t(cmd);
+    xm_.own_at = now;   // the K2 takes part: the list in force at its first answer is the offer to a device without the chain
+    if (!xm_.n_opened) xm_.n_opened = offer_words(caps_, xm_.opened);
 
     switch (cmd) {
         case 1: {
@@ -1773,11 +1785,17 @@ void Sink::xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now)
     get_cap_sent_ = true;
     xm_.finish = step;
     xm_.pre = {};
-    xm_.n_pre = 0;
-    if (!caps_ || !caps_->valid) return;
-    const std::size_t n = std::min<std::size_t>(std::min<std::size_t>(caps_->num_pdos, caps_->pdos.size()), xm_.pre.size());
-    for (std::size_t i = 0; i < n; ++i) xm_.pre[i] = caps_->pdos[i].raw;
-    xm_.n_pre = std::uint8_t(n);
+    xm_.n_pre = offer_words(caps_, xm_.pre);
+}
+
+// The chain record after a list: another one soon after the chain's last command replaced the first; back on the first, nothing did.
+void Sink::note_relist(std::uint32_t now) {
+    std::array<std::uint32_t, 7> was = xm_.opened, is{};
+    const std::uint8_t n = offer_words(caps_, is);
+    was[0] &= ~kPdo1VolatileMask;
+    is[0] &= ~kPdo1VolatileMask;
+    if (n == xm_.n_opened && is == was) xm_.relisted = false;
+    else if (n && now - xm_.own_at < kXiaomiRelistMs) xm_.relisted = true;
 }
 
 void Sink::send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now) {

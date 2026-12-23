@@ -160,7 +160,7 @@ public:
         return caps_.valid && had_live_ && static_cast<std::uint32_t>(now_ms - last_live_ms_) < kRebalanceGraceMs;
     }
 
-    // The source answered the sink's own vendor chain with another list: `was`, the words of the list from before it, is
+    // The sink's own vendor chain got the source to send another list: `was`, the words of the one it replaced, is
     // then no peak to keep, however much more power it offered. A list the source throttles to is still held against.
     void superseded(std::span<const std::uint32_t> was, const SourceCaps &live) {
         SourceCaps old;
