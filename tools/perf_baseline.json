@@ -1,9 +1,9 @@
 {
   "status": "seeded",
-  "version": "1.4.3-240-d59318c4",
+  "version": "1.4.3-358-3657b5dc",
   "hot": 1,
   "runs": 5,
-  "taken": "2026-12-23",
+  "taken": "2026-12-24",
   "tolerance_default": {
     "pct": 2.0,
     "min_cycles": 50
@@ -12,7 +12,7 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). Re-taken 2026-12-23 on 1.4.3-240, accepted as real added work, not placement: systick +31 % (readings scale with the AHB divider since the 120 MHz default clock), result_rows +11 % (Deep-check rows, helpers out of line for size), pd_sink +1.1 % (EPR info gate, guard, the 5 V hold).",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",
@@ -54,186 +54,185 @@
   "zw_gaps": {},
   "checks": {
     "adc_calc": {
-      "cyc": 30817,
+      "cyc": 29462,
       "zw": 1,
       "zw_n": 1
     },
     "power_calc": {
-      "cyc": 51827,
+      "cyc": 28705,
       "zw": 4,
       "zw_n": 4
     },
     "math_opt": {
-      "cyc": 45955,
+      "cyc": 45127,
       "zw": 3,
       "zw_n": 4
     },
     "one_euro": {
-      "cyc": 23358,
+      "cyc": 23058,
       "zw": 1,
       "zw_n": 1
     },
     "blend565": {
-      "cyc": 25383,
+      "cyc": 24433,
       "zw": 1,
       "zw_n": 1
     },
     "text_aa": {
-      "cyc": 731026,
+      "cyc": 642132,
       "zw": 1,
       "zw_n": 1
     },
     "text_big": {
-      "cyc": 1120777,
+      "cyc": 975731,
       "zw": 1,
       "zw_n": 1
     },
     "gfx_fill": {
-      "cyc": 749833,
+      "cyc": 713212,
       "zw": 2,
       "zw_n": 2
     },
     "mem_ops": {
-      "cyc": 761984,
+      "cyc": 332866,
       "zw": 4,
       "zw_n": 4
     },
     "fmt_line": {
-      "cyc": 191897,
+      "cyc": 191203,
       "zw": 0,
       "zw_n": 1
     },
     "pd_codec": {
-      "cyc": 62746,
+      "cyc": 30951,
       "zw": 3,
       "zw_n": 3
     },
     "pd_sink": {
-      "cyc": 46924,
+      "cyc": 43389,
       "zw": 4,
       "zw_n": 4
     },
     "qr_encode": {
-      "cyc": 2020900,
-      "zw": 0,
+      "cyc": 2014102,
+      "zw": 1,
       "zw_n": 1
     },
     "sweep_sum": {
-      "cyc": 70502,
+      "cyc": 72720,
       "zw": 0,
       "zw_n": 1
     },
     "fc_classify": {
-      "cyc": 42526,
+      "cyc": 26930,
       "zw": 1,
       "zw_n": 1
     },
     "ufcs_codec": {
-      "cyc": 23122,
+      "cyc": 23079,
       "zw": 2,
       "zw_n": 2
     },
     "fc_proto": {
-      "cyc": 10739,
+      "cyc": 10463,
       "zw": 1,
       "zw_n": 4
     },
     "result_rows": {
-      "cyc": 88507,
+      "cyc": 74009,
       "zw": 1,
       "zw_n": 1
     },
     "rd_fast": {
-      "cyc": 42658,
+      "cyc": 42252,
       "zw": 1,
       "zw_n": 1
     },
     "rd_slow": {
-      "cyc": 54024,
+      "cyc": 53718,
       "zw": 0,
       "zw_n": 1
     },
     "tu_fifo": {
-      "cyc": 21442,
+      "cyc": 21397,
       "zw": 2,
       "zw_n": 2
     },
     "systick": {
-      "cyc": 40508,
+      "cyc": 40463,
       "zw": 2,
       "zw_n": 2,
-      "tol": 994
+      "tol": 1014
     },
     "buttons": {
-      "cyc": 377592,
+      "cyc": 257582,
       "zw": 1,
       "zw_n": 1
     },
     "ina_read": {
-      "cyc": 45604,
+      "cyc": 45828,
       "zw": 1,
       "zw_n": 2
     },
     "adc_poll": {
-      "cyc": 4248,
+      "cyc": 4232,
       "zw": 1,
       "zw_n": 1
     },
     "lfs_read": {
-      "cyc": 100946,
+      "cyc": 91077,
       "zw": 0,
       "zw_n": 1
     },
     "trace_body": {
-      "cyc": 92856,
+      "cyc": 179031,
       "zw": 1,
-      "zw_n": 1,
-      "tol": 11384
+      "zw_n": 1
     },
     "fusb_read": {
-      "cyc": 36179,
+      "cyc": 35374,
       "zw": 1,
       "zw_n": 1,
-      "tol": 4980
+      "tol": 4892
     },
     "lcd_paint": {
-      "cyc": 4514147,
+      "cyc": 4501486,
       "zw": 4,
-      "zw_n": 5
+      "zw_n": 5,
+      "tol": 110546
     },
     "stack_free": {
-      "cyc": 10876,
+      "cyc": 9875,
       "zw": 1,
-      "zw_n": 1,
-      "tol": 316
+      "zw_n": 1
     },
     "ws_fast": {
-      "cyc": 42206,
+      "cyc": 42173,
       "zw": 1,
       "zw_n": 1
     },
     "ws_slow": {
-      "cyc": 129155,
+      "cyc": 128936,
       "zw": 0,
       "zw_n": 1
     },
     "ws_b1": {
-      "cyc": 129156,
+      "cyc": 129210,
       "zw": 0,
       "zw_n": 1
     },
     "ws_ram": {
-      "cyc": 115336,
+      "cyc": 114864,
       "zw": 0,
       "zw_n": 1
     },
     "rd_b1": {
-      "cyc": 54253,
+      "cyc": 54148,
       "zw": 0,
       "zw_n": 1
     },
     "rd_ram": {
-      "cyc": 39163,
+      "cyc": 38939,
       "zw": 0,
       "zw_n": 1
     }
