@@ -80,6 +80,7 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(val(ui, Id::UsbLink)), 9);
 
     CHECK_EQ(int(put(ui, Id::Autorotate, 3)), int(settings::WriteErr::Ok));   // locked at 180 deg
+    CHECK_EQ(int(val(ui, Id::Autorotate)), 3);   // the reply to the write is built before the next pass turns the screen
     run(ui, 50);
     CHECK_EQ(ui.rotation_locked(), true);
     CHECK_EQ(g_stub.prefs.rotation_manual, true);
