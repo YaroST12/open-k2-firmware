@@ -158,19 +158,19 @@ static void test_strip_wraps() {
     Strip a = strip_of(10);
     CHECK_EQ(a.n, 1);
     CHECK_EQ(a.r[0].x0, 24);
-    CHECK_EQ(a.r[0].x1, x_of_col(11) + 1);            // column 10 (the level) and 11 (the new cursor line)
+    CHECK_EQ(a.r[0].x1, x_of_col(11));                // column 10 (the level) and 11 (the new cursor line)
     Strip b = strip_of(kCols - 1);                    // column 109, then the cursor line wraps to column 0
     CHECK_EQ(b.n, 2);
     CHECK_EQ(b.r[0].x0, x_of_col(109));
     CHECK_EQ(b.r[0].x1, 223);
     CHECK_EQ(b.r[1].x0, 4);
-    CHECK_EQ(b.r[1].x1, x_of_col(0) + 1);
+    CHECK_EQ(b.r[1].x1, x_of_col(0));
     CHECK_EQ(strip_of(kCols - 2).n, 1);               // 108 and 109 still fit...
     CHECK_EQ(strip_of(kCols - 2, 2).n, 2);            // ...the cursor line of two steps wraps to column 0
     Strip c = strip_of(10, 3);                        // three steps in a row: columns 10..13
     CHECK_EQ(c.n, 1);
     CHECK_EQ(c.r[0].x0, x_of_col(10));
-    CHECK_EQ(c.r[0].x1, x_of_col(13) + 1);
+    CHECK_EQ(c.r[0].x1, x_of_col(13));
 }
 
 static Cell sweep_cell(Sweep &sw) {

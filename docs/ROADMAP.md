@@ -1949,7 +1949,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   **not verified on hardware**). A reading that ticks sends the pixels its digits change (the box of two glyphs' difference) on
   the rail, in the Link contract box and in the Trigger key/value rows; the rest of the row, chip or box stays. Worst rotation,
   wasted bytes per second, before to after: Link overview 51900 to 1220, Trigger in an FC mode 32400 to 6300, the rail beside a
-  still page 4200 to 750.
+  still page 4200 to 750. Home composes every cell in panel pixels and keeps a hash per 16 px panel column of the heads, the
+  boxes and the info row: only columns that differ go out, in every rotation. Home with a load 33000 to 9900, with a still
+  reading 10700 to 2900, without a charger 7200 to 1600.
 - **Pages sent most of their LCD bytes for pixels that had not changed** (user, 2026-12-23: extra redrawing, e.g. in Prove
   live; built 2026-12-23 on `k2/redraw`, 043d4f01 and 383b889f; host tests; **not verified on hardware**).
   `tests/test_ui_redraw.cpp` replays about 50 page states over time in four rotations and budgets the bytes each sends,

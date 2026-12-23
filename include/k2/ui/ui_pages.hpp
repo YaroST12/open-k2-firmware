@@ -908,7 +908,7 @@ private:
     [[gnu::noinline]] bool commit_zoned_cell(int slot_id, uint32_t base, uint32_t zone_seed,
                                              const home::Cell &cell, const int *zone_start,
                                              const ZoneRect *zones, int nz,
-                                             bool &valid, uint32_t *old_sig, uint32_t *slice_zones,
+                                             bool &valid, uint32_t *old_sig, uint32_t *slice_zones, uint32_t *seen, int stride,
                                              int16_t cx0, int16_t cy0, int16_t cx1, int16_t cy1,
                                              uint32_t *saved_base = nullptr);
     struct QtyCommit;
@@ -922,12 +922,11 @@ private:
     bool statics_ok_ K2_BSS_INIT(false);              // paint_statics() ran since the last invalidate / mode / hero change
     bool info_ok_ K2_BSS_INIT(false);                 // the info cell holds what info_sig_ says
     bool sweep_ok_ K2_BSS_INIT(false);
-    uint8_t head_ok_ K2_BSS_INIT(0), bar_ok_ K2_BSS_INIT(0); // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
+    uint8_t bar_ok_ K2_BSS_INIT(0);                   // per slot bit: bar_fw_ holds what the panel shows
     uint8_t slice_dirty_ K2_BSS_INIT(0);
     uint8_t rr_slot_ K2_BSS_INIT(0);                  // round-robin cursor across 7 home surfaces (prevents starvation)
     bool cell_valid_[3] K2_BSS_ZERO;
     bool box_valid_[3] K2_BSS_ZERO;
-    uint8_t head_x_[3] K2_BSS_ZERO;                   // per slot: the Max/Peak text's first column as painted
     uint8_t bar_fw_[3] K2_BSS_ZERO;                   // per slot: the contract bar's fill width as painted
     uint8_t slice_fw_[3] K2_BSS_ZERO;                 // bar_fw_ when qty slice started
     int8_t painted_cursor_[3] = {-1, -1, -1};
@@ -952,11 +951,14 @@ private:
     uint32_t slice_info_[3] K2_BSS_ZERO;              // zone signatures when info slice started
     uint32_t box_sig_[3][3] K2_BSS_ZERO;              // per box cell: zone signatures (label, row1, row2)
     uint32_t slice_box_[3][3] K2_BSS_ZERO;            // zone signatures when box slice started
-    uint32_t slice_parts_[3][4] K2_BSS_ZERO;          // head, arrow, bar, Max/Peak text signatures when qty slice started
-    uint32_t cell_sig_[3][5] K2_BSS_ZERO;             // per slot: base, head, arrow, bar colours, Max/Peak text signatures
-    char head_txt_[3][20] K2_BSS_ZERO;                // per slot: that text (its length from head_x_)
+    uint32_t slice_parts_[3][3] K2_BSS_ZERO;          // head, arrow, bar signatures when qty slice started
+    uint32_t cell_sig_[3][4] K2_BSS_ZERO;             // per slot: base, head, arrow, bar colours signatures
+    // What each zone's panel columns hold (home::paint): the head lines, the info zones, the boxes' rows
+    uint32_t head_seen_[3][home::zone_tiles(home::kW)] K2_BSS_ZERO;
+    uint32_t info_seen_[3][home::zone_tiles(home::kW)] K2_BSS_ZERO;
+    uint32_t box_seen_[3][3][home::zone_tiles(home::kBoxW + 1)] K2_BSS_ZERO;
     home::DigitField hd_[3];                          // per slot
-    home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)rted
+    home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)
 };
 
 // Detail page (the Numbers stop's Readings view): the measured values as small text (contract, cable, protocol, R,
