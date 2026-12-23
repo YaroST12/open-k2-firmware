@@ -88,6 +88,14 @@ test("relay transport: a dead relay aborts the request in flight and reports the
   await assert.rejects(t.send(new Uint8Array(64)), /closed/);
 });
 
+test("web_qa_real.mjs sections: hardware ones only by name, a typo refused, rename brings the library", async () => {
+  const { pickSections } = await import("../tools/web_qa_real.mjs");
+  assert.deepEqual([...pickSections(null)], ["home", "library", "rename", "results", "settings"], "no flag: nothing switches the output on");
+  assert.deepEqual([...pickSections(["guard", "ripple"])], ["guard", "ripple"]);
+  assert.ok(pickSections(["rename"]).has("library"));
+  assert.throws(() => pickSections(["ripples"]), /unknown section ripples/);
+});
+
 const skip = findChrome() ? false : "no chrome";
 
 test("web_qa_real.mjs through the relay and its fake K2: every check passes", { skip, timeout: 300000 }, async () => {
