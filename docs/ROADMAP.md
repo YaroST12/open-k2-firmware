@@ -2004,6 +2004,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     that began at 1. RAM is the same: 768 B less `.data`, 768 B more `.bss`.
   - 792604 -> 792356 (-248): TinyUSB's halt under a debugger is one function, not a register test at each of 24 failed asserts.
   - 792356 -> 792224 (-132): `PillHold` starts all zero and finds a run's end in one loop; `lcd::stream_begin` (hot) 292 -> 260 B.
+  - 792224 -> 792088 (-136): `draw_toast` is `draw_toast_at` at the bottom edge, not a second copy.
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
