@@ -189,6 +189,21 @@ void test_fuse_and_limit_keys() {
 std::vector<std::uint16_t> snap() { return std::vector<std::uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
 
 // Settings written from the shell or the web show on the open page; a value in an open editor stays the user's.
+void test_fuse_word_render() {   // K2_DUMP only: the armed word beside the amps unit
+    for (int rot = 0; rot < 2; rot++) {
+        world();
+        Ui& ui = fresh_ui(rot);
+        gd::FuseCfg c;
+        c.oc_ma = 3000;
+        CHECK_EQ(int(sv().fuse_arm(c, true)), int(gd::Res::Ok));
+        const GuardPage* p = open(ui, Menu::Fuse);
+        CHECK(p != nullptr);
+        go(3000); settle(ui);
+        dump("fuse_armed", rot);
+        sv().fuse_off();
+    }
+}
+
 void test_outside_settings() {
     for (int rot = 0; rot < 4; rot++) {
         world();
@@ -378,6 +393,7 @@ int main() {
     test_supply_keys();
     test_fuse_and_limit_keys();
     test_supply_fixed_line();
+    test_fuse_word_render();
     test_outside_settings();
     test_frames();
     return test_report("test_ui_guard");
