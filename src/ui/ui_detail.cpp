@@ -60,7 +60,7 @@ constexpr Cell kCells[SCount - kFirstCell] = {   // k2-plain-begin: keys_clear()
     {"Wh", 7}, {"Used", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"FC", 8},
     {"R", 6}, {"Flow", 8}, {"USB", 12}, {"Alt", 16},
 };   // k2-plain-end
-constexpr int16_t key_x(int slot) { return !wide(slot) && ((slot - kFirstCell) & 1) ? kKeyR : kKeyL; }
+[[gnu::noinline]] constexpr int16_t key_x(int slot) { return !wide(slot) && ((slot - kFirstCell) & 1) ? kKeyR : kKeyL; }
 constexpr int16_t val_rt(int slot) { return wide(slot) || ((slot - kFirstCell) & 1) ? kValRtR : kValRtL; }
 constexpr int row_of(int slot) { return wide(slot) ? kPairRows + (slot - SUsb) : (slot - kFirstCell) / 2; }
 constexpr bool keys_clear() {   // a key never reaches into its value's cells

@@ -107,7 +107,7 @@ void paint_window(const Surface &c, const Window &w) {
     kit::paint_texts(c, kit::Box{x0, runlay::kSetY, runlay::kValueW, kSmall.height}, runs, n, kBg);
 }
 
-kit::BarModel bar_model(const runview::Scale &s, const charger_test::PassBand &b, int target_mv) {
+[[gnu::noinline]] kit::BarModel bar_model(const runview::Scale &s, const charger_test::PassBand &b, int target_mv) {
     kit::BarModel m{};
     m.lo_mv = s.lo_mv;
     m.hi_mv = s.hi_mv;

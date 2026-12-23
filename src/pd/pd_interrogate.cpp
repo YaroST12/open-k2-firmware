@@ -185,7 +185,7 @@ void Interrogate::to_settle(std::uint32_t now) {
     phase_at_ = now;
 }
 
-void Interrogate::end(IqPhase ph, IqWhy why) {
+[[gnu::noinline]] void Interrogate::end(IqPhase ph, IqWhy why) {
     st_.phase = ph;
     st_.why = why;
     st_.ended_at = now_;

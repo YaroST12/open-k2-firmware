@@ -597,7 +597,7 @@ private:
     void detach_gap(const Snapshot& s, std::uint32_t now);
     void recover(const Snapshot& s, std::uint32_t now);
     const Prog& prog() const;
-    bool win_epr(const Prog& p) const { return p.kind == ProgKind::Avs && epr_pos(p.pos) != 0; }
+    [[gnu::noinline]] bool win_epr(const Prog& p) const { return p.kind == ProgKind::Avs && epr_pos(p.pos) != 0; }
     // Whether the window's family is selected (PPS / AVS / EPR AVS walk); win_next() steps w_ to the next selected one.
     bool win_has(const Prog& p) const { return (mask_ & (p.kind == ProgKind::Pps ? kFamPps : win_epr(p) ? kFamEprAvs : kFamAvs)) != 0; }
     // ... and not swept already by an earlier list of the group (the APDO's own word).

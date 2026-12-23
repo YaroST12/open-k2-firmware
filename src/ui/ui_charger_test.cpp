@@ -432,7 +432,7 @@ static uint32_t source_claim_w() {
 void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos) {
     report_card::ident_encode(out, vdos, ident_);
 }
-bool ChargerTestSession::probe_identity(bool on) {
+[[gnu::noinline]] bool ChargerTestSession::probe_identity(bool on) {
     if (on) {
         if (fusb302::probe_start()) return true;
         K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");

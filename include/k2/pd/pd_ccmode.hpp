@@ -136,7 +136,7 @@ constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kS
 // line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
 class RdGap {
 public:
-    void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; mid_ = false; }
+    [[gnu::noinline]] void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; mid_ = false; }
     void arm() { st_ = St::Lazy; }
     void cancel() { st_ = St::Idle; }
     bool active() const { return st_ != St::Idle; }

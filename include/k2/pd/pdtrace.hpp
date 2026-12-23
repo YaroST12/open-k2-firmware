@@ -122,7 +122,7 @@ public:
     }
 
     // Cursor of the oldest whole record such that at most `max` bytes lie between it and the head.
-    std::uint32_t cursor_for_last(std::size_t max) const {
+    [[gnu::noinline]] std::uint32_t cursor_for_last(std::size_t max) const {
         std::uint32_t c = tail_;
         while (head_ - c > max) c += buf_[c % N];
         return c;

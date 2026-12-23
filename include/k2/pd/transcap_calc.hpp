@@ -321,7 +321,7 @@ private:
     }
     void put32(std::uint32_t v) { for (int i = 0; i < 4; i++) put(std::uint8_t(v >> (8 * i))); }
     struct Delta { std::int32_t dt, ddt, dv, d1, d2; std::uint8_t flags; };
-    Delta delta(const Sample& s) const {
+    [[gnu::noinline]] Delta delta(const Sample& s) const {
         Delta d;
         d.dt = std::int32_t(s.t_us - prev_.t_us);
         d.ddt = d.dt - pdt_;

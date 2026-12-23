@@ -119,7 +119,7 @@ void draw_struck_text(const Surface &s, const Font &f, int16_t x, int16_t y, std
 }
 
 // ---- VerdictCell --------------------------------------------------------------------------------------------------------
-void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under) {
+[[gnu::noinline]] void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under) {
     draw_frame(s, cell.x, cell.y, cell.w, cell.h, kRunFrame, on ? verdict_style(Verdict::Running).mark : under);
 }
 
@@ -1161,7 +1161,7 @@ bool mark_hits_label(const CellRect &cr, std::string_view label) {
 
 // The grid's dot bookkeeping after a paint: the cell was painted (so a dot that was on it is gone), and a Running one has its
 // dot again (draw_verdict paints it).
-void ResultGrid::note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k) {
+[[gnu::noinline]] void ResultGrid::note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k) {
     if (dot_on_ && dot_cell_.x == cell.x && dot_cell_.y == cell.y) dot_on_ = false;
     if (!running || c.label.empty()) return;
     dot_on_ = true; dot_cell_ = cell; dot_slot_ = slot; dot_k_ = k;
@@ -1365,7 +1365,7 @@ void WindowBar::bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t 
     x_ = x; y_ = y; w_ = w; h_ = h;
     shown_ = 0;
 }
-void WindowBar::set(const BarModel &m) {
+[[gnu::noinline]] void WindowBar::set(const BarModel &m) {
     if (scaled_ && (m.lo_mv != m_.lo_mv || m.hi_mv != m_.hi_mv)) ++rescales_;
     scaled_ = true;
     m_ = m;

@@ -255,7 +255,7 @@ private:
     };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none); 28 B as before
     static_assert(sizeof(Ent) <= 28, "the index stays 65 x 28 B");
     enum class Have : std::uint8_t { Card, Deep, Steps, Spec };   // what a cap counts: every card, or those with this record
-    static bool has(const Ent& e, Have what) { return !e.staged && (what == Have::Card || (what == Have::Deep ? e.deep : what == Have::Steps ? e.steps : e.spec)); }
+    [[gnu::noinline]] static bool has(const Ent& e, Have what) { return !e.staged && (what == Have::Card || (what == Have::Deep ? e.deep : what == Have::Steps ? e.steps : e.spec)); }
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;

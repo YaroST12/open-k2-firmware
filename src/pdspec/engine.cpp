@@ -1228,7 +1228,7 @@ std::int32_t Engine::snap(const Prog& p, std::int32_t mv) const {
 
 std::int32_t Engine::spr_mid(const Prog& p) const { return snap(p, ((split5(p) ? kSubFiveMv : p.lo) + p.hi) / 2); }
 
-void Engine::probe_stage(Pr p, std::uint32_t now) {
+[[gnu::noinline]] void Engine::probe_stage(Pr p, std::uint32_t now) {
     pr_ = p;
     pb_->v.i = pb_->v.n = 0;
     pr_t_ = nullptr;

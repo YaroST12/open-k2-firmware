@@ -939,7 +939,7 @@ bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view ti
     return show_share(len, now_ms);
 }
 
-void Ui::stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
+[[gnu::noinline]] void Ui::stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
                      std::span<const std::uint8_t> steps_blk) {
     share_rec_.stage(type, schema, title, len, ext, steps_blk);
 }

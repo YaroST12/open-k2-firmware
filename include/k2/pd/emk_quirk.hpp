@@ -86,7 +86,7 @@ struct Quirks {
 };
 
 // A structured-request row: SVID + command under kSvdmMask, answered with kind and VDOs.
-constexpr Row svdm_row(std::uint16_t svid, std::uint8_t cmd, Kind kind, std::span<const std::uint32_t> words = {},
+[[gnu::noinline]] constexpr Row svdm_row(std::uint16_t svid, std::uint8_t cmd, Kind kind, std::span<const std::uint32_t> words = {},
                        std::uint8_t sop = kSopP) {
     Row r;
     r.sop = sop;

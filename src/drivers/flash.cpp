@@ -186,7 +186,7 @@ struct OpGuard {
 std::uint32_t us_since(std::uint32_t c0) {
     return (dpdm::cycles() - c0) / (systick::kSysclkHz / 1'000'000u);
 }
-void add_sat(std::uint32_t& sum, std::uint32_t v) { sum = sum + v < sum ? 0xFFFFFFFFu : sum + v; }
+[[gnu::noinline]] void add_sat(std::uint32_t& sum, std::uint32_t v) { sum = sum + v < sum ? 0xFFFFFFFFu : sum + v; }
 void add_max(std::uint32_t& sum, std::uint32_t& max, std::uint32_t v) { add_sat(sum, v); if (v > max) max = v; }
 std::uint32_t op_bits(std::uint32_t op, std::uint32_t regs, std::uint32_t addr) {
     return wait_unmasked(regs, addr, op == kOpErase, g_st.irq_wait) ? op | kOpUnmask : op;

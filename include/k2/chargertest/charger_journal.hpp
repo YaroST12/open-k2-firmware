@@ -399,7 +399,7 @@ public:
         if (!stable_ || now - last_ > 250) since_ = now;   // a gap in the samples restarts the window
         stable_ = true; last_ = now;
     }
-    bool ready(std::uint32_t now) const { return stable_ && now - since_ >= kResumeStableMs; }
+    [[gnu::noinline]] bool ready(std::uint32_t now) const { return stable_ && now - since_ >= kResumeStableMs; }
     void reset() { stable_ = false; }
 private:
     bool stable_ K2_BSS_INIT(false);

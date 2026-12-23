@@ -215,7 +215,7 @@ enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
 enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr, Fc };
 constexpr int16_t kBadgeW = 22, kBadgeH = 12;
 // A badge's width for a word of `chars` font-12 cells: kBadgeW up to 3, then one 6 px advance more per cell (UFCS 28, SVOOC65 46).
-constexpr int16_t kind_badge_w(std::size_t chars) { return static_cast<int16_t>(kBadgeW + (chars > 3 ? (chars - 3) * 6 : 0)); }
+[[gnu::noinline]] constexpr int16_t kind_badge_w(std::size_t chars) { return static_cast<int16_t>(kBadgeW + (chars > 3 ? (chars - 3) * 6 : 0)); }
 constexpr uint16_t rgb565(uint32_t rgb) {
     return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
 }

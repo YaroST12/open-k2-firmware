@@ -647,10 +647,10 @@ namespace {
 // in 12 cells after a dot leader; the verdict row (the last) takes 18 cells and no leader (kLnKvWide).
 constexpr int kLnRows = 6, kLnPairRows = 2, kLnVolts = 4;
 constexpr int16_t kLnHalfW = 104;
-constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
+[[gnu::noinline]] constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
     return {static_cast<int16_t>(4 + row * 26), 26, 6, nullptr, nullptr, static_cast<int16_t>(98 - 5 * 8), 5, Align::Right};
 }
-constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
+[[gnu::noinline]] constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
 constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
 constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
 constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
