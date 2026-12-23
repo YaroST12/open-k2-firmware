@@ -62,13 +62,13 @@ void what_it_spares() {
     r.rect(0, 0, 240, 240, 0);                  // only the cell with ink, on its rows
     CHECK_EQ(r.got.px - px, 160ul);
     CHECK_COND(r.same());
-    // rows of a text line: blank rows at the top move the window, short gaps inside go out as black
+    // rows of a text line: only the cell with ink, in a window of its own per row
     std::vector<std::uint16_t> blank(80, 0), ink(80, 0);
     ink[40] = 0x1234;
     const unsigned long at = r.got.px, win = r.got.windows;
     r.begin(16, 100, 95, 104);
     r.px(blank); r.px(ink); r.px(blank); r.px(ink); r.px(blank);
-    CHECK_EQ(r.got.px - at, 160ul);
+    CHECK_EQ(r.got.px - at, 32ul);
     CHECK_EQ(r.got.windows - win, 2ul);
     CHECK_COND(r.same());
     r.skip.forget();                            // a rotation, a wake, a lost frame
@@ -86,6 +86,43 @@ void what_it_spares() {
     for (unsigned i = 2; i <= 241; i++) r.skip.heal(1250 * i);
     r.rect(0, 0, 240, 240, 0);
     CHECK_EQ(r.got.px - fresh, 240ul + 57600ul);
+    CHECK_COND(r.same());
+}
+
+// A graph over an old page: columns of 1 to 3 px, black but for one of them. Their cells are black afterwards, so the next page's
+// clear sends the ink alone.
+void black_in_pieces() {
+    static Rig r;
+    std::mt19937 rng(3);
+    r.rect(0, 0, 240, 240, 0xF800);
+    for (int round = 0; round < 200; ++round) {
+        const unsigned y = 3 + rng() % 60, h = 1 + rng() % 40, x1 = 16 * (2 + rng() % 13);
+        const unsigned ink_x = rng() % 4 ? x1 : 16 + rng() % (x1 - 16);
+        for (unsigned x = 16 - 16 * (rng() % 2); x < x1;) {
+            const unsigned w = std::min(1 + static_cast<unsigned>(rng() % 3), x1 - x);
+            std::vector<std::uint16_t> p(w * h, 0);
+            if (ink_x >= x && ink_x < x + w) p[(h / 2) * w] = 0xFFFF;
+            r.begin(x, y, x + w - 1, y + h - 1);
+            r.px(p);
+            x += w;
+        }
+        CHECK_COND(r.same());
+        const unsigned long at = r.got.px;
+        r.rect(16, y, x1 - 16, h, 0);
+        CHECK_COND(r.got.px - at <= (ink_x < x1 ? 32ul : 0ul));   // two cells when the column with the ink crosses their border
+        CHECK_COND(r.same());
+        r.rect(rng() % 200, y, 20, 5, static_cast<std::uint16_t>(rng()));
+    }
+}
+
+// Half a cell of black, ink over the whole of it, then the other half: that cell is not black.
+void ink_between_the_pieces() {
+    static Rig r;
+    r.rect(0, 0, 32, 4, 0xF800);
+    r.rect(0, 0, 9, 4, 0);
+    r.rect(0, 0, 32, 4, 0x07E0);
+    r.rect(9, 0, 7, 4, 0);
+    r.rect(0, 0, 32, 4, 0);
     CHECK_COND(r.same());
 }
 
@@ -124,6 +161,8 @@ void random_streams() {
 int main() {
     cells();
     what_it_spares();
+    black_in_pieces();
+    ink_between_the_pieces();
     random_streams();
     return test_report("test_black_map");
 }

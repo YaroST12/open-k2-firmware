@@ -280,6 +280,8 @@ H 2.0 36 _ZN2k23adc4readEv
 H 11.0 200 _ZN2k23lcd13stream_pixelsESt4spanIKtLj4294967295EE
 H 11.0 1016 _ZN2k23lcd9BlackSkip3putINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttm.constprop.0
 H 5.0 168 _ZN2k23lcd9BlackSkip4sendINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttmmm.constprop.0
+H 11.0 236 _ZN2k23lcd8BlackMap4sentEjjjm.constprop.0
+H 11.0 134 _ZN2k23lcd9BlackSkip9ink_cellsEPKtjj
 H 11.0 48 _ZN2k23lcd12_GLOBAL__N_19PanelWire6pixelsEPKtm
 H 3.0 38 _ZZN2k23lcd9BlackSkip7columnsINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKtmENKUlmE_clEm
 H 11.0 80 _ZN2k23lcd9WireQueue6pixelsINS0_12_GLOBAL__N_14WireEEEvRT_PKtm.constprop.0
