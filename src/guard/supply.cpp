@@ -76,6 +76,23 @@ void Supply::refused(bool busy) {
     if (!busy) no_ = true;   // the next poll ends the run, or keeps the level it has
 }
 
+// The level on a new list, taken only when it gives the same voltage (or more, up to the setpoint) and no less of the current
+// asked for. Its Request goes out once the sink engine has answered the list.
+bool Supply::repick(const Facts& f) {
+    const Level l = pick(f, set_mv_, set_ma_);
+    if (!l.pos || (l.step ? set_mv_ : l.mv) < goal_ || l.ma < std::min(set_ma_, lv_.ma)) return false;
+    lv_ = l;
+    goal_ = l.step ? set_mv_ : l.mv;
+    if (!l.step) walk_ = 0;
+    state_ = SupplyState::Set;
+    sent_ = in_flight_ = no_ = false;
+    refusals_ = n_ = 0;
+    trim_ = sum_mv_ = sum_ma_ = 0;
+    hold_until_ = 0;
+    at_ = ready_at_ = f.now;
+    return true;
+}
+
 std::int32_t Supply::bound(std::int32_t mv, bool no_load) const {
     if (no_load) mv = std::min<std::int32_t>(mv, goal_ + 2 * lv_.step);
     mv = std::clamp<std::int32_t>(mv, lv_.lo, lv_.hi);
@@ -98,7 +115,10 @@ Act Supply::poll(const Facts& f) {
     if (state_ != SupplyState::Attach) {
         if (f.resets != resets_) { end(End::SourceReset); return {}; }
         const std::uint32_t id = list_id(f.caps);
-        if (id && list_ && id != list_) { end(End::ListChanged); return {}; }
+        if (id && list_ && id != list_) {   // another list: after the K2's own vendor chain, or a source sharing its power
+            list_ = id;
+            if (lv_.pos && !repick(f)) { end(End::ListChanged); return {}; }
+        }
         if (f.detached || (!f.ready && !f.negotiating)) {
             if (!lost_at_) lost_at_ = f.now | 1;
             if (f.now - lost_at_ > kLostMs) { end(End::Lost); return {}; }
@@ -135,11 +155,14 @@ Act Supply::poll(const Facts& f) {
             goal_ = lv_.step ? set_mv_ : lv_.mv;
         }
         if (no_ || f.now - at_ >= kSetMs) { end(End::Refused); return {}; }
-        if (!sent_) return f.negotiating || (requests_ && f.now - ready_at_ < 100) ? Act{} : request(lv_.mv, f);
+        if (!sent_) {                        // walk_ is 0 but after a new list: the current stays limited
+            if (f.negotiating || (requests_ && f.now - ready_at_ < 100)) return {};
+            return request(walk_ ? bound(goal_ - walk_, false) : lv_.mv, f);
+        }
         if (f.now == ready_at_ || !f.ready || f.negotiating) return {};
         if (f.pos == lv_.pos && f.c_mv == req_) {
             state_ = SupplyState::On;
-            mode_ = Mode::Cv;
+            mode_ = walk_ ? Mode::Cc : Mode::Cv;
             in_flight_ = false;
             ready_at_ = f.now;
         } else if (f.now - ready_at_ >= kLostMs) {

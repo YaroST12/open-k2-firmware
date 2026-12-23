@@ -1130,6 +1130,7 @@
   "1133": "[PD] pd attach: no Rp on CC%u, Rd tries CC%u\n",
   "1134": "[PDSPEC] cable: e-marker read on this attach, %u mA %u mV\n",
   "1135": "[RESCAN] nothing done: %s\n",
-  "1136": "[UI] attaching again after pd detach\n"
+  "1136": "[UI] attaching again after pd detach\n",
+  "1137": "[PD] Soft_Reset during the attach sniff had no GoodCRC: dropped, waiting for the resend\n"
  }
 }

@@ -49,9 +49,17 @@ inline bool offers_same(const SourceCaps &a, const SourceCaps &b) {
     return true;
 }
 
-// Same SPR part: an EPR-built list starts with the same seven positions as the charger's SPR one.
+// The SPR offers of a list. An EPR one fills the positions it leaves empty before 8 with zero words: they are no offers.
+inline std::size_t spr_offers(const SourceCaps &c) {
+    std::size_t n = std::min<std::size_t>(c.num_pdos, kSprPdos);
+    if (c.num_pdos > kSprPdos)
+        while (n > 0 && c.pdos[n - 1].raw == 0) n--;
+    return n;
+}
+
+// Same SPR part: an EPR-built list starts with the same offers as the charger's SPR one.
 inline bool spr_same(const SourceCaps &a, const SourceCaps &b) {
-    const std::size_t na = std::min<std::size_t>(a.num_pdos, kSprPdos), nb = std::min<std::size_t>(b.num_pdos, kSprPdos);
+    const std::size_t na = spr_offers(a), nb = spr_offers(b);
     if (na != nb) return false;
     for (std::size_t i = 0; i < na; i++) {
         const std::uint32_t mask = (i == 0) ? ~kPdo1VolatileMask : ~0u;
@@ -62,7 +70,7 @@ inline bool spr_same(const SourceCaps &a, const SourceCaps &b) {
 
 // The same offers with the currents aside: a charger test re-attaches one charger through another cable identity, or none.
 inline bool same_charger(const SourceCaps &a, const SourceCaps &b) {
-    const std::size_t na = std::min<std::size_t>(a.num_pdos, kSprPdos), nb = std::min<std::size_t>(b.num_pdos, kSprPdos);
+    const std::size_t na = spr_offers(a), nb = spr_offers(b);
     if (na != nb) return false;
     for (std::size_t i = 0; i < na; i++)
         if (a.pdos[i].type != b.pdos[i].type || a.pdos[i].min_mv != b.pdos[i].min_mv || a.pdos[i].max_mv != b.pdos[i].max_mv) return false;

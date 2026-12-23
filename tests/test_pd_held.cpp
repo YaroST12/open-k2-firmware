@@ -411,6 +411,17 @@ void test_cable_provenance_and_clear() {
     CHECK_EQ(int(h.source()), int(CableSource::None));
 }
 
+// In EPR mode the live list is the whole EPR one: positions the charger leaves empty before 8 are zero words (Baseus 140W,
+// hardware 2026-12-23: 6 SPR offers, a zero word at 7, EPR at 8 and 9). Its SPR part is still the charger's plain 6-offer list.
+void test_an_epr_list_with_an_empty_position_is_the_same_charger() {
+    const SourceCaps spr = caps({0x0A81912C, 0x0002D12C, 0x0004B12C, 0x0006412C, 0xC8DC323C, 0xC9A4323C});
+    const SourceCaps epr = caps({0x0A81912C, 0x0002D12C, 0x0004B12C, 0x0006412C, 0xC8DC323C, 0xC9A4323C, 0, 0x0008C1F4, 0xD230968C});
+    CHECK_EQ(spr_same(epr, spr), true);
+    CHECK_EQ(same_charger(epr, spr), true);
+    CHECK_EQ(same_charger(spr, epr), true);
+    CHECK_EQ(same_charger(epr, caps({0x0A81912C, 0x0002D12C, 0x0004B12C, 0x0006412C, 0xC8DC323C})), false);
+}
+
 void test_spr_same_ignores_pdo1_drd_bit() {
     const SourceCaps pre = caps({0x0A81912Cu, 0x0002D12Cu, 0x0003C12Cu});
     const SourceCaps post = caps({0x0881912Cu, 0x0002D12Cu, 0x0003C12Cu});   // bit 25 (DRD) flipped
@@ -488,6 +499,7 @@ int main() {
     test_probed_commits_immediately_and_overrides_prior();
     test_clear_wipes_offers_epr_provenance_and_staging();
     test_cable_provenance_and_clear();
+    test_an_epr_list_with_an_empty_position_is_the_same_charger();
     test_spr_same_ignores_pdo1_drd_bit();
     test_rebalance_grace_window();
     test_epr_pending_coalesces_until_epr_arrives_or_timeout();

@@ -689,7 +689,9 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
             K2LOG("[PD] Auto-CRC on (active operation)\n");
         }
     };
-    if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
+    const bool caps_msg = sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0;
+    // The source's Soft_Reset is owed an Accept as caps are owed a Request and ends the sniff too (unanswered: its Hard Reset).
+    if (caps_msg || (sop == pd::Sop::Sop && !ext && num_do == 0 && msg_type == pd::kCtlSoftReset && !inline_now())) {
         // Caps that landed while any attach sniff held Auto-CRC off (this copy, or one queued behind the frame that ended the sniff)
         // got no GoodCRC: the source's PHY sends them again ~1 ms later. A Request to this copy meets a source still retrying and
         // ends in its Hard Reset (Baseus 140W, 2026-12-15: every Link reset), so it is dropped uncounted; the retry is answered.
@@ -702,9 +704,12 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
             h.pre = {0xE0, std::uint8_t(header), std::uint8_t(header >> 8)};
             std::copy_n(payload.begin(), std::min(payload.size(), h.body.size()), h.body.begin());
             g_st.caps_late_ms = systick::millis();
-            K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
+            if (caps_msg) K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
+            else K2LOG("[PD] Soft_Reset during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
             return;
         }
+    }
+    if (caps_msg) {
         g_st.caps_count++;
         g_st.caps_acked = g_st.crc_on;
         g_st.session.caps_rx();
