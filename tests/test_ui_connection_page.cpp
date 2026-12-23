@@ -5883,7 +5883,10 @@ static void test_link_contract_is_pinned_to_the_bottom() {
                     CHECK(count_px(y + kit::kSecHeadH, y + kit::kSecHeadH + kit::kSecRowH, x0 + kit::kSecBadgeX, x0 + 202, kBg) !=
                           kit::kSecRowH * (202 - kit::kSecBadgeX));   // the row has text ("none" at least)
                 }
-                if (scene == 3) CHECK(slice_ink(3).last > 0);
+                if (scene == 3) {   // the LAST pill in the box's heading, in panel rows: the landscape map squeezes 240 into 208
+                    const auto row = [rot](int y) { return rot & 1 ? kOppRailThickness + y * 208 / 240 : y; };
+                    CHECK(count_px(row(sec_y(4) + 2), row(sec_y(4) + 2 + kit::kSecHeadH), 0, LCD_WIDTH, kStale) > 0);
+                }
                 char nm[64];
                 std::snprintf(nm, sizeof nm, "k2_link_pin_s%d_v%d_rot%d", scene, view, rot);
                 dump_panel(nm);

@@ -78,9 +78,10 @@ int marked_width(const Font &f, std::string_view text);
 // Shared single-pass S12 label-in-box painter, every pixel once. Unstretched surfaces only: draw_pill_box handles a stretch.
 void draw_label_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, std::string_view text,
                     uint16_t fg, uint16_t bg);
-// A pill: the font 12 word centred in a w x h box of `fill`, ringed by a 1 px `frame` unless it equals the fill. Native size in
+// A pill: the font 12 word centred in a w x h box of `fill`, ringed by a 1 px `frame` unless it equals the fill. Native width in
 // every rotation (ContentViewport::native_box): under a stretch `ground` takes the rest of the mapped box. It hangs
-// from its mapped origin like text; `centred`: across its mapped box instead (the toast).
+// from its mapped origin like text, no taller than its mapped box (never under its 12 px text cell); `centred`: across its
+// mapped box instead and at its full height (the toast).
 void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, std::string_view text, uint16_t ink,
                    uint16_t fill, uint16_t frame, uint16_t ground, bool centred = false);
 
