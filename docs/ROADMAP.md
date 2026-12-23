@@ -2002,6 +2002,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   image 793408 B. Bytes per step, image before -> after:
   - 793408 -> 792604 (-804): the black map of the panel (768 B) starts all zero. It sat in `.data`, and in flash, for one counter
     that began at 1. RAM is the same: 768 B less `.data`, 768 B more `.bss`.
+  - 792604 -> 792356 (-248): TinyUSB's halt under a debugger is one function, not a register test at each of 24 failed asserts.
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:

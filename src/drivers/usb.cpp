@@ -489,6 +489,11 @@ void tap_isr() {
 
 extern "C" {
 
+// A failed TU_ASSERT halts only when a debugger is attached (DHCSR.C_DEBUGEN), as TinyUSB's own macro does.
+[[gnu::noinline]] void k2_tusb_break(void) {
+    if (*reinterpret_cast<const volatile std::uint32_t*>(0xE000EDF0u) & 1u) __asm("bkpt #0");
+}
+
 // TinyUSB needs a millisecond clock when there is no RTOS.
 std::uint32_t tusb_time_millis_api(void) { return k2::systick::millis(); }
 
