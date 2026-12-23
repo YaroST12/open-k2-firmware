@@ -932,6 +932,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
         if (s.verdict == twin::live::Verdict::None || !storage::twin_get(seq, t)) continue;
         twin::Outcome o;
         if (!twin_hw::predict(t, o)) o = twin::Outcome{};
+        twin::live::to_asked(s, o);
         char p[24];
         twin::present::proof(s.verdict, s.measured_mv, o, p);
         tput(K2_P("#%u %s  %s%s%s\r\n"), unsigned(seq), t.name.data(), p, s.skip != twin::live::Skip::None ? "  " : "",

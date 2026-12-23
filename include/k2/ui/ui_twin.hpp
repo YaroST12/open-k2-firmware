@@ -158,6 +158,7 @@ private:
     uint32_t gen_ K2_BSS_INIT(0), stamp_ K2_BSS_INIT(0);
     uint32_t armed_until_ K2_BSS_INIT(0);
     uint32_t note_until_ K2_BSS_INIT(0);
+    uint32_t proof_session_ K2_BSS_INIT(0);                  // the attach (fusb302::session) the last run ended on: its verdicts hold there
     uint32_t det_want_mw_ K2_BSS_INIT(0);                    // what the open twin wants (0 if no sink PDOs)
     uint32_t det_sig_ K2_BSS_INIT(0);                        // what the body was last painted from (0 = repaint)
     uint32_t vbus_sig_ K2_BSS_INIT(0);                       // proof box VBUS signature (0 = unpainted)

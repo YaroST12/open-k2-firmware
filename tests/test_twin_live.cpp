@@ -298,6 +298,13 @@ static void test_granted_pps() {
     CHECK_EQ(int(s.fin), int(Reason::Done));
     CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
     CHECK_COND(s.r.slot(1).measured_mv == 11000);
+    // What the run asked stays with the verdict: a later prediction (here AVS 15 V 2 A) takes its level from there.
+    Outcome later;
+    later.kind = Kind::Avs; later.mv = 15000; later.ma = 2000; later.mw = 30000;
+    to_asked(s.r.slot(1), later);
+    CHECK_EQ(int(later.mv), 11000); CHECK_EQ(int(later.ma), 3000); CHECK_EQ(int(later.mw), 33000);
+    to_asked(Slot{}, later);
+    CHECK_EQ(int(later.mw), 33000);
     // The request is what predict chose for the Pixel on this charger: PPS position 6, 11.00 V, 3.00 A
     CHECK_EQ(s.last.pos, 6u);
     CHECK_EQ(s.last.mv, 11000u);
@@ -545,7 +552,7 @@ static void test_names() {
     CHECK_STR(name(Verdict::NoPsRdy), "no PS_RDY");
     CHECK_STR(name(Skip::AboveCeiling), "above the monitor ceiling");
     CHECK_STR(name(Refusal::NeedConfirm), "confirm needed");
-    CHECK_EQ(sizeof(Slot), 4u);
+    CHECK_EQ(sizeof(Slot), 8u);
 }
 
 // ---- wake on prove: a charger that has not offered yet ----

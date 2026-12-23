@@ -370,6 +370,9 @@ struct StubState {
     std::uint32_t twin_wake_ms = 400;
     int twin_unwakes = 0;                  // Rd given back by a failed / cut-short wake (Env::unwake)
     int twin_wake_releases = 0;            // wake_release() calls that gave a held Rd back
+    // The source's power claim (twin_hw::facts_now, 0 = not read): an attach drops it, the run's last step asks for it again and ends on the answer.
+    std::uint32_t twin_claim_w = 0;
+    k2::pd::SourceCaps twin_attach_caps{};   // valid: what the charger lists on the run's attaches (a UGREEN adds its AVS level only later)
     unsigned twin_stamp = 0;               // moves the prediction stamp (twin_hw::predict_stamp) like a new charger list would
     // The inline interrogation (twin_hw::inline_*): the refusal inline_start answers (None = started), the run's status as the
     // test drives it (a finished phase ends the run), and what its learning answers (an Ok one with save adds its twin).

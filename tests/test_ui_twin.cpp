@@ -565,6 +565,117 @@ void test_arm_confirm_run() {
     CHECK_STR(footer_of(ui).c_str(), "1 of 1 proved");
 }
 
+std::string g_drawn;
+bool drew(Ui &ui, const char *s) {   // the page painted whole holds this text
+    g_drawn.clear();
+    trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+        g_drawn += text;
+        g_drawn += '\n';
+    });
+    ui.repaint(g_t);
+    for (int i = 0; i < 40; i++) step(ui, 10);
+    trunc::set_text_hook(nullptr);
+    return g_drawn.find(s) != std::string::npos;
+}
+
+void list_of(pd::SourceCaps &c, std::initializer_list<uint32_t> words) {
+    c = {};
+    c.valid = true;
+    c.spec_rev = 2;
+    for (uint32_t w : words) c.pdos[c.num_pdos++] = pd::decode_pdo(w);
+}
+
+// A twin that asked AVS 15 V 2 A, on the UGREEN 65W (hardware 2026-12-23): each attach lists six PDOs, the AVS one follows ~0.4 s later.
+constexpr uint32_t kAvs = 0xE0000000u | (300u << 10) | 300u;
+void ugreen(bool sink_pdos) {
+    reset();
+    if (sink_pdos) stub_twin_add("Phone", {0x3601912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC0DC213Cu, 0xE004B12Cu});
+    else {
+        twin::Twin t;
+        t.name[0] = 'S';
+        g_stub.twins.emplace_back(uint8_t(1), t);
+        g_stub.twin_gen++;
+    }
+    twin::Twin &tw = g_stub.twins.back().second;
+    tw.pref = twin::KindPref::Avs;
+    tw.rdo = 0x2004B028u;
+    tw.rdo_pdo = 0xE004B12Cu;
+    list_of(g_stub.twin_attach_caps, {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC9A4323Cu});
+    list_of(g_stub.caps, {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC9A4323Cu, kAvs});
+}
+void relist() { list_of(g_stub.caps, {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC9A4323Cu, kAvs}); }
+
+// The run ends on the tick the source's claim is back, which moves the prediction stamp too: the verdict stays. So it does when the
+// charger adds an offer on the same attach; another charger (a new attach, another list) takes it off.
+void test_result_stays_until_another_charger() {
+    reset();
+    add_three();
+    g_stub.twin_claim_w = 65;
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    CHECK_EQ(int(g_stub.twin_claim_w), 65);
+    CHECK_EQ(int(spec_of(ui, 1).state), int(kit::Verdict::Pass));
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 33W");
+    CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 1);
+    g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(kAvs);
+    step(ui, 100);
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 33W");
+    press(ui, Button::Back);
+    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Pass));
+    CHECK_STR(footer_of(ui).c_str(), "1 of 1 proved");
+    g_stub.session++;
+    g_stub.caps = {};
+    step(ui, 100);
+    g_stub.session++;
+    charger_c1();
+    step(ui, 100);
+    CHECK_EQ(int(spec_of(ui, 0).marker), int(kit::Marker::Icon));
+    CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");
+}
+
+// The run asked PPS 11 V 3 A (no AVS level listed yet), the prediction on the longer list says AVS 15 V 2 A: the result is what was granted.
+void test_proved_says_what_was_granted() {
+    ugreen(true);
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "asked 30W, device max");
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    relist();
+    step(ui, 100);
+    CHECK_EQ(int(spec_of(ui, 1).state), int(kit::Verdict::Pass));
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 33W");
+    CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 1);
+    CHECK_EQ(g_drawn.find("33W") != std::string::npos ? 1 : 0, 1);
+    CHECK_EQ(g_drawn.find("30W") == std::string::npos ? 1 : 0, 1);
+}
+
+void test_skipped_says_so() {
+    ugreen(false);
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "asked 30W, device max");
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    for (int i = 0; i < 2; i++) {   // on the short list, then on the longer one
+        CHECK_EQ(int(spec_of(ui, 1).marker), int(kit::Marker::Verdict));
+        CHECK_EQ(int(spec_of(ui, 1).state), int(kit::Verdict::Skip));
+        CHECK_STR(note_of(ui, 1).c_str(), "skipped, nothing usable");
+        CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 0);
+        relist();
+        step(ui, 100);
+    }
+    press(ui, Button::Back);
+    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Skip));
+    CHECK_STR(note_of(ui, 0).c_str(), "skipped, nothing usable");
+}
+
 void test_reject_is_a_fail() {
     reset();
     add_three();
@@ -1461,6 +1572,9 @@ int main() {
     test_learn_reads_a_device_source();
     test_details_page();
     test_arm_confirm_run();
+    test_result_stays_until_another_charger();
+    test_proved_says_what_was_granted();
+    test_skipped_says_so();
     test_reject_is_a_fail();
     test_arm_expires_and_moves();
     test_refusals();
