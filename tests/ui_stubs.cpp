@@ -3,6 +3,7 @@
 // Host stand-ins for the drivers the real Ui and capture code call (FUSB302, power monitor, USB,
 // SysTick), so tests can drive src/ui/ui.cpp and src/ui/capture.cpp unchanged. They share the k2::
 // signatures of the real drivers; a signature change breaks this file at compile time.
+#include "k2/core/port_cable.hpp"
 #include <cstdlib>
 #include <memory>
 #include <string_view>
@@ -283,7 +284,9 @@ void unit_detach() {
     }
 }
 void try_other_line_once() {}
+bool cmd_detached() { return g_stub.cmd_detached; }
 void unit_attach(bool legacy) {
+    g_stub.cmd_detached = false;
     g_stub.unit_dark = false;
     const bool gap = !g_stub.rd_run;   // the Rd had been off: the source saw a clean detach
     if (!g_stub.inl) set_rd(true);
@@ -1721,3 +1724,9 @@ void consume() {
 }
 }  // namespace k2::limcomeback
 #endif
+
+// core/port_cable.cpp is not in the UI test library: no port cable is held on these screens.
+namespace k2::port_cable {
+bool present() { return true; }
+void cancel() {}
+}  // namespace k2::port_cable

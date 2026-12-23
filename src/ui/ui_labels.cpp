@@ -110,7 +110,7 @@ namespace {
 constexpr const char *kOkVerbs[] = {
     "Scan", "Listen", "Run", "Force", "Start", "Stop", "Send", "Rescan", "Clear", "Open", "Reset",
     "Next", "Select", "View", "Delete", "Arm", "Disarm", "Toggle", "Cycle", "Apply", "Refresh", "Scrub", "Ask",
-    "Confirm", "Zoom", "Wake",
+    "Confirm", "Zoom", "Wake", "Attach",
     // The page ring: OK enters the page in view
     "Enter",
     // The Meter faces: OK opens the Bench

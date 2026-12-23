@@ -11,6 +11,7 @@
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/port_cable.hpp"
 #include "k2/core/eekeep.hpp"
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rd_intent.hpp"
@@ -1822,6 +1823,18 @@ void Ui::refresh_action_views(uint32_t now_ms) {
     ContentViewport viewport = content_viewport();   // rotated layouts scale the logical content onto the panel
     if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
     else if (menu() == Menu::Emarker) top_as<EmarkerPage>().update(now_ms);
+}
+
+// The person's own act. A tripped fuse or a running supply holds the output, as it refuses `pd attach`.
+bool Ui::attach_detached() {
+    if (!fusb302::cmd_detached() || ports_busy() || guard::hw::service().latched() || guard::hw::service().holds() || !port_cable::present()) return false;
+    pd::set_fake(0); link_.clear_force();
+    port_cable::cancel();
+    K2LOG("[UI] attaching again after pd detach\n");
+    fusb302::unit_attach(false);
+    fusb302::try_other_line_once();
+    survey::on_link_reset();
+    return true;
 }
 
 bool Ui::wake_source() {

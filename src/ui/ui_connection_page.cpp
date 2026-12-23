@@ -713,6 +713,11 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
     retry_stop();              // any action takes the chip: the retry restores first
     switch (it.act) {
     case conn::Act::ResetLink: {
+        if (ctx_.ui->attach_detached()) {
+            set_op(conn::tx::kWakingCharger, now_ms, 2500);
+            enter_overview(tab_);
+            break;
+        }
         const bool confirmed = before(now_ms, reset_armed_until_);
         reset_armed_until_ = 0;
         if (confirmed) wake_.spend(now_ms);   // a manual re-read takes the sleeping episode
@@ -790,6 +795,10 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         break;
     case conn::Act::Refresh:
         wake_.spend(now_ms);
+        if (ctx_.ui->attach_detached()) {
+            set_op(conn::tx::kWakingCharger, now_ms, 2500);
+            break;
+        }
         // Inline the K2 only listens (a re-read asks nothing of the charger or the device): say so, instead of a rescan that
         // shows nothing. "Ask device" is what asks.
         if (ctx_.ui->run_action(Action::PdRescan, now_ms))
@@ -970,6 +979,7 @@ void conn::sense_passive(Facts &f, const UiContext &ctx, const pd::Link &link, c
     f.vbus_mv = ctx.pm_online ? ctx.vbus_fast_mv : -1;
     f.wake_port_off = !fusb302::idle_wake();
     f.idle_rd_held = fusb302::idle_wake_line() != 0;
+    f.detached = fusb302::cmd_detached();
 }
 
 // No page on screen, so no peak window: one window holding the latest CC levels (the page's window holds up to 8).
@@ -2760,7 +2770,10 @@ void add_pd_rev(Section &s, uint32_t irev) {
         t.head.fmt<" %s">(w);
         t.head_units = true;
     };
-    if (verdict == pd::PdVerdict::None && none_why == pd::PdNoneWhy::SourceNeverOffered) {
+    if (f.detached) {   // `pd detach`: the K2's own doing, before any guess from the lines
+        t.head.fmt<"Detached by USB">();
+        t.line.put(text::conn::kCableResetL);
+    } else if (verdict == pd::PdVerdict::None && none_why == pd::PdNoneWhy::SourceNeverOffered) {
         if (d.vbus_mv >= 1000 && rp_ma > 0) {
             put_rp_live(K2_P("NO PD"));
             if (!put_legacy_fc()) t.line.put(text::conn::kNoPdNeverL);

@@ -63,6 +63,7 @@ struct Facts {
     std::int32_t vbus_mv = -1;
     bool wake_port_off = true;
     bool idle_rd_held = false;   // that setting's idle Rd hold is on a line now (fusb302::idle_wake_line)
+    bool detached = false;       // `pd detach` holds the port open (fusb302::cmd_detached)
 };
 
 // The idle "source asleep" verdict: an open CC line reading the standby signature (pd::standby_signature: >= 2.8 V
@@ -134,7 +135,7 @@ struct DebouncedSense {
 // them apart. The standby signature is one case of it.
 constexpr bool wake_candidate(const Facts &f) {
     // Wake sleeping port on: its idle hold owns a standby line, also in the hold's 600 ms re-read gap (line 0 there).
-    if (f.sink_seen || (!f.wake_port_off && (f.idle_rd_held || f.open_cc_mv >= 0))) return false;
+    if (f.detached || f.sink_seen || (!f.wake_port_off && (f.idle_rd_held || f.open_cc_mv >= 0))) return false;
     if (f.vbus_mv < 0 || f.vbus_mv >= raguard::kVbusAttachedMv) return false;
     const PortSense ps = classify_port_sense(f);
     return ps == PortSense::NoCharger || ps == PortSense::SourceAsleep || ps == PortSense::ChargerWaiting;
@@ -229,6 +230,7 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
     const bool direct = f.topo == Topology::DirectReceptacle, via_cable = f.topo == Topology::CableSingleCc;
     switch (t) {
     case Tab::Source:
+        if (f.detached) return {tx::kDetached, tx::kCableResetL};   // the K2's own doing: it outranks every guess from the lines
         if (f.inline_sink) return {tx::kLineInUse, tx::kLineInUseL};
         // Crossed CC (pd::Link::cc_cross): the two cables' CC wires land on different K2 lines, so neither far end finds a
         // partner. It outranks the waiting words, which would read the loaded Rp as a charger and the toggle as a phone.

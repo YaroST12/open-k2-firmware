@@ -1147,6 +1147,37 @@ static void test_replug_hint_on_the_sink_slice() {
     CHECK_EQ(acts(), base);
 }
 
+static void settle(Ui &ui, uint32_t &t);
+
+// After `pd detach` the overview says so and opening it does nothing; Reset & re-read (a key press) attaches.
+static void test_reset_link_attaches_after_pd_detach() {
+    Ui &ui = fresh_ui();
+    bank_port(ui);
+    g_stub.cmd_detached = true;
+    static std::string drawn;
+    drawn.clear();
+    trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+        drawn += text;
+        drawn += '\n';
+    });
+    uint32_t t = open_overview(ui, 20000);
+    trunc::set_text_hook(nullptr);
+    dump_panel("k2_link_detached");
+    CHECK_COND(drawn.find("Detached by USB") != std::string::npos);
+    CHECK_COND(drawn.find("Actions: Reset & re-read") != std::string::npos);
+    CHECK_EQ(g_stub.unit_attaches, 0);
+    CHECK_EQ(wake_asks(), 0);
+    ui.open_place_actions(bench::Place::Charger, t += 100);
+    settle(ui, t);
+    CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::ResetLink));
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    settle(ui, t);
+    CHECK_EQ(g_stub.unit_attaches, 1);
+    CHECK_EQ(g_stub.cmd_detached, false);
+    CHECK_EQ(wake_asks(), 0);
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Waking charger");
+}
+
 static void test_auto_wake_once_on_the_charger_overview() {
     Ui &ui = fresh_ui();
     asleep_port(ui);
@@ -6055,6 +6086,7 @@ int main() {
     test_source_tab_hero_follows_the_pdp();
     test_source_tab_offer_groups_bank();
     test_source_tab_offer_groups_epr();
+    test_reset_link_attaches_after_pd_detach();
     test_auto_wake_once_on_the_charger_overview();
     test_auto_wake_settles_then_toasts();
     test_auto_wake_waits_for_the_line_trial();

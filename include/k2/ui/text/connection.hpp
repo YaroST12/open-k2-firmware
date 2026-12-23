@@ -20,6 +20,7 @@ inline constexpr const char *kOffersNone = K2_P("No offers read");
 inline constexpr const char *kReadEmarker = K2_P("Read e-marker");
 inline constexpr const char *kCableNone = K2_P("Not read"),          *kCableNoneL = K2_P("Actions: Read e-marker");
 // Source tab
+inline constexpr const char *kDetached = K2_P("Detached by USB");
 inline constexpr const char *kLineInUse = K2_P("Line in use"),       *kLineInUseL = K2_P("VBUS live, no source PD");
 inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL = K2_P("Flip one of the two cables");
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
@@ -50,7 +51,7 @@ inline constexpr const char *kNoCableRead = kCableNotRead,          *kNoCableRea
 // A read the PD chip cut (its VCONN switch tripped): the band says "Not read", the line why (k2/pd/cable_fact.hpp names).
 inline constexpr const char *kVconnOcpL = K2_P("VCONN overcurrent"),  *kChipHotL = K2_P("PD chip overtemp");
 
-inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
+inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kDetached, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,

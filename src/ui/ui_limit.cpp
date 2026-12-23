@@ -233,7 +233,8 @@ void ToolsPage::reset_link() {
     constexpr uint32_t kResetKey = 0xFFFFFFFFu;
     const bool confirmed = confirmed_for(kResetKey);
     drop_confirm();
-    const Ui::LinkResetResult lr = ctx_.ui->link_reset(confirmed, ctx_.now);
+    // after `pd detach` the press is the attach itself: nothing to reset, no second press
+    const Ui::LinkResetResult lr = ctx_.ui->attach_detached() ? Ui::LinkResetResult::Cycled : ctx_.ui->link_reset(confirmed, ctx_.now);
     if (lr == Ui::LinkResetResult::NeedConfirm) {
         ask_confirm(kResetKey);
         return;

@@ -241,6 +241,10 @@ static void test_source_asleep_hint_on_the_tab_and_the_bar() {
     CHECK_EQ(source_asleep(f), 0);
     f.charger = false; f.inline_sink = true;
     CHECK_EQ(source_asleep(f), 0);
+    f.inline_sink = false; f.detached = true;   // `pd detach`: it outranks every guess from the lines, and nothing wakes by itself
+    CHECK_STR(empty_state(Tab::Source, f).title, "Detached by USB");
+    CHECK_STR(empty_state(Tab::Source, f).hint, "Actions: Reset & re-read");
+    CHECK_EQ(wake_candidate(f), 0);
     // The Cable and Sink tabs never say it.
     f = facts(false, false, false);
     f.open_cc_mv = 2995; f.vbus_mv = 60;

@@ -42,10 +42,11 @@ constexpr uint32_t kWakeMs = 5000;   // a wake with no offers by then, and no re
 
 // Row notes and toasts (a note fits the note box, a toast the toast after "Refused: ").
 constexpr std::string_view kNoteNoPd = K2_PSV("Charger sent no PD offers");
+constexpr std::string_view kNoteDetached = K2_PSV("Detached by USB. OK attaches");
 constexpr std::string_view kNoteNoLevel = K2_PSV("No level under the K2 limit");
 constexpr std::string_view kNoteOverCap = K2_PSV("Above the K2 limit");
 constexpr std::string_view kNoteAsleep = K2_PSV("Charger asleep. OK wakes it");
-constexpr std::string_view kNotes[] = {kNoteNoPd, kNoteNoLevel, kNoteOverCap, kNoteAsleep};
+constexpr std::string_view kNotes[] = {kNoteNoPd, kNoteNoLevel, kNoteOverCap, kNoteAsleep, kNoteDetached};
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Trigger note is wider than its line");
 static_assert(fits_px_p(kLabelAdv, text::tools::kLoadAttached, kit::kNoteMaxPx), "the load note is wider than its line");
 
@@ -154,6 +155,9 @@ TriggerPage::Stage TriggerPage::stage() const {
     }
 }
 
+// `pd detach` holds the port: the NoPd row says so and OK attaches.
+bool TriggerPage::detached() const { return fusb302::cmd_detached() && pdos() == 0 && !load_ && !fc_open(); }
+
 // No live offers, but held ones (a charger that went dark: Rd released, VBUS fell): the NoPd row wakes it on OK.
 bool TriggerPage::asleep() const {
     const pd::SourceCaps &hc = held::shown_caps();
@@ -161,7 +165,7 @@ bool TriggerPage::asleep() const {
 }
 
 bool TriggerPage::wake() {
-    if (waking_ || !asleep() || !ctx_.ui->wake_source()) return false;
+    if (waking_ || fusb302::cmd_detached() || !asleep() || !ctx_.ui->wake_source()) return false;
     waking_ = true;
     wake_at_ = ctx_.now;
     K2LOG("[UI] pd trigger: waking the charger for its offers\n");
@@ -170,7 +174,7 @@ bool TriggerPage::wake() {
 
 bool TriggerPage::row_blocked(trig::Pick p) const {
     if (load_) return true;
-    if (p.kind == trig::Pick::NoPd) return waking_ || !asleep();
+    if (p.kind == trig::Pick::NoPd) return waking_ || !(asleep() || detached());
     if (p.kind == trig::Pick::Fc) return !model_.available_at(p.index);
     return !Wizard::offer_available(pd::active_caps(), p.index, ctx_.cap_mv);
 }
@@ -270,7 +274,11 @@ void TriggerPage::move(int dir) {
 
 bool TriggerPage::list_ok() {
     if (row_blocked(pick_)) return true;   // the note says why; nothing is sent, no stage opens
-    if (pick_.kind == trig::Pick::NoPd) { (void)wake(); return true; }
+    if (pick_.kind == trig::Pick::NoPd) {
+        if (!detached()) (void)wake();
+        else if (ctx_.ui->attach_detached()) { waking_ = true; wake_at_ = ctx_.now; }
+        return true;
+    }
     if (pick_.kind == trig::Pick::Fc) {
         model_.select(pick_.index);
         trig::Model::Req r;
@@ -439,7 +447,7 @@ Strip TriggerPage::labels() const {
     const int n = pdos(), row = trig::row_of(pick_, n);
     l[Button::Minus] = row == 0 ? sl::UpDim : sl::Up;
     l[Button::Plus] = row == trig::list_rows(n) - 1 ? sl::DnDim : sl::Dn;
-    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : pick_.kind == trig::Pick::NoPd ? sl::Wake : sl::Next;
+    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : pick_.kind != trig::Pick::NoPd ? sl::Next : detached() ? sl::Attach : sl::Wake;
     return l;
 }
 
@@ -538,9 +546,9 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
     std::string_view note;
     if (k.kind == trig::Pick::NoPd) {
         out.text = K2_PSV("PD offers");
-        const bool asleep = p->asleep();
-        out.tail = p->waking_ ? K2_PSV("waking") : asleep ? K2_PSV("asleep") : K2_PSV("no PD");
-        note = asleep ? kNoteAsleep : kNoteNoPd;
+        const bool asleep = p->asleep(), off = p->detached();
+        out.tail = p->waking_ ? K2_PSV("waking") : off ? K2_PSV("detached") : asleep ? K2_PSV("asleep") : K2_PSV("no PD");
+        note = off ? kNoteDetached : asleep ? kNoteAsleep : kNoteNoPd;
         if (p->waking_) strpack::assign_sv(note, text::conn::kWakingCharger);
         if (focused && !blocked) out.note = note;   // OK wakes it: the note says so
     } else if (k.kind == trig::Pick::Pd) {
@@ -580,7 +588,7 @@ void TriggerPage::paint_list(uint32_t now_ms) {
     }
     const int n = pdos();
     // A blocked state, the waking word or the K2 limit changes the rows' look: repaint them (the list keeps its place).
-    const uint32_t sig = (load_ ? 2u : 1u) + (waking_ ? 4u : 0u) + (asleep() ? 0x8000'0000u : 0u) + 8u * static_cast<uint32_t>(ctx_.cap_mv / 100u) +
+    const uint32_t sig = (load_ ? 2u : 1u) + (waking_ ? 4u : 0u) + (asleep() ? 0x8000'0000u : 0u) + (detached() ? 0x4000'0000u : 0u) + 8u * static_cast<uint32_t>(ctx_.cap_mv / 100u) +
                          65536u * static_cast<uint32_t>(power::max_request_mv() / 100);
     if (sig != bsig_) { if (bsig_) ctx_.rows.invalidate(); bsig_ = sig; }
     ctx_.rows.set_count(trig::list_rows(n));

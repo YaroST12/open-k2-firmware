@@ -1924,6 +1924,44 @@ static void test_pd_trigger_wake_without_answer() {
     held::reset();
 }
 
+// After `pd detach` the row says so and OK attaches: the key press is the person's own act. Opening the page does nothing.
+static void test_pd_trigger_detached_ok_attaches() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    g_stub.caps = {};
+    g_stub.cc = 0;
+    g_stub.pm = {};
+    g_stub.sink = {};
+    g_stub.cmd_detached = true;
+    const bool rd_run = g_stub.rd_run, model_units = g_stub.model_units;
+    g_stub.model_units = false;   // the attach is only counted: the stub state carries into the next case
+    uint32_t t = 50000;
+    ui.tick(t);
+    const int attaches = g_stub.unit_attaches, asks = g_stub.rescan_requests + g_stub.reread_starts;
+    const auto drawn = [](const char *text) {
+        for (const Drawn &d : g_drawn)
+            if (d.text.find(text) != std::string::npos) return true;
+        return false;
+    };
+    g_drawn.clear();
+    trunc::set_text_hook(on_drawn);
+    open_pd_trigger(ui, t);
+    t = settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    CHECK_EQ(g_stub.unit_attaches, attaches);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks);
+    CHECK_EQ(drawn("Detached by USB. OK attaches"), true);
+    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Attach");
+    if (std::getenv("K2_DUMP")) dump_ui("trigger_detached", 0);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
+    CHECK_EQ(g_stub.unit_attaches, attaches + 1);
+    CHECK_EQ(g_stub.cmd_detached, false);
+    ui.pop_menu(t += 10);
+    g_stub.rd_run = rd_run;
+    g_stub.model_units = model_units;
+    held::reset();
+}
+
 static void test_pd_trigger_menu() {
     Ui &ui = fresh_ui();
     fill_pdos(7);
@@ -4375,6 +4413,7 @@ int main() {
     test_pd_trigger_menu();
     test_pd_trigger_stage_keeps_contract();
     test_pd_trigger_asleep_row_wakes();
+    test_pd_trigger_detached_ok_attaches();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_pd_trigger_wake_without_answer();

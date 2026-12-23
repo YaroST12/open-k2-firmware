@@ -194,6 +194,7 @@ struct StubState {
     int cmd_detaches = 0;                    // fusb302::cmd_detach(): the run's last resort after a failed 5 V release
     bool idle_wake = false;                 // fusb302::set_idle_wake(): Settings > Wake sleeping port, applied now
     int unit_detaches = 0, unit_attaches = 0, unit_holds = 0; bool legacy_attach = false;   // charger test units
+    bool cmd_detached = false;               // fusb302::cmd_detached(): `pd detach`, ended by any unit attach
     bool pd_chatter = false;        // a Legacy attach whose charger never goes PD-quiet
     bool model_units = true; int32_t unit_vbus_mv = 5000;   // detach drops VBUS, attach restores it (and a 5 V contract)
     uint32_t delays_ms = 0;

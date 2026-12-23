@@ -225,6 +225,7 @@ public:
     // (fusb302::reread_start, what the remote's pd-reread does: a bank asleep in DRP idle answers an Rd, not a CC cycle), else it is
     // rescan_source. Never inline. False = refused or busy.
     bool wake_source();
+    bool attach_detached();   // a key press ends `pd detach` as `pd attach` does (never a page opening); false = not detached
     static constexpr uint32_t kConfirmWindowMs = 5000;
     static constexpr uint32_t kListenWindowMs = 5000;   // passive e-marker listen after a quiet sniff
 
