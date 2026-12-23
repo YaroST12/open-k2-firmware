@@ -98,12 +98,14 @@ inline constexpr const char *kActionLabels[] = {kActResetLink, kActSpecOffers, k
 static_assert(all_fit_p(kActionLabels, 8, kActionLabelMaxPx), "an Actions row label is wider than the row box");
 
 inline constexpr std::string_view kNoteResetArmed = K2_PSV("Hard Reset drops VBUS ~0.8s");
-inline constexpr std::string_view kNoteReadEpr = K2_PSV("Re-attach as 5A EPR cable");
+inline constexpr std::string_view kNoteReadEpr = K2_PSV("As a 5A cable. VBUS drops");
+inline constexpr std::string_view kNoteReadEprSelf = K2_PSV("As a 5A cable. K2 reboots");   // the charger powers the K2 (Ui::present_reboots)
 inline constexpr std::string_view kNoteResetCharger = K2_PSV("Reset link and read offers");
 inline constexpr std::string_view kNoteSpecOffers = K2_PSV("Full PD spec and PDO list");
 inline constexpr std::string_view kNoteChargerLog = K2_PSV("PD queries and replies");
 inline constexpr std::string_view kNoteLearnInline = K2_PSV("Best inline: K2 on a charger");   // Save as twin (user 2026-12-01)
-inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr, kNoteResetCharger, kNoteSpecOffers, kNoteChargerLog, kNoteLearnInline};
+inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr,    kNoteReadEprSelf, kNoteResetCharger,
+                                                    kNoteSpecOffers, kNoteChargerLog, kNoteLearnInline};
 static_assert(all_fit_p(kActionNotes, 6, kActionNoteMaxPx), "an Actions row note is wider than kit::kNoteMaxPx");
 
 inline constexpr const char *kSliceTagCharger = K2_P("CHARGER");

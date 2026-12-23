@@ -1160,6 +1160,8 @@ test("state: the 57-byte form carries the charger survey (running, resolved of p
   const p = [...LINK49, 0, 0, 0, 0x0C, 5];   // reset flags, inline cause: the 54-byte form
   assert.equal(P.decodeState(u8(...p)).survey, null);
   assert.deepEqual(P.decodeState(u8(...p, 1, 3, 7)).survey, { running: true, due: false, resolved: 3, planned: 7 });
+  assert.equal(P.decodeState(u8(...p, 4, 0, 0)).cable_kept_3a, true, "bit 2: the charger kept 3 A after the 5A/EPR ask");
+  assert.equal(P.decodeState(u8(...p, 1, 3, 7)).cable_kept_3a, false);
   assert.equal(P.decodeState(u8(...p, 0, 7, 7)).survey.running, false);
   assert.equal(P.decodeState(u8(...p, 2, 0, 0)).survey.due, true);   // the attach's auto read is owed
 });

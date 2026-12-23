@@ -195,20 +195,40 @@ void test_the_offer_below_the_claim_is_a_cable_limit() {
     CHECK_EQ(cable_limited(odd, 120), false);
 }
 
-// The Link's CABLE 3A pill: an EPR-capable source (PDO1 bit 23) with nothing above 3 A, or a claim clearly above the best offer.
-void test_the_link_pill_rule() {
-    pd::SourceCaps baseus = cuktech_unlocked_by_nothing();   // the bare-plug shape of a 140 W EPR charger: 5..20 V at 3 A
+// Link > Charger (user 2026-12-23): the action is offered on anything the cable may hold, the CABLE 3A tag only on certain evidence
+// (the EPR bit, or a claim above the 60 W of a 20 V 3 A top). Until then a claim had to be 10 W over the best offer, and the Anker
+// Nano Neo 65W (claim 65, 20 V 3 A, no EPR bit; 3.25 A behind a 5 A cable) showed neither: 65 over 60 was asserted "not held".
+void test_the_link_rule() {
+    // The Neo's list: 5/9/15/20 V 3 A, PPS 11 V and 21 V 3 A. The UGREEN 65W's adds 12 V. Both: fixed 60 W, PPS 63 W.
+    const pd::SourceCaps neo = caps_of({167874860u, 184620u, 307500u, 409900u, 3369873980u, 3248763452u});
+    const pd::SourceCaps ugreen = caps_of({167874860u, 184620u, 246060u, 307500u, 409900u, 3248763452u});
+    CHECK_EQ(best_power_w(ugreen), 63u);
+    CHECK_EQ(int(link_cable(neo, 65)), int(LinkCable::Held));
+    CHECK_EQ(int(link_cable(ugreen, 65)), int(LinkCable::Held));
+    CHECK_EQ(int(link_cable(ugreen, 61)), int(LinkCable::Held));   // against the best fixed offer, not the 63 W PPS
+    // A true 60 W charger, or no claim read: the shape alone, so the action without a certain claim.
+    CHECK_EQ(int(link_cable(ugreen, 60)), int(LinkCable::Ask));
+    CHECK_EQ(int(link_cable(ugreen, 0)), int(LinkCable::Ask));
+    CHECK_EQ(int(link_cable(cuktech_unlocked_by_nothing(), 120)), int(LinkCable::Held));
+    // A 140 W class charger (PDO1 bit 23): certain with or without a claim; a 5 A level means the cable holds nothing.
+    pd::SourceCaps baseus = cuktech_unlocked_by_nothing();
     baseus.pdos[0] = pd::decode_pdo(167874860u | (1u << 23));
-    CHECK_EQ(link_cable_limited(baseus, 0), true);              // no SCEDB yet: the EPR bit alone
-    CHECK_EQ(link_cable_limited(baseus, 140), true);
-    pd::SourceCaps read = cuktech_after_the_cable();             // the same charger with a 5 A cable read: 20 V 5 A
+    CHECK_EQ(int(link_cable(baseus, 0)), int(LinkCable::Held));
+    CHECK_EQ(int(link_cable(baseus, 140)), int(LinkCable::Held));
+    pd::SourceCaps read = cuktech_after_the_cable();
     read.pdos[0] = baseus.pdos[0];
-    CHECK_EQ(link_cable_limited(read, 140), false);
-    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 120), true);   // no EPR bit: the claim decides
-    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 0), false);    // a plain 60 W charger never gets the pill
-    CHECK_EQ(link_cable_limited(cuktech_unlocked_by_nothing(), 65), false);   // a 65 W label over 60 W is not "clearly above"
-    CHECK_EQ(link_cable_limited(asus_30w(), 30), false);
-    CHECK_EQ(link_cable_limited(pd::SourceCaps{}, 140), false);
+    CHECK_EQ(int(link_cable(read, 140)), int(LinkCable::Free));
+    // A 30 W charger: nothing. A 15 V 3 A top: only a claim above what the 3 A list gives asks, and never tags.
+    CHECK_EQ(int(link_cable(asus_30w(), 30)), int(LinkCable::Free));
+    CHECK_EQ(int(link_cable(asus_30w(), 0)), int(LinkCable::Free));
+    const pd::SourceCaps w45 = caps_of({167874860u, 184620u, 307500u});
+    CHECK_EQ(int(link_cable(w45, 45)), int(LinkCable::Free));
+    CHECK_EQ(int(link_cable(w45, 0)), int(LinkCable::Free));
+    CHECK_EQ(int(link_cable(w45, 65)), int(LinkCable::Ask));
+    CHECK_EQ(int(link_cable(pd::SourceCaps{}, 140)), int(LinkCable::Free));
+    // The charger test's planned blink keeps its own rule: 65 W over 60 W is not worth a reboot by itself.
+    CHECK_EQ(offer_held_by_cable(neo, 65), false);
+    CHECK_EQ(offer_held_by_cable(ugreen, 65), false);
 }
 
 void test_the_no_claim_fallback() {
@@ -365,8 +385,11 @@ void test_the_rescan_kind() {
     CHECK_EQ(encode(kRescan2) == rescan2, 1);
     CHECK_EQ(decode(rescan2) == kRescan2, 1);
     CHECK_EQ(decode(encode(kRescan1)) == kRescan1, 1);
-    // no identity rides in it, no unknown kind after it
-    CHECK_EQ(decode(encode({IntentKind::Rescan, 2, kB2})) == kNone, 1);
+    // The Link's presented read on a K2 the charger powers (rescan::present) rides an identity: it must survive the flash record, or the
+    // K2 reads its own marker back as none and refuses the cycle. No unknown kind after it.
+    CHECK_EQ(decode(encode({IntentKind::Rescan, 2, kB2})) == (Intent{IntentKind::Rescan, 2, kB2}), 1);
+    CHECK_EQ(decode(encode({IntentKind::Rescan, 1, kB2})) == kNone, 1);   // the Ra sits on CC1
+    CHECK_EQ(int(boot_mode(bootmode::Mode::Plain, false, {IntentKind::Rescan, 2, kB2})), int(bootmode::Mode::PlusRdCc2));
     CHECK_EQ(decode(encode({IntentKind::Rescan, 0, kOff})) == kNone, 1);
     constexpr Intent kEmk1{IntentKind::EmarkerRead, 1, kOff};
     constexpr Intent kEmk2{IntentKind::EmarkerRead, 2, kOff};
@@ -502,7 +525,7 @@ int main() {
     test_the_planned_reattach_gate();
     test_the_offer_below_the_claim_is_a_cable_limit();
     test_the_no_claim_fallback();
-    test_the_link_pill_rule();
+    test_the_link_rule();
     test_only_the_reattach_kind_is_a_planned_reattach();
     test_the_follower();
     test_the_follower_carries_a_runs_cable();

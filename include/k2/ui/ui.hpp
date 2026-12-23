@@ -283,11 +283,14 @@ public:
     bool emarker_is_vconn() const;
     // The retry read the cable: the bookkeeping of a VCONN read that found it (run_action's success path).
     void emk_retry_read(uint32_t now_ms);
-    // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
+    // Link > Charger "Ask for 5A/EPR offers", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
     enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
     PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
+    static bool present_reboots();                  // the charger powers the K2: present_cable's re-attach reboots it
+    // A 5 A identity was presented on this attach and the charger still offers nothing above 3 A: the cable is not the limit.
+    bool cable_kept_3a() const;
     PresentResult present_armed(uint32_t now_ms);   // the armed spoof's identity (Refused: none armed)
     bool present_active() const { return present_.active(); }
     // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
@@ -791,6 +794,7 @@ private:
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
+    uint32_t present_kept_ K2_BSS_INIT(0);      // the attach session cable_kept_3a() holds for (0: none)
     int hold_px_ K2_BSS_INIT(-1);               // progress fill drawn so far
     int hold_left_ K2_BSS_INIT(-1);             // countdown drawn so far
     int16_t clear_y_ K2_BSS_INIT(0);

@@ -2068,6 +2068,10 @@ bool Ui::land_emarker_read(uint32_t now_ms) {
     return true;
 }
 
+bool Ui::present_reboots() { return fusb302::pin_rd() != 0 && !usb::configured(); }
+
+bool Ui::cable_kept_3a() const { return present_kept_ != 0 && present_kept_ == fusb302::session(); }
+
 Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
     if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
     if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
@@ -2075,7 +2079,7 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
     // A K2 the charger powers dies in the gap: the bridged Refresh carries the identity through its comeback boot.
-    if (fusb302::pin_rd() != 0 && !usb::configured()) {
+    if (present_reboots()) {
         if (ctx_.cables.arm(c, f, name) != CableIdentityList::ArmErr::Ok) return PresentResult::Refused;
         eekeep::spoof_user_armed(c);
         return rescan::present(c) ? PresentResult::Comeback : PresentResult::Refused;
@@ -2149,13 +2153,15 @@ void Ui::present_poll(uint32_t now_ms) {
         break;
     case pd::PresentRead::Act::Done: {
         const pd::SourceCaps &c = fusb302::caps();
-        const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-        const bool limited = rdintent::link_cable_limited(c, ce.valid ? std::max<uint32_t>(ce.pdp_w, ce.epr_pdp_w) : 0u);
+        const bool limited = !rdintent::offers_above_ceiling(c);
+        const bool read = c.valid && in.ready && !present_noisy_ && present_asked_;
         const char *msg = !c.valid || !in.ready ? K2_P("No contract. Retry")
                         : present_noisy_       ? K2_P("Cable busy. Retry")
                         : !present_asked_      ? K2_P("Cable not asked")
                         : limited              ? K2_P("Charger kept 3A")
                                                : K2_P("EPR cable read");
+        // Only a 5 A identity rules the cable out.
+        present_kept_ = read && limited && ctcable::facts(emk_spoof::record()).max_ma >= 5000 ? fusb302::session() : 0;
         K2LOG("[LINK] present: done, asked %d, limited %d\n", int(present_asked_), int(limited));
         present_say(msg, now_ms);
         break;

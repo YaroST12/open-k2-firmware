@@ -408,7 +408,7 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
 // Bench: a place page's tool (bench::actions of the place, `arg` its index there); the page fills its readiness.
 // TwinSave: Sink "Save as twin" (K2_TWIN only).
 enum class Act : std::uint8_t { Refresh, ShareCaps, ReadCable, SaveCable, SpoofAs, SavedCables, ShareCable, Identify, Details, Bench, ResetLink,
-                                ReadEpr,   // Charger, cable-limited: present the EPR identity and re-attach (Ui::present_cable)
+                                ReadEpr,   // Charger, maybe cable-limited: present the EPR identity and re-attach (Ui::present_cable)
                                 ProbeLog,  // Charger: PD query summary and per-command replies
 #if K2_TWIN
                                 TwinSave,
@@ -435,7 +435,7 @@ struct ActFacts {
     bool caps_valid = false;    // Source_Capabilities received
     bool cable_valid = false;   // e-marker data held
     bool pd_none = false;       // the settled verdict is "no PD this attach": a no-PD device cannot be identified
-    bool cable_limited = false; // the offers' shape says the charger holds 3 A for the cable (rdintent::link_cable_limited)
+    bool ask_5a = false;        // the cable may be what holds the charger at 3 A (rdintent::link_cable is not Free)
 };
 
 // The strip slot of an action (the kOkVerbs word): a single tool's OK names the action it runs; `share` adds the long Share.
@@ -445,13 +445,13 @@ constexpr sl::Id act_slot(Act a, bool more, bool share) {
     case Act::Details: return more ? (share ? sl::CancelShare : sl::Cancel) : (share ? sl::ViewShare : sl::View);
     case Act::ProbeLog: return share ? sl::ViewShare : sl::View;
     case Act::ShareCaps: case Act::ShareCable: return share ? sl::ShareShare : sl::Share;
-    case Act::ReadCable: case Act::ReadEpr: return share ? sl::ReadShare : sl::Read;
+    case Act::ReadCable: return share ? sl::ReadShare : sl::Read;
     case Act::SaveCable: return share ? sl::SaveShare : sl::Save;
 #if K2_TWIN
     case Act::TwinSave: return share ? sl::SaveShare : sl::Save;
 #endif
     case Act::SpoofAs: case Act::SavedCables: case Act::Bench: return share ? sl::OpenShare : sl::Open;
-    case Act::Identify: return share ? sl::AskShare : sl::Ask;
+    case Act::Identify: case Act::ReadEpr: return share ? sl::AskShare : sl::Ask;
     case Act::ResetLink: return share ? sl::ResetShare : sl::Reset;
     }
     return share ? sl::ShareLong : sl::None;
@@ -495,14 +495,14 @@ constexpr bench::Place place_of(Tab t) {
     return t == Tab::Source ? bench::Place::Charger : t == Tab::Cable ? bench::Place::Cable : bench::Place::Device;
 }
 
-// A slice's Actions menu: the pinned top section is "Reset & re-read" (separated from the rest by a 2 px rule), led on a cable-limited
-// Charger by "Read as EPR cable"; then the slice's own spec/read/tool actions in order. Share is long OK, so it has no row.
+// A slice's Actions menu: the pinned top section is "Reset & re-read" (separated from the rest by a 2 px rule), led by "Ask for
+// 5A/EPR offers" on a Charger the cable may hold at 3 A; then the slice's own spec/read/tool actions in order. Share is long OK, so it has no row.
 inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &out) {
     int n = 0;
     auto put = [&](const Item &it) { if (n < kMaxItems) out[std::size_t(n++)] = it; };
     const bench::Acts b = bench::actions(place_of(t));
-    if (t == Tab::Source && a.cable_limited)   // inline it stays, blocked: nothing is sent past a live sink
-        put({Act::ReadEpr, K2_P("Read as EPR cable"), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
+    if (t == Tab::Source && a.ask_5a)   // inline it stays, blocked (no tail: the name takes the row): nothing is sent past a live sink
+        put({Act::ReadEpr, K2_P("Ask for 5A/EPR offers"), !a.inline_sink, kWhyLiveSink});
     const bool sink_reset = t != Tab::Sink || a.inline_sink || a.reset_inline;
     if (sink_reset)
         put({Act::ResetLink, tx::kActResetLink, true, "", -1, a.inline_sink || a.reset_inline, "Link"});

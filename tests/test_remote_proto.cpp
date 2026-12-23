@@ -2312,7 +2312,7 @@ static void test_action_link_reset() {
     CHECK_EQ(f.calls > 0 && f.last_action != kActionLinkReset ? 1 : 0, 1);   // never the generic action path
 }
 
-// ACTION 9 (Read as EPR cable): the result byte is Ui::PresentResult, never the generic action path.
+// ACTION 9 (Ask for 5A/EPR offers): the result byte is Ui::PresentResult, never the generic action path.
 static void test_action_epr_read() {
     Fake f; Frame r;
     f.epr_read_answer = 2;   // Inline
