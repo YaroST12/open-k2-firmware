@@ -1439,7 +1439,7 @@ class CtSettingsPage final : public PageBase {
 public:
     enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
     static constexpr int kRows = static_cast<int>(Row::Count);
-    explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
+    explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup) {}
     void enter() override;
     void leave() override;
     void draw_static() override;
@@ -1502,7 +1502,7 @@ public:
     static constexpr int tool_index(int item) { return item > kLimitRow ? item - kLimRows : item; }   // list item -> bench::tools() index
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }
-    explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
+    explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools), sel_(c.keep.tools_sel) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;

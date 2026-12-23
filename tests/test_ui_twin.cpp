@@ -166,17 +166,17 @@ void test_rows_and_footer() {
     CHECK_EQ(ui.twin_page().list_state().count, 4);   // three twins and "Learn from device"
     CHECK_STR(text_of(ui, 0).c_str(), "Pixel 9");
     CHECK_STR(tail_of(ui, 0).c_str(), "");           // no tail: the name runs to the scroll lane
-    kit::RowSpec s = plain_of(ui, 0);                 // full power: green Bolt icon
+    kit::RowSpec s = plain_of(ui, 0);                 // full power: green filled dot
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
-    CHECK_EQ(int(s.icon), int(Icon::Bolt));
+    CHECK_EQ(int(s.icon), int(Icon::Full));
     CHECK_EQ(int(s.marker_color), int(kOk));
     s = plain_of(ui, 1);                              // the laptop takes all 15 W at 5 V, the device the limit: green (user 2026-12-05)
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
-    CHECK_EQ(int(s.icon), int(Icon::Bolt));
+    CHECK_EQ(int(s.icon), int(Icon::Full));
     CHECK_EQ(int(s.marker_color), int(kOk));
-    s = plain_of(ui, 2);                              // OP15, held back by the cable: amber Bolt icon
+    s = plain_of(ui, 2);                              // OP15, held back by the cable: amber diamond
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
-    CHECK_EQ(int(s.icon), int(Icon::Bolt));
+    CHECK_EQ(int(s.icon), int(Icon::Partial));
     CHECK_EQ(int(s.marker_color), int(kCaution));
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");   // a PPS range, said as one: the ceiling, no operating point
     CHECK_STR(note_of(ui, 1).c_str(), "5V only, device");

@@ -107,7 +107,7 @@ gd::Service &sv() { return gd::hw::service(); }
 }  // namespace
 
 GuardPage::GuardPage(UiContext &c, Kind k)
-    : PageBase(c, Page::Count, k == Kind::Supply ? rail::kSupply : k == Kind::Fuse ? rail::kFuse : rail::kChgLimit, Icon::Bolt), kind_(k) {}
+    : PageBase(c, Page::Count, k == Kind::Supply ? rail::kSupply : k == Kind::Fuse ? rail::kFuse : rail::kChgLimit), kind_(k) {}
 
 void GuardPage::enter() {
     edit_ = fine_ = false;

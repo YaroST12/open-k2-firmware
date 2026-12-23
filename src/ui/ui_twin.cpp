@@ -388,8 +388,8 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
         out.state = static_cast<uint8_t>(cell);
     } else if (e.have) {   // the detail page's colour rule (present::rating)
         out.marker = kit::Marker::Icon;
-        out.icon = Icon::Bolt;
-        out.marker_color = grade_ink(e.out);
+        out.marker_color = grade_ink(e.out);   // shape and colour both tell the grade: dot, diamond, ring
+        out.icon = out.marker_color == kOk ? Icon::Full : out.marker_color == kCaution ? Icon::Partial : Icon::Poor;
     }
     if (!focused) return;
     entry_note(e, this_running, row_note_);

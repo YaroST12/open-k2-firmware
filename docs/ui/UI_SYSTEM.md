@@ -1293,6 +1293,10 @@ Flow: Tools, Sink library (list, masthead `SINK LIB`), OK on a twin, twin detail
 Title `Device twins` with the phone icon. Kit RowList at y24. One row per twin, then `Learn from device` (focused note
 `Best inline: K2 on a charger`; the Sink tab's `Save as twin` row has the same note).
 
+As shipped (user, 2026-12-23), the list marker tells the grade by shape and colour, with the Spleen symbols: a green dot
+(full), an amber diamond (partial), a red ring (poor). The offer in use on the Trigger list wears the green dot. The
+marker and ink rows below are the first concept.
+
 ```
 y0   +--------------------------------------------------------+
      | [i] Device twins        | PAS        > 5.00V x 0.00A   |  TopBar

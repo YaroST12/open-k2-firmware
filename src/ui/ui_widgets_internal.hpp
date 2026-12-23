@@ -18,7 +18,7 @@ struct BandOp {
     std::string_view s0{}, s1{}, s2{};
     int16_t fy = 0, tx = 0, ty = 0, sep = 0;
     bool flag = false;
-    Icon icon = Icon::Bolt;
+    Icon icon = Icon::Full;
     uint16_t badge_color = kInk2;
     StatusReadout mode = StatusReadout::None;
     Arrow flow = Arrow::Idle;

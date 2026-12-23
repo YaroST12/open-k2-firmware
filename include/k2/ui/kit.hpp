@@ -247,7 +247,7 @@ void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_vi
 struct RowSpec {
     Marker marker = Marker::None;
     uint8_t state = 0;           // Radio / Check: 0 off, 1 on. Box3 / Level: 0 off, 1 part, 2 on. Verdict: a Verdict value
-    Icon icon = Icon::Bolt;      // Marker::Icon
+    Icon icon = Icon::Full;      // Marker::Icon
     uint16_t marker_color = 0;   // 0 = derived (kFocus when on, kDim when off; Icon: kDim)
     std::string_view text;
     uint16_t text_color = kText;

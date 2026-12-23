@@ -228,7 +228,7 @@ void draw_top_bar(const Surface &s, std::string_view title, int step, std::strin
         buf[n++] = ' ';
     }
     strpack::for_chars(title, [&](char c) { if (n < sizeof(buf)) buf[n++] = c; });
-    draw_status_left(s, false, Icon::Bolt, std::string_view(buf, n), 132, badge, readout_follows);
+    draw_status_left(s, false, Icon{}, std::string_view(buf, n), 132, badge, readout_follows);
     if (step > 0) draw_progress_rule(s, step, segs);
     else gfx_fill(s, 0, kProgY + 1, s.w, kProgH - 1, kBg);
 }
