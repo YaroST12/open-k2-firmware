@@ -52,10 +52,36 @@ bool GraphsPage::paint_graph(int k) {
     want(k, now, now_lim, now_dot);
     const int gh = g_.graph_rows();
     const int dx0 = dot_x0();
+    if (col_[k][0].lo == kUnknown && col_[k][graphs::kCols - 1].lo == kUnknown) {   // the page opens: the ground at once, then only the trace
+        const int x0 = g_.col_x(0), w = g_.col_x(graphs::kCols) - x0;
+        if (ctx_.budget && !ctx_.budget->admit(w * gh, true, true)) return false;
+        gfx_fill(ctx_.screen, static_cast<int16_t>(x0), static_cast<int16_t>(g_.graph_y0(k)), static_cast<int16_t>(w), static_cast<int16_t>(gh), kBg);
+        std::fill(std::begin(col_[k]), std::end(col_[k]), Col{kNoRow, kNoRow});
+        if (k == 0) std::fill(std::begin(lim_), std::end(lim_), kNoRow);
+        dot_row_[k] = kNoRow;
+    }
     const uint8_t was_dot_row = dot_row_[k];
+    const uint16_t line = tone(static_cast<home::Mode>(mode_), band_color(k));
+    // A column that gains its piece of the trace and nothing else.
+    const auto plain = [&](int c) {
+        const int x0 = g_.col_x(c), x1 = g_.col_x(c + 1) - 1;
+        return col_[k][c].lo == kNoRow && now[c].lo != kNoRow && !(x0 <= dx0 + 2 && x1 >= dx0) &&
+               !(k == 0 && (c & 1) && (now_lim[c >> 1] != kNoRow || lim_[c >> 1] != kNoRow));
+    };
     for (int c = 0; c < graphs::kCols; c++) {
         Col &was = col_[k][c];
         const Col &is = now[c];
+        if (plain(c)) {   // with its neighbours of the same height it is one rectangle
+            int e = c + 1;
+            while (e < graphs::kCols && now[e].lo == is.lo && now[e].hi == is.hi && plain(e)) e++;
+            const int x0 = g_.col_x(c), w = g_.col_x(e) - x0, h = is.hi - is.lo + 1;
+            if (!admit(ctx_.budget, w * h)) return false;
+            gfx_fill(ctx_.screen, static_cast<int16_t>(x0), static_cast<int16_t>(g_.graph_y0(k) + is.lo), static_cast<int16_t>(w),
+                     static_cast<int16_t>(h), line);
+            std::fill(col_[k] + c, col_[k] + e, is);
+            c = e - 1;
+            continue;
+        }
         const bool odd_w = k == 0 && (c & 1);
         const uint8_t is_lim = odd_w ? now_lim[c >> 1] : kNoRow;
         const int x0 = g_.col_x(c), cw = g_.col_x(c + 1) - x0;
