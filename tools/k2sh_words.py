@@ -602,10 +602,15 @@ def _twin_predict(r, seq):
     return twin_proto.decode_predict(p)
 
 
+def _vid_pid(vid, pid):
+    """An identity that is none (pd::real_vid) prints as k2_remote prints it, never as zeros."""
+    return f"vid={vid:04X} pid={pid:04X}" if vid not in (0, 0xFFFF) else "vid=none pid=none"
+
+
 def _twin_line(seq, t, o, predict_it):
     name = t["name"]
     if not predict_it:
-        return f"#{seq} {name}  vid={t['vid']:04X} pid={t['pid']:04X} pdos={len(t['pdos'])}\r\n"
+        return f"#{seq} {name}  {_vid_pid(t['vid'], t['pid'])} pdos={len(t['pdos'])}\r\n"
     if o is None:
         return f"#{seq} {name}  no charger list\r\n"
     if o["kind"] == "none":
@@ -691,7 +696,7 @@ def _twin_learn(r, op, dry, name):
     if p[0]:
         return _ok_line(_name(TWIN_ERR, p[0]))
     learned = p[11:].decode("utf-8", "replace")
-    return (f"twin {'learned (dry, not saved)' if dry else 'saved'} #{p[2]} {learned} vid={_u16(p, 5):04X} pid={_u16(p, 7):04X} "
+    return (f"twin {'learned (dry, not saved)' if dry else 'saved'} #{p[2]} {learned} {_vid_pid(_u16(p, 5), _u16(p, 7))} "
             f"pdos={p[9]}{' updated' if p[3] else ''}{' unchanged' if p[4] else ''}\r\n") + _ok_line()
 
 
