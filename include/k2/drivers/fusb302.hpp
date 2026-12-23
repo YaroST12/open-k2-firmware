@@ -583,6 +583,8 @@ bool run_owner();
 // `take_over` (the explicit Ask, whose note says VBUS drops; no other caller): any settled 5 V PDO 1 contract outside EPR mode is
 // the K2's to drop, held or not (pd::plain_5v). The caller has ruled out the owners the sink does not show (a run, the supply).
 bool ra_set(bool on, bool take_over = false);
+// Would ra_set(true, take_over) be taken now? Changes nothing on the lines; a refusal is logged and named by ra_refusal() as ra_set's is.
+bool ra_allowed(bool take_over);
 // The same mode on a source that is attached, without the detach ra_set(true) makes (some power banks stay dark after one): only on CC2 with
 // the K2's own 5 V hold (the usual refusals apply); the source reads the cable at its next Hard Reset. false = nothing changed. Logs [EMKRA].
 bool ra_set_attached();

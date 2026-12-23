@@ -1334,7 +1334,7 @@ y239 +--------------------------------------------------------+
 | Marker ink | `kText` in every state **(system default: a prediction is neutral; cyan stays the pick colour, amber and red stay verdicts)** |
 | No contract | a dim 2 px dash **(system default: the None glyph)** |
 | No charger | no marker; note `no charger to predict from` **(system default)** |
-| After a live proof on this charger | a kit VerdictCell: pass (`kOkT`, check), fail (`kError`, cross), stopped (dim dash). A proof the K2 skipped keeps the prediction shape **(system default)** |
+| After a live proof on this charger | a kit VerdictCell: pass (`kOkT`, check), fail (`kError`, cross), stopped and skipped (dim dash); the note names the reason |
 | Another charger attached | the proofs no longer apply; markers return to shapes (today's `hide_proof_`) |
 | Kit change | one new marker, `Marker::Level` with state 0 hollow, 1 half, 2 solid. Every state rewrites the 12 x 12 box |
 
@@ -1550,10 +1550,13 @@ y222 | Proved 36 W at 12.0V                                   |  Footer, Ok
 | refused | `gets` | fail | `charger refused 12V` | Error: `Charger refused 12V` |
 | other failure | `gets` | fail | the list note of 9.1 | Error: the same words, capital first |
 | stopped | `gets` | stopped (dim dash) | `stopped` | Info: `Stopped. 5 V back` |
+| skipped (nothing was asked) | `gets` | skip (dim dash) | `skipped, nothing usable` / `over monitor limit` / `request not built` / `twin unreadable` | none |
 
 - The measured volts in the note and footer are **(system default)**; the list note stays the decided
   `proved 36 W`.
-- The result stays until another charger is attached. Back on the list, the twin's marker is the VerdictCell.
+- The result stays until another charger is attached: another list on a new attach. An offer the charger adds, or its power claim read
+  again, on the same attach moves the prediction and keeps the result. Back on the list, the twin's marker is the VerdictCell.
+- `Proved` and the notes show the level the run asked for, which can differ from the prediction on a longer list.
 
 ### 9.6 Delete twin: confirm
 

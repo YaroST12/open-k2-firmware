@@ -442,6 +442,16 @@ int main() {
     render(ui, t, "twin_done");                                          // proved: the pass cell, "proved 33W"
     key(Button::Back);
     render(ui, t, "twin_list_proved");                                   // the list wears the verdict cell
+    g_stub.twin_attach_caps.valid = true;                                // the attach lists nothing the twin can use: skipped
+    g_stub.twin_attach_caps.pdos[g_stub.twin_attach_caps.num_pdos++] = pd::decode_pdo(0x0003C12Cu);
+    key(Button::Ok); key(Button::Ok); key(Button::Ok);
+    for (int i = 0; i < 600 && twin_hw::live_running(); i++) { t += 25; ui.tick(t); }
+    g_stub.twin_attach_caps = {};
+    g_stub.caps = kept_caps;
+    t += 400; ui.tick(t);
+    render(ui, t, "twin_skipped");                                       // the dash and "Skipped, nothing usable"
+    key(Button::Back);
+    render(ui, t, "twin_list_skipped");
     key(Button::Plus, 4);
     render(ui, t, "twin_learn");                                         // the Learn row
     key(Button::Ok);

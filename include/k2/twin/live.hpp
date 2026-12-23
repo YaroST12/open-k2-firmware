@@ -135,12 +135,20 @@ constexpr bool declares_svid(const Twin& t, std::uint16_t svid) {
     return false;
 }
 
-// What one twin's run left (4 bytes; the table is indexed by the twin's number).
+// What one twin's run left (8 bytes; the table is indexed by the twin's number).
 struct Slot {
     Verdict verdict = Verdict::None;
     Skip skip = Skip::None;
     std::uint16_t measured_mv = 0;   // the VBUS level the verdict rests on (0 = none measured)
+    std::uint16_t asked_mv = 0, asked_ma = 0;   // the level the run asked for (0 = it never asked)
 };
+// The verdict is about the level the run asked for, not about a prediction made later on a longer list: `o` takes that level.
+inline void to_asked(const Slot& s, Outcome& o) {
+    if (!s.asked_mv) return;
+    o.mv = s.asked_mv;
+    o.ma = s.asked_ma;
+    o.mw = math::mw_of(o.mv, o.ma);
+}
 
 // The list the charger offers the device itself. A device that does not declare 0x2717 never runs that chain, and its proof
 // holds the K2's off (Env::vendor_chain), so what only the chain got is not for it.
@@ -513,6 +521,8 @@ private:
         else plan(tw, in, o, why);
         if (why != Skip::None) { finish_twin(in, Verdict::Skipped, 0, why); return; }
         want_ = to_choice(o);
+        slots_[order_[idx_]].asked_mv = o.mv;
+        slots_[order_[idx_]].asked_ma = o.ma;
         kind_ = o.kind;
         target_mv_ = o.mv;
         from_mv_ = in.vbus_mv;

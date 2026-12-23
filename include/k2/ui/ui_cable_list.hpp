@@ -105,8 +105,8 @@ public:
     enum class ArmErr : uint8_t { Ok, Gone, Invalid, Inline };
     ArmErr arm(ctcable::Choice, ctcable::Facts& facts, char (&name)[emlib::kNameMax + 1]);
     // The arming of a run's identity (the charger test's START, the PD Spec's cable): arm() then the Ra mode. `already` = the choice was
-    // armed before (the user's: a refused Ra leaves it). ra_ok false = armed, then the Ra mode was refused (fusb302::ra_refusal): the arming
-    // is undone unless it was already there.
+    // armed before (the user's). ra_ok false = the Ra mode is refused (fusb302::ra_refusal): nothing was armed, facts and name are not set, and
+    // an identity armed before stays as it was.
     ArmErr present(ctcable::Choice, ctcable::Facts& facts, char (&name)[emlib::kNameMax + 1], bool& already, bool& ra_ok,
                    bool take_over = false);   // fusb302::ra_set
     void disarm();   // emk_spoof::disarm(); the marker follows the generation

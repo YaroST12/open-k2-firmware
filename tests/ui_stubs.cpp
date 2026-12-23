@@ -182,15 +182,19 @@ static emkra::Ctx ra_ctx() {
     return c;
 }
 static void set_rd(bool on);
-bool ra_set(bool on, bool take_over) {
-    if (on == g_stub.ra_on) return true;
-    if (on && g_stub.model_ra) {
+bool ra_allowed(bool take_over) {
+    if (g_stub.ra_on) return true;
+    if (g_stub.model_ra) {
         emkra::Ctx ctx = ra_ctx();
         if (take_over && pd::plain_5v(g_stub.sink)) ctx.self_hold = true;
         g_stub.ra_why = emkra::check(ctx);
         if (g_stub.ra_why != emkra::Refuse::None) return false;
     }
-    if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
+    return !g_stub.ra_refuse && !g_stub.inl;
+}
+bool ra_set(bool on, bool take_over) {
+    if (on == g_stub.ra_on) return true;
+    if (on && !ra_allowed(take_over)) return false;
     if (on && g_stub.model_ra && g_stub.ra_detach && g_stub.caps.active_cc != 0 && !g_stub.self_powered && g_stub.pin == 0) {
         g_stub.ra_detaches++; g_stub.ra_back = true; g_stub.ra_held_caps = g_stub.caps;
         if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;
@@ -699,10 +703,11 @@ namespace twin_hw {
 namespace {
 // The live proof, simulated: the REAL twin::live::Runner over a charger that answers with g_stub.caps (grants the Request, or
 // rejects it when g_stub.twin_reject), so the page sees genuine slots and phases. Events fire on the caller's clock.
-enum class Ev : std::uint8_t { None, Dark, Attach, Reply, Release, Wake };
+enum class Ev : std::uint8_t { None, Dark, Attach, Reply, Release, Wake, Claim };
 // What the real twin_hw::facts_now reads: the cable once observed (an unread one is "unknown").
 twin::Facts stub_facts() {
     twin::Facts f;
+    f.claim_w = g_stub.twin_claim_w;
     if (g_stub.cable_limits.observed) { f.cable_ma = g_stub.cable_limits.max_ma; f.cable_mv = g_stub.cable_limits.max_mv; }
     return f;
 }
@@ -710,7 +715,7 @@ struct StubTwinEnv final : twin::live::Env {
     twin::live::Runner run;
     pd::SinkStatus sink;
     int vbus = 5000;
-    std::uint32_t seq = 1, now = 0, ev_at = 0;
+    std::uint32_t seq = 1, now = 0, ev_at = 0, claim = 0;
     Ev ev = Ev::None;
     pd::Choice last{};
     bool woke = false, keep = false, held = false;   // the Rd this run presented / the starter keeps it / a finished run left it
@@ -744,6 +749,7 @@ struct StubTwinEnv final : twin::live::Env {
     void detach() override { sink.state = pd::SinkState::Idle; ev = Ev::Dark; ev_at = now + 100; }
     void attach() override { ev = Ev::Attach; ev_at = now + 200; }
     void hold() override { ev = Ev::Attach; ev_at = now + 200; }
+    pd::Err ask_claim() override { ev = Ev::Claim; ev_at = now + 50; return pd::Err::Ok; }
     pd::Err request(pd::Choice c) override {
         last = c;
         sink.state = pd::SinkState::Requesting;
@@ -768,6 +774,9 @@ struct StubTwinEnv final : twin::live::Env {
                 for (std::size_t i = 0; i < before.size(); i++) g_stub.caps.pdos[i] = pd::decode_pdo(before[i]);
                 g_stub.xm = {};
             }
+            if (g_stub.twin_attach_caps.valid) g_stub.caps = g_stub.twin_attach_caps;
+            if (g_stub.twin_claim_w) claim = g_stub.twin_claim_w;
+            g_stub.twin_claim_w = 0;
             seq++; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000; break;
         case Ev::Reply:
             sink.state = pd::SinkState::Ready;
@@ -776,6 +785,7 @@ struct StubTwinEnv final : twin::live::Env {
             vbus = last.mv != 0 ? int(last.mv) : int(g_stub.caps.pdos[last.pos - 1].max_mv);
             break;
         case Ev::Release: sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000; break;
+        case Ev::Claim: g_stub.twin_claim_w = claim; break;
         case Ev::Wake:   // the woken charger lists and the K2 takes its 5 V contract
             g_stub.caps = g_stub.twin_offer;
             seq++; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000;
@@ -819,6 +829,7 @@ std::uint32_t predict_stamp() {
     for (std::size_t i = 0; g_stub.caps.valid && i < g_stub.caps.num_pdos; i++) h = (h ^ g_stub.caps.pdos[i].raw) * 16777619u;
     if (g_stub.epr_info_caps.valid) h = (h ^ g_stub.epr_info_caps.num_pdos) * 16777619u;
     h = (h ^ g_stub.cable_limits.max_mv) * 16777619u;
+    h = (h ^ g_stub.twin_claim_w) * 16777619u;
     return h + g_stub.twin_stamp;
 }
 bool can_wake(const LiveCtx& ctx) { return !g_stub.caps.valid && g_sim.input(ctx).wakeable; }

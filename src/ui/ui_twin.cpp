@@ -72,9 +72,11 @@ constexpr auto kNotes = strpack::texts<
     "asks for PPS 20.5V5A",
     "wakes the charger first", "waking the charger", "charger has not offered",
     "no charger. Device is source",
-    "Best inline: K2 on a charger"   // Learn / Re-learn: charger on the top plug, device on the bottom port
+    "Best inline: K2 on a charger",   // Learn / Re-learn: charger on the top plug, device on the bottom port
+    "skipped, nothing usable", "skipped, over monitor limit", "skipped, request not built", "skipped, twin unreadable"   // live::Skip 1..4
 >;
-constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;
+constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19, kNoteSkip = 19;   // + live::Skip
+static_assert(static_cast<int>(live::Skip::NoTwin) == 4 && kNotes.size() == kNoteSkip + 5);
 // What limits the contract (the Limit row's value).
 constexpr auto kLimit = strpack::texts<"none", "device", "charger", "cable">;
 static_assert(all_fit_p(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
@@ -84,12 +86,12 @@ static_assert(fits_px_p(kSmallAdvPx, kLearnText, 208 - ListView::kBarW - kit::kT
 static_assert(fits_px_p(kSmallAdvPx, kAskAgainText, 208 - ListView::kBarW - kit::kTextX), "the Ask charger again row text runs into the scroll lane");
 
 // The runner's verdict as the kit's verdict cell shows it: a charger that said no or never answered is a fail, a run the
-// user stopped is dim. A twin the K2 skipped (nothing sent) keeps its prediction shape: None here.
+// user stopped and a twin the K2 skipped (nothing sent) are dim.
 kit::Verdict cell_of(live::Verdict v) {
     switch (v) {
     case live::Verdict::Granted: return kit::Verdict::Pass;
     case live::Verdict::Cancelled: return kit::Verdict::Stopped;
-    case live::Verdict::Skipped:
+    case live::Verdict::Skipped: return kit::Verdict::Skip;
     case live::Verdict::None: return kit::Verdict::None;
     default: return kit::Verdict::Fail;   // Refused, NoPsRdy, OutOfBand, NoCaps, Reset, Unsafe
     }
@@ -214,6 +216,7 @@ void TwinPage::enter() {
     note_.clear();
     note_until_ = 0;
     hide_proof_ = false;
+    proof_session_ = 0;
     started_ = false;
     iq_wait_ = false;
     renego_wait_ = false;
@@ -305,9 +308,11 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         return;
     }
     const live::Slot &slot = twin_hw::live().slot(e.seq);
-    const twin::Outcome &o = e.out;
+    twin::Outcome o = e.out;
     if (!hide_proof_ && cell_of(slot.verdict) != kit::Verdict::None) {
+        live::to_asked(slot, o);
         switch (slot.verdict) {
+        case live::Verdict::Skipped: out.put(kNotes[kNoteSkip + static_cast<int>(slot.skip)]); return;
         case live::Verdict::Granted: out.fmt<"proved %wW">(o.mw); return;
         case live::Verdict::Cancelled: out.put(kNotes[5]); return;
         case live::Verdict::NoCaps: out.put(kNotes[6]); return;
@@ -929,15 +934,18 @@ void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
         ours = false;
         break;
     case 1: {   // "33W 11V3A": the watts in the prediction's grade ink (present::rating), the level in its unit colours
-        const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
+        const live::Slot &slot = twin_hw::live().slot(e ? e->seq : 0);
+        const bool proved = e && !hide_proof_ && slot.verdict == live::Verdict::Granted;
+        twin::Outcome o = e ? e->out : twin::Outcome{};
+        if (proved) live::to_asked(slot, o);
         // A prediction built from the device's own Request is what it asked for (its contract's power), not what it draws.
         const bool asked = e && e->have && e->out.observed;
         key = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
-        if (have) num.fmt<"%wW">(e->out.mw);
+        if (have) num.fmt<"%wW">(o.mw);
         else num.put(empty_word(1));
         v = num.view();
-        ink = have ? grade_ink(e->out) : kDim;
-        if (have) lv.fmt<" %lV %lA">(e->out.mv, e->out.ma);
+        ink = have ? grade_ink(o) : kDim;
+        if (have) lv.fmt<" %lV %lA">(o.mv, o.ma);
         break;
     }
     case 2: {   // what the device wants; no sink PDOs learned: its live draw stands there instead, never "0W"
@@ -1219,12 +1227,19 @@ void TwinPage::update(uint32_t now_ms) {
     if (learn_wait_ && (!fusb302::identify_busy() || static_cast<int32_t>(now_ms - learn_wait_until_) >= 0)) learn_wait_end();
     if (iq_wait_ && !twin_hw::inline_running()) learn_inline_end();   // the sequencer bounds its own time (pd::kIqTotalMs)
     renego_poll(now_ms);
+    // The verdicts hold on the attach the run ended on. The prediction moves there too (the run ends on the tick the source's claim is
+    // back, and a charger may add offers later), so the stamp alone does not say another charger.
+    if (running()) {
+        hide_proof_ = false;
+        proof_session_ = 0;
+    } else if (proof_session_ == 0) {
+        proof_session_ = fusb302::session();
+    }
     if (!loaded_ || gen_ != storage::generation() || stamp_ != twin_hw::predict_stamp()) {
         const bool charger_changed = loaded_ && stamp_ != twin_hw::predict_stamp();
         reload();
-        if (charger_changed && !running()) hide_proof_ = true;   // another list: the last run's verdicts no longer describe it
+        if (charger_changed && !running() && fusb302::session() != proof_session_) hide_proof_ = true;   // another list on another attach
     }
-    if (running()) hide_proof_ = false;
     // The rows predict from the charger's list: the driver drops a contract nobody uses after 30 s, and the list with it.
     if (have_caps_ && !dev_src_) fusb302::sink_in_use();
     if (detail_ && !det_entry()) {                   // the open twin left the library (the shell deleted it)
