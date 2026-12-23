@@ -1776,7 +1776,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 
 // The chain finished at `step`: keep the SPR list in force now, the offer before the source's re-announce (diagnostics and the
 // charger test's unlock diff only; nothing in the sink reads it back).
-void Sink::xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now) {
+[[gnu::noinline]] void Sink::xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now) {   // pinned by name (zw_hot.txt)
     xiaomi_authed_ = true;
     st_.xiaomi_authed = true;
     xiaomi_cmd_ = cmd;
