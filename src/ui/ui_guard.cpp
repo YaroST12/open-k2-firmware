@@ -21,8 +21,11 @@ namespace {
 namespace gd = guard;
 
 constexpr int16_t kTopY = 2, kLowY = 38, kLineY = 76, kListY = 92;   // the landscape map squeezes the pitch to 87 %
-constexpr int16_t kHeroX = 126, kWordX = 142;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
+constexpr int16_t kHeroX = 126, kWordX = 146;             // the digits end at kHeroX, the unit after it; the state word in S24 behind
 constexpr unsigned kHeroChars = 5, kWordChars = 5, kLineChars = 33;
+// A five-letter word fills its cell: it stands clear of the unit on the left and inside the 208 px body on the right.
+constexpr int kMidAdvPx = 12;                              // advance of kMid (font_24; test_ui_guard checks it)
+static_assert(kWordX - (kHeroX + 3 + kMidAdvPx) >= 4 && kWordX + kWordChars * kMidAdvPx <= 208);
 constexpr uint32_t kDigitsMs = 250;
 
 enum class Fmt : uint8_t { Mv, Ma, Dw, Mwh, Mah, Ms, Sec, Count, Curve, Inline };

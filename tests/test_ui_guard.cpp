@@ -374,6 +374,7 @@ void test_frames() {
 }  // namespace
 
 int main() {
+    CHECK_EQ(kMid.adv, 12);   // the guard page's state word is placed on this advance
     test_supply_keys();
     test_fuse_and_limit_keys();
     test_supply_fixed_line();
