@@ -465,6 +465,11 @@ struct HomePage::QtyCommit {
     hm::DigitField prev_hd;
 };
 
+// The panel columns of a zone are known: it is composed whole, but only the few that differ go out, so it costs a pass what a fill does.
+static bool columns_known(const uint32_t *seen, int n) {
+    return std::any_of(seen, seen + n, [](uint32_t h) { return h != 0; });
+}
+
 [[gnu::noinline]] bool HomePage::commit_zoned_cell(int slot_id, uint32_t base, uint32_t zone_seed,
                                                    const hm::Cell &cell, const int *zone_start,
                                                    const ZoneRect *zones, int nz,
@@ -494,7 +499,7 @@ struct HomePage::QtyCommit {
     for (int z = 0; z < nz; z++) {
         if (sig[z] == old_sig[z]) continue;
         const int cost = static_cast<int>(zones[z].x1 - zones[z].x0 + 1) * (zones[z].y1 - zones[z].y0 + 1);
-        if (bg_budget && !bg_budget->admit(cost, true)) return false;
+        if (bg_budget && !bg_budget->admit(cost, true, columns_known(seen + z * stride, stride))) return false;
         old_sig[z] = sig[z];
         hm::paint(cell, zones[z].x0, zones[z].y0, zones[z].x1, zones[z].y1, seen + z * stride);
     }
@@ -561,7 +566,7 @@ struct HomePage::QtyCommit {
     if (sig[1] != qc.head) {
         const int16_t hx0 = si == 0 ? 4 : qc.x0;
         const int cost = static_cast<int>(qc.x1 - hx0 + 1) * 19;
-        if (bg_budget && !bg_budget->admit(cost, true)) return;
+        if (bg_budget && !bg_budget->admit(cost, true, columns_known(head_seen_[si], static_cast<int>(std::size(head_seen_[si]))))) return;
         sig[1] = qc.head;
         hm::paint(cell, hx0, qc.top, qc.x1, static_cast<int16_t>(qc.top + 18), head_seen_[si]);
     }

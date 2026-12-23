@@ -1985,19 +1985,19 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 - **Second redraw pass: unchanged pixels sent again** (user, 2026-12-23; built 2026-12-23 on `k2/redraw2`; host tests;
   **not verified on hardware**). A reading that ticks sends the pixels its digits change (the box of two glyphs' difference) on
   the rail, in the Link contract box and in the Trigger key/value rows; the rest of the row, chip or box stays. Worst rotation,
-  wasted bytes per second, before to after: Link overview 51900 to 1220, Trigger in an FC mode 32400 to 6300, the rail beside a
+  wasted bytes per second, before to after: Link overview 51900 to 6300, Trigger in an FC mode 32400 to 6300, the rail beside a
   still page 4200 to 750. Home composes every cell in panel pixels and keeps a hash per 16 px panel column of the heads, the
   boxes and the info row: only columns that differ go out, in every rotation. Home with a load 33000 to 9900, with a still
-  reading 10700 to 2900, without a charger 7200 to 1600. A list row keeps the boxes and hashes of its parts (mark, tail, second
+  reading 10700 to 2900, without a charger 7200 to 1600; on a power ramp the page catches up on 101 of 150 frames (portrait
+  100, landscape 66 before; `test_ui_flow_trend`). A list row keeps the boxes and hashes of its parts (mark, tail, second
   column, text, note): on a scroll or a changed value the ground stays and only the parts that differ are wiped and drawn, and
   the scroll thumb sends the rows it left and took. Tools list 39400 to 25300, K2 page list 52300 to 34300, a value editor 28800
   to 5300, Cards 21200 to 17400, twin list 7100 to 5900. The PD Spec Results scene never opened that page (its START was refused, it
   walked Home and Link): the 83000 B/s of the first pass was theirs. The real page wastes 9800 while its cursor walks, and a run
-  9800 (the stage changes paint whole). Image +220 B, .bss -120 B, the proof, footer
-  and pill fixes of the same branch included. The text painter's fallback for a second text inside a first is gone (nothing paints
-  from the LCD idle hook): the stack gate did not follow its callback before, so it read 6232 B where the path was about 6650; now
-  it follows it and reads 6352 B, 8 B under the limit. Left, by size: Link's offer list while it
-  scrolls (34700), the K2 page list, twin Details (25400) and detail (22700), Cards (grid cells with a new cursor place). Validate by
+  9800 (the stage changes paint whole). Image +220 B, .bss -120 B, the proof, footer and pill fixes of the same branch
+  included. The text painter's fallback for a second text inside a first is gone (nothing paints from the LCD idle hook). The
+  stack gate did not follow that painter's callback before: it read 6232 B where the path was about 6650 B. Now it follows it and
+  reads 6352 B, 8 B under the limit. Left, by size: Link's offer list while it scrolls (34700), the K2 page list, twin Details (25400) and detail (22700), Cards (grid cells with a new cursor place). Validate by
   eye on the K2, portrait and landscape: walk the Tools, K2, Library, Sink library and Trigger lists up and down with fast presses:
   no old note, tail or mark is left beside a new one, the open row's ground is whole; Setup > Test level, OK, +/-: no line of the
   old box above or below the new one; Home with a load for a minute, then a toast on it: no stale digit, bar or trend column.
