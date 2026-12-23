@@ -255,7 +255,11 @@ void PdStressSession::restore_step(std::uint32_t now_ms) {
 
 void PdStressSession::yield_record() {
     // The charger test reuses the buffer the record sits in: a finished result is gone once one runs.
-    if (const ps::Engine* eng = engine_ptr(); eng && !eng->running() && ct_.busy()) clear_slot();
+    if (ct_.busy()) drop_result();
+}
+
+void PdStressSession::drop_result() {
+    if (const ps::Engine* eng = engine_ptr(); eng && !eng->running()) clear_slot();
 }
 
 void PdStressSession::poll(std::uint32_t now_ms) {

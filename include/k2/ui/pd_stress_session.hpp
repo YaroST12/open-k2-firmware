@@ -99,6 +99,7 @@ public:
     const char* busy_reason() const;
     // A charger test took the point buffer: a finished result is dropped. The Ui calls this each tick.
     void yield_record();
+    void drop_result();   // a finished result, if any: another tool is taking the buffer its record sits in
 
 private:
     enum class Restore : std::uint8_t { None, Waiting };

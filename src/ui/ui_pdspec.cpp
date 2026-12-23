@@ -947,6 +947,9 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const sc::Snapshot s = snapshot();
     if (s.inline_link) return sc::StartResult::Inline;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
+#if K2_PDSTRESS
+    ctx_.ui->pd_stress().drop_result();   // its record sits in the store taken below
+#endif
     std::span<std::uint8_t> pool, probes;
     // The charger test's deep-sweep store (its point record and rows), lent between runs: the record pool, then the probe state
     // (the toggle map, the up/down levels, the probe stage's variables and the result matrix). Empty while a test runs.

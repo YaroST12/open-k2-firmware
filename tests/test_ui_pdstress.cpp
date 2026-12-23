@@ -151,6 +151,17 @@ static void test_a_run_ends_by_itself_and_leaves_a_result() {
     CHECK_EQ(e1 > 0, true);
 }
 
+// PD Spec takes the sweep buffer a finished result's record sits in: the result goes first.
+static void test_a_pd_spec_start_drops_a_finished_result() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui& ui = *boot(h);
+    CHECK_EQ(int(ui.pd_stress().start(ladder_once(), g_now)), int(ps::StartResult::Ok));
+    run(ui, 120000);
+    CHECK_EQ(ui.pd_stress().has_result(), true);
+    CHECK_EQ(int(ui.pd_spec().start(1u << int(pdspec::Family::Pps), g_now)), int(pdspec::StartResult::Ok));
+    CHECK_EQ(ui.pd_stress().has_result(), false);
+}
+
 static void test_cancel_releases_and_ends_the_run() {
     fixture();
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
@@ -525,6 +536,7 @@ int main() {
     test_refuses_a_second_start();
     test_a_run_owns_the_ports_and_says_so_in_the_footer();
     test_a_run_ends_by_itself_and_leaves_a_result();
+    test_a_pd_spec_start_drops_a_finished_result();
     test_cancel_releases_and_ends_the_run();
     test_stop_ends_a_run_like_a_charger_test();
     test_stop_with_no_run_is_a_no_op();
