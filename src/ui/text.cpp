@@ -122,8 +122,8 @@ bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox &box) {
     for (const uint32_t cp : {was, now}) {
         const Glyph *g = find_glyph(f, cp);
         if (!g || !g->w || !g->h) continue;
-        const int x0 = std::max<int>(g->left, 0), y0 = std::max<int>(f.ascent - g->top, 0);
-        const int x1 = std::min<int>(g->left + g->w - 1, f.adv - 1), y1 = std::min<int>(f.ascent - g->top + g->h - 1, f.height - 1);
+        const int x0 = std::max<int>(g->left, 0), y0 = std::max<int>(f.ascent - g->top(), 0);
+        const int x1 = std::min<int>(g->left + g->w - 1, f.adv - 1), y1 = std::min<int>(f.ascent - g->top() + g->h - 1, f.height - 1);
         if (!any) box = {static_cast<int16_t>(x0), static_cast<int16_t>(y0), static_cast<int16_t>(x1), static_cast<int16_t>(y1)};
         else box = {static_cast<int16_t>(std::min<int>(box.x0, x0)), static_cast<int16_t>(std::min<int>(box.y0, y0)),
                     static_cast<int16_t>(std::max<int>(box.x1, x1)), static_cast<int16_t>(std::max<int>(box.y1, y1))};
@@ -145,7 +145,7 @@ TextBounds badge_text_bounds(const Font &f, std::string_view s) {
     char dec[64];
     s = strpack::unpack(s, dec);
     const Glyph *cap = lookup(f, 'H');
-    const int cap_y0 = cap ? f.ascent - cap->top : 0;
+    const int cap_y0 = cap ? f.ascent - cap->top() : 0;
     const int cap_h = cap ? cap->h : f.height;
     int pen = 0;
     int min_x = 0, max_x = -1, min_y = 0, max_y = -1;
@@ -153,7 +153,7 @@ TextBounds badge_text_bounds(const Font &f, std::string_view s) {
         const Glyph *g = find_glyph(f, next_codepoint(s, i));
         if (g && g->w > 0 && g->h > 0) {
             const int x0 = pen + g->left, x1 = x0 + g->w;
-            const int y0 = f.ascent - g->top, y1 = y0 + g->h;
+            const int y0 = f.ascent - g->top(), y1 = y0 + g->h;
             if (max_x < 0 || x0 < min_x) min_x = x0;
             if (max_x < 0 || x1 > max_x) max_x = x1;
             if (max_y < 0 || y0 < min_y) min_y = y0;
@@ -178,7 +178,7 @@ int render_row_span(const Font &f, std::string_view s, int row, const uint16_t (
         const Glyph *g = find_glyph(f, next_codepoint(s, i));
         if (g) {
             // The ink box starts (ascent - top) rows below the top of the line box.
-            int gy = row - (f.ascent - g->top);
+            int gy = row - (f.ascent - g->top());
             if (gy >= 0 && gy < g->h) {
                 // The columns of the ink box inside the window [x0, x1); the decoder starts on the first.
                 const int gx0 = x0 - pen - g->left > 0 ? x0 - pen - g->left : 0;
@@ -248,7 +248,7 @@ void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int
         for (int c = 0; c < n_chars; c++) {
             const Glyph *g = g_fast_glyphs[c];
             if (!g) continue;
-            const int gy = r - (f.ascent - g->top);
+            const int gy = r - (f.ascent - g->top());
             if (gy < 0 || gy >= g->h) continue;
             const int cpen = c * f.adv;
             const int gx0 = -cpen - g->left > 0 ? -cpen - g->left : 0;
@@ -293,7 +293,7 @@ int render_column(const Font &f, std::string_view s, int col, const uint16_t (&l
             px.skip(gx);
             const uint8_t l = px.next();
             px.skip(g->w - gx - 1);
-            const int y = f.ascent - g->top + gy;
+            const int y = f.ascent - g->top() + gy;
             if (l && y >= 0 && y < f.height) out[y] = lut[l];
         }
         return f.height;

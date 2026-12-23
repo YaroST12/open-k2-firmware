@@ -295,6 +295,28 @@ def packed_size(g):
     return (g["w"] + 1) // 2 * g["h"]
 
 
+def merge_blobs(blobs):
+    """One byte string that holds every blob, shorter than their sum: a blob inside another one goes, then the two with the longest
+    common end and start are joined until none are left (the first pair wins a tie, so the result is the same on every run)."""
+    parts = []
+    for b in sorted(dict.fromkeys(b for b in blobs if b), key=len, reverse=True):   # stable: glyph order among equal lengths
+        if not any(b in p for p in parts):
+            parts.append(b)
+    while len(parts) > 1:
+        best = (0, 0, 0)
+        for i, a in enumerate(parts):
+            for j, b in enumerate(parts):
+                if i != j:
+                    n = next((n for n in range(min(len(a), len(b)) - 1, best[0], -1) if a.endswith(b[:n])), 0)
+                    best = max(best, (n, i, j), key=lambda t: t[0])
+        n, i, j = best
+        if n == 0:
+            break
+        joined = parts[i] + parts[j][n:]
+        parts = [p for k, p in enumerate(parts) if k not in (i, j)] + [joined]
+    return b"".join(parts)
+
+
 def encode_font(f):
     """Add the coded `bitmap`, every glyph's `off` and the font's `zmax` to a font dict of level rows. The zero
     run limit is the one that makes the whole table smallest; the result is decoded again and compared."""
@@ -305,13 +327,11 @@ def encode_font(f):
         if best is None or size < best[0]:
             best = (size, zmax, blobs)
     size, zmax, blobs = best
-    assert size < 65536, f"{f['name']}: bitmap too large for 16-bit offsets"
-    off = 0
+    bitmap = merge_blobs(blobs)
     for g, blob in zip(f["glyphs"], blobs):
-        g["off"] = off
-        off += len(blob)
+        g["off"] = bitmap.index(blob)   # (a glyph without ink has no data: 0)
         assert decode_glyph(blob, g["w"], g["h"], zmax) == g["rows"], f"{f['name']}: U+{g['cp']:04X} does not round-trip"
-    f.update(bitmap=b"".join(blobs), zmax=zmax, packed=sum(map(packed_size, f["glyphs"])))
+    f.update(bitmap=bitmap, zmax=zmax, packed=sum(map(packed_size, f["glyphs"])))
     return f
 
 
@@ -566,13 +586,17 @@ namespace k2 {
 // Row r of a glyph is therefore reached by adding the lengths of the r / 8 groups before it and
 // scanning at most 7 rows of tokens: any glyph and row is addressable with no buffer. A glyph
 // without ink (w = 0, h = 0) has no data.
-// `left` = box x offset from the pen, `top` = box height above the baseline (the box covers rows
-// top-1 .. top-h of the baseline).
+// `left` = box x offset from the pen, `top()` = box height above the baseline (the box covers rows
+// top-1 .. top-h of the baseline). Glyphs whose data is alike share it: offsets are not in order.
 struct Glyph {
-    uint16_t offset;
-    uint8_t  w, h;
-    int8_t   left, top;
+    uint32_t offset : @OFF@, w : 5, h : 6, left : 4;
+    uint32_t low : @LOW@;   // the box's last row, counted up from @BASE@ rows below the baseline
+    constexpr Glyph(int offset_, int w_, int h_, int left_, int top_)   // gen_font.py checks that each value fits
+        : offset(static_cast<uint32_t>(offset_)), w(static_cast<uint32_t>(w_)), h(static_cast<uint32_t>(h_)),
+          left(static_cast<uint32_t>(left_)), low(static_cast<uint32_t>(top_ - h_ + @BASE@)) {}
+    constexpr int top() const { return static_cast<int>(h + low) - @BASE@; }
 };
+static_assert(sizeof(Glyph) == 4);
 
 // Glyph lookup: glyphs[0 .. dense-1] are the code points 0x20 .. 0x20+dense-1 in order, found by
 // index with no table; glyphs[dense .. count-1] carry the sorted code points in `codepoints`
@@ -610,23 +634,37 @@ def decl(f):
             f"descent {f['descent']} */\nextern const Font {f['name']};\n")
 
 
+def header(fonts, source, decls):
+    """font_aa.hpp for these fonts: struct Glyph gives `low` the bits its range needs and `offset` the rest of the word."""
+    glyphs = [g for f in fonts for g in f["glyphs"]]
+    lows = [g["top"] - g["h"] for g in glyphs]
+    base, low_bits = -min(lows), (max(lows) - min(lows)).bit_length()
+    off_bits = 32 - 5 - 6 - 4 - low_bits
+    for g in glyphs:
+        assert g["off"] < 1 << off_bits and g["w"] < 1 << 5 and g["h"] < 1 << 6 and 0 <= g["left"] < 1 << 4, \
+            f"U+{g['cp']:04X} does not fit struct Glyph"
+    return (HEADER.replace("@SOURCE@", SOURCE_NOTE[source]).replace("@DECLS@", "\n".join(decls))
+            .replace("@OFF@", str(off_bits)).replace("@LOW@", str(low_bits)).replace("@BASE@", str(base)))
+
+
 def flash_note(f):
-    table = len(f["glyphs"]) * 6 + (len(f["glyphs"]) - dense_run(f)) * 2
+    table = len(f["glyphs"]) * 4 + (len(f["glyphs"]) - dense_run(f)) * 2
     return (f"{f['name']}: {len(f['glyphs'])} glyphs, zmax {f['zmax']}, bitmap {len(f['bitmap'])} B "
             f"(plain 4 bpp {f['packed']} B), tables {table} B, total ~{len(f['bitmap']) + table + 20} B flash")
 
 
 def spleen_outputs():
-    outs, decls, report = {}, [], []
+    outs, decls, report, fonts = {}, [], [], []
     for name, size, chars, source in FONTS:
         f = build_font(name, size, chars, source)
+        fonts.append(f)
         drawn = load_bdf_source(source, sorted(set(chars), key=ord))[3]
         note = f" Hand-drawn fill-ins (tools/font_overrides.py): {' '.join(drawn)}." if drawn else ""
         outs[OUT_SRC / f"{name}.cpp"] = c_source(
             f, f"// GENERATED by tools/gen_font.py - do not edit.\n// {BDF_FILES[source][1]}, converted from the BDF.{note}")
         decls.append(decl(f))
         report.append(flash_note(f))
-    outs[OUT_HDR] = HEADER.replace("@SOURCE@", SOURCE_NOTE["spleen"]).replace("@DECLS@", "\n".join(decls))
+    outs[OUT_HDR] = header(fonts, "spleen", decls)
     return outs, report
 
 
@@ -709,7 +747,7 @@ def atkinson_outputs():
         report.append(flash_note(f) + f", {f['ppem']} ppem wght {f['wght']}"
                       + (f", borrowed '{''.join(f['borrowed'])}'" if f["borrowed"] else "")
                       + (f", clipped {f['clipped']}" if f["clipped"] else ""))
-    outs[OUT_HDR] = HEADER.replace("@SOURCE@", SOURCE_NOTE["atkinson"]).replace("@DECLS@", "\n".join(decls))
+    outs[OUT_HDR] = header(fonts, "atkinson", decls)
     outs[LEVELS_TXT] = levels_text(fonts)
     return outs, report
 

@@ -71,7 +71,7 @@ LabelLayout label_layout(int16_t x, int16_t y, int16_t w, int16_t h, std::string
 
 Box strike_line(const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, int16_t cw) {
     const Glyph *gx = find_glyph(f, 'x');
-    const int xh = gx ? gx->top : f.ascent * 2 / 3;
+    const int xh = gx ? gx->top() : f.ascent * 2 / 3;
     int16_t x0 = static_cast<int16_t>(tx - 1), x1 = static_cast<int16_t>(tx + tw + 1);
     if (x0 < cx) x0 = cx;
     if (x1 > cx + cw) x1 = static_cast<int16_t>(cx + cw);
@@ -1151,7 +1151,7 @@ bool mark_hits_label(const CellRect &cr, std::string_view label) {
     for (const char c : lay.text) {
         const Glyph *g = find_glyph(f, static_cast<uint8_t>(c));
         if (g && g->w > 0 && g->h > 0) {
-            const int gx = pen + g->left, gy = lay.hole.y + f.ascent - g->top;
+            const int gx = pen + g->left, gy = lay.hole.y + f.ascent - g->top();
             if (gx < x0 || gx + g->w > x1 || gy < y0 || gy + g->h > y1) return true;
         }
         pen += f.adv;
