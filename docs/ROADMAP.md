@@ -1943,7 +1943,10 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     PDO 1 non-EPR contract, held or not; a level above 5 V, EPR, the supply, a trigger or a run still refuse; a refusal puts the spoof back. Validate:
     `pd attach`, page from Link through Charger test and back, OK on the action: VBUS drops once and the toast comes; with 9 V held
     (`pd request`): `Ra refused. Contract live`, the charger stays at 9 V.
-  - **Open**: leaving Charger test with no run still takes off an Rd that `pd attach` or a Link read put on (the contract goes 30 s later if unused).
+  - **Leaving Charger test with no run took off an Rd that `pd attach` or a Link read had put on**, and its hold with it (the contract went 30 s later
+    if unused). **Fixed** on `k2/small-1224` (`test_ui_charger_test: test_leaving_without_a_run_keeps_a_foreign_rd`; **not verified on hardware**): the page
+    ends only the Rd its own START or run took; a first START press that is refused leaves it too. Validate: `pd attach`, two ring visits to Charger test,
+    no `[PD] Run start over: Rd off` in the log, the 5 V contract still held after 60 s; START, then leave the page mid-run: the Rd goes.
 
 - **No black cells in the charger test's Results** (2026-12-23, `k2/bugs-1223`; host tests and renders only, **not verified on
   hardware**). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run
