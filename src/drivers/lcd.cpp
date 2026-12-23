@@ -5,6 +5,7 @@
 // wiring is in k2/drivers/pins.hpp.
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/black_map.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/core/hot.h"
 #include "k2/core/log.hpp"
@@ -488,13 +489,15 @@ void set_rotation(std::uint8_t rotation) {
     g_st.y_off = rotation == 2 ? kRamOffset : 0;
     g_st.win_cached = false;
     g_skip.forget();
+    pill_hold.forget();
     command(Cmd::MADCTL, kMadctl[rotation]);
 }
 
 void set_sink(const Sink* sink) { g_st.sink = sink; }
 const Sink* get_sink() { return g_st.sink; }
 bool sink_band(std::uint16_t& first, std::uint16_t& last) {
-    if (!g_st.sink || !g_st.sink->band) return false;
+    if (!g_st.sink) return pill_hold.rows(first, last);   // a restore pass keeps its rows only
+    if (!g_st.sink->band) return false;
     g_st.sink->band(&first, &last);
     return true;
 }
@@ -572,16 +575,21 @@ struct PanelWire {
 };
 PanelWire g_wire;
 
+// A held pill's rectangle is taken out of the stream here (pill_hold.hpp); the rest goes on to the black map.
+struct SkipDown {
+    static void begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) { g_skip.begin(g_wire, x0, y0, x1, y1); }
+    static void put(const std::uint16_t* px, std::uint16_t color, std::uint32_t n) { g_skip.put(g_wire, px, color, n); }
+};
+
 }  // namespace
 
 void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     if (g_st.sink) return g_st.sink->begin(x0, y0, x1, y1);
-    paint::meter.panel_window(x0, y0, x1, y1);   // the toast's overlap watch (Ui::pump_paint)
     // A panel in sleep (or waking) shows nothing and its RAM write would only wake the wire: drop the stream. The wake repaints
     // everything. Latched at begin, so a window never changes sides half-way.
     g_st.drop = !g_seq.awake();
     if (g_st.drop) return;
-    g_skip.begin(g_wire, x0, y0, x1, y1);
+    pill_hold.begin(SkipDown{}, x0, y0, x1, y1);
     g_st.stream_open = true;   // the service cadence carries on from the previous window (elapsed time, not reset here)
 }
 
@@ -590,14 +598,14 @@ void stream_pixels(std::span<const std::uint16_t> px) {
     if (g_st.drop) return;
     const PaintTimer timer(static_cast<std::uint32_t>(px.size()));
     if (g_st.erase) return stream_fill(0, static_cast<std::uint32_t>(px.size()));
-    if (!px.empty()) g_skip.put(g_wire, px.data(), 0, static_cast<std::uint32_t>(px.size()));
+    if (!px.empty()) pill_hold.put(SkipDown{}, px.data(), 0, static_cast<std::uint32_t>(px.size()));
 }
 
 void stream_fill(std::uint16_t color, std::uint32_t count) {
     if (g_st.sink) return g_st.sink->fill(color, count);
     if (g_st.drop) return;
     const PaintTimer timer(count);
-    if (count) g_skip.put(g_wire, nullptr, g_st.erase ? std::uint16_t{0} : color, count);
+    if (count) pill_hold.put(SkipDown{}, nullptr, g_st.erase ? std::uint16_t{0} : color, count);
 }
 
 void stream_end() {
@@ -622,7 +630,10 @@ void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t 
     stream_end();
 }
 
-void fill(std::uint16_t color) { fill_rect(0, 0, kWidth, kHeight, color); }
+void fill(std::uint16_t color) {
+    pill_hold.forget();   // the whole screen: no pill survives it
+    fill_rect(0, 0, kWidth, kHeight, color);
+}
 void clear_strip(std::uint16_t y, std::uint16_t h, std::uint16_t color) { fill_rect(0, y, kWidth, h, color); }
 
 }  // namespace k2::lcd

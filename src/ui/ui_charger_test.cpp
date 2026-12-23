@@ -21,6 +21,7 @@
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rescan_bridge.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/pd/boot_ra.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
@@ -1935,7 +1936,10 @@ void ChargerTestPage::on_stage(bool entering) {
     const bool laid = laid_;   // a dense stage laid out within a pass still clearing the screen (ctx_.blank) left ink all the same
     const bool top_pill = ctx_.toast.ink_top && (ctx_.toast.drawn || ctx_.toast.ink > 0);   // Review's status, over the table
     ctx_.toast.clear();
-    if (top_pill) ctx_.toast.drop_erase();   // the new stage's own wipe (clear_y_ below) takes the band: no second repaint under Running
+    if (top_pill) {   // the new stage's own wipe (clear_y_ below) takes the band: no second paint under Running
+        ctx_.toast.drop_erase();
+        lcd::pill_hold.release(true);
+    }
     invalidate();
     grid_ = kit::ResultGrid{};
     if (!entering && (!ctx_.blank || laid)) clear_y_ = kit::kBelowBar;
@@ -2322,15 +2326,8 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     foot_sig_ = sig;
     if (show) {
         // Review ends in the focused START / Last result rows, so its status floats over the table at the top (a bottom pill covered the
-        // Last result note); the other stages keep the bottom pill. A top pill's erase is the Ui's generic restore.
+        // Last result note); the other stages keep the bottom pill.
         ctx_.toast.show(tone, text, ctx_.now, kToastDefaultMs, s_.stage_ == Stage::Review);
-        if (ctx_.toast.erase_pending && !ctx_.toast.ink_top) {
-            const int16_t band_y = erase_toast(ctx_.content);
-            ctx_.toast.erase_pending = false;
-            grid_.invalidate_from(band_y);
-            action_.invalidate();
-            ctx_.rows.invalidate();
-        }
     }
     return true;
 }
@@ -2937,12 +2934,6 @@ void ChargerTestPage::paint_review() {
     }
 }
 
-
-void ChargerTestPage::toast_erased(int16_t band_y) {
-    if (s_.stage_ != Stage::Running || !laid_) return;   // the other stages keep the band clean themselves
-    if (band_y < runlay::kCellsY) { invalidate(); return; }   // a top toast: the keys and rows under it paint again
-    grid_.invalidate_from(band_y);
-}
 
 void ChargerTestPage::lay_running() {
     const Surface &c = ctx_.content;

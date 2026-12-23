@@ -718,7 +718,6 @@ public:
     ~ChargerTestPage() { s_.bind_view(nullptr); }
     unsigned bar_rescales() const { return bar_.rescales(); }   // host tests
     const kit::BarModel &bar_model() const { return bar_.model(); }
-    void toast_erased(int16_t band_y);   // Ui wiped the toast band from band_y down: what this page had there paints again
     void enter() override { s_.enter(); }
     void draw_static() override;
     void update(uint32_t now_ms) override;

@@ -24,6 +24,7 @@
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/link.hpp"
@@ -301,6 +302,7 @@ void Ui::configure_rotation(bool automatic, uint8_t rotation) {
     rotation_notice_until_ = 0;
     notice_ = nullptr;
     rotation_notice_drawn_ = false;
+    lcd::pill_hold.drop(false, lcd::Pill::Status);   // (with no turn to make, nothing else clears the screen)
     const uint8_t target = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
     requested_rotation_ = static_cast<uint8_t>(target + 1);
     K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(target) * 90);
@@ -327,7 +329,7 @@ void Ui::rotation_gesture(uint32_t now_ms) {
 
 void Ui::draw_rotation_notice(uint32_t now_ms) {
     if (!rotation_notice_until_ ||
-        static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0) return;
+        static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0 || release_line_up()) return;
     ContentViewport viewport = content_viewport();
     StrBuf<24> notice;
     if (notice_) notice.put(notice_);   // a refusal note (refuse_menu) shares the toast and its timer
@@ -339,30 +341,45 @@ void Ui::draw_rotation_notice(uint32_t now_ms) {
     rotation_notice_drawn_ = true;
 }
 
-// A pill that ended or shrank left its pixels over the page, which has no framebuffer to restore them from: wipe the band and
-// repaint the page (static chrome included) through the normal paint pipeline, then the live toast goes on top again.
-bool Ui::restore_under_toast() {
-    ctx_.toast.drop_erase();
-    ctx_.toast.drawn = false;
-    if (depth_ == 0 && page_ == Page::ChargerTest && !ctx_.toast.ink_top) {   // it repaints what it had in the band itself
-        top_as<ChargerTestPage>().toast_erased(erase_toast(ctx_.content));
-        return false;
+// A pill that went leaves its rectangle on the panel, and there is no framebuffer to restore it from: the page under it is
+// painted again in one pass with only that rectangle open (pill_hold.hpp), wiped and drawn before the loop goes on. Unbudgeted:
+// the painters skip the rows outside it, so little more than the rectangle goes on the wire. Call it only right after a whole
+// pump_paint: what this pass "paints" outside the rectangle never reaches the panel, so it has to be there already.
+void Ui::restore_pills(uint32_t now_ms) {
+    if (paint_off_ || !lcd::pill_hold.restore_begin()) return;
+    PaintBudget *const saved_budget = ctx_.budget;
+    ctx_.budget = nullptr;
+    ctx_.rows.set_budget(nullptr);
+    {
+        ContentViewport viewport = content_viewport();
+        gfx_fill(ctx_.content, 0, 0, ctx_.content.w, ctx_.content.h, kBg);
+        current().invalidate_for_capture();
+        ctx_.blank = true;
+        ctx_.keep_status = true;   // a status that showed once stays shown (status_toast)
+        current().draw_static();
+        ctx_.keep_status = false;
+        kit::set_browse(ring_view_);
+        current().update(now_ms);
+        ctx_.blank = false;
+        draw_release_notice();   // the notices and a live toast that share the rectangle go back on top
+        draw_rotation_notice(now_ms);
+        ctx_.toast.drawn = false;
+        draw_toast_overlay(now_ms);
     }
-    toast_clear_pending_ = true;
-    static_pending_ = true;
-    ctx_.keep_status = true;
-    current().invalidate_for_capture();
-    paint_pending_ = true;
-    return true;
+    lcd::pill_hold.restore_end();
+    ctx_.budget = saved_budget;
+    ctx_.rows.set_budget(saved_budget);
 }
 
 void Ui::draw_toast_overlay(uint32_t now_ms) {
-    if (ctx_.toast.erase_pending) {
-        if (restore_under_toast()) return;   // the repaint raises the toast again once the page is back
+    if (ctx_.toast.erase_pending) {   // dropped, or moved to the other edge: its old rectangle is owed to the page
+        lcd::pill_hold.drop(ctx_.toast.ink_top, lcd::Pill::Toast);
+        ctx_.toast.drop_erase();
     }
-    if (!ctx_.toast.active(now_ms)) return;
+    if (!ctx_.toast.active(now_ms) || release_line_up()) return;   // the FC release line owns the band while it is up
     uint16_t first = 0, last = 0;
     if (ctx_.toast.drawn && !ContentViewport::panel_band(first, last)) return;
+    const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Toast);
     if (ctx_.toast.top) draw_toast_at(ctx_.content, ctx_.toast.tone, ctx_.toast.view(), true);
     else draw_toast(ctx_.content, ctx_.toast.tone, ctx_.toast.view());
     ctx_.toast.drawn = true;
@@ -745,6 +762,7 @@ void Ui::erase_outgoing(uint32_t now_ms, PageIf &outgoing) {
     draw_rotation_notice(now_ms);
     draw_toast_overlay(now_ms);
     lcd::set_erase(false);
+    lcd::pill_hold.forget();   // the pills above were drawn in black: nothing is theirs any more
 }
 
 void Ui::reset_paint_pipeline() {
@@ -759,6 +777,7 @@ void Ui::reset_paint_pipeline() {
     clear_y_ = clear_y1_ = 0;
     chrome_gaps_pending_ = false;
     toast_clear_pending_ = false;
+    lcd::pill_hold.forget();   // a clear or another page: the incoming paint takes the whole panel
     static_pending_ = false;
     ctx_.keep_status = false;
     panel_pending_ = false;
@@ -2294,7 +2313,10 @@ void Ui::refresh(uint32_t now_ms) {
 }
 
 void Ui::draw_release_notice() {
-    if (fc_release_.busy() && menu() != Menu::Trigger) {
+    const bool releasing = release_line_up();
+    if (!releasing) lcd::pill_hold.drop(false, lcd::Pill::Safety);
+    if (releasing) {
+        const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Safety);   // a passing toast never hides it
         const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
         draw_toast(ctx_.content, unsafe ? FooterTone::Error : FooterTone::Caution,
                    unsafe ? K2_PSV("Unsafe VBUS. Unplug source") : K2_PSV("FC releasing. Verify 5V"));

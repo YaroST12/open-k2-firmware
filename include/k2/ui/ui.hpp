@@ -676,7 +676,9 @@ private:
     void draw_opp_slot(unsigned slot);
     bool opp_shown(unsigned slot) const;   // the rail slot on the panel is up to date
     void draw_toast_overlay(uint32_t now_ms);
-    bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
+    void restore_pills(uint32_t now_ms);   // the rectangles of the pills that went, painted from the page in one pass
+    // The FC release line (draw_release_notice): a safety line, so no toast or notice is drawn over it.
+    bool release_line_up() const { return fc_release_.busy() && menu() != Menu::Trigger; }
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
     bool battery_dot() const;     // a battery run is in progress and the page may carry its dot
     static constexpr int16_t kBattDot = 5;
