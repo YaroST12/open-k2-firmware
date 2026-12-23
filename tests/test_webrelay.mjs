@@ -96,6 +96,33 @@ test("web_qa_real.mjs sections: hardware ones only by name, a typo refused, rena
   assert.throws(() => pickSections(["ripples"]), /unknown section ripples/);
 });
 
+test("guard: the found rules go back; an empty set only by a reboot, and the run reads it after", async () => {
+  const { restorePlan } = await import("../tools/web_qa_sections.mjs");
+  const { clearByReboot } = await import("../tools/web_qa_real.mjs");
+  const none = { fuse: { ov_mv: 0, uv_mv: 0, oc_ma: 0, op_mw: 0, delay_ms: 100 }, limit: { mwh: 0, mah: 0, secs: 0, tail_ma: 0, start_ma: 1000 } };
+  const left = { fuse: { ...none.fuse, ov_mv: 5100 }, limit: { ...none.limit, secs: 10 } };
+  assert.deepEqual(restorePlan(none, left), { send: [], empty: ["fuse", "limit"] }, "empty before: nothing to arm, a reboot");
+  assert.deepEqual(restorePlan(none, none), { send: [], empty: [] }, "untouched: no reboot");
+  const had = restorePlan(left, { fuse: { ...left.fuse, ov_mv: 9000 }, limit: left.limit });
+  assert.deepEqual([had.empty, had.send.map((a) => a.slice(0, 2))], [[], [["fuse", "arm"], ["fuse", "off"]]], "rules before: armed again");
+
+  const sent = [];
+  let down = 2, rules = none;
+  const remote = async (argv) => {
+    sent.push(argv.join(" "));
+    if (argv[0] === "reboot") return { rc: 0, out: "", err: "" };
+    if (down-- > 0) return { rc: 1, out: "", err: "no K2" };   // still enumerating
+    const kind = argv[1] === "fuse" ? "fuse" : "limit";
+    return { rc: 0, out: JSON.stringify({ [kind]: { cfg: rules[kind] } }), err: "" };
+  };
+  const ok = await clearByReboot(["fuse", "limit"], remote, async () => {});
+  assert.equal(ok.pass, true, ok.error);
+  assert.deepEqual(sent, ["reboot", "--json fuse status", "--json fuse status", "--json fuse status", "--json charge-limit status"]);
+  rules = left;
+  const bad = await clearByReboot(["fuse"], remote, async () => {});
+  assert.match(bad.error, /fuse rules are not empty/);
+});
+
 const skip = findChrome() ? false : "no chrome";
 
 test("web_qa_real.mjs through the relay and its fake K2: every check passes", { skip, timeout: 300000 }, async () => {

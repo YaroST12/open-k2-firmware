@@ -71,6 +71,41 @@ function startRelay(fake, k2) {
   });
 }
 
+// k2_remote on its own (the relay is stopped by then and holds nothing).
+function k2Remote(k2, argv) {
+  const py = spawn("python3", [path.join(here, "k2_remote.py")].concat(k2 ? ["--k2", k2] : [], argv), { stdio: ["ignore", "pipe", "pipe"] });
+  let out = "", err = "";
+  py.stdout.on("data", (d) => { out += d; });
+  py.stderr.on("data", (d) => { err += d; });
+  return new Promise((r) => py.on("close", (rc) => r({ rc, out, err })));
+}
+
+// The guard section's empty rule sets come back only with a reboot (rules live in RAM): reboot, wait for the K2, read them.
+export async function clearByReboot(kinds, remote, wait = sleep) {
+  const c = { name: "guard: empty rules back after a reboot", pass: false, detail: { kinds } };
+  const read = async (argv) => {
+    let r;
+    for (let i = 0; i < 30; i++) {
+      await wait(1000);
+      r = await remote(["--json"].concat(argv));
+      if (r.rc === 0) return JSON.parse(r.out);
+    }
+    throw new Error(argv.join(" ") + " did not answer after the reboot: " + r.err.trim());
+  };
+  try {
+    const r = await remote(["reboot"]);
+    if (r.rc !== 0) throw new Error("reboot: " + r.err.trim());
+    for (const kind of kinds) {
+      const cmd = kind === "limit" ? "charge-limit" : "fuse", cfg = (await read([cmd, "status"]))[kind].cfg;
+      c.detail[kind] = cfg;
+      const rules = kind === "limit" ? ["mwh", "mah", "secs", "tail_ma"] : ["ov_mv", "uv_mv", "oc_ma", "op_mw"];
+      if (rules.some((k) => cfg[k])) throw new Error("the " + kind + " rules are not empty: " + JSON.stringify(cfg));
+    }
+    c.pass = true;
+  } catch (e) { c.error = e.message; }
+  return c;
+}
+
 export async function run(o) {
   const want = pickSections(o.sections);
   mkdirSync(o.runs, { recursive: true });
@@ -79,7 +114,7 @@ export async function run(o) {
   const bail = (sig) => { console.log("stopped by " + sig); Promise.allSettled([page ? page.close() : null, relay.stop()]).then(() => process.exit(130)); };
   const onSig = ["SIGINT", "SIGTERM"].map((sig) => { const f = () => bail(sig); process.once(sig, f); return [sig, f]; });
   const checks = [];
-  let page = null;
+  let page = null, rebootFor = null;
   const stats = async () => (await fetch(relay.url + "/relay/stats")).json();
   const cmd = async (argv) => (await fetch(relay.url + "/relay/cmd", { method: "POST", headers: { "X-K2": "1", "content-type": "application/json" }, body: JSON.stringify({ argv }) })).json();
   const delta = (a, b) => Object.fromEntries(Object.keys(b.requests).map((k) => [k, b.requests[k] - (a.requests[k] || 0)]).filter(([, v]) => v));
@@ -257,6 +292,7 @@ export async function run(o) {
     // the hardware sections, over the same page and link
     const q = {
       check, must, sleep, page: () => page,
+      rebootAtEnd(kinds) { rebootFor = kinds; },
       async k(argv) {
         const r = await cmd(argv);
         must(r.rc === 0, argv.join(" ") + ": " + (r.error || "rc " + r.rc));
@@ -271,12 +307,19 @@ export async function run(o) {
     };
     for (const name of hw.SECTIONS) if (want.has(name)) await hw[name](q);
   } finally {
-    const end = { at: new Date().toISOString(), relay: relay.url, pass: checks.length > 0 && checks.every((c) => c.pass), checks };
+    const end = { at: new Date().toISOString(), relay: relay.url, pass: false, checks };
     try { end.stats = await stats(); } catch (e) { end.stats_error = e.message; }
     if (page) { end.console_tail = page.console.slice(-20); await page.close(); }
     await relay.stop();
     onSig.forEach(([sig, f]) => process.removeListener(sig, f));
     end.relay_log = relay.log().slice(-2000);
+    if (rebootFor) {   // not ours to reboot through someone else's relay: it still holds the K2
+      const c = o.relay ? { name: "guard: empty rules back after a reboot", pass: false, error: "--relay holds the K2: reboot it to clear the " + rebootFor.join(" and ") + " rules" }
+        : await clearByReboot(rebootFor, (argv) => k2Remote(o.k2, argv));
+      checks.push(c);
+      console.log((c.pass ? "PASS " : "FAIL ") + c.name + (c.error ? ": " + c.error : ""));
+    }
+    end.pass = checks.length > 0 && checks.every((c) => c.pass);
     writeFileSync(path.join(o.runs, "verdict.json"), JSON.stringify(end, null, 1) + "\n");
     console.log((end.pass ? "PASS" : "FAIL") + ": " + checks.filter((c) => c.pass).length + "/" + checks.length + " checks; " + path.join(o.runs, "verdict.json"));
     return end;
