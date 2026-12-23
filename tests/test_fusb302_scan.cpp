@@ -1118,6 +1118,40 @@ void pass_ms(unsigned ms) {
     while (ms--) { ++g_ms; fusb302::scan_continue(); }
 }
 
+// `pd attach` on the line the passive scan picked: our Rd on it and no Rp answers (Xiaomi 120W USB-A in a receptacle with one CC
+// line, 2026-12-19). The other line gets the Rd once before the port is called gone; with the Rp there, the attach stays.
+void test_pd_attach_tries_the_other_line_once() {
+    for (const bool other_has_rp : {true, false}) {
+        attach_cc2_unknown_levels();
+        fusb302::sink_vbus(5000);                         // VBUS still up: the Rd seek (VBUS dark only) stays out of it
+        fusb302::unit_attach(false);
+        fusb302::try_other_line_once();
+        g_line_mv_cc[1] = 0;
+        g_line_mv_cc[0] = other_has_rp ? 1600 : 0;
+        g_usb.clear();
+        for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::sink_vbus(5000); fusb302::poll(); fusb302::service(); if (usb_has("Detach")) break; }
+        CHECK_EQ(usb_has("Rd tries CC1"), true);
+        CHECK_EQ(usb_has("Detach"), !other_has_rp);
+        if (other_has_rp) CHECK_EQ(int(fusb302::active_cc()), 1);
+        fusb302::rd_for_run(false);
+        fusb302::sink_vbus(-1);
+        detach_and_forget_levels();
+    }
+    // Without the ask the plain rule stands.
+    attach_cc2_unknown_levels();
+    fusb302::sink_vbus(5000);
+    fusb302::unit_attach(false);
+    g_line_mv_cc[1] = 0;
+    g_line_mv_cc[0] = 1600;
+    g_usb.clear();
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::sink_vbus(5000); fusb302::poll(); fusb302::service(); if (usb_has("Detach")) break; }
+    CHECK_EQ(usb_has("Detach: no Rp on the active line"), true);
+    CHECK_EQ(usb_has("Rd tries"), false);
+    fusb302::rd_for_run(false);
+    fusb302::sink_vbus(-1);
+    detach_and_forget_levels();
+}
+
 // The second half of the late attach: after a no-Rp detach the scan used to wait for the 25-poll tick (up to 500 ms; 350 ms
 // in the capture, past Source_Caps / Request / Accept). Now the line is scanned on the next poll at least kScanKickMinMs
 // after the last scan. The levels are unknown here, so only the detach + scan path can find the other line.
@@ -9424,6 +9458,7 @@ int main() {
     test_rd_window_recheck_never_runs_after_pd_traffic();
     test_rd_window_recheck_moves_a_low_attached_line_to_the_live_net();
     test_a_no_rp_detach_rescans_on_the_next_poll();
+    test_pd_attach_tries_the_other_line_once();
     test_a_vbus_low_detach_keeps_the_plain_scan_period();
     test_scan_service_attaches_on_a_vbus_rise_without_poll();
     test_vconn_level_line_is_not_an_active_cc_and_detach_never_soft_resets();

@@ -281,6 +281,7 @@ void unit_detach() {
         if (g_stub.mi_svid) g_stub.xm = {};
     }
 }
+void try_other_line_once() {}
 void unit_attach(bool legacy) {
     g_stub.unit_dark = false;
     const bool gap = !g_stub.rd_run;   // the Rd had been off: the source saw a clean detach

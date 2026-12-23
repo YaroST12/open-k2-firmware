@@ -1099,6 +1099,7 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     // After `pd detach` any list still in memory is from before it: the attach starts at the Rd.
     if (fusb302::cmd_detached() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
         fusb302::unit_attach(false);
+        fusb302::try_other_line_once();
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
         raised = keep();
     } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, raised); s != remote::Status::Ok) {

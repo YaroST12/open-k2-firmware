@@ -253,6 +253,10 @@ void rd_for_run_pause();
 // with unit_attach(legacy): Rd on as a fresh attach, PD-active (legacy=false) or PD-silent (legacy=true).
 void unit_detach();
 void unit_attach(bool legacy);
+// `pd attach`, after its Rd: a line that reads no Rp within kAttachTryMs hands the Rd to the other line once, before the
+// no-Rp detach (a receptacle that reads one CC line only, or a passive pick the Rd does not confirm).
+inline constexpr std::uint32_t kAttachTryMs = 5000;
+void try_other_line_once();
 // The unit boundary of a SELF-POWERED run (a K2 powered by the charger under test through its pinned Rd): the charger must never
 // see a detach, or it cuts VBUS and takes the K2 with it. No Rd change, no CC open, no 5 V reset. legacy=false: the sink forgets
 // its contract, a Soft_Reset goes out (answered with fresh caps, which the acked-caps path requests PDO 1 from at 5 V); legacy=true:

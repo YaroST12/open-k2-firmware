@@ -579,6 +579,20 @@ void rd_seek_move() {
     apply_cc_choice({true, cc_mask(), to}, false, 0, true);
 }
 
+// `pd attach`'s one try of the other line, asked when the no-Rp rule would detach. Not once PD or anything else has named the
+// line, and not after a seek or a line trial has moved the Rd already.
+bool try_other_line(std::uint32_t now) {
+    if (g_st.other_try_until == 0 || std::int32_t(now - g_st.other_try_until) >= 0) return false;
+    if (!g_st.rd_start || g_st.pd_seen_attach || downstream_now() || g_st.ra || g_st.pin_rd != 0 || g_st.force_cc != 0 ||
+        g_st.cut.held() != 0 || rdseek().moves() != 0 || g_st.linefb.moves() != 0)
+        return false;
+    g_st.other_try_until = 0;
+    const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
+    K2LOG("[PD] pd attach: no Rp on CC%u, Rd tries CC%u\n", unsigned(g_st.active_cc), unsigned(to));
+    apply_cc_choice({true, cc_mask(), to}, false, 0, true);
+    return true;
+}
+
 // The direct-plug line fallback (pd::LineFallback, pattern direct-plug-one-line-wake): our Rd sits on a line that shows the Rp,
 // the other line (no Rd of ours on it) reads the open Rp level too, and VBUS stays dark: the charger may wake only for the other
 // line. The same Rd owners as the seek (a charger-test run, pd-reread, pd attach: g_st.rd_op / g_st.rd_start), and the same lines that
@@ -1383,7 +1397,8 @@ void poll() {
         else if (got && g_st.detach.update(systick::millis(), (g_st.iq_inited && iq().resetting()) ? -1 : g_st.vbus_mv.get(),   // an interrogation's reset drops VBUS on purpose
                                         (status0 & kComp) != 0 || rdseek().holding_slow(systick::millis(), g_st.active_cc) ||
                                             g_st.idle_wake.holding_slow(systick::millis(), g_st.active_cc, rdseek().open_mv(g_st.active_cc)),
-                                        sink_ok)) {
+                                        sink_ok) &&
+                   !(g_st.detach.reason() == pd::DetachReason::Cc && try_other_line(now_ms))) {
             K2LOG("[FUSB302] Detach: %s (cc=%d mV, inline=%d)\n", pd::detach_reason_name(g_st.detach.reason()),
                          int(g_st.cc_sink_mv.get()), int(inline_now()));
             // No Rp on the line: it may have been the wrong one, or the partner is already back. Scan on the next poll, not up

@@ -2680,6 +2680,7 @@ void unit_attach(bool legacy) {
     set_rd_for_run(true, false);
     usb::log(legacy ? K2_P("[PD] Unit attach: PD-silent\n") : K2_P("[PD] Unit attach: PD\n"));
 }
+void try_other_line_once() { g_st.other_try_until = (systick::millis() + kAttachTryMs) | 1u; }   // never 0 = no try
 void unit_hold(bool legacy) {
     listen_lost();
     g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;

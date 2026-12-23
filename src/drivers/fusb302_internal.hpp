@@ -248,6 +248,7 @@ struct State {
     // low half of millis()), the STATUS0 held over the MDAC settle and the lines found floating so far.
     std::uint8_t scan_step{}, scan_wait{}, scan_status0{}, scan_floating{};
     std::uint16_t scan_at{};
+    std::uint32_t other_try_until{};   // try_other_line_once(): the window is open until then (0 = no try left)
     bool new_source = false;
     std::uint8_t pin_rd = 0;
     std::uint8_t boot_pin_rd = 0;
