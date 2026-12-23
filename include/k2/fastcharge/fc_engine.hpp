@@ -478,8 +478,13 @@ private:
     int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
     int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
     int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)
-    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
+    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move out of the two rest values below
     int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
+    std::uint16_t qc3_prev_mv_ K2_BSS_INIT(0);              // the rest value before it
+    std::uint8_t qc3_swing_ K2_BSS_INIT(0);                 // 1: back at the previous one; 2: and at the newest again (a swing)
+    void qc3_rest_at(int mv) { qc3_still_mv_ = mv; qc3_prev_mv_ = static_cast<std::uint16_t>(mv); qc3_swing_ = 0; }
+    // What VBUS is judged at: the middle of a swinging output, whatever phase this sample fell on.
+    int qc3_level(int vbus) const { return qc3_swing_ == 2 ? (qc3_still_mv_ + qc3_prev_mv_) / 2 : vbus; }
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)

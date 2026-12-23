@@ -104,6 +104,18 @@ struct FakeCharger : k2::fc::Env {
 
     std::uint32_t now_ms() override { return now; }
     std::uint32_t cut_until = 0;   // the charger cuts its own output until then
+    // An output that does not hold one level (CHARGER_QUIRKS pps-100mv-toggle-near-8v): while it sits at toggle_at_mv the reading
+    // swings between that and toggle_mv under it, in irregular 80-120 ms phases, or toggle_half ms ones; toggle_t0 shifts the phase.
+    int toggle_at_mv = 0, toggle_mv = 100;
+    std::uint32_t toggle_half = 0, toggle_t0 = 0;
+    int toggled(int v) const {
+        if (!toggle_at_mv || v != toggle_at_mv) return v;
+        const std::uint32_t t = now + toggle_t0;
+        if (toggle_half) return v - (t / toggle_half % 2 ? toggle_mv : 0);
+        const std::uint32_t at = t % 560;   // 80 low, 100 high, 80 low, 120 high, 100 low, 80 high
+        const bool low = at < 80 || (at >= 180 && at < 260) || (at >= 380 && at < 480);
+        return v - (low ? toggle_mv : 0);
+    }
     int vbus_mv() override {
         if (!vbus_known) return -1;
         if (now < cut_until) return 0;
@@ -119,7 +131,7 @@ struct FakeCharger : k2::fc::Env {
             } else vbus = vbus_pending;
         }
         if (scp_on && !hold_vbus && now - last_xfer > 500) { scp_on = false; vbus = vbus_pending = 5000; }   // watchdog
-        if (!out_floor_mv && !noise_mv) return vbus;
+        if (!out_floor_mv && !noise_mv) return toggled(vbus);
         int v = shaped(vbus);
         if (noise_mv) { noise_seed = noise_seed * 1103515245u + 12345u; v += int((noise_seed >> 16) % unsigned(2 * noise_mv + 1)) - noise_mv; }
         return v;
