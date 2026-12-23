@@ -378,12 +378,34 @@ def selftest_measured(edges):
     return {n.split(".")[0] for n in seen if "selftest" not in n}
 
 
-def check_selftest_placement(ship_nm, st_nm, measured):
+def selftest_evicted(st_nm, map_text, disasm, edges):
+    """(names, errors): the functions tools/zw_place.py --match moved past the window to make room for the check bodies
+    (__st_evict_start..__st_evict_end). Errors: one that a check reaches (call graph or disassembly) would be timed there."""
+    funcs, syms = zw_place.parse_nm(st_nm)
+    lo, hi = syms.get("__st_evict_start"), syms.get("__st_evict_end")
+    if lo is None or hi is None:
+        return set(), []
+    sections = sorted(set(zw_place.parse_map(map_text)), key=lambda s: (s[1], s[0]))
+    at = {}
+    for a, _, n in funcs:
+        at.setdefault(a, n)
+        at.setdefault(a & ~1, n)
+    refs = zw_place.code_refs(disasm, at)   # code is reached at its start only
+    reached = [sections[i][1:3] for i in zw_place.pin_closure(refs, sections, funcs, None)]
+    measured = selftest_measured(edges)
+    moved = {n.split(".")[0]: a & ~1 for a, _, n in funcs if lo <= a & ~1 < hi}
+    errs = [f"{n}: moved past the window for the check bodies, but a check reaches it" for n, a in sorted(moved.items())
+            if n in measured or any(s <= a < s + size for s, size in reached)]
+    return set(moved), errs
+
+
+def check_selftest_placement(ship_nm, st_nm, measured, moved=frozenset()):
     """(info lines, errors): the K2_SELFTEST=1 image measures the shipping image's placement, so each measured function
     that is out of line in both images lies on the same side of the zero-wait window end (its start and its end) in
     both. "nm -S" output of each; `measured` from selftest_measured, or None for every function (the gate's choice: a check
     that calls through a pointer, as qr_encode does, leaves no call edge). A function out of line only in the selftest
-    image (the shipping image inlines it) is counted as info: it has no shipping place to keep."""
+    image (the shipping image inlines it) is counted as info: it has no shipping place to keep. `moved` (selftest_evicted)
+    is left out: no check runs that code."""
     def sides(text):
         out = {}
         for line in text.splitlines():
@@ -395,7 +417,7 @@ def check_selftest_placement(ship_nm, st_nm, measured):
                 out.setdefault(f[3].split(".")[0], []).append((inside, ends, a if inside and not ends else 0))
         return {n: sorted(set(v)) for n, v in out.items()}   # copies of one name (strpack, CSWTCH) may differ in count
     ship, st = sides(ship_nm), sides(st_nm)
-    both = sorted(set(ship) & set(st))
+    both = sorted((set(ship) & set(st)) - set(moved))
     def side(x):
         return {(True, True): "zero-wait", (False, False): "wait-state"}.get(x[:2], f"across the window end at 0x{x[2]:08x}")
     errs = [f"{n}: {', '.join(side(x) for x in ship[n])} in the shipping image, {', '.join(side(x) for x in st[n])} "
@@ -508,13 +530,13 @@ def selftest_bodies(st_nm):
     return sorted(hot), sorted(cold)
 
 
-# Deadline-class checks whose body may stay past the window: pd_codec's body (1172 B) is larger than the whole slack.
-SLACK_EXEMPT = {"pd_codec": "its body is larger than the whole slack"}
+ST_HELPERS = re.compile(r"_ZN2k28selftest12_GLOBAL__N_1\d(fnv_step|touch_at|timed)E.*")
 
 
-def deadline_body_errors(ship_nm, st_nm, classes, check_of):
-    """(info lines, errors): the selftest bodies of the deadline-class checks, and fnv_step (the helper they call), must lie
-    in the zero-wait window (tools/zw_place.py --match puts the bodies in the slack, deadline ones first). Else: how many
+def body_window_errors(ship_nm, st_nm, classes, check_of):
+    """(info lines, errors): the selftest bodies of the deadline and hot checks, and the helpers in the timed part (fnv_step,
+    touch_at, timed), must lie in the zero-wait window (tools/zw_place.py --match makes the room). A body past it reads its own
+    wait states: tu_fifo 21442 or 51203 cycles for the same shipping code, by what else fitted (2026-12-23). Else: how many
     bytes the slack is short and what crowds them: the code and data only the selftest image holds in its hot block (canaries)
     and the other bodies placed in the slack. "nm -S" output of each image."""
     sized = {}
@@ -525,13 +547,12 @@ def deadline_body_errors(ship_nm, st_nm, classes, check_of):
     need = {}
     for name, (a, s) in sized.items():
         m = re.fullmatch(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE", name)
-        if m and classes.get(check_of.get(m.group(1), m.group(1))) == "deadline" and m.group(1) not in SLACK_EXEMPT:
+        if m and classes.get(check_of.get(m.group(1), m.group(1))) in ("deadline", "hot"):
             need[m.group(1)] = (a, s)
-        elif name == "_ZN2k28selftest12_GLOBAL__N_18fnv_stepEmm":
-            need["fnv_step"] = (a, s)
+        elif h := ST_HELPERS.fullmatch(name):
+            need[h.group(1)] = (a, s)
     out = {n: v for n, v in need.items() if v[0] + v[1] > FAST_FLASH_END}
-    info = [f"  selftest deadline bodies in the window: {', '.join(sorted(set(need) - set(out))) or 'none'}"
-            + (f" (exempt: {', '.join(f'{k}, {v}' for k, v in sorted(SLACK_EXEMPT.items()))})" if SLACK_EXEMPT else "")]
+    info = [f"  selftest bodies in the window: {', '.join(sorted(set(need) - set(out))) or 'none'}"]
     if not out:
         return info, []
     sym = {}
@@ -548,7 +569,7 @@ def deadline_body_errors(ship_nm, st_nm, classes, check_of):
     short = sum(s for _, s in out.values())
     free = max(0, sym.get("__zw_match_end", 0) and min((a for a, _ in sized.values() if a >= sym["__zw_match_end"]),
                                                       default=sym["__zw_match_end"]) - sym["__zw_match_end"])
-    errs = [f"deadline selftest bodies past the zero-wait window: {', '.join(f'{n} {s} B' for n, (a, s) in sorted(out.items()))} "
+    errs = [f"selftest bodies past the zero-wait window: {', '.join(f'{n} {s} B' for n, (a, s) in sorted(out.items()))} "
             f"({short} B; {free} B of slack free). Crowding the slack: " +
             (", ".join(f"{n} {s} B" for s, n in only[:6]) or "no selftest-only hot-block code") +
             "; bodies in it: " + (", ".join(f"{n} {s} B" for s, n in crowd[:6]) or "none")]
@@ -1133,15 +1154,19 @@ def step_selftest_variant():
     if not measured:
         raise GateError(f"no selftest check in the call graph of {SELFTEST_BUILD}/ (cg files missing?)")
     ship_nm, st_nm = docker_tool("arm-none-eabi-nm", "-S", ELF), docker_tool("arm-none-eabi-nm", "-S", elf)
-    info, errs = check_selftest_placement(ship_nm, st_nm, None)
+    disasm = docker_tool("arm-none-eabi-objdump", "-d", elf)
+    map_text = (ROOT / SELFTEST_BUILD / "open_k2.map").read_text(errors="replace")
+    moved, moved_errs = selftest_evicted(st_nm, map_text, disasm, edges)
+    info, errs = check_selftest_placement(ship_nm, st_nm, None, moved)
+    errs = moved_errs + errs
     info += check_selftest_placement(ship_nm, st_nm, measured)[0]
+    info.append(f"  selftest: {len(moved)} functions no check reaches moved past the window for the check bodies")
     slow = selftest_slow_checks(edges, (ROOT / "src/core/math_selftest.cpp").read_text(), ship_nm, st_nm)
     (ROOT / SELFTEST_BUILD / "selftest_ws.json").write_text(json.dumps(
         {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
     # Entry points: every check calls only what ships out of line, at the shipping size (docs/dev/MATH_SELFTEST.md).
     ship_at, ship_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", ELF))
     st_at, st_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", elf))
-    disasm = docker_tool("arm-none-eabi-objdump", "-d", elf)
     entries = selftest_entries(disasm, st_at)
     faults = selftest_entry_faults(entries, st_size, ship_size)
     info.append(f"  selftest entry points: {len({n for v in entries.values() for n in v})} shipping functions called by "
@@ -1149,22 +1174,19 @@ def step_selftest_variant():
     errs += [f"{check}: {n}: {why}" for check, v in faults.items() for n, why in v]
     # The deadline checks' cold closure at its pinned spot: their cycles move only when that code does.
     deadline = {c for c, k in perf_gate.load_baseline().get("classes", {}).items() if k == "deadline"}
-    pin_info, pin_errs = check_selftest_pins(disasm, st_nm, (ROOT / SELFTEST_BUILD / "open_k2.map").read_text(errors="replace"),
-                                             deadline)
+    pin_info, pin_errs = check_selftest_pins(disasm, st_nm, map_text, deadline)
     info += pin_info
     errs += pin_errs
-    hot, cold = selftest_bodies(st_nm)
-    # By class (tools/perf_baseline.json): the deadline and hot bodies rank for the slack, the cold ones never do.
+    cold = selftest_bodies(st_nm)[1]
+    # By class (tools/perf_baseline.json): the deadline and hot bodies get window room, the cold ones never do.
     src = (ROOT / "src/core/math_selftest.cpp").read_text()
     check_of = {fn[len("check_"):]: name for name, fn in re.findall(r'\{"(\w+)", (check_\w+),', src)}
     classes = perf_gate.load_baseline().get("classes", {})
-    body_info, body_errs = deadline_body_errors(ship_nm, st_nm, classes, check_of)
+    body_info, body_errs = body_window_errors(ship_nm, st_nm, classes, check_of)
     info += body_info
     errs += body_errs
     errs += body_alignment_errors(st_nm, classes, check_of)
-    ranked_out = [b for b in cold if classes.get(check_of.get(b, b)) in ("deadline", "hot")]
-    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; deadline/hot bodies past it (wait "
-                f"states): {', '.join(ranked_out) or 'none'}; {len(cold) - len(ranked_out)} other bodies past it")
+    info.append(f"  selftest bodies past the window (cold and io checks): {', '.join(cold) or 'none'}")
     fns = sorted({f for v in slow.values() for f in v})
     info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
                 f"{len(slow)} checks may read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))

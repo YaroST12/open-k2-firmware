@@ -22,7 +22,8 @@ functions that start in the reference's window past its hot block, in the refere
 then the rest of the list. A measured function then runs zero-wait in the selftest image exactly when it does in the shipping
 image, whatever the extra callers change in the code before it (LTO sizes) and whatever the image leaves out to fit. The
 slack before the crossing function takes the out-of-line copies of listed (H) code the shipping image inlines (the selftest
-forces them by taking their address), as many as fit.
+forces them by taking their address), then the selftest's own timed bodies. To make room for all of these the last functions of
+the window that the list does not name and no check reaches go past it (__st_evict_start..__st_evict_end), in this image only.
 """
 import argparse
 import bisect
@@ -210,6 +211,7 @@ BODY = ".text.selftest_body."   # the selftest's timed check bodies (src/core/ma
 # when that code does, not with every unrelated link (docs/dev/MATH_SELFTEST.md, "Pinned cold closure").
 PIN_ALIGN = 0x1000
 BODY_ALIGN = 32   # each selftest body in the window slack starts on a 32 B boundary: a fetch-line shift of a 1 % check is 2 %
+EVICT_MARGIN = 128   # the room's own margins (64 B on a fresh link) and the alignment of the sections left in the fill
 PIN_EACH = 32   # each pinned section starts on its own boundary: one that grows moves the others by whole flash lines only
 CHECK_FN = re.compile(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE")
 
@@ -254,15 +256,15 @@ def inside_of(funcs):
 
 
 def pin_closure(refs, sections, funcs, checks):
-    """Section indices of what the named selftest checks reach (code and data), through code sections only, sorted by
-    section name; the caller drops what the window holds."""
+    """Section indices of what the named selftest checks (None: every check) reach (code and data), through code sections only,
+    sorted by section name; the caller drops what the window holds."""
     of = section_index(sections)
     sec = {}
     for a, _, n in funcs:
         i = of(a) if of(a) is not None else of(a & ~1)
         if i is not None:
             sec.setdefault(n, i)
-    roots = [n for n in refs if (m := CHECK_FN.fullmatch(n)) and m.group(1) in checks]
+    roots = [n for n in refs if (m := CHECK_FN.fullmatch(n)) and (checks is None or m.group(1) in checks)]
     seen, todo = set(roots), list(roots)
     while todo:
         n = todo.pop()
@@ -292,7 +294,7 @@ def measured_closure(edges):
     return count
 
 
-def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, syms=None, pinned=(), deadline=()):
+def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, syms=None, pinned=(), deadline=(), reached=()):
     """(fill items, matched function count, reference functions with no section here, copies placed, copies left): the
     reference image's window fill (functions starting at or past its __hot_fill_start and below ZW_END, in address order;
     the one that crosses ZW_END last, at its reference address), padding to ZW_END, then the ranked sections not placed
@@ -300,7 +302,10 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     selftest checks reach that the reference has no out-of-line copy of (it inlines them into its own hot code): the ones
     most checks reach first, then the smaller. __zw_match_end (link.ld asserts it inside the window) ends that part.
     `pinned` (pin_closure) not in the window then follows at the next PIN_ALIGN boundary past it, between __st_pin_start and
-    __st_pin_end; the last item of the returned tuple is (sections pinned, their bytes)."""
+    __st_pin_end; the last item of the returned tuple is (sections pinned, their bytes).
+    The bodies always get their room: the last sections of the fill that are neither ranked nor `reached` (pin_closure of every
+    check) nor in the checks' call graph go past the window, as many as the bodies are long. That amount does not look at the slack
+    of this link, so the choice is the same on every relink."""
     ref_funcs, ref_syms = parse_nm(ref_text)
     if "__hot_fill_start" not in ref_syms:
         raise SystemExit("zw_place.py --match: the reference nm has no __hot_fill_start (not a placed image)")
@@ -323,6 +328,19 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
             across.extend(hits)
         else:
             inside.extend(hits)
+    reach = measured_closure(edges or {})
+    todo = [i for i, s in enumerate(sections) if s[0].startswith(BODY) and i not in taken]
+    need = sum(((sections[i][2] + 3) & ~3) + BODY_ALIGN - 4 for i in todo) + (EVICT_MARGIN if todo else 0)
+    keep = set(ranked) | set(reached) | set(pinned) | {i for n, idx in by_name.items() if n in reach for i in idx}
+    evicted = []
+    for i in reversed(inside):
+        if need <= 0:
+            break
+        if i not in keep and i not in evicted and pattern(sections[i]):
+            evicted.append(i)
+            need -= sections[i][2]
+    evicted = [i for i in inside if i in evicted]
+    inside = [i for i in inside if i not in evicted]
     # Copies of inlined hot code: room = the crossing function's address minus where the fill ends. The first link of an
     # incremental build already has this fill (__zw_match_inside_end); a fresh one counts each section rounded up to 4.
     syms = syms or {}
@@ -339,7 +357,6 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
         room = 0
     ref_names = {base(n) for _, _, n in ref_funcs}
     listed = set(ranked)   # H entries: the profile's code; nothing else is a copy candidate
-    reach = measured_closure(edges or {})
     cands = sorted({i for n, idx in by_name.items() if n in reach and n not in ref_names
                     for i in idx if i not in taken and i in listed},
                    key=lambda i: (-max(reach.get(base(n), 0) for a, _, n in funcs if of(a) == i), sections[i][2], i))
@@ -385,6 +402,7 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     items += [f". = ALIGN(0x{PIN_ALIGN:x});   /* an absolute boundary */", "__st_pin_start = .;"] + \
         [x for i in pin for x in (f". = ALIGN({PIN_EACH});", i)] + \
         ["__st_pin_end = .;"] if pin else []
+    items += ["__st_evict_start = .;"] + evicted + ["__st_evict_end = .;"] if evicted else []
     items += [i for i in ranked if i not in taken]
     return (items, len(inside) + len(across), missing, (len(copies), len(left)), (len(bodies), len(cold)),
             (len(pin), sum(sections[i][2] for i in pin)))
@@ -411,7 +429,7 @@ def main(argv=None):
     pathlib.Path(a.pins).write_text(fragment("pins, tier-0 closure and their lambdas", sections, pins))
     if a.match:
         text_start = int(re.search(r"^\.text\s+0x([0-9a-f]+)", map_text, re.M).group(1), 16)
-        pinned, checks = [], set()
+        pinned, checks, reached = [], set(), []
         if a.classes:
             checks = {c for c, k in json.loads(pathlib.Path(a.classes).read_text()).get("classes", {}).items() if k == "deadline"}
         if a.dis and a.classes:
@@ -419,9 +437,11 @@ def main(argv=None):
             for addr, _, name in funcs:
                 at.setdefault(addr, name)
                 at.setdefault(addr & ~1, name)
-            pinned = pin_closure(code_refs(pathlib.Path(a.dis).read_text(), at, inside_of(funcs)), sections, funcs, checks)
+            dis = pathlib.Path(a.dis).read_text()
+            pinned = pin_closure(code_refs(dis, at, inside_of(funcs)), sections, funcs, checks)
+            reached = pin_closure(code_refs(dis, at), sections, funcs, None)   # code is reached at its start only
         fill, n, lost, (placed, left), (bodies, cold), (npin, pin_b) = match_fill(
-            pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start, edges, syms, pinned, checks)
+            pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start, edges, syms, pinned, checks, reached)
         pathlib.Path(a.fill).write_text(fragment("the shipping image's window fill (--match), then the list", sections, fill))
         print(f"  ZW    match: {n} sections of the shipping window, {lost} of its functions not out of line here; "
               f"{placed} copies of inlined hot code in its slack, {left} past it; {bodies} selftest bodies in it, "
