@@ -246,7 +246,8 @@ A floating pill (a toast, a notice, a page's status pill) owns its panel rectang
 (`k2/drivers/pill_hold.hpp`, in front of the black map): what the page draws under it stays off the panel. When the pill
 goes, the page is painted once more with only that rectangle open (`Ui::restore_pills`): wiped and drawn in one pass,
 nothing outside it. No page erases a pill; a page that owns one reports its going with `pill_hold.drop`. The FC release
-line is a safety line: no toast or notice is drawn over it.
+line is a safety line: no toast or notice is drawn over it. A grid under a status that stays ends above it
+(`ResultGrid::set_bottom(kPillTop)`), so the focused row is never covered; a `RowList` ends above it by its geometry.
 
 The rail stays physically anchored to the K2 bezel in every rotation: title (54 px) at the female-port end, then three telemetry
 cells (62 px each) toward the male-plug end, and the PC-link icon at the male-plug corner of the last cell (`kOppSlotLen`,

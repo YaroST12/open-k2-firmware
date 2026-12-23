@@ -27,10 +27,8 @@ void gfx_fill_packed(const Surface &s, uint32_t xy, uint32_t wh, uint16_t color)
     gfx_fill_packed(s, gfx_pair(x, y), gfx_pair(w, h), color);
 }
 
-// Single-burst band-clipped column stream (1 px wide, h px tall) in native surface coordinates.
-void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px);
-// The same for a row (1 px tall, w px wide).
-void gfx_stream_row(const Surface &s, int16_t x, int16_t y, int16_t w, const uint16_t *px);
+// Single-burst band-clipped stream of w x h pixels (a column, a row) in native surface coordinates.
+void gfx_stream_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *px);
 // Clip a native-coordinate rect [x, y, w, h] to the active screenshot band; returns false if outside.
 bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
                    uint16_t &px0, uint16_t &py0, uint16_t &ph, int &r0);
@@ -61,11 +59,13 @@ void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char 
 // panel's MADCTL is not touched. Nothing is drawn when the box does not fit the surface (reported to the gate).
 void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
                   uint16_t fg, uint16_t bg, TextDir dir K2_TRUNC_DECL);
+// A reading that stands on the panel as `was` moved by digits alone: same length, same words, units and runs.
+bool digits_moved(std::string_view was, std::string_view now);
 // A reading moved: the panel holds `was` at this place, font and colours and `now` is as long (both ASCII where they differ).
-// Sends the changed run alone (rotated: as gfx_text_rot) and returns true; false (nothing sent) when that does not hold: the
-// caller paints in full. Only for a pass that draws to the panel (not a capture, not the erase replay).
+// Sends only what the changed glyphs moved (rotated: as gfx_text_rot, no offset) and returns true; false (nothing sent) when that
+// does not hold: the caller paints in full. Only for a pass that draws to the panel (not a capture, not the erase replay).
 bool gfx_text_change(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view was, std::string_view now,
-                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir);
+                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir, int16_t cell_offset = 0);
 
 // y of the line-box top so that the text baseline lands on `baseline`.
 constexpr int16_t top_for_baseline(const Font &f, int16_t baseline) {

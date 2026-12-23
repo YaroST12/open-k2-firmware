@@ -239,12 +239,15 @@ OfferKind kind_of_word(std::string_view word);
 std::string_view kind_word(OfferKind k);
 // A row text that starts with a kind word and a space ("PPS 5-11V 3A"): the kind, and the text without it; else None, untouched.
 OfferKind split_kind(std::string_view &text);
-// A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width.
-int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
+// A value with its quantities in their unit colours (V kVolt, A kAmp, W kWatt), the rest in `ink`; returns its width. `was`: the
+// value the panel holds here in the same inks, when digits_moved(was, text): only what the changed digits moved is sent.
+int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg,
+                    std::string_view was = {});
 struct KvLayout;
-// A kv_row whose value names an offer ("PPS 11V 2.25A"): the value in unit colours, the rest in `ink`.
+// A kv_row whose value names an offer ("PPS 11V 2.25A"): the value in unit colours, the rest in `ink`. `was`: the row stands on
+// the panel with this value (same key and ink): moved digits are all that is sent.
 [[gnu::noinline]] void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value,
-                                    uint16_t ink);
+                                    uint16_t ink, std::string_view was = {});
 
 struct RowSpec {
     Marker marker = Marker::None;
@@ -336,8 +339,6 @@ public:
     static void clear_body_around(const Surface &s);
     void detach() {
         fn_ = nullptr; ctx_ = nullptr; count_ = 0; extra_ = -1;
-        list_.set_row_sig(nullptr, nullptr);
-        list_.clear_row_bg();
         list_.set_highlight(-1);
         list_.invalidate();
     }
@@ -345,7 +346,7 @@ public:
     const ListView &raw() const { return list_; }
 
 private:
-    static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, Field &f);
+    static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, RowMemo &m);
     static uint32_t row_sig_cb(void *ctx, int index);
     // dense_pitch 0: the default look; max_rows > 0: a fixed one-line window of that many rows (init_rows)
     void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows = 0);
@@ -515,6 +516,13 @@ struct Section {
         warn = false;
     }
 };
+// What the panel shows of a section whose reading moves (the Link contract box: one row, two chips): while its heading stands
+// only the digits that moved are sent.
+struct SecHold {
+    uint32_t look = 0;   // the hash of all but the value and the chips' words
+    StrBuf<40> v;
+    uint32_t chip[2] = {};
+};
 class SecOut {
 public:
     void row(const SecRow &r);
@@ -522,21 +530,23 @@ public:
 
 private:
     friend bool paint_section(const Surface &, void (*)(Section &, SecOut &, const void *), const void *, int16_t, bool, bool,
-                              int16_t &, uint32_t &, PaintBudget *, bool, uint32_t *);
+                              int16_t &, uint32_t &, PaintBudget *, bool, SecHold *);
     const Surface *c_ = nullptr;   // null: the hash pass
+    SecHold *hold_ = nullptr;
+    bool stands_ = false;          // hold_ is what the panel shows
     bool dim_ = false;             // the section's grey (stale) rows
-    uint32_t h_ = 0;
+    uint32_t look_ = 0, h_ = 0;    // the hash pass: the rows' badges, tones and tails; their values
     int n_ = 0;
     int16_t y_ = 0, gx_ = 0, rin_ = 0;   // rin_: the right inset of a pinned box's rows
     uint16_t ground_ = 0;
 };
 using SecBuild = void (*)(Section &s, SecOut &o, const void *ctx);
 constexpr int16_t kPlaceListY = kIdY + section_h(2);   // under an identity section (heading, headline, line)
-// `head` (a section whose reading moves, the Link contract box) holds its heading's hash: while that stands only the rows paint.
+// `hold` (a section whose reading moves, the Link contract box): while its heading stands only what moved paints.
 // Builds the section (`stale`: make_stale after the build) and paints it at y when its content, place, size or focus moved
 // from `sig` (or `full`); h = its height. False: the budget ran out, nothing painted.
 bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
-                   uint32_t &sig, PaintBudget *bg, bool full = false, uint32_t *head = nullptr);
+                   uint32_t &sig, PaintBudget *bg, bool full = false, SecHold *hold = nullptr);
 // An identity as a two-row section at y (kIdY: a place's band), painted when it moved from `sig` (or `full`).
 bool paint_ident(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr, int16_t y = kIdY);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
@@ -554,7 +564,7 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
             bool ours = false K2_TRUNC_DECL);
 // The same with `units` after the value, each run in its unit colour.
 void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-                 bool ours, std::string_view units K2_TRUNC_DECL);
+                 bool ours, std::string_view units, std::string_view was = {} K2_TRUNC_DECL);
 
 // ---- AlertBand -----------------------------------------------------------------------------------------------------------
 // Full-width band, kCaution or kError fill: a 20 px black triangle and the word in S24 (black ink). Short lines below it
@@ -688,6 +698,9 @@ public:
     ResultGrid() { zero_all(this); end_y_ = -1; }
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
+    // The rows end at `bottom` from now on: kPillTop while a status that stays covers the foot of the page, so show() keeps the
+    // focused row clear of it. What the grid showed below goes.
+    void set_bottom(int16_t bottom);
     // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.
     void pin_heading(bool on) { pinned_ = on; head_sig_ = 0; }
     void set_count(int n) { count_ = n < 0 ? 0 : n; }

@@ -367,23 +367,24 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         note_until_ = 0;
         note_.clear();
     }
+    if (stage_ == Stage::Results) {
+        const PdSpecSession &ss = session();
+        const auto save = ss.save();
+        const char *caution = stop_fault() ? stop_foot(res_stop_)
+                            : save == PdSpecSession::Save::Failed ? kNotSaved
+                            : save == PdSpecSession::Save::Partial ? (ss.run_full() ? kRunFull : kRunNotSaved) : nullptr;
+        if (caution) {
+            foot_tone_ = FooterTone::Caution;
+            foot_text_.put(caution);
+        } else if (save == PdSpecSession::Save::Same) {
+            foot_tone_ = FooterTone::Ok;   // a state, not an alarm
+            foot_text_.fmt<"%s%u">(kRunSame, ss.seen());
+        }
+        foot_stays_ = foot_tone_ != FooterTone::Info;
+    }
     if (!note_.view().empty()) {
         foot_tone_ = FooterTone::Caution;
-        foot_text_.put(note_.view());
-        return;
-    }
-    if (stage_ != Stage::Results) return;
-    const PdSpecSession &ss = session();
-    const auto save = ss.save();
-    const char *caution = stop_fault() ? stop_foot(res_stop_)
-                        : save == PdSpecSession::Save::Failed ? kNotSaved
-                        : save == PdSpecSession::Save::Partial ? (ss.run_full() ? kRunFull : kRunNotSaved) : nullptr;
-    if (caution) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(caution);
-    } else if (save == PdSpecSession::Save::Same) {
-        foot_tone_ = FooterTone::Ok;   // a state, not an alarm
-        foot_text_.fmt<"%s%u">(kRunSame, ss.seen());
+        foot_text_.set<"%s">(note_.view());
     }
 }
 
@@ -754,6 +755,7 @@ void PdSpecPage::paint_results() {
             s.fmt<"  %s">(cstr);
         kit::text_cell(c, kSmall, 6, runlay::kResBestY, kResSumChars, kit::CellAlign::Left, false, s.view(), ink);
     }
+    grid_.set_bottom(foot_stays_ ? kPillTop : kFooterY);
     grid_.set_count(spectext::kPairRows);
     grid_.show(spectext::pair_pos(res_sel_, true).row);
     grid_.draw();
@@ -777,6 +779,7 @@ void PdSpecPage::update(uint32_t now_ms) {
     }
     if (confirm_until_ != 0 && static_cast<int32_t>(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window ran out
     title_badge(false);
+    compose_footer(now_ms);
     switch (stage_) {
     case Stage::Review: paint_review(now_ms); break;
     case Stage::Waiting: paint_waiting(now_ms); break;
@@ -786,7 +789,6 @@ void PdSpecPage::update(uint32_t now_ms) {
     case Stage::Warning: paint_warning(); break;
     case Stage::Lists: paint_lists(); break;
     }
-    compose_footer(now_ms);
     if (foot_tone_ != FooterTone::Info) {
         draw_footer_cached(ctx_.content, foot_tone_, foot_text_.view(), foot_);
         foot_shown_ = true;

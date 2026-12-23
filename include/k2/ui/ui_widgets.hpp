@@ -155,6 +155,7 @@ inline void draw_footer_cached(const Surface &s, FooterTone tone, std::string_vi
 // ---- Floating transient Toast pill (Option B: 16 px pill, bottom-center overlay, ~2.5 s auto-expiry) ----
 constexpr int16_t kToastH = 16;
 constexpr int16_t kToastMarginBottom = 4;
+constexpr int16_t kPillTop = kFooterY - kToastH - kToastMarginBottom;   // a pill that stays: a grid under it ends here (ResultGrid::set_bottom)
 constexpr uint32_t kToastDefaultMs = 2500;
 constexpr int kToastCells = (kTwinContentW - 24) / static_cast<int>(kLabelAdv);   // 30 cells of font 12 in 208 px
 constexpr int kToastTextPx = kToastCells * static_cast<int>(kLabelAdv);           // 180 px

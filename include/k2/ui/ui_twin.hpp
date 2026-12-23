@@ -112,7 +112,7 @@ private:
     int late_lines() const { const Entry *e = det_entry(); return e && e->have && e->out.avs_late ? 1 : 0; }   // the AVS order caution row
     int line_count() const { return 4 + late_lines() + 2 * info_n_; }
     int16_t line_h(int i) const;
-    [[gnu::noinline]] void paint_line(int i, int16_t y, uint32_t &sig);
+    [[gnu::noinline]] bool paint_line(int i, int16_t y, uint32_t &sig);
     void layout_detail();                                    // first_ and the action box for the focused action
     [[gnu::noinline]] void paint_detail(uint32_t now_ms);
     [[gnu::noinline]] void build_info(const twin::Twin &det);                  // the charger (left) and device (right) fact columns of the open twin
@@ -160,7 +160,7 @@ private:
     uint32_t note_until_ K2_BSS_INIT(0);
     uint32_t proof_session_ K2_BSS_INIT(0);                  // the attach (fusb302::session) the last run ended on: its verdicts hold there
     uint32_t det_want_mw_ K2_BSS_INIT(0);                    // what the open twin wants (0 if no sink PDOs)
-    uint32_t det_sig_ K2_BSS_INIT(0);                        // what the body was last painted from (0 = repaint)
+    uint32_t det_sig_ K2_BSS_INIT(0);                        // what the body was last painted from (0 = repaint, 1 = in work)
     uint32_t vbus_sig_ K2_BSS_INIT(0);                       // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ K2_BSS_INIT(0);
     uint32_t draw_mw_ K2_BSS_INIT(0);                        // the live draw of a twin with no sink PDOs, as last painted (milliwatts)

@@ -65,6 +65,16 @@ struct Sim : Env {
     bool swap_caps = false, no_caps = false, never_dark = false, self_powered = false, busy = false, inline_link = false;
     // A charger that has not offered yet: it lists `offer` once the K2 presents Rd (wake), unless wake_answers is false.
     bool wakeable = false, wake_refused = false, wake_answers = true;
+    // A charger that lists in two steps (`two-step-list`): every attach shows the first late_from offers, late_ms later all of them.
+    int late_from = 0;
+    std::uint32_t late_ms = 390, late_at = 0, planned_at = 0;
+    pd::SourceCaps late_full{};
+    void list_short() {
+        if (late_from == 0) return;
+        late_full = caps;
+        while (caps.num_pdos > late_from) caps.pdos[--caps.num_pdos] = {};
+        late_at = now + late_ms;
+    }
     pd::SourceCaps offer = kC1;
     std::vector<std::uint32_t> before;   // the list from before the K2's own vendor chain (Input::before_chain)
     pd::Err req_err = pd::Err::Ok;
@@ -111,6 +121,7 @@ struct Sim : Env {
     pd::Err request(pd::Choice c) override {
         log.push_back("request pos " + std::to_string(c.pos) + " mv " + std::to_string(c.mv) + " ma " + std::to_string(c.ma));
         last = c;
+        planned_at = now;
         if (req_err != pd::Err::Ok) return req_err;
         sink.state = pd::SinkState::Requesting;
         sink.result = pd::SinkResult::None;
@@ -164,6 +175,7 @@ struct Sim : Env {
                 if (epr_drops) { epr_shown = false; sink.epr_info = pd::EprInfo::None; }
                 if (claim_drops) facts.claim_w = 0;
                 last_attach_at = now;
+                list_short();
                 chain_until = now + chain_hold_ms;
                 break;
             case Ev::Claim: facts.claim_w = 65; break;
@@ -186,7 +198,7 @@ struct Sim : Env {
                 sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000;
                 break;
             case Ev::Wake:   // Rd on: the charger raises 5 V, lists, and the K2 takes the 5 V contract
-                caps = offer; ++seq; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000;
+                caps = offer; list_short(); last_attach_at = now; ++seq; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000;
                 break;
             case Ev::None: break;
         }
@@ -230,6 +242,11 @@ struct Sim : Env {
     void step() {
         now += 10;
         fire();
+        if (late_at != 0 && now >= late_at) {   // the longer list; the sink asks its 5 V again at once
+            late_at = 0;
+            caps = late_full;
+            ++seq;
+        }
         r.poll(input());
     }
     int index_of(const std::string& prefix, std::size_t from = 0) const {
@@ -1195,7 +1212,54 @@ static void test_a_second_proof_keeps_the_first_verdict() {
     CHECK_EQ(int(s.r.slot(2).verdict), int(Verdict::None));
 }
 
+// A UGREEN 65W lists its fixed and PPS offers at the attach and adds the AVS one about 0.4 s later: the plan waits for it, on a list
+// in hand, after a wake, and for every twin of the run; a charger that lists all at once costs no wait.
+static void test_the_plan_waits_for_a_list_that_comes_in_two_steps() {
+    Twin avs = twin_of({}, "Asked");
+    avs.rdo = 0x2004B028u;   // AVS 15 V 2 A
+    avs.rdo_pdo = 0xE004B12Cu;
+    const pd::SourceCaps full = caps_of({0x0A01912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xE004B12Cu});
+    for (const bool woken : {false, true}) {
+        Sim s;
+        s.twins[4] = s.twins[5] = avs;
+        s.caps = s.caps_after = s.offer = full;
+        s.late_from = 6;
+        s.swap_caps = true;
+        if (woken) s.waiting();
+        CHECK_EQ(int(s.start({4, 5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.r.slot(4).verdict), int(Verdict::Granted));
+        CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
+        CHECK_EQ(s.last.pos, 7u);
+        CHECK_EQ(s.last.mv, 15000u);
+    }
+    {   // the list never grows back: the wait ends kListSettleMs after the attach, for each twin
+        Sim s;
+        s.caps_after = caps_of({0x0A01912Cu, 0x0002D12Cu, 0x0003C12Cu});
+        s.swap_caps = true;
+        s.start({1, 2});
+        s.run();
+        CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
+        CHECK_EQ(int(s.r.slot(2).verdict), int(Verdict::Granted));
+    }
+    {
+        Sim s;
+        s.caps_after = caps_of({0x0A01912Cu, 0x0002D12Cu, 0x0003C12Cu});
+        s.swap_caps = true;
+        s.start({1});
+        while (s.r.running() && s.planned_at == 0) s.step();
+        CHECK_COND(s.planned_at - s.last_attach_at >= 490 && s.planned_at - s.last_attach_at <= 520);
+    }
+    {   // the list the run started on, whole at once: no wait
+        Sim s;
+        s.start({1});
+        while (s.r.running() && s.planned_at == 0) s.step();
+        CHECK_COND(s.planned_at - s.last_attach_at <= 20);
+    }
+}
+
 int main() {
+    test_the_plan_waits_for_a_list_that_comes_in_two_steps();
     test_a_second_proof_keeps_the_first_verdict();
     test_a_twin_is_planned_on_the_list_from_before_the_chain();
     test_claim_comes_back_after_the_proof();

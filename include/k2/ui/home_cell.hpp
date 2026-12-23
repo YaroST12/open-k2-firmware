@@ -14,6 +14,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/home_model.hpp"
+#include "k2/ui/ui_layout.hpp"
 
 namespace k2::home {
 
@@ -137,7 +138,8 @@ struct Sweep {
     }
 };
 
-// Pixel x ranges (inclusive) of the strip a step() touched, as one or two pieces when it wraps (`cols` = the sweep's n).
+// Pixel x ranges (inclusive) of the strip a step() touched, as one or two pieces when it wraps (`cols` = the sweep's n). It ends on
+// the cursor's line, the first px of the new cursor column: the old trace beside it stays.
 struct XRange { int16_t x0, x1; };
 // The columns a late repaint covers: the steps since the painted count, at most n (a lap or more: the whole strip).
 constexpr int catch_up_steps(uint16_t painted, uint16_t now, int n) {
@@ -150,11 +152,11 @@ constexpr Strip strip_of(int first_col, int steps = 1, int cols = kCols, int16_t
     Strip s{{{0, 0}, {0, 0}}, 0};
     const int last = first_col + steps;   // the new cursor column (after `steps` steps in a row)
     if (last < cols) {
-        s.r[0] = {x_of_col(first_col, x0), static_cast<int16_t>(x_of_col(last, x0) + 1)};
+        s.r[0] = {x_of_col(first_col, x0), x_of_col(last, x0)};
         s.n = 1;
     } else {
         s.r[0] = {x_of_col(first_col, x0), static_cast<int16_t>(x_of_col(cols - 1, x0) + 1)};
-        s.r[1] = {x_of_col(0, x0), static_cast<int16_t>(x_of_col(last - cols, x0) + 1)};
+        s.r[1] = {x_of_col(0, x0), x_of_col(last - cols, x0)};
         s.n = 2;
     }
     return s;
@@ -183,7 +185,15 @@ void compose_row(const Cell &c, int y, int x0, int x1, uint16_t *out);
 // cover again. Through a stretched (landscape) ContentViewport the rectangle is composed per panel pixel:
 // the non-text items keep the stretch, the Text items are laid over at their native pixel size (native_rect
 // origin, like gfx_text), so glyphs render at the same pixel size in every rotation.
-void paint(const Cell &c, int x0, int y0, int x1, int y1);
+// `seen`: a zone whose pixels mostly stand, a hash of the pixels of each kTilePx wide panel column of it as last sent (0: not known,
+// zone_tiles() entries); only the columns that differ go out. `zone` (or `seen`): the texts in the rect changed, their glyphs that reach
+// below its squeezed rows are part of it; without it the rects of a sliced paint add up to the cell.
+constexpr int kTileShift = 4, kTilePx = 1 << kTileShift;
+constexpr int zone_tiles(int w) { return (w * 15 / 14 + kTilePx - 1) / kTilePx + 1; }   // stretched 224 -> 240, unaligned
+void paint(const Cell &c, int x0, int y0, int x1, int y1, uint32_t *seen = nullptr, bool zone = false);
+// The same for a rect of panel pixels, exactly: a part whose place on the panel the caller knows (a digit's change box at its native
+// size, a sweep column). It takes no glyph rows along.
+void paint_panel(const Cell &c, const Rect &panel);
 // How many rows from y0 (at least 1, at most to y1) paint() streams within `units` paint units (PaintBudget::units: a composed
 // row costs its width, a row no item or sweep inks a quarter, as it goes out as one solid stream); `cost` gets their units.
 int slice_rows(const Cell &c, int x0, int y0, int x1, int y1, int units, int &cost);

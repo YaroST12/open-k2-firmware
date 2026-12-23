@@ -386,7 +386,7 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
         if (col.hi == plot_h - 1 && y1 == col.hi) buf[span_h - 1] = kCaution;
     }
 
-    gfx_stream_col(S, static_cast<int16_t>(kPlotX + x), static_cast<int16_t>(kPlotY + y0), span_h, buf);
+    gfx_stream_box(S, static_cast<int16_t>(kPlotX + x), static_cast<int16_t>(kPlotY + y0), 1, span_h, buf);
 }
 
 // The grid on bare ground, as draw_col() has it: three dotted rows, then the three dotted columns whole.
@@ -396,7 +396,7 @@ void RipplePage::paint_grid(const Surface &S, int16_t plot_w, int16_t plot_h) {
         uint16_t buf[kMaxPlotW] = {};
         static_assert(kBg == 0);
         for (int16_t x = 0; x < plot_w; x = static_cast<int16_t>(x + step)) buf[x] = kRule;
-        gfx_stream_row(S, kPlotX, static_cast<int16_t>(kPlotY + y), plot_w, buf);
+        gfx_stream_box(S, kPlotX, static_cast<int16_t>(kPlotY + y), plot_w, 1, buf);
     }
     for (int16_t q = 1; q <= 3; q++)
         draw_col(S, static_cast<int16_t>(plot_w * q / 4), plot_w, plot_h, 0, static_cast<int16_t>(plot_h - 1), {ripple::kNoCol, 0}, 0);

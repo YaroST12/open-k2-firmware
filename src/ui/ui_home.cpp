@@ -338,7 +338,6 @@ struct HomePage::QtyHead {
     StrBuf<12> ptxt;
     StrBuf<20> mtxt;
     StrBuf<20> atxt;
-    int16_t mx0 = 0, mx1 = 0;   // the Max/Peak text's columns (mx0 > mx1: none): a change of it alone repaints only there
 };
 
 namespace {
@@ -419,10 +418,8 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
                                m == hm::Mode::Stale ? kStale : label_col);
         }
     }
-    h.mx0 = static_cast<int16_t>(right_x + 1 - 6 * static_cast<int>(mtxt.view().size()));
-    h.mx1 = right_x;
     head = mix_u32(mix_u32(head, static_cast<uint32_t>(al)), static_cast<uint32_t>(pill));
-    return pg::mix_str(pg::mix_str(head, ptxt.view()), atxt.view());   // the Max/Peak text has its own signature
+    return pg::mix_str(pg::mix_str(pg::mix_str(head, ptxt.view()), atxt.view()), mtxt.view());
 }
 
 bool HomePage::paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cell &cell,
@@ -457,9 +454,7 @@ bool HomePage::paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cel
 }
 
 struct HomePage::QtyCommit {
-    uint32_t base, head, arrow_sig, bar_sig, htext;
-    std::string_view htxt;   // the Max/Peak text
-    int16_t hx0, hx1;        // its columns
+    uint32_t base, head, arrow_sig, bar_sig;
     uint8_t fw;         // the contract bar's fill width (bar_sig holds its colours)
     int16_t x0, x1, cell_x1, top, cell_bottom, sweep_x0;
     int16_t t0, t1;
@@ -470,10 +465,15 @@ struct HomePage::QtyCommit {
     hm::DigitField prev_hd;
 };
 
+// The panel columns of a zone are known: it is composed whole, but only the few that differ go out, so it costs a pass what a fill does.
+static bool columns_known(const uint32_t *seen, int n) {
+    return std::any_of(seen, seen + n, [](uint32_t h) { return h != 0; });
+}
+
 [[gnu::noinline]] bool HomePage::commit_zoned_cell(int slot_id, uint32_t base, uint32_t zone_seed,
                                                    const hm::Cell &cell, const int *zone_start,
                                                    const ZoneRect *zones, int nz,
-                                                   bool &valid, uint32_t *old_sig, uint32_t *slice_zones,
+                                                   bool &valid, uint32_t *old_sig, uint32_t *slice_zones, uint32_t *seen, int stride,
                                                    int16_t cx0, int16_t cy0, int16_t cx1, int16_t cy1,
                                                    uint32_t *saved_base) {
     uint32_t sig[4] = {};
@@ -487,6 +487,7 @@ struct HomePage::QtyCommit {
         }
         if (!paint_cell_sliced(slot_id, base, cell, cx0, cy0, cx1, cy1)) return false;
         valid = true;
+        std::fill_n(seen, nz * stride, 0u);   // painted over several ticks, maybe newer than what a zone's columns say
         if (saved_base) *saved_base = base;
         bool delta = false;
         for (int z = 0; z < nz; z++) {
@@ -498,9 +499,9 @@ struct HomePage::QtyCommit {
     for (int z = 0; z < nz; z++) {
         if (sig[z] == old_sig[z]) continue;
         const int cost = static_cast<int>(zones[z].x1 - zones[z].x0 + 1) * (zones[z].y1 - zones[z].y0 + 1);
-        if (bg_budget && !bg_budget->admit(cost, true)) return false;
+        if (bg_budget && !bg_budget->admit(cost, true, columns_known(seen + z * stride, stride))) return false;
         old_sig[z] = sig[z];
-        hm::paint(cell, zones[z].x0, zones[z].y0, zones[z].x1, zones[z].y1);
+        hm::paint(cell, zones[z].x0, zones[z].y0, zones[z].x1, zones[z].y1, seen + z * stride);
     }
     return true;
 }
@@ -516,7 +517,6 @@ struct HomePage::QtyCommit {
             slice_parts_[si][0] = qc.head;
             slice_parts_[si][1] = qc.arrow_sig;
             slice_parts_[si][2] = qc.bar_sig;
-            slice_parts_[si][3] = qc.htext;
             slice_fw_[si] = qc.fw;
         } else if (qc.digits_changed) {
             slice_dirty_ |= static_cast<uint8_t>(1u << si);
@@ -526,10 +526,9 @@ struct HomePage::QtyCommit {
         sig[1] = slice_parts_[si][0];
         sig[2] = slice_parts_[si][1];
         sig[3] = slice_parts_[si][2];
-        sig[4] = slice_parts_[si][3];
-        // The head text and the bar fill were painted whenever their slice ran, maybe newer than the snapshot: their next change
-        // repaints the whole part, the narrow repaints below need the painted extent.
-        head_ok_ &= static_cast<uint8_t>(~(1u << si));
+        // The head line and the bar fill were painted whenever their slice ran, maybe newer than the snapshot: their next change
+        // repaints the whole part, the narrow repaints below need what was painted.
+        std::fill(std::begin(head_seen_[si]), std::end(head_seen_[si]), 0u);
         bar_ok_ &= static_cast<uint8_t>(~(1u << si));
         bar_fw_[si] = slice_fw_[si];
         cell_valid_[si] = true;
@@ -537,7 +536,7 @@ struct HomePage::QtyCommit {
             slice_dirty_ &= static_cast<uint8_t>(~(1u << si));
             hd_[si].invalidate();
         }
-        if (!qc.digits_changed && sig[1] == qc.head && sig[2] == qc.arrow_sig && sig[3] == qc.bar_sig && sig[4] == qc.htext &&
+        if (!qc.digits_changed && sig[1] == qc.head && sig[2] == qc.arrow_sig && sig[3] == qc.bar_sig &&
             bar_fw_[si] == qc.fw &&
             (!qc.sweep || painted_steps_[si] == sw_[si].steps))
             return;
@@ -546,11 +545,11 @@ struct HomePage::QtyCommit {
     // signatures and follow on a later pass; painted digits are never rolled back.
     if (qc.digits_changed) {
         // Each changed digit only inside its glyph_change_box: the sweep and the ground under the rest of the cell are what the
-        // panel shows already. Not under a stretch (a landscape squeeze composes the cell per panel pixel around native glyphs).
+        // panel shows already. In panel pixels: a glyph keeps its size in every rotation.
         const hm::DigitField &d = hd_[si], &p = qc.prev_hd;
         CellBox box[8];
         bool hit[8] = {};
-        const bool damage = p.valid && p.font == d.font && p.x == d.x && p.chars == d.chars && !ContentViewport::scaled();
+        const bool damage = p.valid && p.font == d.font && p.x == d.x && p.chars == d.chars;
         int cost = damage ? 0 : static_cast<int>(qc.px1 - qc.px0 + 1) * qc.drows;
         for (int i = 0; damage && i < d.chars; ++i) {
             hit[i] = p.cur[i] != d.cur[i] &&
@@ -558,39 +557,18 @@ struct HomePage::QtyCommit {
             if (hit[i]) cost += (box[i].x1 - box[i].x0 + 1) * (box[i].y1 - box[i].y0 + 1);
         }
         if (bg_budget && !bg_budget->admit(cost, true)) { hd_[si] = qc.prev_hd; return; }   // refused: retried as changed
-        if (!damage) hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1));
-        for (int i = 0; damage && i < d.chars; ++i) {
-            if (!hit[i]) continue;
-            const int16_t cx = static_cast<int16_t>(d.x + i * d.font->adv);
-            hm::paint(cell, static_cast<int16_t>(cx + box[i].x0), static_cast<int16_t>(qc.dtop + box[i].y0),
-                      static_cast<int16_t>(cx + box[i].x1), static_cast<int16_t>(qc.dtop + box[i].y1));
-        }
+        if (!damage) hm::paint(cell, qc.px0, qc.dtop, qc.px1, static_cast<int16_t>(qc.dtop + qc.drows - 1), nullptr, true);
+        const Rect at = ContentViewport::native_rect({d.x, qc.dtop, static_cast<int16_t>(d.chars * d.font->adv), d.font->height});
+        for (int i = 0; damage && i < d.chars; ++i)
+            if (hit[i]) hm::paint_panel(cell, {static_cast<int16_t>(at.x + i * d.font->adv + box[i].x0), static_cast<int16_t>(at.y + box[i].y0),
+                                               static_cast<int16_t>(box[i].x1 - box[i].x0 + 1), static_cast<int16_t>(box[i].y1 - box[i].y0 + 1)});
     }
-    if (sig[1] != qc.head || sig[4] != qc.htext) {
-        // The head line whole, or only the columns the Max/Peak text covers now or did (a peak climbing on a ramp).
-        int16_t hx0 = si == 0 ? 4 : qc.x0, hx1 = qc.x1;
-        const std::string_view now = qc.htxt;
-        if (sig[1] == qc.head && (head_ok_ & (1u << si))) {
-            int a = std::min<int>(head_x_[si], qc.hx0), b = qc.hx1;
-            if (head_x_[si] == qc.hx0) {   // same length: the columns of the changed characters
-                const char *was = head_txt_[si];
-                size_t i = 0, j = now.size();
-                while (i < j && was[i] == now[i]) i++;
-                while (j > i && was[j - 1] == now[j - 1]) j--;
-                a = qc.hx0 + 6 * static_cast<int>(i);
-                b = qc.hx0 + 6 * static_cast<int>(j) - 1;
-            }
-            hx0 = std::max(hx0, static_cast<int16_t>(a - 1));
-            hx1 = std::min(hx1, static_cast<int16_t>(b + 1));
-        }
-        const int cost = static_cast<int>(hx1 - hx0 + 1) * 19;
-        if (bg_budget && !bg_budget->admit(cost, true)) return;
+    if (sig[1] != qc.head) {
+        const int16_t hx0 = si == 0 ? 4 : qc.x0;
+        const int cost = static_cast<int>(qc.x1 - hx0 + 1) * 19;
+        if (bg_budget && !bg_budget->admit(cost, true, columns_known(head_seen_[si], static_cast<int>(std::size(head_seen_[si]))))) return;
         sig[1] = qc.head;
-        sig[4] = qc.htext;
-        head_x_[si] = static_cast<uint8_t>(qc.hx0);
-        std::copy(now.begin(), now.end(), head_txt_[si]);
-        head_ok_ |= static_cast<uint8_t>(1u << si);
-        if (hx1 >= hx0) hm::paint(cell, hx0, qc.top, hx1, static_cast<int16_t>(qc.top + 18));
+        hm::paint(cell, hx0, qc.top, qc.x1, static_cast<int16_t>(qc.top + 18), head_seen_[si]);
     }
     if (sig[2] != qc.arrow_sig) {
         const int cost = qc.abox * qc.abox;
@@ -627,7 +605,8 @@ struct HomePage::QtyCommit {
                 cost += static_cast<int>(st.r[i].x1 - st.r[i].x0 + 1) * (qc.t1 - qc.t0 + 1);
             if (bg_budget && !bg_budget->admit(cost, true)) return;
             for (int i = 0; i < st.n; i++)
-                hm::paint(cell, st.r[i].x0, qc.t0, st.r[i].x1, qc.t1);
+                hm::paint_panel(cell, ContentViewport::mapped_rect({st.r[i].x0, qc.t0, static_cast<int16_t>(st.r[i].x1 - st.r[i].x0 + 1),
+                                                                    static_cast<int16_t>(qc.t1 - qc.t0 + 1)}));
             painted_cursor_[si] = static_cast<int8_t>(cur);
             painted_steps_[si] = sw_[si].steps;
         }
@@ -678,10 +657,6 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
         if (si == 1) hm::set_fill(it[n++], hm::kSubVRuleX, s.top, 1, static_cast<int16_t>(s.bottom - s.top + 1), kRule);
     }
     qc.head = qty_head(si, q, f, texts, it, n);
-    qc.htext = pg::mix_str(mix_init(), texts.mtxt.view());
-    qc.htxt = texts.mtxt.view();
-    qc.hx0 = texts.mx0;
-    qc.hx1 = texts.mx1;
 
     // Unit, bar, arrow, digits.
     if (hero) hm::set_text(it[n++], kMid, kHeroUnitX, kHeroUnitTop, qty_unit(q), ink);
@@ -957,7 +932,7 @@ void HomePage::paint_box(int bi, const Frame &f) {
     uint32_t base = mix_u32(mix_u32(static_cast<uint32_t>(box)), static_cast<uint32_t>(m));
     base = mix_u32(mix_u32(base, dot ? 1u : 0u), ctx_.rotation & 3u);
     commit_zoned_cell(3 + bi, base, mix_init(), cell, zone_start, zy, 3,
-                      box_valid_[bi], box_sig_[bi], slice_box_[bi],
+                      box_valid_[bi], box_sig_[bi], slice_box_[bi], box_seen_[bi][0], std::size(box_seen_[bi][0]),
                       x0, y0, cell_x1, y1, &box_base_[bi]);
 }
 
@@ -1120,7 +1095,7 @@ void HomePage::paint_info(const Frame &f) {
 
     commit_zoned_cell(6, static_cast<uint32_t>(m), mix_u32(static_cast<uint32_t>(m)),
                       cell, zone_start, kInfoZones, 3,
-                      info_ok_, info_sig_, slice_info_, 0, hm::kRule3Y, hm::kW - 1, 239);
+                      info_ok_, info_sig_, slice_info_, info_seen_[0], std::size(info_seen_[0]), 0, hm::kRule3Y, hm::kW - 1, 239);
 }
 
 // ---- statics ---------------------------------------------------------------------------------

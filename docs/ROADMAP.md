@@ -271,6 +271,23 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
+  run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **not verified on
+  hardware**): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
+  earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under
+  its stop reason. The row lists with a status that stays (Spoof, Battery, the Sink library) end above it by their geometry, note
+  line included; in landscape the pill touches the lowest pixel row of that note's descenders (`test_kit`). Validate: run PD Spec
+  twice on one charger so that "Same as saved run x2" shows; walk the cursor to the last check and back in portrait and landscape:
+  the focused cell is whole at every step. The same with "Storage full. Run unsaved" when it comes up.
+- ~~**One Prove live pass took 27 ms: a pill's close rendered the whole page**~~ (2026-12-23, 48 V K2, 1.4.3-332: page_ms 26.7,
+  page_px 51968, one pass over 20 ms). When a pill goes, one pass paints its rectangle from the page, and the words outside it were to
+  be skipped; on every page with a content surface they were rendered and thrown away, and the ground was filled whole
+  (49920 px). **Fixed** on `k2/redraw2` (`test_ui_toast_erase`, `test_ui_twin`; **not verified on hardware**): words and ground are
+  cut to the pill's rows. The twin's detail also paints its box first and its lines as the pass has room (the start and the result
+  had the lines and the box in one pass: 19100 and 16200 px; now 7900 and 8200). Arming still takes 28000 px, 12300 of them the
+  armed cell's new colour. Validate: Sink library > a sink > Prove live on a UGREEN 65W, `debug loop` reset before OK: page_ms
+  under 15 and no pass over 20 ms from the arm to the result; the pill's band is whole after "Asks for ..." goes, in portrait
+  and landscape.
 - **A PD Spec run of one family replaces the saved full run** (2026-12-24, 1.4.3-357-218dde4a, 48 V K2, UGREEN 65W): after a Transitions-only run the card's section holds that run (10 pass, 62 skip, score 0) and the earlier full one (43 pass, 11 fail, score 146) is gone.
   As documented ("a different outcome replaces the run"), but a narrower run then hides known fails. Open for the user: keep the full run and drop a narrower one, or merge per family.
 - **Minor, seen on the same walk** (**fixed, waits for a hardware check**) (2026-12-24, 1.4.3-357, 48 V K2):
@@ -394,9 +411,11 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   new attach; `Proved` and the notes (page and shell) show the level the run asked for; a skipped twin shows the dash and its reason ("Skipped, nothing usable") on the
   page and in the list. Validate: Sink library > a sink > Prove live on a UGREEN 65W: `Proved`, the check on Prove live and in the list, "Proved ...W" as its note, still
   there after a minute; another charger takes it off; a sink with nothing usable reads "Skipped, nothing usable".
-- **The live proof plans on a UGREEN's first, shorter list** (2026-12-23, same run): each attach lists six PDOs, and the SPR AVS one follows about 0.4 s later, after the charger's
+- ~~**The live proof plans on a UGREEN's first, shorter list**~~ (2026-12-23, same run): each attach lists six PDOs, and the SPR AVS one follows about 0.4 s later, after the charger's
   Get_Sink_Cap. The run plans at the first 5 V contract, so a twin that wants AVS is asked PPS 11 V 3 A ("LAB AVS PHONE", predicted AVS 15 V 2 A), and one with only an AVS
-  Request is skipped ("SNIFF AVS B", "nothing usable"). Not fixed: a wait for the longer list costs every proof that time.
+  Request is skipped ("SNIFF AVS B", "nothing usable"). **Fixed** on `k2/redraw2` (`test_twin_live`; **not verified on hardware**): the list the run knows is planned on at once, any other gets 0.5 s
+  to grow (`Runner::list_settle`), so a charger that lists whole at once costs no time. Validate: UGREEN 65W, `twin run` of a twin that wants AVS: the Request goes to the AVS offer
+  about 0.4 s after the attach, and the sink with only an AVS Request is no longer skipped.
 - **Device twin live proof ended every twin "link reset" on a charger that lists SVID 0x2717, and the prediction blamed the cable for a missing AVS level** (2026-12-21, 36 V K2, fw 1.4.2-1289 lab build, charger with Source_Capabilities_Extended VID 0x2717, PDP 100 W, EPR 140 W; top plug, no cable; `twin run 4 5 6 --confirm` on three made-up twins). Each twin got its level (Trigger pos 4 to 20.0 V, Accept and PS_RDY), then the sink's proactive Discover SVIDs showed SVID 0x2717, the K2 ran the 0x2717 chain (cmd 1..8, 54386-54653 ms), the source re-announced its list, the sink re-requested position 4 and `poll_hold` saw the Requesting state: "[TWIN] live #4 link reset 19973 mV"; same for #5 (PPS 11 V) and #6. Second defect: twin "LAB AVS PHONE" (fixed 5/9/15/20 V 3 A, PPS 3.3-11 V 3 A, SPR AVS 9-20 V 3 A) on that charger (fixed 5/9/15/20 V 3 A, PPS 5-11 and 5-21 V 3 A, EPR 28 V 5 A and EPR AVS, cable unread) predicted "PPS up to 33W, limited by the cable": the charger lists no SPR AVS, no cable adds it. **Fixed** `02690b53` (limiter: Cable needs a shortfall a cable can remove, `cable_may_help`; EPR twins on an unread cable stay Cable) and `c2ea015c` (the proof holds the K2's vendor chain off for a twin that does not declare 0x2717, `Env::vendor_chain`, back on at every exit; a same-position re-request after a re-announce continues the hold, no PS_RDY within 5 s is NoPsRdy, a Hard or Soft Reset stays Reset). A third defect on the same runs (5 A EPR cable, bottom receptacle): after the proof the charger's EPR list was gone (the proof's re-attaches drop it), so the printed prediction and later `twin predict` said "100W of 140W, limited by this charger" for EPR twins that predicted "140W EPR 28V" before; **fixed** with the EPR re-ask after the last attach (`17ba5d4f`). Host-tested (`test_twin_predict`, `test_twin_live`), **not verified on hardware**. Validate: same K2 and charger, `twin run 4 5 6 --confirm` on the three made-up twins: each ends granted, the stream shows no K2 Vendor_Defined after PS_RDY and no `[MI]` chain lines; `twin predict` for "LAB AVS PHONE" reads "limited by this charger", "LAB EPR 140W" still "limited by the cable"; with the 5 A EPR cable on the bottom receptacle the predictions before and after `twin run 4 6 5` are identical (EPR 28 V full, PPS 33 W by this charger, EPR AVS), the stream shows one EPR_Get_Source_Cap after the last attach and `[TWIN] live end done` after the list. Then the same on the Anker A120M: an AVS twin predicts from the list the charger shows without the chain. Rerun for CHARGER_QUIRKS `chain-reannounce-after-reattach`: the chain still runs outside a proof (a charger test START on a Xiaomi charger).
   - **Seen 2026-12-23** (1.4.3-254-27daa7c1, 36 V K2 HW Q6.03, Anker Nano Neo 65W top plug, no load): `twin run 4 5 6 --confirm` on three made-up twins: all granted (19.8 / 15.0 / 19.8 V), no K2 Vendor_Defined and no `[MI]` line during the three proofs (the chain ran after them, before "[TWIN] live end done"). "LAB AVS PHONE" still read "PPS up to 33W" (pos 5, 11000 mV) and its detail "Proved 33W 11V 3A", although its proof got 15036 mV from the AVS offer of the list shown without the chain. The first fix (4f9b26e6) did not work on this charger.
   - **Seen 2026-12-23** (1.4.3-289-e2c22e18, 36 V K2 HW Q6.03, Anker Nano Neo 65W top plug): twin 5 "LAB AVS PHONE" still predicted "PPS up to 33W": the prediction waited for an authenticated chain, and this one ends at step 8 without auth before the source lists again.
@@ -1968,6 +1987,25 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **Second redraw pass: unchanged pixels sent again** (user, 2026-12-23; built 2026-12-23 on `k2/redraw2`; host tests;
+  **not verified on hardware**). A reading that ticks sends the pixels its digits change (the box of two glyphs' difference) on
+  the rail, in the Link contract box and in the Trigger key/value rows; the rest of the row, chip or box stays. Worst rotation,
+  wasted bytes per second, before to after: Link overview 51900 to 6300, Trigger in an FC mode 32400 to 6300, the rail beside a
+  still page 4200 to 750. Home composes every cell in panel pixels and keeps a hash per 16 px panel column of the heads, the
+  boxes and the info row: only columns that differ go out, in every rotation. Home with a load 33000 to 9900, with a still
+  reading 10700 to 2900, without a charger 7200 to 1600; on a power ramp the page catches up on 101 of 150 frames (portrait
+  100, landscape 66 before; `test_ui_flow_trend`). A list row keeps the boxes and hashes of its parts (mark, tail, second
+  column, text, note): on a scroll or a changed value the ground stays and only the parts that differ are wiped and drawn, and
+  the scroll thumb sends the rows it left and took. Tools list 39400 to 25300, K2 page list 52300 to 34300, a value editor 28800
+  to 5300, Cards 21200 to 17400, twin list 7100 to 5900. The PD Spec Results scene never opened that page (its START was refused, it
+  walked Home and Link): the 83000 B/s of the first pass was theirs. The real page wastes 9800 while its cursor walks, and a run
+  9800 (the stage changes paint whole). Image +220 B, .bss -120 B, the proof, footer and pill fixes of the same branch
+  included. The text painter's fallback for a second text inside a first is gone (nothing paints from the LCD idle hook). The
+  stack gate did not follow that painter's callback before: it read 6232 B where the path was about 6650 B. Now it follows it and
+  reads 6352 B, 8 B under the limit. Left, by size: Link's offer list while it scrolls (34700), the K2 page list, twin Details (25400) and detail (22700), Cards (grid cells with a new cursor place). Validate by
+  eye on the K2, portrait and landscape: walk the Tools, K2, Library, Sink library and Trigger lists up and down with fast presses:
+  no old note, tail or mark is left beside a new one, the open row's ground is whole; Setup > Test level, OK, +/-: no line of the
+  old box above or below the new one; Home with a load for a minute, then a toast on it: no stale digit, bar or trend column.
 - **Pages sent most of their LCD bytes for pixels that had not changed** (user, 2026-12-23: extra redrawing, e.g. in Prove
   live; built 2026-12-23 on `k2/redraw`, 043d4f01 and 383b889f; host tests; **not verified on hardware**).
   `tests/test_ui_redraw.cpp` replays about 50 page states over time in four rotations and budgets the bytes each sends,
@@ -1977,8 +2015,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   battery status pill is drawn when its text changes. Worst rotation, wasted bytes per second, before to after: Link
   overview 136000 to 52000, Trigger in an FC mode 101000 to 32000, a list being walked (K2 page) 93000 to 52000, Ripple
   63000 to 7000, a Trigger PD contract 57000 to 4600, Prove live running 19000 to 3900, a still list page's rail 38000
-  to 4700. Image +1 KB, .bss +64 B. Still whole: the Home cells on a change (33000 B/s wasted), PD Spec Results while
-  scrolled (83000), focus moves on lists, Trigger's FC rows. Validate by eye on the K2, in portrait and landscape: Sink
+  to 4700. Image +1 KB, .bss +64 B. What was left went to the second pass (above). Validate by eye on the K2, in portrait and landscape: Sink
   library > a saved sink > Prove live (arm, run, result): no line or box blinks and only the changing numbers move; Home
   to Numbers, Lines, Ripple, Link, Trigger with a contract, Battery with a status pill: no stale digit, rule or text is
   left anywhere after values change, a view switches, or a toast closes.

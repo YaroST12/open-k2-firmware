@@ -79,7 +79,7 @@ private:
 int render_row_span(const Font &f, std::string_view s, int row, const uint16_t (&lut)[16],
                     uint16_t *out, int x0, int count);
 
-// Render rows [row0, row1) of `s` (clipped to `px` pixels wide) and invoke `emit(row_pixels, px, ctx)`
+// Render rows [row0, row1) of `s` (clipped to `px` pixels wide, 240 at most) and invoke `emit(row_pixels, px, ctx)`
 // for each row. Caches glyph pointers and RLE decoder state across rows so UTF-8 decoding, glyph lookup,
 // and 8-row group skipping happen once per string instead of per row.
 using RowEmitFn = void (*)(const uint16_t *row, int px, void *ctx);
@@ -104,5 +104,7 @@ int render_column(const Font &f, std::string_view s, int col, const uint16_t (&l
 // Pixel row `sy` of the rotated window (line_h = f.height pixels).
 void render_rotated_row(const Font &f, std::string_view s, TextDir d, int sy, const uint16_t (&lut)[16],
                         uint16_t *out);
+// Rows [row0, row1) of the rotated window, each to `emit`.
+void render_rows_turned(const Font &f, std::string_view s, TextDir d, int row0, int row1, const uint16_t (&lut)[16], RowEmitFn emit, void *ctx);
 
 }  // namespace k2

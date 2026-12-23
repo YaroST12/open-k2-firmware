@@ -97,8 +97,8 @@ void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
         const int16_t ph = centred ? h : std::min<int16_t>(h, std::max<int16_t>(m.h, kLabelFont.height));
         // the mapped box's columns either side of the native pill (a stretch widens it), over the rows of both boxes
         const int16_t y0 = std::min(m.y, n.y), y1 = static_cast<int16_t>(std::max(m.y + m.h, n.y + ph) - y0);
-        if (n.x > m.x) gfx_fill(panel, m.x, y0, static_cast<int16_t>(n.x - m.x), y1, ground);
-        if (m.x + m.w > n.x + w) gfx_fill(panel, static_cast<int16_t>(n.x + w), y0, static_cast<int16_t>(m.x + m.w - n.x - w), y1, ground);
+        gfx_fill(panel, m.x, y0, static_cast<int16_t>(n.x - m.x), y1, ground);   // (no width: nothing)
+        gfx_fill(panel, static_cast<int16_t>(n.x + w), y0, static_cast<int16_t>(m.x + m.w - n.x - w), y1, ground);
         draw_pill_box(panel, n.x, n.y, w, ph, text, ink, fill, frame, ground);
         return;
     }

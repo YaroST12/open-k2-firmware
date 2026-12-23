@@ -352,7 +352,7 @@ void Ui::restore_pills(uint32_t now_ms) {
     ctx_.rows.set_budget(nullptr);
     {
         ContentViewport viewport = content_viewport();
-        gfx_fill(ctx_.content, 0, 0, ctx_.content.w, ctx_.content.h, kBg);
+        gfx_fill_panel({0, 0, kScreenW, kScreenH}, kBg);   // panel rows: the pill's only (clip_to_band)
         current().invalidate_for_capture();
         ctx_.blank = true;
         ctx_.keep_status = true;   // a status that showed once stays shown (status_toast)

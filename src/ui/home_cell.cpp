@@ -20,16 +20,19 @@ bool up_hit(int x, int y) {
     return y >= 8 && a <= 5;
 }
 
+// Where a text item's line box starts: at its pen, or with its ink centred in its badge box.
+TextOrigin text_origin(const Item &it) {
+    if (it.w > 0 && it.h > 0) return center_in_box({it.x, it.y, it.w, it.h}, badge_text_bounds(*it.font, it.text));
+    return {it.x, it.y};
+}
+
 // The glyphs of a row in the order they are drawn, each with its reader: the next row draws the same ones.
 constexpr unsigned kReaders = 16;
 GlyphReader g_reader[kReaders];
 
 // `slot` counts the glyphs drawn in this row so far.
-void put_text_row(const Item &it, int y, int x0, int x1, uint16_t *out, unsigned &slot) {
+void put_text_row(const Item &it, TextOrigin orig, int y, int x0, int x1, uint16_t *out, unsigned &slot) {
     const Font &f = *it.font;
-    if (y < it.y - f.height || y >= it.y + it.h + f.height) return;   // wherever a badge centres it
-    TextOrigin orig{it.x, it.y};
-    if (it.w > 0 && it.h > 0) orig = center_in_box({it.x, it.y, it.w, it.h}, badge_text_bounds(f, it.text));
     const int ty = y - orig.y;
     if (ty < 0 || ty >= f.height) return;
     uint8_t cov[64];
@@ -58,7 +61,8 @@ void put_item_row(const Item &it, int y, int x0, int x1, uint16_t *out, unsigned
         for (int x = it.x < x0 ? x0 : it.x, e = (it.x + it.w - 1) > x1 ? x1 : (it.x + it.w - 1); x <= e; x++) out[x - x0] = it.color;
         break;
     case ItemKind::Text:
-        if (it.font) put_text_row(it, y, x0, x1, out, slot);
+        if (it.font && y >= it.y - it.font->height && y < it.y + it.h + it.font->height)   // wherever a badge centres it
+            put_text_row(it, text_origin(it), y, x0, x1, out, slot);
         break;
     case ItemKind::Arrow: {
         const int s = arrow_box(it);   // a smaller box samples the 22 px mask (nearest pixel)
@@ -195,8 +199,7 @@ void ink_rows(const Cell &c, int x0, int y0, int x1, int y1, bool with_text, Ink
         case ItemKind::Text: {
             if (!with_text || !it.font || it.text.empty()) continue;
             const Font &f = *it.font;
-            TextOrigin o{it.x, it.y};   // as put_text_row places it
-            if (it.w > 0 && it.h > 0) o = center_in_box({it.x, it.y, it.w, it.h}, badge_text_bounds(f, it.text));
+            const TextOrigin o = text_origin(it);
             ix0 = o.x; iy0 = o.y;
             iw = static_cast<int>(it.text.size()) * f.adv; ih = f.height;
             break;
@@ -214,139 +217,126 @@ struct TextBox {
     Rect r;
 };
 constexpr size_t kMaxTextBoxes = 16;
-// Panel pixels composed and streamed at a time (160 B of stack instead of a 480 B full row).
+// Panel columns composed and streamed at a time. A piece that is black over black is a whole row of its window, which the driver
+// leaves out (black_map.hpp); the pieces end on that map's 16 px cells.
 constexpr int kRowChunk = 64;
+constexpr uint32_t tile_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 
 // A landscape rotation maps the 224x240 logical content onto a 240x224 panel box with a non-integer,
 // non-square stretch, while a glyph keeps its native pixel size. The rectangle is therefore composed per
-// PANEL row and written once. The written region is the stretched rectangle plus the native boxes of the
-// glyphs inside it (a glyph is taller than its stretched box, so a changed digit also owns the rows below it),
-// clipped to the cell. Per panel row the logical row that owns it (source_y) is composed without text, widened
+// PANEL row and written once: per panel row the logical row that owns it (source_y) is composed without text, widened
 // to panel columns in place (source_x, right to left), and the glyph boxes covering the row are overlaid in
 // item order. Every panel pixel then depends on its own state only, so a repaint strip equals the same
 // pixels of a full-frame paint, and nothing is erased that a glyph does not cover again.
-// `row` holds kRowChunk pixels.
-void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *row) {
-    const Rect pr = ContentViewport::mapped_rect({static_cast<int16_t>(x0), static_cast<int16_t>(y0),
-                                                  static_cast<int16_t>(x1 - x0 + 1), static_cast<int16_t>(y1 - y0 + 1)});
-    const Rect cp = ContentViewport::mapped_rect({c.x0, c.geom.top, static_cast<int16_t>(c.x1 - c.x0 + 1),
-                                                  static_cast<int16_t>(c.geom.bottom - c.geom.top + 1)});
-    if (pr.w <= 0 || pr.h <= 0 || cp.w <= 0 || cp.h <= 0) return;
-    int rx0 = pr.x, ry0 = pr.y, rx1 = pr.x + pr.w - 1, ry1 = pr.y + pr.h - 1;
-    TextBox boxes[kMaxTextBoxes];
+
+// The native boxes of the cell's text and link items, in item order.
+size_t text_boxes(const Cell &c, TextBox *boxes) {
     size_t nb = 0;
     for (const Item &it : c.items) {
         const bool link = it.kind == ItemKind::Link;   // the PC-link icon keeps its native 12 x 12, like a glyph
-        if (!link && (it.kind != ItemKind::Text || !it.font)) continue;
-        if (nb == kMaxTextBoxes) continue;
-        const Font *fp = link ? nullptr : it.font;
-        const int tw = link ? kLinkBox : text_width(*fp, it.text);
-        const int th = link ? kLinkBox : fp->height;
-        const bool badge = !link && it.w > 0 && it.h > 0;
+        if ((!link && (it.kind != ItemKind::Text || !it.font)) || nb == kMaxTextBoxes) continue;
+        const int16_t tw = static_cast<int16_t>(link ? kLinkBox : text_width(*it.font, it.text));
+        const int16_t th = static_cast<int16_t>(link ? kLinkBox : it.font->height);
         Rect full;
-        if (link) {
-            full = ContentViewport::native_rect({it.x, it.y, kLinkBox, kLinkBox});
-        } else if (badge) {
-            const Font &f = *fp;
-            const Rect box = ContentViewport::mapped_rect({it.x, it.y, it.w, it.h});
-            const TextOrigin p = center_in_box(box, badge_text_bounds(f, it.text));
-            full = {p.x, p.y, static_cast<int16_t>(tw), static_cast<int16_t>(f.height)};
+        if (!link && it.w > 0 && it.h > 0) {
+            const TextOrigin p = center_in_box(ContentViewport::mapped_rect({it.x, it.y, it.w, it.h}), badge_text_bounds(*it.font, it.text));
+            full = {p.x, p.y, tw, th};
         } else {
-            full = ContentViewport::native_rect({it.x, it.y, static_cast<int16_t>(tw), static_cast<int16_t>(th)});
+            full = ContentViewport::native_rect({it.x, it.y, tw, th});
         }
-        if (full.w <= 0 || full.h <= 0) continue;
-        boxes[nb++] = {&it, full};
-        // The part of this glyph box inside the logical rect lands at native size from the mapped box origin.
-        const int bw = badge ? it.w : tw, bh = badge ? it.h : th;
-        const int ix0 = it.x > x0 ? it.x : x0, ix1 = it.x + bw - 1 < x1 ? it.x + bw - 1 : x1;
-        const int iy0 = it.y > y0 ? it.y : y0, iy1 = it.y + bh - 1 < y1 ? it.y + bh - 1 : y1;
-        if (ix0 > ix1 || iy0 > iy1) continue;
-        const int nx = badge ? full.x : full.x + (ix0 - it.x);
-        const int ny = badge ? full.y : full.y + (iy0 - it.y);
-        const int nx1 = badge ? full.x + full.w - 1 : (nx + (ix1 - ix0) < full.x + full.w - 1 ? nx + (ix1 - ix0) : full.x + full.w - 1);
-        const int ny1 = badge ? full.y + full.h - 1 : (ny + (iy1 - iy0) < full.y + full.h - 1 ? ny + (iy1 - iy0) : full.y + full.h - 1);
-        if (nx > nx1 || ny > ny1) continue;
-        if (nx < rx0) rx0 = nx;
-        if (ny < ry0) ry0 = ny;
-        if (nx1 > rx1) rx1 = nx1;
-        if (ny1 > ry1) ry1 = ny1;
+        if (full.w > 0 && full.h > 0) boxes[nb++] = {&it, full};
     }
-    if (rx0 < cp.x) rx0 = cp.x;
-    if (ry0 < cp.y) ry0 = cp.y;
-    if (rx1 > cp.x + cp.w - 1) rx1 = cp.x + cp.w - 1;
-    if (ry1 > cp.y + cp.h - 1) ry1 = cp.y + cp.h - 1;
-    const int w = rx1 - rx0 + 1;
-    if (w <= 0 || w > 240 || ry0 > ry1) return;
-    {   // a capture strip keeps a few panel rows: every pixel depends on its own state only, so compose just those
-        ContentViewport::Pause unscaled;
-        uint16_t by = static_cast<uint16_t>(ry0), bh = static_cast<uint16_t>(ry1 - ry0 + 1);
+    return nb;
+}
+
+// The panel pixels (inclusive) of a logical rect, inside the cell. `zone`: its texts change with it, so the region takes their native
+// boxes too: a glyph is taller than its squeezed box and owns the rows below it (it never gets wider).
+struct Panel { int x0, y0, x1, y1; };
+bool panel_region(const Cell &c, int x0, int y0, int x1, int y1, const TextBox *boxes, size_t nb, bool zone, Panel &r) {
+    x0 = std::max<int>(x0, c.x0); x1 = std::min<int>(x1, c.x1);
+    y0 = std::max<int>(y0, c.geom.top); y1 = std::min<int>(y1, c.geom.bottom);
+    if (x0 > x1 || y0 > y1) return false;
+    const Rect p = ContentViewport::mapped_rect({static_cast<int16_t>(x0), static_cast<int16_t>(y0),
+                                                 static_cast<int16_t>(x1 - x0 + 1), static_cast<int16_t>(y1 - y0 + 1)});
+    r = {p.x, p.y, p.x + p.w - 1, p.y + p.h - 1};
+    for (size_t b = 0; zone && b < nb; b++) {
+        const int mid = boxes[b].it->y + boxes[b].r.h / 2;
+        if (mid < y0 || mid > y1) continue;
+        r.y0 = std::min<int>(r.y0, boxes[b].r.y);
+        r.y1 = std::max(r.y1, boxes[b].r.y + boxes[b].r.h - 1);
+    }
+    const Rect cp = ContentViewport::mapped_rect({c.x0, c.geom.top, 1, static_cast<int16_t>(c.geom.bottom - c.geom.top + 1)});
+    r.y0 = std::max<int>(r.y0, cp.y);
+    r.y1 = std::min(r.y1, cp.y + cp.h - 1);
+    return r.x0 <= r.x1 && r.y0 <= r.y1;
+}
+
+// Composes the panel rect `r`, at most kRowChunk columns, and streams it as one window; with `tiles` nothing is sent: each kTilePx
+// column's pixels are mixed into tiles[(x >> kTileShift) - (r.x0 >> kTileShift)].
+void compose_panel(const Cell &c, Panel r, const TextBox *boxes, size_t nb, uint32_t *tiles) {
+    const int w = r.x1 - r.x0 + 1;
+    const bool scaled = ContentViewport::scaled();
+    uint16_t row[kRowChunk];             // 128 B of stack instead of a 480 B full row
+    ContentViewport::Pause unscaled;     // the writes below are panel pixels
+    if (!tiles) {   // a capture strip keeps a few panel rows: every pixel depends on its own state only, so compose just those
+        uint16_t by = static_cast<uint16_t>(r.y0), bh = static_cast<uint16_t>(r.y1 - r.y0 + 1);
         if (!lcd::clip_to_band(by, bh)) return;
-        ry0 = by;
-        ry1 = by + bh - 1;
+        r.y0 = by;
+        r.y1 = by + bh - 1;
     }
-    const int lx0 = ContentViewport::source_x(rx0), lx1 = ContentViewport::source_x(rx1);
-    if (lx0 < 0 || lx1 < lx0) return;
+    const int lx0 = ContentViewport::source_x(r.x0), lx1 = ContentViewport::source_x(r.x1);
+    if (lx0 < 0 || lx1 < lx0 || lx1 - lx0 >= kRowChunk) return;   // (a viewport never narrows the columns)
     InkRows ink;   // the logical rows a non-text item inks; a panel row of none and no glyph box is one solid run
-    const int ly0 = ContentViewport::source_y(ry0), ly1 = ContentViewport::source_y(ry1);
+    const int ly0 = ContentViewport::source_y(r.y0), ly1 = ContentViewport::source_y(r.y1);
     ink_rows(c, lx0, ly0 < 0 ? 0 : ly0, lx1, ly1, false, ink);
     const auto solid = [&](int py) {
         const int ly = ContentViewport::source_y(py);
         if (ly >= 0 && ink.inked(ly)) return false;
         for (size_t b = 0; b < nb; b++) {
-            const Rect &r = boxes[b].r;
-            if (py >= r.y && py < r.y + r.h && r.x <= rx1 && r.x + r.w - 1 >= rx0) return false;
+            const Rect &t = boxes[b].r;
+            if (py >= t.y && py < t.y + t.h && t.x <= r.x1 && t.x + t.w - 1 >= r.x0) return false;
         }
         return true;
     };
-    ContentViewport::Pause unscaled;     // the writes below are panel pixels
-    lcd::stream_begin(static_cast<uint16_t>(rx0), static_cast<uint16_t>(ry0), static_cast<uint16_t>(rx1), static_cast<uint16_t>(ry1));
-    for (int py = ry0; py <= ry1; py++) {
+    const int tile0 = r.x0 >> kTileShift;
+    if (!tiles)
+        lcd::stream_begin(static_cast<uint16_t>(r.x0), static_cast<uint16_t>(r.y0), static_cast<uint16_t>(r.x1), static_cast<uint16_t>(r.y1));
+    for (int py = r.y0; py <= r.y1; py++) {
         if (solid(py)) {
             const int ps = py;
-            while (py < ry1 && solid(py + 1)) py++;
-            lcd::stream_fill(c.bg, static_cast<uint32_t>(w) * static_cast<uint32_t>(py - ps + 1));
+            while (py < r.y1 && solid(py + 1)) py++;
+            const uint32_t rows = static_cast<uint32_t>(py - ps + 1);
+            if (!tiles) lcd::stream_fill(c.bg, static_cast<uint32_t>(w) * rows);
+            else for (int t = 0; t <= (r.x1 >> kTileShift) - tile0; t++) tiles[t] = tile_mix(tiles[t], c.bg | rows << 16);
             continue;
         }
         const int ly = ContentViewport::source_y(py);
         unsigned slot = 0;
-        // The row goes out in windows of at most kRowChunk panel pixels (consecutive stream_pixels calls continue
-        // the open window); every pixel depends on its own column only, so the windows equal one full-width pass.
-        for (int cx0 = rx0; cx0 <= rx1;) {
-            int cx1 = cx0 + kRowChunk - 1 < rx1 ? cx0 + kRowChunk - 1 : rx1;
-            const int clo = ContentViewport::source_x(cx0);
-            // The logical columns behind the window must fit the buffer too (a down-scaling viewport would not).
-            while (cx1 > cx0 && ContentViewport::source_x(cx1) - clo + 1 > kRowChunk) cx1--;
-            const int chi = ContentViewport::source_x(cx1);
-            const int cw = cx1 - cx0 + 1;
-            if (ly < 0 || clo < 0 || chi < clo) {   // no logical row/column owns it (cannot happen inside the cell's mapped area)
-                for (int i = 0; i < cw; i++) row[i] = c.bg;
+        if (ly < 0) {   // no logical row owns it (cannot happen inside the cell's mapped area)
+            std::fill(row, row + w, c.bg);
+        } else {
+            compose_row_impl(c, ly, lx0, lx1, row, false, ink.items);
+            for (int i = w - 1; scaled && i >= 0; i--) row[i] = row[std::clamp(ContentViewport::source_x(r.x0 + i), lx0, lx1) - lx0];
+        }
+        for (size_t b = 0; b < nb; b++) {
+            const Rect &t = boxes[b].r;
+            const Item &it = *boxes[b].it;
+            const int x1 = std::min(t.x + t.w - 1, r.x1);
+            if (py < t.y || py >= t.y + t.h || t.x > r.x1 || x1 < r.x0) continue;
+            if (it.kind == ItemKind::Link) {
+                for (int x = std::max<int>(t.x, r.x0); x <= x1; x++)
+                    if (const int h = link_hit(it.aux, x - t.x, py - t.y)) row[x - r.x0] = h == 2 ? it.ink : it.color;
             } else {
-                compose_row_impl(c, ly, clo, chi, row, false);
-                for (int i = cw - 1; i >= 0; i--) {
-                    const int lx = ContentViewport::source_x(cx0 + i);
-                    row[i] = row[(lx < clo || lx > chi ? clo : lx) - clo];
-                }
+                put_text_row(it, {t.x, t.y}, py, r.x0, x1, row, slot);
             }
-            for (size_t b = 0; b < nb; b++) {
-                const Rect &r = boxes[b].r;
-                if (py < r.y || py >= r.y + r.h || r.x > cx1 || r.x + r.w - 1 < cx0) continue;
-                if (boxes[b].it->kind == ItemKind::Link) {
-                    for (int x = std::max<int>(r.x, cx0), xe = std::min<int>(r.x + r.w - 1, cx1); x <= xe; x++)
-                        if (const int h = link_hit(boxes[b].it->aux, x - r.x, py - r.y)) row[x - cx0] = h == 2 ? boxes[b].it->ink : boxes[b].it->color;
-                    continue;
-                }
-                Item glyphs = *boxes[b].it;
-                glyphs.x = r.x;
-                glyphs.y = r.y;
-                glyphs.w = 0;
-                glyphs.h = 0;
-                put_text_row(glyphs, py, cx0, r.x + r.w - 1 < cx1 ? r.x + r.w - 1 : cx1, row, slot);
-            }
-            lcd::stream_pixels({row, static_cast<size_t>(cw)});
-            cx0 = cx1 + 1;
+        }
+        if (!tiles) lcd::stream_pixels({row, static_cast<size_t>(w)});
+        else for (int i = 0; i < w; i++) {
+            uint32_t &t = tiles[((r.x0 + i) >> kTileShift) - tile0];
+            t = tile_mix(t, row[i]);
         }
     }
-    lcd::stream_end();
+    if (!tiles) lcd::stream_end();
 }
 }  // namespace
 
@@ -369,45 +359,39 @@ void compose_row(const Cell &c, int y, int x0, int x1, uint16_t *out) {
     compose_row_impl(c, y, x0, x1, out, true);
 }
 
-void paint(const Cell &c, int x0, int y0, int x1, int y1) {
-    if (x0 < c.x0) x0 = c.x0;
-    if (x1 > c.x1) x1 = c.x1;
-    if (y0 < c.geom.top) y0 = c.geom.top;
-    if (y1 > c.geom.bottom) y1 = c.geom.bottom;
-    if (x0 > x1 || y0 > y1) return;
-    if (!ContentViewport::scaled()) {   // a capture strip keeps 4 rows: compose only the rows it keeps
-        uint16_t by = static_cast<uint16_t>(y0), bh = static_cast<uint16_t>(y1 - y0 + 1);
-        if (!lcd::clip_to_band(by, bh)) return;
-        y0 = by;
-        y1 = by + bh - 1;
-    }
-    uint16_t row[kRowChunk];
-    if (!ContentViewport::scaled()) {
-        // One window per kRowChunk columns, not one with every row in pieces: a piece that is black over black is then a whole
-        // row of its window, which the driver leaves out (black_map.hpp).
-        // The pieces end on that map's 16 px cells.
-        const int px0 = ContentViewport::mapped_rect({static_cast<int16_t>(x0), static_cast<int16_t>(y0), 1, 1}).x;
-        for (int x = x0, cx1 = 0; x <= x1; x = cx1 + 1) {
-            cx1 = std::min(x + kRowChunk - 1 - ((px0 + x - x0) & 15), x1);
-            const uint32_t w = static_cast<uint32_t>(cx1 - x + 1);
-            InkRows ink;   // rows nothing inks go out as one solid stream
-            ink_rows(c, x, y0, cx1, y1, true, ink);
-            lcd::stream_begin(static_cast<uint16_t>(x), static_cast<uint16_t>(y0), static_cast<uint16_t>(cx1), static_cast<uint16_t>(y1));
-            for (int y = y0; y <= y1; y++) {
-                if (!ink.inked(y)) {
-                    const int ys = y;
-                    while (y < y1 && !ink.inked(y + 1)) y++;
-                    lcd::stream_fill(c.bg, w * static_cast<uint32_t>(y - ys + 1));
-                    continue;
-                }
-                compose_row_impl(c, y, x, cx1, row, true, ink.items);
-                lcd::stream_pixels({row, w});
-            }
-            lcd::stream_end();
+namespace {
+// The pieces of `r`. With `seen` a piece's tiles are composed and compared first, then the runs of changed ones composed again and sent.
+void stream_panel(const Cell &c, const Panel &r, const TextBox *boxes, size_t nb, uint32_t *seen) {
+    for (int cx0 = r.x0, cx1 = 0; cx0 <= r.x1; cx0 = cx1 + 1) {
+        cx1 = std::min(cx0 | (kRowChunk - 1), r.x1);
+        if (!seen) {
+            compose_panel(c, {cx0, r.y0, cx1, r.y1}, boxes, nb, nullptr);
+            continue;
         }
-        return;
+        uint32_t now[kRowChunk >> kTileShift] = {};
+        compose_panel(c, {cx0, r.y0, cx1, r.y1}, boxes, nb, now);
+        const int t0 = cx0 >> kTileShift, n = (cx1 >> kTileShift) - t0 + 1;
+        uint32_t *was = seen + (t0 - (r.x0 >> kTileShift));
+        for (int t = 0; t < n; t++) {
+            const int from = t;
+            for (; t < n && (now[t] | 1u) != was[t]; t++) was[t] = now[t] | 1u;
+            if (t > from)
+                compose_panel(c, {std::max(cx0, (t0 + from) << kTileShift), r.y0, std::min(cx1, ((t0 + t) << kTileShift) - 1), r.y1}, boxes, nb, nullptr);
+        }
     }
-    paint_stretched(c, x0, y0, x1, y1, row);
+}
+}  // namespace
+
+void paint(const Cell &c, int x0, int y0, int x1, int y1, uint32_t *seen, bool zone) {
+    TextBox boxes[kMaxTextBoxes];
+    const size_t nb = text_boxes(c, boxes);
+    Panel r;
+    if (panel_region(c, x0, y0, x1, y1, boxes, nb, zone || seen, r)) stream_panel(c, r, boxes, nb, seen);
+}
+
+void paint_panel(const Cell &c, const Rect &p) {
+    TextBox boxes[kMaxTextBoxes];
+    if (p.w > 0 && p.h > 0) stream_panel(c, {p.x, p.y, p.x + p.w - 1, p.y + p.h - 1}, boxes, text_boxes(c, boxes), nullptr);
 }
 
 }  // namespace k2::home

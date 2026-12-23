@@ -49,6 +49,7 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(SmallField<6>);
     ZERO(SmallField<8>);
     ZERO(SmallField<16>);
+    ZERO(RowMemo);
     ZERO(kit::HeroTail);
     ZERO(shell::Band);
     ZERO(pclink::Tracker);

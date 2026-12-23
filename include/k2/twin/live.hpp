@@ -11,7 +11,7 @@
 //               its EPR objects, pd::Sink::set_sink_epr_override, answer EPR_Get_Sink_Cap),
 //               then the K2 attaches afresh (Rd off until VBUS is dark, Rd on; a self-powered K2 does a Soft_Reset instead, its
 //               pinned Rd never opens), so the charger reads the sink capabilities of the twin and not of the K2.
-//  3. Caps.     Wait for the charger's list and the automatic 5 V contract, then predict again on THAT list (a charger may list
+//  3. Caps.     Wait for the charger's list and the automatic 5 V contract, let a list that is not the known one settle (list_settle), then predict again on THAT list (a charger may list
 //               other levels for another sink; the second prediction is the one that is requested). A twin with EPR words first
 //               asks the charger's EPR list (Env::ask_epr_list, EPR_Get_Source_Cap: the attach dropped the one read before) when
 //               PDO 1 says EPR capable and the cable carries more than 20 V, kEprListMs at most (epr_list_wait).
@@ -56,6 +56,7 @@
 #include <span>
 
 #include "k2/chargertest/charger_test.hpp"
+#include "k2/pd/caps_sane.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_link.hpp"
@@ -74,6 +75,7 @@ inline constexpr std::uint32_t kDarkMs = pd::kDetachDarkMs, kDarkHoldMs = pd::kD
 inline constexpr std::uint32_t kCapsMs = 8000;      // attach -> the list and the 5 V contract
 inline constexpr std::uint32_t kWakeMs = 8000;      // Rd presented to a silent charger -> its list and the 5 V contract
 inline constexpr std::uint32_t kEprListMs = 1500;   // attach -> the charger's EPR list (EPR_Get_Source_Cap), when a twin needs it
+inline constexpr std::uint32_t kListSettleMs = 500; // a list other than the one the run knows -> planned on (a charger may add offers ~0.4 s after the attach)
 inline constexpr std::uint32_t kRequestMs = 5000;   // Request -> PS_RDY (the engine's own limits are shorter; this is the backstop)
 inline constexpr std::uint32_t kHoldMs = 1000;      // in band for this long = granted
 inline constexpr std::uint32_t kBandWaitMs = 4000;  // PS_RDY -> in band
@@ -290,6 +292,9 @@ public:
         woke_ = false;
         epr_before_ = in.epr != nullptr && in.epr->valid && in.epr->epr;
         claim_before_ = in.facts.claim_w != 0;
+        full_sig_ = listed ? pd::caps_sig(*in.caps, true) : 0;
+        full_n_ = listed ? in.caps->num_pdos : std::uint8_t(0);
+        listed_at_ = 0;
         if (!listed) {
             if (!env.wake()) return Refusal::Inline;   // the driver refused (a sink is inline): nothing changed
             woke_ = true;
@@ -439,6 +444,7 @@ private:
     void to_caps(const Input& in) {
         caps_seq0_ = in.caps_seq;
         epr_waiting_ = epr_settled_ = false;   // this attach's EPR list is asked afresh
+        listed_at_ = 0;
         claim_at_ = claim_ask_at_ = 0;
         claim_asked_ = false;
         phase_ = Phase::Caps;
@@ -450,6 +456,7 @@ private:
     void poll_wake(const Input& in) {
         const bool listed = in.caps_seq != caps_seq0_ && in.caps != nullptr && in.caps->valid;
         if (listed && in.sink.state == pd::SinkState::Ready && in.sink.pos == 1) {
+            if (list_settle(in)) return;
             phase_ = Phase::Caps;   // the wake is over: a run that skips every twin ends Done and keeps the Rd (end() above)
             next_twin(in);
             return;
@@ -470,6 +477,7 @@ private:
     void poll_caps(const Input& in) {
         const bool listed = in.caps_seq != caps_seq0_ && in.caps != nullptr && in.caps->valid;
         if (listed && in.sink.state == pd::SinkState::Ready && in.sink.pos == 1) {
+            if (list_settle(in)) return;
             if (restoring_) {   // an attach drops the EPR list and the source's claim; the predictions after the proof must not lose them
                 if (!epr_list_wait(in) && !claim_wait(in)) end(Reason::Done);
                 return;
@@ -481,6 +489,20 @@ private:
         if (in.now - phase_at_ < kCapsMs) return;
         if (restoring_) { end(Reason::Done); return; }   // the K2 is back on its own words; no contract is not the run's verdict
         finish_twin(in, Verdict::NoCaps, 0);
+    }
+
+    // A charger may list in two steps (`two-step-list`: a UGREEN 65W adds its AVS offer about 0.4 s after the attach). PD Spec's settle
+    // window, kept short: the list the run knows (the longest so far) is planned on at once, any other after kListSettleMs.
+    bool list_settle(const Input& in) {
+        const std::uint32_t sig = pd::caps_sig(*in.caps, true);
+        if (sig == full_sig_) return false;
+        if (listed_at_ == 0) listed_at_ = in.now ? in.now : 1;
+        if (in.now - listed_at_ < kListSettleMs) return true;
+        if (in.caps->num_pdos >= full_n_) {
+            full_n_ = in.caps->num_pdos;
+            full_sig_ = sig;
+        }
+        return false;
     }
 
     // Rule 3c plans an EPR level only from the charger's EPR list, and the fresh attach dropped the one read before. A twin with EPR
@@ -670,8 +692,10 @@ private:
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
     bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;
     bool claim_before_ = false, claim_asked_ = false;   // the source's claim was known at start; asked again after the last attach (claim_wait)
+    std::uint8_t full_n_ = 0;   // the offers of the list behind full_sig_
     std::uint16_t target_mv_ = 0;
     EnvT* env_ = nullptr;
+    std::uint32_t full_sig_ = 0, listed_at_ = 0;      // the longest list of the run (caps_sig), and since when this attach shows another (list_settle)
     std::uint32_t claim_at_ = 0, claim_ask_at_ = 0;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
