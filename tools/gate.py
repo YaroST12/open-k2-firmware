@@ -25,9 +25,9 @@
             host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
             test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
             pass that runs it (tools/check_quirk_guards.py)
- 11 tests   make test-host (C++, then Python), then on hard-gate make test-specrows (the K2_SPECROWS=1 host pass: the
-            per-transition row tests that the default pass compiles out); and make node-tests (the web tests, always run), alone
-            after every other step
+ 11 tests   make test-host (C++, then Python, and the few K2_OPPO_PROBE=1 tests), then on hard-gate make test-specrows
+            (the K2_SPECROWS=1 host pass: the per-transition row tests that the default pass compiles out); and make node-tests
+            (the web tests, always run), alone after every other step
  12 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
             failed test fails; incremental in build/san-gcc and build/san-clang
@@ -938,13 +938,20 @@ def make_target(target):
         raise GateError(f"make {target} failed (full log build/gate_{target}.log):\n" + failed_tests(r.stdout + r.stderr))
 
 
+# The make targets of the test steps; tests/test_gate_runs_tests.py holds every file of tests/ to them.
+HOST_TEST_TARGETS = ("test-host",)
+HARD_TEST_TARGETS = ("test-specrows",)     # hard-gate only
+WEB_TEST_TARGETS = ("node-tests",)
+
+
 def step_tests():
-    for target in ("test-host", "test-specrows") if HARD else ("test-host",):
+    for target in HOST_TEST_TARGETS + (HARD_TEST_TARGETS if HARD else ()):
         make_target(target)
 
 
 def step_web_tests():
-    make_target("node-tests")
+    for target in WEB_TEST_TARGETS:
+        make_target(target)
 
 
 def failed_tests(log):

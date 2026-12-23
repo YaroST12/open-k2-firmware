@@ -229,6 +229,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 Fixed or closed entries that no K2 check applies to: host tools, tests, the build, documents and decisions.
 
 - **Two `test_k2_usb.py` tests read the real USB bus** (2026-12-23): a K2 sitting in the bootloader on the host failed them. The module now fakes the whole bus (HID list, sysfs, `K2_DEVICE`); with a fake bootloader K2 on the host's HID bus the two failed before and pass now (`test_k2_usb`, 36 tests).
+- **Tests that no gate ran** (2026-12-23): `test_k2guard.mjs`, `test_k2guardpage.mjs`, the top-level functions of `test_charger_summary.py`, `test_pd_version.py`, `test_proto_lab.py` and `test_sniff_stream.py`, and the `K2_OPPO_PROBE=1` tests (`test_oppo_probe`, `test_pd_sink_oppo`, one test each in `test_remote_proto` and `test_fusb302_scan`) now run in `make gate`; all passed when first run. `test_gate_runs_tests` fails on a test file, or a top-level pytest function, outside every gate step. `test_spec_rows` still runs only on `make hard-gate`.
 - **The host render drivers cut a long `K2_DUMP` path**: every test dump path buffer is 4096 bytes (176cc97e, `test_dump_paths.py`).
 - **/r/ history: the "PD Spec, PD not heard" button wraps at 1280 and 420 px**: the /r/ history button no longer wraps at 1280 and 420 px (cbf11286, `test_reportpage.mjs`).
 - **`emarker_kv` (`src/ui/ui_emarker.cpp`) has no firmware caller**: `emarker_kv` removed with its tests (810e7232).

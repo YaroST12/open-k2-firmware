@@ -827,19 +827,28 @@ test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one.
-NODE_TESTS = tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs
-NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs
+NODE_TESTS = tests/test_k2guard.mjs tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs
+NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs tests/test_k2guardpage.mjs
+# The modules whose tests are top-level functions: tools/py_tests.py (unittest) sees none of them, pytest runs them.
+PYTEST_TESTS = tests/test_charger_summary.py tests/test_pd_version.py tests/test_proto_lab.py tests/test_report_card_py.py tests/test_sniff_stream.py
+# The OPPO lab probe's tests exist only in a K2_OPPO_PROBE=1 build: its own two files, and two files with a flag-only test each
+# (tools/check_quirk_guards_allow.txt). Only these four run, in that pass's object directory.
+OPPO_TESTS = test_oppo_probe test_pd_sink_oppo test_remote_proto test_fusb302_scan
 # The Python modules and the web tests run beside each other under -j (make test always has it, K2_J). The web tests need
 # nothing from the host build, so they start at once; the Python modules read the K2_DUMP files of the C++ tests. The gate
 # runs test-host beside its other steps and node-tests alone: the web tests have wall-clock waits that a full machine misses.
-.PHONY: py-unit py-pytest node-tests test-host
-test-host: py-unit py-pytest
+# tests/test_gate_runs_tests.py fails when a test is in none of these lists.
+.PHONY: py-unit py-pytest node-tests test-host test-oppo
+# A K2_OPPO_PROBE=1 pass runs the OPPO tests itself: a second run of them would share its object directory.
+test-host: py-unit py-pytest $(if $(filter 1,$(HOST_K2_OPPO_PROBE)),,test-oppo)
 test-py: test-host node-tests
+test-oppo:
+	@$(MAKE) HOST_K2_OPPO_PROBE=1 HOST_DIR=host-build-oppo $(OPPO_TESTS:%=host-build-oppo/run/%.ok)
 py-unit py-pytest: test-run $(HOST_DIR)/bbdiag
 py-unit:
 	@K2_DEVICE=any $(PYTHON) tools/py_tests.py -s tests -j $(K2_J)
 py-pytest:
-	@python3 -m pytest -q tests/test_report_card_py.py
+	@K2_DEVICE=any python3 -m pytest -q $(PYTEST_TESTS)
 node-tests:
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
