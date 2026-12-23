@@ -283,6 +283,7 @@ H 5.0 168 _ZN2k23lcd9BlackSkip4sendINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttmmm.c
 H 11.0 236 _ZN2k23lcd8BlackMap4sentEjjjm.constprop.0
 H 11.0 134 _ZN2k23lcd9BlackSkip9ink_cellsEPKtjj
 H 11.0 48 _ZN2k23lcd12_GLOBAL__N_19PanelWire6pixelsEPKtm
+H 8.0 24 _ZN2k27strpack6detail3nthEPKcjj
 H 3.0 38 _ZZN2k23lcd9BlackSkip7columnsINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKtmENKUlmE_clEm
 H 11.0 80 _ZN2k23lcd9WireQueue6pixelsINS0_12_GLOBAL__N_14WireEEEvRT_PKtm.constprop.0
 H 2.0 36 _ZN2k210fastcharge5labelEv
@@ -307,6 +308,7 @@ H 11.0 168 _ZN2k23lcd9WireQueue4roomINS0_12_GLOBAL__N_14WireEEEmRT_mRPt.constpro
 H 11.0 112 _ZN2k23lcd9WireQueue3addINS0_12_GLOBAL__N_14WireEEERNS1_2OpERT_m.constprop.0
 H 5.0 108 _ZN2k23lcd9WireQueue4fillINS0_12_GLOBAL__N_14WireEEEvRT_tm.constprop.0
 H 8.0 64 _ZN2k23lcd12_GLOBAL__N_19end_frameEv
+H 5.0 58 _ZN2k24home12_GLOBAL__N_17InkRows4markEiii
 H 1.0 24 _ZN2k212charger_test12_GLOBAL__N_114cable_limit_mvERKNS0_5InputENS0_9AlgorithmE
 H 1.0 24 _ZN2k213result_layout12_GLOBAL__N_18put_textERNS0_5TokenEPKc
 H 1.0 24 _ZN2k213result_layout5notedERKNS_12charger_test4StepE
