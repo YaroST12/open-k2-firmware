@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <span>
 
+#include "k2/core/bss_zero.hpp"
 #include "k2/pd/pdtrace_link.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -110,6 +111,7 @@ inline constexpr std::size_t kVdmKeys = 3;
 // The evidence of one attach session (what evaluate() reads). Times are ms on the analyser's unwrapped clock.
 // Fields are grouped by width (64, 32, 16, then 8 bit) so the struct carries no padding: two of them live in RAM.
 struct Session {
+    constexpr Session() : mj(cleared<std::uint64_t>(this)) {}
     // ---- 64 bit ----
     // The energy sums (mJ, mV x s): means over obs_ms / cobs_ms. 32 bits wrapped after 4.1 h (mJ at 288 W) and 25 h
     // (mV x s at 48 V); these only ever grow by addition, never divided here (the means divide in evaluate()).

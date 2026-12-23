@@ -12,6 +12,7 @@
 #pragma once
 #include <cstdint>
 #include <string_view>
+#include "k2/core/bss_zero.hpp"
 #include "k2/core/pc_link.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/gfx.hpp"
@@ -684,6 +685,7 @@ class ResultGrid {
 public:
     using RowFn = void (*)(void *ctx, int index, ResultRowSpec &out);
     static constexpr int kMaxSlots = 8;
+    ResultGrid() : surf_(cleared<Surface>(this)) { end_y_ = -1; }
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
     // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.
@@ -723,7 +725,7 @@ private:
     RowFn fn_ = nullptr;
     void *ctx_ = nullptr;
     int count_ = 0, first_ = 0, vis_ = 0;
-    int16_t end_y_ = -1;        // where the last drawn row ended
+    int16_t end_y_ = 0;         // where the last drawn row ended (-1: none, set by ResultGrid())
     uint32_t sig_[kMaxSlots] = {};      // the shape of the row painted in each slot (everything but the verdicts)
     uint16_t vd_[kMaxSlots] = {};       // ... and its cells' verdicts, base-9 digits (kit.cpp row_verdicts)
     uint32_t core_[kMaxSlots] = {};     // the place and cells of the row (sig_ without its height and currents): where a dot goes

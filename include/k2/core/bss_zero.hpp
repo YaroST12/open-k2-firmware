@@ -16,3 +16,15 @@
 #define K2_BSS_INIT(val) = val
 #define K2_BSS_OBJ(Type, name) Type name
 #endif
+
+namespace k2 {
+// Clears the object under construction in one memset and gives its first member its zero value. For the mem-initialiser of the
+// first member of a large struct (`Big() : first(cleared<First>(this)) {}`): the zero stores of the members after it then go (each
+// cost 4 B or a memset call), the values that are not zero stay.
+// Set those in the constructor's body: as a member default in the middle they split the clear.
+template <class First, class T>
+constexpr First cleared(T *obj) {
+    if !consteval { __builtin_memset(static_cast<void *>(obj), 0, sizeof(T)); }
+    return First{};
+}
+}  // namespace k2

@@ -121,7 +121,7 @@ Best best_of(std::span<const std::uint32_t> pdos) {
     return total == 0 || mul_div_u32(part, 100u, total) >= pct;
 }
 
-[[gnu::noinline]] void reset_session(Session& s) { s = Session(); }
+[[gnu::noinline]] void reset_session(Session& s) { std::construct_at(&s); }
 
 }  // namespace
 

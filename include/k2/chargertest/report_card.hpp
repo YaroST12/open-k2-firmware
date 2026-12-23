@@ -72,6 +72,7 @@
 #include <string_view>
 
 #include "k2/core/bbstore.hpp"
+#include "k2/core/bss_zero.hpp"
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 #include "k2/chargertest/oem_watts.hpp"
@@ -189,24 +190,24 @@ const char* group_why(unsigned group, const GroupResult& r);
 struct Counts { unsigned pass = 0, fail = 0, skip = 0; };
 
 struct Card {
-    // Out of line (report_card.cpp): the zeroed arrays and the spread_none() fill are about 130 B, and nine pages and
-    // stores each built a Card inline.
+    // Out of line (report_card.cpp): nine pages and stores each built a Card inline. Clears the whole card and then sets the members
+    // that do not start at zero (format, level, state, times, spread): such a value as a default here splits the clear.
     [[gnu::noinline]] Card();
     Identity id;
     // Member order is flash: the scalars before the arrays, where a load or store takes 2 bytes.
     uint8_t num_pdos = 0, spec_rev = 0, ev_flags = 0;
     uint8_t n_ranges = 0;
-    uint8_t format = kFormat;   // payload byte 33 this card was decoded from (kFormat when built): renderers gate v4/v5 fields on it
-    ct::Level level = ct::Level::Medium;   // the run's level (v8 byte 197, the block's spare byte: 0 = Medium on every older card; no format bump)
+    uint8_t format = 0;         // payload byte 33 this card was decoded from (Card(): kFormat): renderers gate v4/v5 fields on it
+    ct::Level level{};          // the run's level (Card(): Medium; v8 byte 197, the block's spare byte: 0 = Medium on every older card; no format bump)
     uint8_t src_flags = 0;     // what the source's own messages showed (cable block byte 15; 0 on older cards): kSrcOppoSvid, bits 1..7 the SCP limit (scp_cap_ma)
-    ct::State state = ct::State::Done;
+    ct::State state{};          // Card(): Done
     uint16_t pd_ma = 0;      // highest current of any fixed PDO, mA in 50 mA steps (0 = unknown, older card)
     uint16_t handover_ds = 0;
     uint16_t last_boots = 0;     // v7: the newest of those runs (valid when times > 1)
     uint16_t card_no = 0, runs = 0;
     ct::Reason reason = ct::Reason::None;
     ct::HandoverOutcome handover = ct::HandoverOutcome::NotTried;
-    uint8_t times = 1;           // v7: runs that gave exactly these results (1 = once); boots / uptime_s are the first of them
+    uint8_t times = 0;           // (Card(): 1) v7: runs that gave exactly these results (1 = once); boots / uptime_s are the first of them
     uint8_t resumed = 0;       // times the run lost power and resumed (cable block byte 14; 0 on older cards)
     uint8_t rebalanced = 0;    // how often the source re-announced mid-run and the PD rows were re-planned (v8 byte 196; 0 on older cards): the "SOURCE rebalanced Nx" note
     bool name_auto = false;   // name came from auto_name(), not from the user
@@ -216,7 +217,7 @@ struct Card {
     std::array<Range, kMaxRanges> range{};
     // V9: the setpoint error in mV (measured - target, saturated to +-127) of each passed level of the range, sorted low to
     // high; kSpreadNone in the slots past the levels the run reached. Indexed like `range`.
-    std::array<std::array<int8_t, kSpreadLevels>, kMaxRanges> spread = spread_none();
+    std::array<std::array<int8_t, kSpreadLevels>, kMaxRanges> spread;   // Card(): kSpreadNone in every slot
     // V10: the deep sweep of each range (the PPS deep sweep): the error summary over the recorded points and the peak /
     // fold-back levels, in 100 mV units (0 = none). All zero = no sweep on that range (older formats decode to that).
     struct SweepSum {

@@ -2013,7 +2013,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   - 790384 -> 790056 (-328): the PD Spec engine's run variables are an aggregate (`EngineState`), so a fresh engine is one clear and the few
     values that are not zero; as members of `Engine` each was set by itself.
   - 790056 -> 789336 (-720): a page holds a pointer to its rail name instead of a copy of the 9 bytes, and always the name it shows:
-    the table of base page names, the bar flags and the unread page icon go. The place and ring name tables are pointers too.- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
+    the table of base page names, the bar flags and the unread page icon go. The place and ring name tables are pointers too.
+  - 789336 -> 788992 (-344): `cleared()` (`bss_zero.hpp`) clears a large struct once, before its members' defaults: the PD diagnosis
+    session (204 B of zero stores), the report card and the result grid. Not for `pd::VdmInfo`: -72 B there, +24 B in pinned PD code.- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
   - 435d6991 -1968, ca0db8ba -848, fb01e8ae -200, c47993e4 -316, bcc761cd -316: `StrBuf::fmt<"...">` writes a text of several pieces in one
