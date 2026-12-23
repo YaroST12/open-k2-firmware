@@ -6567,13 +6567,15 @@ var K2Kit = (function () {
     if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
     return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
   }
-  // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
+  // The contract from PD_TRIGGER_STATUS: the K2's own (held, or standing after a release: the sink reads ready), or the one it saw
+  // inline. null when there is none.
   function contractOf(s) {
     if (!s) return null;
-    var mv = s.held && s.mv ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = s.held && s.mv ? s.ma : s.obs_ma;
+    var own = !!s.mv && (s.held || s.state === "ready");
+    var mv = own ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = own ? s.ma : s.obs_ma;
     if (!mv) return null;
-    var pos = s.held && s.mv ? s.pos : s.obs_pos;
-    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !(s.held && s.mv), text: lvl(mv) + "V " + lvl(ma) + "A" };
+    var pos = own ? s.pos : s.obs_pos;
+    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !own, text: lvl(mv) + "V " + lvl(ma) + "A" };
   }
   // The hero bar: power against the contract. The track is 125 % of the contract (the tick at 80 %); caution from 90 %, error over 100 %.
   function contractFill(mw, c) {
@@ -14470,7 +14472,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     g.fillStyle = css("--muted");
     [r.m.lo, r.m.hi].forEach(function (v) { g.fillRect(0, sc.row(v * 16), 6, 1); });
   }
-  // Auto time/div: the fastest rate first, then slower until something regular shows, as on the K2.
+  // Auto time/div: the fastest rate first, then slower until something regular shows, as on the K2. A bursty input leaves some
+  // of its 0.5 ms looks quiet, so only a row of quiet ones reads as nothing there.
   async function rippleShots(k2, want) {
     var tb = want < 0 ? 0 : want, probe = 0, samples, st, hz;
     var look = async function (i) {
@@ -14481,6 +14484,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       return got;
     };
     if (want !== 0) await look(0);
+    for (var quiet = 1; want < 0 && st.floor && quiet < 8; quiet++) await look(0);
     if (want < 0 && !st.floor) {
       while (!hz && tb + 1 < K2Scope.TIMEBASES.length) await look(++tb);
       if (hz) tb = K2Scope.autoTimebase(tb, hz);
@@ -16106,9 +16110,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("power guard", async function () {
       try {
         var g = { fuse: await S.k2.guard("fuse"), lim: await S.k2.guard("limit"), sup: await S.k2.guard("supply"), trace: null, key: "" };
-        if (g.fuse.state === "tripped" || g.sup.trip !== "none") {   // the samples are read once per trip
+        if (g.fuse.state === "tripped" || g.sup.trip !== "none") {
+          // a trip's samples, until two reads agree: the K2 records a few more after the trip, then they stand
           g.key = [g.fuse.why, g.fuse.trip_mv, g.fuse.trip_ma, g.sup.trip, g.sup.trip_mv, g.sup.trip_ma].join(":");
-          g.trace = K.gd && K.gd.key === g.key && K.gd.trace ? K.gd.trace : await S.k2.guardTrace();
+          var was = K.gd && K.gd.key === g.key && K.gd.trace ? K.gd : null;
+          g.trace = was && was.done ? was.trace : await S.k2.guardTrace();
+          g.done = !!was && (!!was.done || was.trace.points.length === g.trace.points.length);
         }
         K.gd = g; K.gdOk = true;
       } catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) K.gdOk = false; else throw e; }

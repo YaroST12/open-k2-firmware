@@ -879,13 +879,15 @@ var K2Kit = (function () {
     if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
     return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
   }
-  // The contract from PD_TRIGGER_STATUS: the K2's own held request, or the one it saw inline. null when there is none.
+  // The contract from PD_TRIGGER_STATUS: the K2's own (held, or standing after a release: the sink reads ready), or the one it saw
+  // inline. null when there is none.
   function contractOf(s) {
     if (!s) return null;
-    var mv = s.held && s.mv ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = s.held && s.mv ? s.ma : s.obs_ma;
+    var own = !!s.mv && (s.held || s.state === "ready");
+    var mv = own ? s.mv : s.observed && s.obs_mv ? s.obs_mv : 0, ma = own ? s.ma : s.obs_ma;
     if (!mv) return null;
-    var pos = s.held && s.mv ? s.pos : s.obs_pos;
-    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !(s.held && s.mv), text: lvl(mv) + "V " + lvl(ma) + "A" };
+    var pos = own ? s.pos : s.obs_pos;
+    return { mv: mv, ma: ma, mw: Math.round(mv * ma / 1000), pos: pos || 0, inline: !own, text: lvl(mv) + "V " + lvl(ma) + "A" };
   }
   // The hero bar: power against the contract. The track is 125 % of the contract (the tick at 80 %); caution from 90 %, error over 100 %.
   function contractFill(mw, c) {

@@ -95,16 +95,21 @@ test("power guard: the fuse sends the typed rules; a trip shows why and the samp
   assert.deepEqual([o[1], o[2], o[3], o[4]], [0, 0, 150, 0], "no confirm, alarm only behind a device, no retries");
   assert.deepEqual([u(6), u(8), u(10), u(12), u(14), u(16)], [9500, 0, 3000, 300, 250, 500]);
   assert.equal((await button("fusereset")).off, true, "nothing to reset");
+  // the K2 records on for a few samples after the trip: the first read can come before they are all in
   await page.eval("Object.assign(__fake.guard.fuse, { state: 2, why: 1, trip_mv: 9710, trip_ma: 12 }); __fake.guard.trace = " +
-    "Array.from({ length: 10 }, function (_, i) { return [9000 + 100 * i, 120]; })");
+    "Array.from({ length: 5 }, function (_, i) { return [9000 + 100 * i, 120]; })");
   await has("gd-fuse", "over-voltage at 9.71 V 0.012 A");
+  await has("gd-trace", "+80 ms", "the samples so far");
+  await page.eval("__fake.guard.trace = Array.from({ length: 10 }, function (_, i) { return [9000 + 100 * i, 120]; })");
   await has("gd-trace", "+180 ms", "the whole trace, read in two chunks");
   assert.match(await text("gd-trace"), /9\.20 V 0\.120 A\s+TRIP/);
   assert.match(await text("gd-head"), /fuse tripped/i);
+  let reads = await page.eval("__fake.guard.reads");
+  await until("__fake.guard.reads >= " + (reads + 6), "two more polls");   // two reads that agree end the reading
   const traces = await page.eval("__fake.guard.traces");
-  const reads = await page.eval("__fake.guard.reads");
-  await until("__fake.guard.reads >= " + (reads + 3), "another poll");
-  assert.equal(await page.eval("__fake.guard.traces"), traces, "one read of the samples per trip");
+  reads = await page.eval("__fake.guard.reads");
+  await until("__fake.guard.reads >= " + (reads + 6), "another two polls");
+  assert.equal(await page.eval("__fake.guard.traces"), traces, "the samples of a trip are read until they stop coming, then kept");
   await press("fusereset");
   await until("document.getElementById('gd-trace').innerText === ''", "samples gone");
 });

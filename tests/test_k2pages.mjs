@@ -124,6 +124,15 @@ test("Ripple: Auto finds the time base, half a second of captures makes the numb
   assert.ok(lines >= 1, "a line in every column: " + lines);
 });
 
+test("Ripple: Auto does not give up on a quiet first capture (a burst falls between looks)", { skip }, async () => {
+  await go("ripple");
+  await page.eval(`${$("m-rp")}.textContent = ""; __fake.ripple.looks = [0]`);   // the next four looks at the fastest rate see nothing
+  await page.eval(`${$("rp-go")}.click()`);
+  await page.until(`/Captured/.test(${$("m-rp")}.textContent)`, 8000, "the capture");
+  assert.equal(await page.eval(`${$("rp-meta")}.textContent`), "50mV/div  25us/div");
+  assert.match(await page.eval(`${$("rp-stats")}.textContent`), /(?:99\.\d|100\.0|10[01])kHz/);
+});
+
 test("Fast charge: QC is never offered above 12 V, VOOC has no trigger button, ENGAGE needs two presses", { skip }, async () => {
   await go("fc");
   await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 4000, "protocols");

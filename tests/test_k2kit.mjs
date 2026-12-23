@@ -699,6 +699,9 @@ test("contract: the held request, else the one seen inline, else none", () => {
   assert.deepEqual(K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2, observed: false }), { mv: 20000, ma: 5000, mw: 100000, pos: 2, inline: false, text: "20V 5A" });
   const c = K.contractOf({ held: false, mv: 0, observed: true, obs_mv: 9000, obs_ma: 3000, obs_pos: 2 });
   assert.equal(c.text, "9V 3A"); assert.equal(c.inline, true); assert.equal(c.pos, 2);
+  // released at 5 V: the K2 only drops the hold, the contract stands (read from a K2: state ready, held false, 5000 / 1000, pos 1)
+  assert.deepEqual(K.contractOf({ state: "ready", held: false, mv: 5000, ma: 1000, pos: 1, observed: false }), { mv: 5000, ma: 1000, mw: 5000, pos: 1, inline: false, text: "5V 1A" });
+  assert.equal(K.contractOf({ state: "idle", held: false, mv: 5000, ma: 1000, pos: 0, observed: false }), null, "idle: the last request is not a contract");
 });
 test("contract fill: 125 % track, caution from 90 %, error over 100 %, nothing without a contract", () => {
   const c = K.contractOf({ held: true, mv: 20000, ma: 5000, pos: 2 });
