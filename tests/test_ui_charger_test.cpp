@@ -4504,6 +4504,20 @@ static void test_an_old_journal_resumes_without_the_default_sweep() {
     CHECK_EQ(ui.charger_test_stage(), kResumeStage);
     CHECK_EQ(ui.charger_test_selection() & (1u << 31), 0u);
 }
+// K2_DUMP: the Resume stage while it waits for the charger, charger-powered (self) and host-powered, every rotation. dump_screen()
+// checks each for cut and overlapping text.
+static void dump_screen(const char* name);
+static void test_resume_stage_renders() {
+    for (const bool self : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        interrupted_run(self);
+        g_stub.self_powered = self; g_stub.pm.vbus_mv = 0;
+        Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000);
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+        CHECK_EQ(ui.charger_test_stage(), kResumeStage);
+        char name[32]; std::snprintf(name, sizeof name, "ct_resume_%s_r%u", self ? "self" : "host", unsigned(rot));
+        dump_screen(name);
+    }
+}
 // The identity of a charger-powered run (spoof + Ra on CC1, Rd pinned on CC2 by PLUS) is re-armed by the resume.
 static void test_resume_rearms_the_cable_identity() {
     interrupted_run(true);
@@ -8910,7 +8924,7 @@ int main() {
     test_planned_reattach();
     test_resume_unattended_goes_on_by_itself();
     test_self_powered_vbus_loss_keeps_the_journal_open();
-    test_resume_rearms_the_cable_identity();
+    test_resume_stage_renders(); test_resume_rearms_the_cable_identity();
     test_a_handover_reboot_takes_the_best_line();
     test_resume_boot_arm_refused_is_retried_by_the_resume();
     test_boot_arms_the_selected_identity_when_self_powered();
