@@ -1945,6 +1945,19 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     (`pd request`): `Ra refused. Contract live`, the charger stays at 9 V.
   - **Open**: leaving Charger test with no run still takes off an Rd that `pd attach` or a Link read put on (the contract goes 30 s later if unused).
 
+- **No black cells in the charger test's Results** (2026-12-23, `k2/bugs-1223`; host tests and renders only, **not verified on
+  hardware**). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run
+  drew QC3 9V 12V, SCP 10V 12V 4.5V and VIVO 9V 11V as framed Noted cells beside a green "5V" and "detected". Now a unit's line
+  holds only what was run, claimed or advertised; every other level is listed in the unit's `Skipped` line (family, struck
+  levels, SCP watts), the head's skip count is the number listed, a wrapped line repeats its label, a claimed OEM level is green.
+  Saved cards, the web card page, the finished web grid and `charger_summary.py` read the same
+  (UI_SYSTEM 5.9, CHARGER_TEST_FLOW).
+  - Validate: a Light run on a charger with QC3, SCP or UFCS and VIVO (a UGREEN 65W): K2 Results show no black cell with a left
+    bar; green 5V and "detected"; `Skipped QC3 9V 12V` and the other units' levels in Skipped lines; the head's "-" count equals
+    the number of struck levels and Skipped words. The Running view keeps the same levels struck on their unit's line. OK on the
+    SCP line, then on a skipped level: the toast gives the claimed watts. The saved card and k2.html's Results read the same.
+    One Medium or Deep run: the VOOC watts that were not tested stand in Skipped lines.
+
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
@@ -2952,7 +2965,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   SPR AVS 15 V/20 V caps clamp sink Requests (`[LIM]` lines); (4) `active_caps()` still reports the charger's real list.
 - **Charger-test levels** (k2/ct-level, built and host-tested only). Check on a PD charger with PPS (the Anker IQ4): a
   Light run (Review Level row, or `ct_start.py --level light`) keeps VBUS at 5 V for the whole run (`pd_trace.py dump`:
-  no Request above 5 V, `vbus_fast` never above 5.5 V), the grid shows the listed PDOs/APDOs/EPR levels in green as advertised (the Pass look; no Request, no EPR entry, no Mi 6A hunt), legacy listings Noted (grey left bar), the card header reads "Light run"; a Deep run sweeps every PPS and AVS APDO; Medium has no sweep rows.
+  no Request above 5 V, `vbus_fast` never above 5.5 V), the grid shows the listed PDOs/APDOs/EPR levels in green as advertised (the Pass look; no Request, no EPR entry, no Mi 6A hunt), a protocol's "detected" green, the levels nobody asked listed in the Skipped lines, the card header reads "Light run"; a Deep run sweeps every PPS and AVS APDO; Medium has no sweep rows.
   Settings > Test level survives a reboot and sets the Review row; `stack_free` in the heartbeat stays above its
   current floor on Review and Results.
   - **Seen 2026-12-23** (1.4.3-214-2c32dc0e, 48 V K2, a 5 V 3 A dock, no load): Test level survives a reboot and sets the preset counts; Deep sweeps and Medium has none per help text; stack_free 3636 B lowest.

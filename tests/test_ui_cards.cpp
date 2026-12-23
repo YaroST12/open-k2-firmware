@@ -942,6 +942,53 @@ static void test_full_deep_card_reads_pd_first() {
     stub_cards_reset();
 }
 
+// A Light run's saved card (user 2026-12-23): no framed cell; what ran or was detected is green, the levels nobody asked stand
+// struck on their family's "Skipped" line. K2_DUMP=dir: dir/k2_cards_light_r<rot>.panel.
+static void test_light_run_card() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const auto st = [](A a, unsigned mv, V v, ct::Reason r = ct::Reason::None, unsigned ma = 0) {
+        ct::Step s; s.algorithm = a; s.group = ct::group(a); s.mv = uint16_t(mv); s.verdict = v; s.reason = r; s.ma = uint16_t(ma);
+        s.measured_mv = uint16_t(v == V::Pass ? mv + 8 : 0);
+        return s;
+    };
+    const ct::Reason light = ct::Reason::LightLevel, listed = ct::Reason::Advertised;
+    std::vector<ct::Step> steps{
+        st(A::Qc3, 5000, V::Pass), st(A::Qc3, 9000, V::Skip, light), st(A::Qc3, 12000, V::Skip, light),
+        st(A::Scp, 5000, V::Pass), st(A::Scp, 10000, V::Skip, listed, 2250), st(A::Scp, 12000, V::Skip, listed, 2250),
+        st(A::Scp, 4500, V::Skip, listed, 2250), st(A::Vivo, 5000, V::Pass), st(A::Vivo, 9000, V::Skip, light),
+        st(A::Vivo, 11000, V::Skip, light)};
+    steps[7].detail = uint8_t(fc::Fail::Detected);   // the VIVO row only answers: "detected"
+    ct::Evidence ev;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x0BADCAFE, .vid = 0, .pid = 0, .pdp_w = 65},
+                           {.fw = 0x0FCB3128, .boots = 3, .uptime_s = 60}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "UGREEN 65W");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 97000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        CHECK_EQ(std::count(g_panel, g_panel + size_t(LCD_WIDTH) * LCD_HEIGHT, kOk) > 0, true);   // what ran is green
+        if (dir) {
+            char path[4096];
+            std::snprintf(path, sizeof path, "%s/k2_cards_light_r%u.panel", dir, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
 // The SCP deep sweep on a card (user 2026-12-08, Q5' b): the stored steps keep the sweep row (step format 2), so the open card's SCP
 // label wears the "S" in the sweep's tone, the level chips stay the fixed rows. K2_DUMP=dir: dir/k2_cards_scp_sweep_r<rot>.panel.
 static void test_scp_sweep_card() {
@@ -1658,7 +1705,7 @@ static void test_order_row() {
     CardGrid g;
     cards_grid(c, notes, {}, 208, g);
     const int base = g.units - notes.n;
-    CHECK_STR(grid_unit(c, g, base + none, notes).c_str(), "AVS after PPS/-");
+    CHECK_STR(grid_unit(c, g, base + none, notes).c_str(), "AVS after PPS/~");
     StrBuf<48> s;
     CHECK_EQ(int(cards_note_toast(NoteKind::Order, {}, s)), int(FooterTone::Caution));
     CHECK_STR(s.view().data(), "AVS after PPS: may be unused");
@@ -1958,6 +2005,7 @@ int main() {
     test_full_deep_card_reads_pd_first();
     test_card_head_warns_of_a_bad_handover();
     test_scp_sweep_card();
+    test_light_run_card();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
     test_toasts_never_overflow();

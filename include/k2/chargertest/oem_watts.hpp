@@ -7,7 +7,7 @@
 // The K2 never draws current in a charger test, so no watts figure here is a measured power. A level's watts are its voltage x the
 // current the protocol itself names: the limit the K2 writes (SCP), the current the charger advertises for the mode (UFCS), or the
 // ask the adapter went on under (the SuperVOOC ceiling stage). Every sentence that carries such a figure says "claimed"; a cell has
-// no room for the word and wears the claimed look (result_layout::Tone::Noted) instead. A protocol whose exchange names no current
+// no room for the word. A protocol whose exchange names no current
 // (AFC, FCP, VIVO, QC) keeps its volts: no watts are invented for it.
 #pragma once
 #include <array>
