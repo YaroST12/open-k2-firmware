@@ -353,6 +353,7 @@ inline constexpr uint32_t kSagAdoptMs = 5000;
 // in is shorter) acknowledges the stop and the page may start a new run. VBUS above vSafe5V never ends it.
 inline constexpr uint32_t kUnsafeGoneMs = 1000;
 inline constexpr int kUnsafeLowMv = pd::kVSafe5MinMv;
+inline constexpr uint32_t kStopDarkMs = 2000;   // a stopped run on a dark port ends after this, without the wait for 5 V
 // A reading from kDipMinMv up to (not including) vSafe5V is a dip: the fall of a port's cut (pattern usb-a-no-load-auto-off: the first
 // falling sample of the CUKTECH USB-A port read 4.65 V, then 3.1, 2.7 ... down to ~2.0 V) or a sag. Only the samples after it show
 // which. Every 5 V check of the run's Baseline, the START and the release windows therefore waits for the dip to come back (VBUS at

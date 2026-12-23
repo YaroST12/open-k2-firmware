@@ -7368,6 +7368,21 @@ static void test_a_source_lost_mid_sweep_ends_without_blocking_the_loop() {
     CHECK_EQ(f.restores, 1);          // the PD policy is handed back
     CHECK_EQ(f.blocked_ms, 0u);       // and no wait on the loop
 }
+// A user Stop in a legacy row and the source drops VBUS on the way out (Thunderbolt 3 dock, 2026-12-23): the run ends as cancelled about
+// 2 s later. It waited 8 s for 5 V and then read "source lost".
+static void test_a_stop_on_a_source_that_goes_dark_ends_as_cancelled() {
+    Fake f; ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.sweep_live().active; }, 900000), true);
+    r.cancel(f.in);
+    unsigned ms = 0;
+    for (; ms < 20000 && r.busy(); ms += 100) { f.in.vbus_mv = 0; f.tick(r, 100); }
+    CHECK_EQ(r.state(), ct::State::Stopped);
+    CHECK_EQ(r.reason(), ct::Reason::Cancelled);
+    CHECK_COND(ms <= 2500);
+    CHECK_EQ(f.restores, 1);
+}
 // Cancelling in the middle of a Legacy unit hands the sink back to the PD policy (the owner drops the Rd) and records the row.
 static void test_cancel_during_a_unit_restores_the_pd_policy() {
     Fake f; ct::Runner r(f);
@@ -10504,6 +10519,7 @@ int main() {
     test_pd_attach_rp_drop_restarts_the_wait_once();
     test_preflight_pdo1_contract_at_wrong_voltage_refuses_wrong_voltage();
     test_a_source_lost_mid_sweep_ends_without_blocking_the_loop();
+    test_a_stop_on_a_source_that_goes_dark_ends_as_cancelled();
     test_cancel_during_a_unit_restores_the_pd_policy();
     test_resume_reboot_in_request(); test_resume_after_planned_reattach_is_not_counted(); test_pd_replan_rewrites_the_journal(); test_resume_in_a_vendor_unit_goes_on_in_the_default_order(); test_resume_in_the_pd_unit_runs_the_legacy_units_after_it(); test_resume_refusals_and_abandon();
     test_reboot_budget_skips_the_unit_on_the_third_loss(); test_reboot_budget_covers_the_ufcs_unit(); test_legacy_preset_plans_no_pd_rows();

@@ -3385,6 +3385,12 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (stopping_) stop_run(State::Stopped);
         else next(in);
     }
+    // A stopped run whose source went dark has no 5 V to wait for: it ends as cancelled, not as a lost source 8 s later.
+    if (state_ == State::Releasing && stopping_ && !recover_ && released && in.vbus_mv >= 0 && in.vbus_mv < kUnsafeLowMv &&
+        in.now - phase_ms_ >= kStopDarkMs) {
+        stop_run(State::Stopped);
+        return;
+    }
     if (state_ == State::Releasing && !in.pd.verifying && !(wait_caps && safe5(in.vbus_mv)) && !dip_wait(in) &&
         in.now - phase_ms_ >= (recover_ ? kRecoverMs : 8000)) {
         if (cut_wait_) cut_resolve(in);
