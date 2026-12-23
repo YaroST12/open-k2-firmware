@@ -1808,7 +1808,7 @@ void Runner::release(const Input& in, bool stop) {
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
-    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets;
+    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets; dark_ms_ = 0;
 }
 void Runner::reissue_release(const Input& in) {
     if (pd_owned_ || sink_up(in)) env_.release(true);
@@ -3315,7 +3315,11 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             return;
         }
     } else ceil_low_ms_ = 0;
-    bool dropped = in.session != session_ || (in.vbus_mv >= 0 && in.vbus_mv < 1000);
+    // One dark reading is no verdict: VBUS must stay dark kDarkHoldMs (a new attach session says so at once).
+    const bool dark = in.vbus_mv >= 0 && in.vbus_mv < 1000;
+    if (!dark) dark_ms_ = 0;
+    else if (!dark_ms_) dark_ms_ = in.now ? in.now : 1;
+    bool dropped = in.session != session_ || (dark && in.now - dark_ms_ >= kDarkHoldMs);
     if (dropped && pd_owned_ && !stopping_ && index_ < count_ && low_programmable(steps_[index_])) {
         // The low edge cost the source its output while the row was handed back: wait for it like a cut row.
         cut_index_ = index_; pd_owned_ = false; recover_ = true; phase_ms_ = in.now;
