@@ -212,6 +212,8 @@ on the place page.
 7. **A number has a fixed place.** An absent value is a short dim lower-case word in the same box: `n/a` (no answer or not read), `none` (nothing there), `off`, `open`, `no PD`. Never `--`, `Unknown`, `?` or `None`. A survey reason reads `not asked`, `no answer`. A head word (the title of a band or slice, not a row value) keeps Title case: `None`, `No cable`, `Not read`, `No charger`, `No PD`, `No sink`, `No source info`.
    The device on the other port is the **Sink** everywhere (place, tool, tab, slice tag), and `No sink` when nothing is attached. Never `Device` or `NO DEVICE` (user, 2026-11-29).
 8. **Paint only what changed.** There is no framebuffer. Every part has a signature and repaints on a change only.
+   `tests/test_ui_redraw.cpp` replays each page over time and holds it to a budget of bytes sent, wasted and flashed per
+   second, in four rotations (`K2_REDRAW_TABLE=1` prints the numbers, `tools/overdraw_where.py` names the caller).
 
 ## 2 Grid
 

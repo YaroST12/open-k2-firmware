@@ -409,8 +409,8 @@ void kv_ground_row(const Surface &s, const KvLayout &l, const char *label, int i
     fill_except(s, {0, static_cast<int16_t>(y + 1), s.w, static_cast<int16_t>(l.pitch - 1)}, holes, h, kBg);
 }
 
-void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-            bool ours, std::string_view units K2_TRUNC_DEF) {
+void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+                 bool ours, std::string_view units K2_TRUNC_DEF) {
     const Font &kf = detail::font_or_small(l.label_font), &vf = detail::font_or_small(l.value_font);
     char buf[kFitBuf];
     const int box = l.value_chars * vf.adv;
@@ -428,8 +428,13 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
     draw_units_text(s, vf, ux, vy, units, value_color, kBg);
 }
 
+void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+            bool ours K2_TRUNC_DEF) {
+    kv_row_tail(s, l, y, key, value, value_color, ours, {} K2_TRUNC_ARG);
+}
+
 void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink) {
-    kv_row(s, l, y, key, {}, ink, true, value);
+    kv_row_tail(s, l, y, key, {}, ink, true, value);
 }
 
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
@@ -683,8 +688,11 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
         holes[nh++] = {cx[i], chip_y, chip_w(s.chip[i]), kChipH};
         x += chip_w(s.chip[i]) + 2;
     }
-    const bool stands = head && held && look == *head;   // the heading is on the panel: only its chips and the rows paint
-    if (head) *head = look;
+    bool stands = false;   // the heading is on the panel: only its chips and the rows paint
+    if (head) {
+        stands = held && look == *head;
+        *head = look;
+    }
     if (!stands) {
         if (has_bar) gfx_fill(c, 0, y, 3, body_h, focus_bar ? kFocusBar : kCaution);
         fill_except(c, {gx, top, static_cast<int16_t>(c.w - gx - rin), kSecHeadH}, holes, nh, ground);
@@ -1383,10 +1391,10 @@ int WindowBar::paint(int budget_px) {
     if (s == shown_) return 0;
     const uint32_t look = scale_sig();
     const bool moved = shown_ != 0 && look == look_;   // only the needle: its old place and its new one
-    const int px = (moved ? 2 * kNeedleW : w_) * h_;
-    if (px > budget_px) return 0;
     // the bar's columns [from, from + n) are laid again, all of them or the needle's old place
-    const int from = moved ? at_ : 0, n = !moved ? w_ : at_ < 0 ? 0 : kNeedleW;
+    const int from = moved ? at_ : 0, n = moved ? kNeedleW : w_;   // (no needle before: at_ < 0, all clipped)
+    const int px = n * h_;
+    if (px > budget_px) return 0;
     const Surface c{static_cast<int16_t>(surf_.x + x_ + from), surf_.y, static_cast<int16_t>(n), surf_.h};
     const auto col = [&](int mv) { return static_cast<int16_t>(bar_col(mv, m_.lo_mv, m_.hi_mv, w_) - from); };
     const int16_t at0 = static_cast<int16_t>(-from), end = static_cast<int16_t>(w_ - from);

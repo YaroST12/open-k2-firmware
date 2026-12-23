@@ -340,9 +340,8 @@ void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned s
         link_box = vertical ? Box{ac, oa, kLinkIconPx, kLinkIconPx} : Box{oa, ac, kLinkIconPx, kLinkIconPx};
         holes[nh++] = link_box;
     }
-    // Only the reading's digits moved: the ground, the tag and the icon are on the panel already.
-    if (!was.empty() && val_v.size() == cell.value.size() &&
-        gfx_text_change(s, kLabelFont, val_box.x, val_box.y, was, val_v, cell.value_color, bg, vertical, dir))
+    // Only the reading moved: the ground, the tag and the icon are on the panel already.
+    if (!was.empty() && gfx_text_change(s, kLabelFont, val_box.x, val_box.y, was, val_v, cell.value_color, bg, vertical, dir))
         return;
     if (active_mast) {   // close the border where the body meets the cell's edge (divider and end rule are already kFocus)
         if (body.x == 0) { gfx_fill(s, 0, body.y, 1, body.h, kFocus); body.x = 1; body.w--; }

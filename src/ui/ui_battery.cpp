@@ -159,7 +159,7 @@ void BatteryPage::draw_static() {
 void BatteryPage::invalidate() {
     foot_.invalidate();
     full_ = true;
-    pill_sig_ = 0;
+    pill_sig_ &= 1u;   // (a hash has bit 0 set)
     ctx_.rows.invalidate();
 }
 
@@ -310,14 +310,13 @@ void BatteryPage::update(uint32_t now_ms) {
                              sv.storage_full());
     }
     const bool pill = tone != FooterTone::Info && !f.view().empty();
-    if (!pill && pill_) lcd::pill_hold.drop(false, lcd::Pill::Status);
-    pill_ = pill;
+    if (!pill && pill_sig_) lcd::pill_hold.drop(false, lcd::Pill::Status);   // gone: the page under it comes back
     sel_ = std::clamp(sel_, 0, count() - 1);
     ctx_.rows.set_count(count());
     ctx_.rows.select(sel_);
     ctx_.rows.draw(now_ms, ctx_.budget);
     // Drawn when new or changed: nothing paints over it while it is up (pill_hold.hpp).
-    const uint32_t ps = pill ? pg::mix_str(f.view()) + static_cast<uint32_t>(tone) | 1u : 0u;
+    const uint32_t ps = pill ? pg::mix_str(f.view()) | 1u : 0u;
     if (pill && ps != pill_sig_) draw_toast(ctx_.content, tone, f.view());
     pill_sig_ = ps;
 }

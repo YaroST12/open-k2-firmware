@@ -242,7 +242,8 @@ OfferKind split_kind(std::string_view &text);
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg);
 struct KvLayout;
 // A kv_row whose value names an offer ("PPS 11V 2.25A"): the value in unit colours, the rest in `ink`.
-void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink);
+[[gnu::noinline]] void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value,
+                                    uint16_t ink);
 
 struct RowSpec {
     Marker marker = Marker::None;
@@ -547,9 +548,12 @@ void kv_cells(const Surface &s, const KvLayout &l, Field *cells, int n, const ui
 void kv_ground(const Surface &s, const KvLayout &l, const char *const *labels, int n, const uint8_t *chars = nullptr, uint32_t marks = 0);
 // One static key/value row at y (no cache): the key at label_x, the value clipped to the box, then the hairline.
 // `ours`: the value is firmware text (fit_text: a cut fails the host gate); default false = it may be a name or a vendor string
-// (fit_data: cut by design, only counted). `units` follows the value, each run in its unit colour.
+// (fit_data: cut by design, only counted).
 void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-            bool ours = false, std::string_view units = {} K2_TRUNC_DECL);
+            bool ours = false K2_TRUNC_DECL);
+// The same with `units` after the value, each run in its unit colour.
+void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+                 bool ours, std::string_view units K2_TRUNC_DECL);
 
 // ---- AlertBand -----------------------------------------------------------------------------------------------------------
 // Full-width band, kCaution or kError fill: a 20 px black triangle and the word in S24 (black ink). Short lines below it
@@ -787,8 +791,8 @@ public:
     const BarModel &model() const { return m_; }
 
 private:
-    uint32_t sig() const;
     uint32_t scale_sig() const;           // the scale, the band and the ticks: all but the needle
+    uint32_t sig() const;                 // with the needle's column and ink
     uint32_t look_ = 0;                   // scale_sig() on the panel
     int16_t at_ = -kNeedleW;              // the needle's column there
     Surface surf_{};

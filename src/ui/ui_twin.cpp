@@ -184,7 +184,6 @@ void TwinPage::draw_static() {
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
     } else if (detail_) {
-        forget_body();
         draw_next_ = 0;   // sample the live draw at once
         cell_.invalidate();
         vbus_sig_ = 0;
@@ -199,15 +198,8 @@ void TwinPage::invalidate() {
     foot_.invalidate();
     toast_drawn_ = false;
     ctx_.rows.invalidate();
-    forget_body();
-    cell_.invalidate();
-}
-
-// The panel holds none of the detail body (or a band was cut through it): every line and the box paint again.
-void TwinPage::forget_body() {
     det_sig_ = 0;
-    box_sig_ = 0;
-    line_sig_.fill(0);
+    cell_.invalidate();
 }
 
 void TwinPage::repaint() {
@@ -992,7 +984,7 @@ void TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
     const uint32_t h = mix(mix(mix(mix_u32(ink, 1), key), v), lv.view()) | 1u;
     if (h == sig) return;
     sig = h;
-    kit::kv_row(s, kTwLine, y, key, v, ink, ours, lv.view());
+    kit::kv_row_tail(s, kTwLine, y, key, v, ink, ours, lv.view());
 }
 
 // The detail body. A line repaints when what it says changed, the box under the lines when it moved or became another thing
@@ -1022,10 +1014,14 @@ void TwinPage::paint_detail(uint32_t now_ms) {
     }
     if (sig == 0) sig = 1;
     const Surface &s = ctx_.content;
+    if (det_sig_ == 0) {   // the panel holds none of the detail (invalidate): every line and the box paint again
+        box_sig_ = 0;
+        line_sig_.fill(0);
+        gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(kit::kBodyY - kit::kBelowBar), kBg);
+    }
     if (sig != det_sig_ || (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_)) {
         det_sig_ = sig;
         draw_sig_mw_ = draw_mw_;
-        gfx_fill(s, 0, kit::kBelowBar, s.w, static_cast<int16_t>(kit::kBodyY - kit::kBelowBar), kBg);
         int16_t y = kit::kBodyY;
         std::size_t at = 0;
         for (int i = first_; i < line_count() && at < line_sig_.size(); i++, at++) {
@@ -1038,8 +1034,8 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         gfx_fill(s, 0, y, s.w, static_cast<int16_t>(box_y_ - y), kBg);   // (black over black stays off the wire)
     }
     // The box is cleared and set up again only when it moved or holds another thing: action rows, the armed cell, the proof.
-    const uint32_t box = (static_cast<uint32_t>(box_y_) << 2) | (static_cast<uint32_t>(arm_ != Arm::None) << 1) |
-                         static_cast<uint32_t>(run && arm_ == Arm::None) | 0x10000u;
+    // (never 0: box_y_ is below the lines)
+    const uint32_t box = (static_cast<uint32_t>(box_y_) << 2) | (arm_ != Arm::None ? 2u : static_cast<uint32_t>(run));
     if (box != box_sig_) {
         box_sig_ = box;
         cell_.init(s, kCellY, kCellH);

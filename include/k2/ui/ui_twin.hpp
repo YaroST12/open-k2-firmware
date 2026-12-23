@@ -113,7 +113,6 @@ private:
     int line_count() const { return 4 + late_lines() + 2 * info_n_; }
     int16_t line_h(int i) const;
     [[gnu::noinline]] void paint_line(int i, int16_t y, uint32_t &sig);
-    void forget_body();                                      // the next paint takes the panel as holding none of the detail
     void layout_detail();                                    // first_ and the action box for the focused action
     [[gnu::noinline]] void paint_detail(uint32_t now_ms);
     [[gnu::noinline]] void build_info(const twin::Twin &det);                  // the charger (left) and device (right) fact columns of the open twin
