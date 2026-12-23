@@ -2091,26 +2091,38 @@ bool Ui::present_reboots() { return fusb302::pin_rd() != 0 && !usb::configured()
 
 bool Ui::cable_kept_3a() const { return present_kept_ != 0 && present_kept_ == fusb302::session(); }
 
-Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms) {
+Ui::PresentResult Ui::ask_epr_offers(uint32_t now_ms) {
+    return present_cable({ctcable::Kind::Builtin, 1}, now_ms, true);   // the built-in EPR 50V 5A, the CT dialog's default
+}
+
+Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over) {
     if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
     if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
         return PresentResult::Busy;
+    if (take_over && guard::hw::service().holds()) return PresentResult::Busy;   // the supply's 5 V is not the K2's to drop
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
+    const bool had = ctx_.cables.armed();
+    const ctcable::Choice prev = ctx_.cables.armed_choice();
+    const auto refused = [&] {   // a refusal puts the spoof back as it was
+        if (!had || (!(prev == ctcable::canonical(c)) && ctx_.cables.arm(prev, f, name) != CableIdentityList::ArmErr::Ok)) ctx_.cables.disarm();
+        return PresentResult::Refused;
+    };
     // A K2 the charger powers dies in the gap: the bridged Refresh carries the identity through its comeback boot.
     if (present_reboots()) {
         if (ctx_.cables.arm(c, f, name) != CableIdentityList::ArmErr::Ok) return PresentResult::Refused;
         eekeep::spoof_user_armed(c);
-        return rescan::present(c) ? PresentResult::Comeback : PresentResult::Refused;
+        return rescan::present(c) ? PresentResult::Comeback : refused();
     }
     bool already = false, ra_ok = false;
     present_why_ = emkra::Refuse::None;
-    if (ctx_.cables.present(c, f, name, already, ra_ok) != CableIdentityList::ArmErr::Ok || !ra_ok) {
+    if (ctx_.cables.present(c, f, name, already, ra_ok, take_over) != CableIdentityList::ArmErr::Ok || !ra_ok) {
         if (!ra_ok) present_why_ = fusb302::ra_refusal();
         K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
-        return PresentResult::Refused;
+        return refused();
     }
     eekeep::spoof_user_armed(c);
+    if (take_over) trigger_forget();   // a 5 V pick of the trigger page went with the contract
     fusb302::rd_gap_begin(pd::kRdOffGapMs);   // the Ra already detached the attach; the CC path opens so the source sees a real one
     present_.begin_gap(now_ms);
     K2LOG("[LINK] present: identity %u/%u + Ra, Rd off %u ms (VBUS %d mV)\n", unsigned(c.kind), unsigned(c.seq), unsigned(pd::kRdOffGapMs),

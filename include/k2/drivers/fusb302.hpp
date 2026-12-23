@@ -580,7 +580,9 @@ bool run_owner();
 // them, but the source has already attached, so it may never look at the cable. Ends with ra_set(false),
 // reread_abort(), a detach (except inside a charger-test run, which owns it from its START and releases it when the run is
 // over) or a reboot. Logs [EMKRA].
-bool ra_set(bool on);
+// `take_over` (the explicit Ask, whose note says VBUS drops; no other caller): any settled 5 V PDO 1 contract outside EPR mode is
+// the K2's to drop, held or not (pd::plain_5v). The caller has ruled out the owners the sink does not show (a run, the supply).
+bool ra_set(bool on, bool take_over = false);
 // The same mode on a source that is attached, without the detach ra_set(true) makes (some power banks stay dark after one): only on CC2 with
 // the K2's own 5 V hold (the usual refusals apply); the source reads the cable at its next Hard Reset. false = nothing changed. Logs [EMKRA].
 bool ra_set_attached();

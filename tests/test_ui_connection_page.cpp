@@ -15,11 +15,13 @@
 #include "ui_stubs.h"
 #include "repaint_cover.h"
 #include "k2/core/held.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "ui_nav.h"
+void stub_guard_reset();
 
 using namespace k2;
 
@@ -2142,6 +2144,96 @@ static void test_ask_for_5a_offers() {
         g_stub.eekeep_user = {};
     }
     g_stub.ext.caps_ext = {};
+}
+
+// The Ask says VBUS drops, so it takes over a 5 V contract of the K2's own that nobody holds any more (hardware 2026-12-23:
+// `pd attach`, the Charger test page passed in the ring, the Ask refused "contract"). A real owner keeps refusing with its
+// reason, and a refused Ask leaves the spoof as it found it.
+static void test_ask_takes_over_a_leftover_contract() {
+    const auto rig = [](uint32_t &t) -> Ui & {
+        Ui &ui = fresh_ui();
+        held_charger(ui, t, 20000, 3000, 65);
+        g_stub.model_ra = true;   // the driver's own rule (emkra::check) judges the sink
+        g_stub.sink.pos = 1;
+        g_stub.sink.mv = 5000;
+        return ui;
+    };
+    const auto press = [](Ui &ui, uint32_t &t) {
+        CHECK(ask_shown(ui, t).enabled);
+        t = run_ticks(ui, t, 650);   // Link open for over a minute
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    };
+    for (const bool held : {false, true}) {   // released by a page or `pd release`; a 5 V level somebody asked for
+        uint32_t t = 30000;
+        Ui &ui = rig(t);
+        g_stub.sink.held = held;
+        const int gaps = g_stub.gap_begins;
+        press(ui, t);
+        CHECK(g_stub.ra_on);
+        CHECK(emk_spoof::active());
+        CHECK_EQ(g_stub.gap_begins, gaps + 1);
+        CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Asking for 5A/EPR offers");
+        for (int i = 0; i < 200; i++) ui.tick(t += 100);
+        emk_spoof::disarm();
+    }
+    {   // the remote's `action epr-read` is the same press
+        uint32_t t = 30000;
+        Ui &ui = rig(t);
+        CHECK_EQ(int(ui.ask_epr_offers(t)), int(Ui::PresentResult::Started));
+        for (int i = 0; i < 200; i++) ui.tick(t += 100);
+        emk_spoof::disarm();
+    }
+    struct Owner { const char *what; uint8_t pos; uint32_t mv; bool epr; };
+    for (const Owner o : {Owner{"9 V trigger", 2, 9000, false}, Owner{"EPR", 1, 5000, true}}) {
+        for (const bool armed : {false, true}) {   // nothing armed before; the user's own 5 A pick
+            uint32_t t = 30000;
+            Ui &ui = rig(t);
+            const ctcable::Choice mine = ctcable::canonical({ctcable::Kind::Builtin, 0});
+            if (armed) {
+                ctcable::Facts f{};
+                char name[emlib::kNameMax + 1] = {};
+                CHECK_EQ(int(ui.context().cables.arm(mine, f, name)), int(CableIdentityList::ArmErr::Ok));
+            }
+            g_stub.sink.pos = o.pos;
+            g_stub.sink.mv = o.mv;
+            g_stub.sink.epr_mode = o.epr;
+            g_stub.sink.held = true;
+            press(ui, t);
+            CHECK(!g_stub.ra_on);
+            CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Ra refused. Contract live");
+            CHECK_EQ(emk_spoof::active(), armed);
+            CHECK_EQ(ui.context().cables.armed(), armed);
+            if (armed) CHECK(ui.context().cables.armed_choice() == mine);
+            emk_spoof::disarm();
+        }
+    }
+    {   // the bench supply holds its 5 V: refused, nothing armed
+        uint32_t t = 30000;
+        Ui &ui = rig(t);
+        g_stub.sink.held = true;
+        guard::Facts facts{};
+        facts.cap_mv = 36000;
+        facts.meter = true;
+        (void)guard::hw::service().poll(facts);
+        CHECK_EQ(int(guard::hw::service().supply_set(5000, 1000, false)), int(guard::Res::Ok));
+        press(ui, t);
+        CHECK(!g_stub.ra_on);
+        CHECK(!emk_spoof::active());
+        CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Supply on. Stop it");
+        CHECK_EQ(int(ui.ask_epr_offers(t)), int(Ui::PresentResult::Busy));
+        stub_guard_reset();
+    }
+    {   // Refresh with a spoof armed is no such press: the leftover contract still keeps the Ra off, the plain rescan runs
+        uint32_t t = 30000;
+        Ui &ui = rig(t);
+        ctcable::Facts f{};
+        char name[emlib::kNameMax + 1] = {};
+        CHECK_EQ(int(ui.context().cables.arm({ctcable::Kind::Builtin, 1}, f, name)), int(CableIdentityList::ArmErr::Ok));
+        CHECK_EQ(int(ui.present_armed(t)), int(Ui::PresentResult::Refused));
+        CHECK(!g_stub.ra_on);
+        CHECK(emk_spoof::active());
+        emk_spoof::disarm();
+    }
 }
 
 // Opening the place pages never asks the charger anything: only Refresh does.
@@ -6588,6 +6680,7 @@ int main() {
     }
     test_present_read();
     test_ask_for_5a_offers();
+    test_ask_takes_over_a_leftover_contract();
     test_charger_header_pd_label_matches_slice();
     test_charger_header_hero_matches_slice();
     test_refresh_refused_present_says_why();

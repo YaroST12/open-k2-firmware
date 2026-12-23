@@ -287,7 +287,10 @@ public:
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
     enum class PresentResult : uint8_t { Started, Comeback, Inline, Busy, Refused };
-    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms);
+    // `take_over`: the explicit Ask, whose note says VBUS drops: a 5 V contract of the K2's own that nobody owns does not keep
+    // the Ra off (fusb302::ra_set). A refusal puts the spoof back as it was.
+    PresentResult present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over = false);
+    PresentResult ask_epr_offers(uint32_t now_ms);   // Link > Charger's Ask and the remote's `action epr-read`
     static bool present_reboots();                  // the charger powers the K2: present_cable's re-attach reboots it
     // A 5 A identity was presented on this attach and the charger still offers nothing above 3 A: the cable is not the limit.
     bool cable_kept_3a() const;

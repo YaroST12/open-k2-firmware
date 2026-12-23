@@ -591,7 +591,7 @@ uint8_t Remote::link_reset(bool confirm) {   // the K2 row's call; the page's ow
 }
 
 uint8_t Remote::epr_read() {
-    return static_cast<uint8_t>(ui_.present_cable({ctcable::Kind::Builtin, 1}, systick::millis()));   // the built-in EPR 50V 5A
+    return static_cast<uint8_t>(ui_.ask_epr_offers(systick::millis()));
 }
 
 setwire::Values Remote::settings() { return settings::read(ui_); }

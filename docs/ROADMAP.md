@@ -1932,6 +1932,14 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   toast `EPR cable read` and no tag, or `Charger kept 3A`, no tag, the row still there; unplug and replug the charger: the tag is back. (2) The same on a
   K2 the charger powers (PLUS boot, no USB host): the note reads `As a 5A cable. K2 reboots`; OK: the K2 reboots once, lands on Link with the same two
   outcomes and keeps its Rd.
+  - **Refused on an unowned 5 V contract** (2026-12-23, 1.4.3-307-1ac3be1a, 48 V K2, UGREEN 65W direct plug, host-powered): the action worked once after
+    `pd attach`; after `pd detach`, `pd attach`, two visits to Charger test in the ring and back to Link it logged `[EMKRA] refused: contract`.
+    Leaving Charger test ends its (idle) session, which takes the Rd off and drops the hold; the 5 V contract stays, owned by nobody, and the Ra mode
+    refused it. **Fixed** in this branch (`test_fusb302_scan`, `test_ui_connection_page`; **not verified on hardware**): the press takes over a 5 V
+    PDO 1 non-EPR contract, held or not; a level above 5 V, EPR, the supply, a trigger or a run still refuse; a refusal puts the spoof back. Validate:
+    `pd attach`, page from Link through Charger test and back, OK on the action: VBUS drops once and the toast comes; with 9 V held
+    (`pd request`): `Ra refused. Contract live`, the charger stays at 9 V.
+  - **Open**: leaving Charger test with no run still takes off an Rd that `pd attach` or a Link read put on (the contract goes 30 s later if unused).
 
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those

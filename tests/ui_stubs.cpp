@@ -182,10 +182,12 @@ static emkra::Ctx ra_ctx() {
     return c;
 }
 static void set_rd(bool on);
-bool ra_set(bool on) {
+bool ra_set(bool on, bool take_over) {
     if (on == g_stub.ra_on) return true;
     if (on && g_stub.model_ra) {
-        g_stub.ra_why = emkra::check(ra_ctx());
+        emkra::Ctx ctx = ra_ctx();
+        if (take_over && pd::plain_5v(g_stub.sink)) ctx.self_hold = true;
+        g_stub.ra_why = emkra::check(ctx);
         if (g_stub.ra_why != emkra::Refuse::None) return false;
     }
     if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
