@@ -919,12 +919,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
         const bool stopped = r.stop != static_cast<uint8_t>(sc::Stop::Done);
         out.state = static_cast<uint8_t>(stopped ? kit::Verdict::Stopped : r.fails != 0 ? kit::Verdict::Fail : kit::Verdict::Pass);
         if (r.v != 0) {
-            const int32_t ma = static_cast<int32_t>(r.a50) * 50;
-            ltext_.fmt<"%uV ">(r.v);
-            if (ma % 1000 == 0) ltext_.put_u32(static_cast<uint32_t>(ma / 1000));
-            else if (ma % 100 == 0) ltext_.put_fixed(ma / 100, 1);
-            else ltext_.put_fixed(ma / 10, 2);
-            ltext_.put_char('A');
+            ltext_.fmt<"%uV %mA">(r.v, r.a50 * 50u);
             if (r.flags & PdSpecSession::kRowPps) ltext_.fmt<" PPS">();
             if (r.flags & PdSpecSession::kRowAvs) ltext_.fmt<" AVS">();
         } else {

@@ -803,6 +803,7 @@ void test_warm_start_presents_the_cable() {
 // Ra mode. The fixture's source gives one list whatever it is shown, so passes 2 and 3 end as "same list" without a run or a save.
 void test_unlock_passes_present_in_turn() {
     warm_fixture();
+    g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 325);   // 20 V 3.25 A: its row once read "0.33A"
     stub_cards_reset();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecSession &s = ui.pd_spec();
@@ -842,6 +843,9 @@ void test_unlock_passes_present_in_turn() {
     run(ui, 400);
     PdSpecPage &p = *ui.pd_spec_page();
     CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Lists));
+    kit::RowSpec r0;
+    p.list_row(0, r0);
+    CHECK_EQ(std::string(r0.text).substr(0, 9) == "20V 3.25A", true);
     while (p.list_selected() > 1) { ui.on_button(Button::Minus, ButtonEvent::Short, g_now += 30); run(ui, 60); }
     while (p.list_selected() < 1) { ui.on_button(Button::Plus, ButtonEvent::Short, g_now += 30); run(ui, 60); }
     ui.on_button(Button::Ok, ButtonEvent::Short, g_now += 30);
