@@ -497,12 +497,13 @@ private:
     uint8_t provisional_cls() const;                 // the cable class the card will most likely carry (the final one is known at the save)
     void list_abort();             // BACK / Cancel / leaving the page on ListWarn: the Rd goes back, Review, nothing started
     bool vid_wait();               // launch() reads the charger's ID (VID) before the list check and the run when none is decoded yet
-    void start_failed(const char* why);              // passive again on Review, the reason on the footer
-    void start_failed(charger_test::Reason, const char* busy, int vbus_mv);   // refused START: log line + recorded reason + footer words
+    // `rd`: the START took the Rd (release_run); false on the first press, which takes nothing.
+    void start_failed(const char* why, bool rd);     // passive again on Review, the reason on the footer
+    void start_failed(charger_test::Reason, const char* busy, int vbus_mv, bool rd = true);   // refused START: log line + recorded reason + footer words
     bool confirm_live() const;     // the confirm window is open, unexpired and still describes this proposal
     [[gnu::noinline]] void begin_run();              // the run itself
     [[gnu::noinline]] bool apply_cable(ctcable::Choice);   // arm the identity and turn the Ra mode on; false = refused (message set)
-    void release_run();            // Rd, Ra mode and a dialog-armed spoof back to passive
+    void release_run(bool rd = true);   // Rd (when a run or START had it), Ra mode and a dialog-armed spoof back to passive
     void guard_sample(uint32_t now);                 // one CC reading into the Ra guard's peak window
     raguard::Topology guard_topology(uint32_t now, bool log = true);  // what the lines say about the charger (cable / direct), judged now
     void fill_cable_names();            // the saved names of the rows the Cable list shows (never loaded while painting)

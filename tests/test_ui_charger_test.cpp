@@ -4504,6 +4504,20 @@ static void test_an_old_journal_resumes_without_the_default_sweep() {
     CHECK_EQ(ui.charger_test_stage(), kResumeStage);
     CHECK_EQ(ui.charger_test_selection() & (1u << 31), 0u);
 }
+// K2_DUMP: the Resume stage while it waits for the charger, charger-powered (self) and host-powered, every rotation. dump_screen()
+// checks each for cut and overlapping text.
+static void dump_screen(const char* name);
+static void test_resume_stage_renders() {
+    for (const bool self : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        interrupted_run(self);
+        g_stub.self_powered = self; g_stub.pm.vbus_mv = 0;
+        Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000);
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+        CHECK_EQ(ui.charger_test_stage(), kResumeStage);
+        char name[32]; std::snprintf(name, sizeof name, "ct_resume_%s_r%u", self ? "self" : "host", unsigned(rot));
+        dump_screen(name);
+    }
+}
 // The identity of a charger-powered run (spoof + Ra on CC1, Rd pinned on CC2 by PLUS) is re-armed by the resume.
 static void test_resume_rearms_the_cable_identity() {
     interrupted_run(true);
@@ -8843,7 +8857,41 @@ static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
     }
 }
 
+// The Rd and the hold of a `pd attach` or a Link read are not the page's: passing it in the ring took them off and the 5 V contract went
+// 30 s later (hardware 2026-12-23). A run's own Rd still goes with the page (test_start_presents_rd).
+static void test_leaving_without_a_run_keeps_a_foreign_rd() {
+    const auto attached = [] { g_stub.rd_run = true; g_stub.rd_run_changes = 0; };
+    const auto kept = [] { CHECK_EQ(g_stub.rd_run, true); CHECK_EQ(g_stub.rd_run_changes, 0); };
+    for (int how = 0; how < 4; ++how) {
+        fixture(); attached();
+        Ui ui; open(ui);
+        if (how) review(ui);
+        if (how == 2) { start_press(ui, 1300); CHECK_EQ(ui.charger_test_stage(), 4); }   // the confirm window is open, nothing taken yet
+        if (how == 3) { g_stub.pm.vbus_mv = 9000; ui.tick(1250); start_press(ui, 1300); kept(); }   // the first press refused: a 9 V contract
+        ui.goto_page(static_cast<uint8_t>(Page::Home), 1500);
+        kept();
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1600);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), 1700);
+        kept();
+    }
+    {   // a run stopped here, then somebody attached: the finished run owns nothing any more
+        fixture();
+        Ui ui; open(ui); review(ui);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        CHECK_EQ(ui.charger_test_stop(1500) == ChargerTestSession::Stopped::Run, true);
+        uint32_t t = 1500;
+        for (; t < 30000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_busy(), false);
+        ui.tick(t += 100);
+        attached();
+        ui.goto_page(static_cast<uint8_t>(Page::Home), t += 100);
+        kept();
+    }
+}
+
 int main() {
+    test_leaving_without_a_run_keeps_a_foreign_rd();
     test_light_run_unrun_levels();
     test_full_runs_list_what_the_head_counts();
     test_a_unit_attach_that_read_the_cable_asks_for_the_list();
@@ -8876,7 +8924,7 @@ int main() {
     test_planned_reattach();
     test_resume_unattended_goes_on_by_itself();
     test_self_powered_vbus_loss_keeps_the_journal_open();
-    test_resume_rearms_the_cable_identity();
+    test_resume_stage_renders(); test_resume_rearms_the_cable_identity();
     test_a_handover_reboot_takes_the_best_line();
     test_resume_boot_arm_refused_is_retried_by_the_resume();
     test_boot_arms_the_selected_identity_when_self_powered();

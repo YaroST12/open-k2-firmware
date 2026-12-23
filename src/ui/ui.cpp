@@ -1540,9 +1540,11 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     switch (a) {
     case Action::PdRescan: {
         // A spoof armed: a Get_Source_Cap would keep the list of the cable the charger read at its attach; present the identity.
-        const PresentResult pr = present_armed(now_ms);
+        // A press: like the Ask it takes over a 5 V contract nobody holds; a level somebody asked for and the supply's 5 V keep the Ra off.
+        const PresentResult pr = present_armed(now_ms, !pd::user_hold(fusb302::sink_status()) && !guard::hw::service().holds());
         if (pr == PresentResult::Busy) return false;
-        if (pr == PresentResult::Refused && ctx_.cables.armed()) present_say(emkra::spoof_not_shown(present_why_), now_ms);   // then the plain one
+        spoof_unshown_ = pr == PresentResult::Refused && ctx_.cables.armed();   // then the plain one
+        if (const char *why = spoof_unshown()) present_say(why, now_ms);
         const bool ok = pr == PresentResult::Started || pr == PresentResult::Comeback || wake_source();
         if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
         if (!ok) return false;
@@ -1731,6 +1733,7 @@ bool Ui::link_reset_inline() const {
 }
 
 Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered, bool inline_known) {
+    spoof_unshown_ = false;
     if (ports_busy() || reset_gap_) return LinkResetResult::Busy;
     const bool inl = inline_known || link_reset_inline();
     if (inl) {
@@ -2097,9 +2100,16 @@ Ui::PresentResult Ui::ask_epr_offers(uint32_t now_ms) {
 
 Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over) {
     if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
-    if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
+    const char *const busy = port_owner_busy()   ? K2_P("a run or a tool has the port")
+                             : survey::running() ? K2_P("the charger read runs")
+                             : present_.active() || fusb302::reread_status().state == pd::RereadState::Running ? K2_P("a re-read runs")
+                             : take_over && guard::hw::service().holds() ? K2_P("the supply is on")   // its 5 V is not the K2's to drop
+                                                                         : nullptr;
+    if (busy) {   // a remote caller sees only the status
+        K2LOG("[LINK] present refused: %s\n", busy);
         return PresentResult::Busy;
-    if (take_over && guard::hw::service().holds()) return PresentResult::Busy;   // the supply's 5 V is not the K2's to drop
+    }
+    present_why_ = emkra::Refuse::None;
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
     const bool had = ctx_.cables.armed();
@@ -2115,7 +2125,6 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool tak
         return rescan::present(c) ? PresentResult::Comeback : refused();
     }
     bool already = false, ra_ok = false;
-    present_why_ = emkra::Refuse::None;
     if (ctx_.cables.present(c, f, name, already, ra_ok, take_over) != CableIdentityList::ArmErr::Ok || !ra_ok) {
         if (!ra_ok) present_why_ = fusb302::ra_refusal();
         K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
@@ -2136,9 +2145,11 @@ static_assert([] {
     return true;
 }(), "a refused-spoof toast must fit the toast");
 
-Ui::PresentResult Ui::present_armed(uint32_t now_ms) {
+const char *Ui::spoof_unshown() const { return spoof_unshown_ ? emkra::spoof_not_shown(present_why_) : nullptr; }
+
+Ui::PresentResult Ui::present_armed(uint32_t now_ms, bool take_over) {
     ctx_.cables.sync();
-    return ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms) : PresentResult::Refused;
+    return ctx_.cables.armed() ? present_cable(ctx_.cables.armed_choice(), now_ms, take_over) : PresentResult::Refused;
 }
 
 void Ui::present_say(const char *text, uint32_t now_ms) {

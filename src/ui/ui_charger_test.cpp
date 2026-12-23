@@ -1400,10 +1400,11 @@ void ChargerTestSession::cancel() {
     if (vid_read_ == 1) { release_run(); return; }   // the VID read before START: nothing started
     if (resume_pending_ && resume_rd_) return;   // a page change keeps the resume's Rd: the resume goes on in the background, only BACK on its page ends it
     const auto before = runner_.state();
+    const bool ours = runner_.busy();   // no run here: the Rd on the line is a `pd attach`'s, a Link read's or a tool's
     runner_.cancel(input(ctx_.now)); invalidate_confirmation();
     const bool ended = runner_.state() != before && (runner_.state() == ct::State::Done || runner_.state() == ct::State::Stopped);
     if (ended) emit_end(ctx_.now);
-    release_run();
+    release_run(ours);
     if (ended) fusb302::run_left_mark();
     transcap::disarm_if_armed();
 }
@@ -1415,13 +1416,14 @@ void ChargerTestSession::emit_end(uint32_t now) {
 }
 // Passive again. The dialog's Ra mode and spoof end with the Rd; the identity of the run stays for the card header.
 // `rd_for_run(false)` already drops the Ra mode of a run that owns it; the explicit off covers a START that never got
-// as far as the Rd, and the forced scan line goes with it.
-void ChargerTestSession::release_run() {
+// as far as the Rd, and the forced scan line goes with it. `rd` false: nothing here took the Rd, so it and its hold stay (an
+// identity armed here has the line all the same).
+void ChargerTestSession::release_run(bool rd) {
     reattach_drop();   // a run that ends inside the planned re-attach gives the Rd back and the marker to the follower first
     rdcomeback::set_run_cable({});   // no run: the intent marker follows a session without an identity
     vid_read_ = 0;                   // a VID read in flight starts nothing now
     fusb302::set_run_owner(false);   // the sleeping-port wake may act again
-    fusb302::rd_for_run(false);
+    if (rd || dialog_ra_) fusb302::rd_for_run(false);
     drop_identity();
 }
 // The Ra mode, the forced scan line and the spoof off. The identity the run was started with (run_cable_) is kept: the card
@@ -1685,7 +1687,7 @@ void ChargerTestSession::open_confirmation() {
     // One reading inside the fall of a USB-A port's auto-off cut (1 V up to vSafe5V) is not a refusal: START's own check waits for it.
     const bool in_cut = preview.refusal == ct::Reason::Release && ct::dip_reading(in.vbus_mv);
     if (preview.refusal != ct::Reason::None && !later && !in_cut) {
-        start_failed(preview.refusal, ctx_.ui->busy_reason(), in.vbus_mv);   // the log line + footer + recorded reason
+        start_failed(preview.refusal, ctx_.ui->busy_reason(), in.vbus_mv, false);   // the log line + footer + recorded reason; the Rd is not ours
         return;
     }
     // The same rule begin_run applies to the identity the START arms: the footer says so when the K2 is going to blink off.
@@ -1737,22 +1739,22 @@ void ChargerTestSession::press_start() {
     launch();
 }
 // Back to a passive K2 on Review with the reason on the footer: nothing started.
-void ChargerTestSession::start_failed(const char* why) {
-    release_run();
+void ChargerTestSession::start_failed(const char* why, bool rd) {
+    release_run(rd);
     if (stage_ != Stage::Review) set_stage(Stage::Review, kStartRow);   // from Waiting; set_stage clears the message, so it comes after
     message(why);
 }
 // A START the preflight refused: one [TEST] log line with the reason (a remote START, tools/ct_start.py, prints it
 // when the run id stays 0), the reason + measured VBUS recorded on the runner (the remote summary reads them), and
 // the footer words on screen.
-void ChargerTestSession::start_failed(ct::Reason r, const char* busy, int vbus_mv) {
+void ChargerTestSession::start_failed(ct::Reason r, const char* busy, int vbus_mv, bool rd) {
     // The log line names the holding tool when busy, and what latched the inline state on "load attached".
     const pd::InlineCause cause = ctx_.ui->link().inline_cause();
     const char* detail = r != ct::Reason::Inline ? busy : cause != pd::InlineCause::None ? pd::inline_cause_name(cause) : nullptr;
     runner_.note_preflight_refusal(r, vbus_mv, detail);
     StrBuf<32> t;
     review_refusal(r, busy, vbus_mv, t);
-    start_failed(t.c_str());
+    start_failed(t.c_str(), rd);
 }
 // The preflight on the final reading (the wait changed it), then the run itself.
 void ChargerTestSession::launch() {

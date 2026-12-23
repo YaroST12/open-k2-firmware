@@ -1099,7 +1099,9 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
     echoes. Verdict right by luck. Fixed in 70cca1d (frames not addressed to the sink are ignored, an echo-only session is
     "no handshake"); **verified** 2026-11-08 on 6fce997: the handshake still
     passes falsely (`fin=10081 us`), the log then reads `echo: own frames only, D+/D- shorted (no UFCS)` and the row is
-    "no handshake". The 6 A hunt row is gone (no 0x2717).
+    "no handshake". Since `k2/small-1224` (2026-12-23) such a false pass is a failed attempt: the handshake runs again, 3 attempts in all, because a
+    UFCS source can miss one too (Anker Nano Neo 65W, 3 of 7 handshakes); not verified on hardware. Guard: `tests/test_fc_ufcs.cpp:
+    false_handshake_is_tried_again`. The 6 A hunt row is gone (no 0x2717).
 
 ### GaN3 65W Adapter A2412-65CC (2C; PD 5/9/12/15 V 3 A, 20 V 3.25 A, PPS 5-20 V 3 A)
 - 2026-11-08 (b14139c, C-to-C e-marked cable into the bottom port; also tried on the top plug directly):
