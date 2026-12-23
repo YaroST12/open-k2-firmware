@@ -180,8 +180,7 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(focus);
-    title_ = rail::place(static_cast<unsigned>(p));
-    bar_icon_ = true;
+    title_ = &rail::place(static_cast<unsigned>(p));
     slice_sig_.fill(0);
 }
 
@@ -199,8 +198,7 @@ void ConnectionPage::lock(conn::Tab t) {
     reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(t);
-    title_ = rail::place(static_cast<unsigned>(p));
-    bar_icon_ = true;
+    title_ = &rail::place(static_cast<unsigned>(p));
 }
 
 void ConnectionPage::set_actions_mode(bool on) {
@@ -239,7 +237,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     em_read_pending_ = false;
     reboot_ask_ = false;
     const bench::Place p = conn::place_of(t);
-    title_ = rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(p));
     invalidate();
 }
 
@@ -251,7 +249,7 @@ void ConnectionPage::enter_actions() {
     ts_disarm();
     actions_gap_cleared_ = false;
     const bench::Place p = conn::place_of(tab_);
-    title_ = rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(p));
     build_items();
     act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(p)], 0, std::max(0, act_count() - 1));
     ctx_.rows.detach();
@@ -272,7 +270,7 @@ void ConnectionPage::enter_spec(bool log) {
     em_read_pending_ = false;
     reboot_ask_ = false;
     const bench::Place p = conn::place_of(tab_);
-    title_ = log ? rail::place(static_cast<unsigned>(bench::Place::Log)) : rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(log ? bench::Place::Log : p));
     invalidate();
 }
 
@@ -426,13 +424,13 @@ bool ConnectionPage::on_event(Event e) {
             case Button::Plus:
                 if (tab_ == conn::Tab::Source) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Sink;
-                title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
+                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
                 update(ctx_.now);
                 return true;
             case Button::Minus:
                 if (tab_ == conn::Tab::Sink) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Source;
-                title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
+                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
                 update(ctx_.now);
                 return true;
             case Button::Ok:

@@ -39,7 +39,7 @@ namespace k2 {
 
 class TwinPage final : public PageBase {
 public:
-    explicit TwinPage(UiContext &c) : PageBase(c, Page::Count, rail::kTwins, Icon::Phone) {}
+    explicit TwinPage(UiContext &c) : PageBase(c, Page::Count, rail::kTwins) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;

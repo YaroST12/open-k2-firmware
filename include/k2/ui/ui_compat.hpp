@@ -28,7 +28,7 @@ public:
     enum class View : std::uint8_t { Setup, Pick, Result };
 
     CompatPage(UiContext &c, CompatSeed seed = {})
-        : PageBase(c, Page::Count, rail::kCompat, Icon::Plug), seed_(seed) {}
+        : PageBase(c, Page::Count, rail::kCompat), seed_(seed) {}
 
     void enter() override;
     void leave() override;

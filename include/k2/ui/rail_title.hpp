@@ -42,8 +42,8 @@ inline constexpr Title kCards = kChgLib, kEmarker{"CBL LIB"};   // CHG LIB besid
 
 // The Bench places in Place order (ui_tools.hpp; src/ui/ui_tools.cpp pins the count).
 inline constexpr size_t kPlaceCount = 7;
-inline constexpr Title kPlace[kPlaceCount] = {kMeter, kCharger, kCable, kSink, kBattery, kLog, kK2};
-constexpr const Title &place(unsigned i) { return kPlace[i < kPlaceCount ? i : 0]; }
+inline constexpr const Title *kPlace[kPlaceCount] = {&kMeter, &kCharger, &kCable, &kSink, &kBattery, &kLog, &kK2};
+constexpr const Title &place(unsigned i) { return *kPlace[i < kPlaceCount ? i : 0]; }
 
 inline constexpr std::array kAll = {kHome, kNum, kTest, kLine, kK2, kGraph, kRipple, kWait, kResult, kSteps, kDetail, kMeter, kCharger, kCable,
                                     kSink, kBattery, kLog, kLink, kSys, kDiagnosis, kFcTrig, kPdTrig, kSpoof, kUsb,

@@ -169,7 +169,7 @@ struct Budget {
 
 }  // namespace
 
-PdSpecPage::PdSpecPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpec, Icon::Wave) {}
+PdSpecPage::PdSpecPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpec) {}
 
 PdSpecSession &PdSpecPage::session() const { return ctx_.ui->pd_spec(); }
 

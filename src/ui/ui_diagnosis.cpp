@@ -47,9 +47,7 @@ constexpr int16_t kPlaceListY = kit::kBelowBar + DiagnosisPage::kStampH + 2;
 
 void DiagnosisPage::as_place() {
     place_ = true;
-    title_ = rail::kLog;
-    icon_ = place_icon(bench::Place::Log);
-    bar_icon_ = true;
+    title_ = &rail::kLog;
 }
 
 kit::Verdict DiagnosisPage::stamp_of(const diag::Report &r) {

@@ -114,7 +114,7 @@ std::string_view cards_unit_label(const report_card::Card &c, const CardNotes &n
 
 class CardsPage final : public PageBase {
 public:
-    explicit CardsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCards, Icon::Report) {}
+    explicit CardsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCards) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
