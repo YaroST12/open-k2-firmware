@@ -286,7 +286,8 @@ void BatteryPage::update(uint32_t now_ms) {
     } else {
         view::ident(shown_, id);
     }
-    kit::paint_ident(ctx_.content, id, full_, id_sig_);
+    // Budgeted: a measuring run's line moves every second, and unbudgeted it rode on top of a full pass of rows.
+    if (!kit::paint_ident(ctx_.content, id, full_, id_sig_, ctx_.budget)) return;
     full_ = false;
     // the footer: a refusal, an armed hand end, else the state
     StrBuf<28> f;
