@@ -268,6 +268,19 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 - **`K2_PDSTRESS=1` does not pass the gate**: the PD Stress build was 152 B short of main-loop stack; `make gate K2_PDSTRESS=1` passed 15/15 (d0629093). It leaves 3584 B of image free, under the 4096 B warning.
 
 ## Current bugs
+
+- ~~**A row under a toast was painted over the pill, and the toast's close repainted the whole page**~~ (2026-12-23,
+  1.4.3-292, filmed at 120 FPS: Link > Charger, landscape with the strip at the top, a `pd rescan` running). While
+  "Reading charger n/m" was up, the changed "Mfr" row showed for a few frames as a dark patch on the pill; at the close
+  the pill was wiped, the page painted again from the top (the EPR badge blinked) and the "Mfr" row stayed blank for
+  about 80 ms. **Fixed** 0a659480 (`test_ui_toast_erase`, four rotations; **not verified on hardware**): a pill holds
+  its panel rectangle in the LCD driver, so no page paints under it, and when it goes one pass paints that rectangle and
+  nothing else. Pixels on the wire at a close (host): Link > Charger in landscape 16995 to 4770, Settings in landscape
+  25587 to 3840, PD Spec in portrait 45081 to 3328. Image +696 B, .bss +44 B. The FC release line now stays on top of
+  toasts and notices. Validate: Link > Charger with the strip at the top and at the side, `pd rescan`: the pill stays
+  whole while rows change under it; when it goes only its band changes, with no blink elsewhere and no blank "Mfr" row.
+  Then a toast on Settings, Tools, Library and PD Spec, a top toast (Cards, OK on a unit), and the charger test's Review
+  and Running toasts.
 - ~~**The Link's EPR-cable read did nothing on a K2 the charger powers**~~ (2026-12-23, found in the code). `rescan::present` reads its Rescan marker back
   before it opens CC, and `rdintent::decode` rejected a cable identity on that kind, so the cycle was refused (a Refresh with a spoof armed too). The host
   stubs replace `rescan::present`. **Fixed** ea0b3238 (`test_rd_intent`; **not verified on hardware**). Validate: with the entry "Ask for 5A/EPR offers"
@@ -631,6 +644,8 @@ Open defects, newest first. A row leaves this list when its fix is merged and se
   repaints the page like a page entry (about 56k px in 4 ticks on the Charger tab). Not verified on hardware. Verify: Read
   charger on the Charger tab in two rotations (strip at top and bottom); no black band, no lingering pill, no visible flash.
   - **Still to verify**: the panel by eye (a screenshot repaints the page).
+  - 2026-12-23, 0a659480: the full page repaint is gone; a pill that goes now paints its own rectangle only (the entry
+    "A row under a toast" under Current bugs).
 
 - **PD limit pick did not apply on a live contract** (2026-11-23, Anker 100W -> K2 -> phone): Parked: PD Limiter gated out of the default build (`K2_PDLIMIT=0`), 2026-12-13, user decision. a level picked with the phone
   already in a contract needed a replug. Fixed in k2/pd-limit-fixes (reset first, unseeded arm, sniffer cleared on detach), host
