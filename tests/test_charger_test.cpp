@@ -5295,6 +5295,32 @@ static void test_a_source_lost_in_the_hold_keeps_the_rows_current() {
     }
 }
 
+// The same one reading, or a detach, while the row is still being asked for: no reset and no Reject was seen, so the retry asks the
+// row's full current too (hardware 2026-12-23: one sample turned a healthy 3 A row into "3A failed, 1A ok").
+static void test_a_lost_source_retries_the_row_at_its_full_current() {
+    for (const bool holding : {false, true}) for (const bool lasts : {false, true}) {
+        Fake f; ct::Runner r(f); r.start(f.caps, kPd, f.in, true);
+        if (holding) run_to_pd_row(f, r, 3);
+        else for (unsigned n = 0; n < 60000 && !(r.index() == 3 && r.state() == ct::State::Requesting); ++n) f.tick(r, 1);
+        CHECK_EQ(r.state(), holding ? ct::State::Holding : ct::State::Requesting);
+        const unsigned ma = r.steps()[3].ma;
+        CHECK_EQ(ma > 1000, true);
+        if (lasts) { go_dark(f, r, 2500, false); come_back(f); }
+        else {
+            const int mv = f.in.vbus_mv;
+            f.in.vbus_mv = 0;
+            f.tick(r, 1);
+            f.in.vbus_mv = mv;
+        }
+        f.tick(r, 150000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        const ct::Step &s = r.steps()[3];
+        CHECK_EQ(s.verdict, ct::Verdict::Pass);
+        CHECK_EQ(s.reason == ct::Reason::MaxRefused, false);
+        CHECK_EQ(s.ma, ma);
+    }
+}
+
 // One 0 mV reading while the row is handed back is no lost source (hardware 2026-12-23: a single sample ended the run). A loss
 // that lasts is still seen within a fraction of a second.
 static void test_one_dark_sample_in_the_release_is_no_lost_source() {
@@ -10542,6 +10568,7 @@ int main() {
     test_fc_release_is_issued_once_per_row(); test_fcp_rows_after_the_first_are_retargets_in_one_session(); test_scp_unit_joins_the_fcp_session(); test_5v_row_needs_the_handshake(); test_source_drop_recovers_on_a_non_pd_source(); test_a_lost_row_ends_the_session_so_the_next_row_handshakes_again(); test_session_blip_with_vbus_up_is_not_source_lost(); test_source_gone_stops_the_run(); test_pd_row_survives_one_source_hard_reset(); test_pd_row_gives_up_after_a_second_source_hard_reset();
     test_dark_source_that_returns_is_not_a_change();
     test_a_source_lost_in_the_hold_keeps_the_rows_current();
+    test_a_lost_source_retries_the_row_at_its_full_current();
     test_one_dark_sample_in_the_release_is_no_lost_source(); test_apdo_current_grow_is_not_offers_changed(); test_dark_source_that_never_returns_is_source_lost(); test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on(); test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once(); test_ordinary_pd_row_cut_by_a_second_source_hard_reset_fails_with_the_reason(); test_pps_low_step_landing_below_the_band_fails_only_that_row();
     test_low_programmable_rows_are_planned_last(); test_latch_off_at_the_low_step_ends_done_with_a_reason(); test_latch_off_that_returns_is_not_shut_off(); test_cut_that_recovers_on_its_own_is_recorded_as_such(); test_no_request_into_an_invalid_list_after_a_recovered_cut(); test_every_reason_has_a_name(); test_every_failure_kind_has_a_capture_reason();
     test_skip_while_held_releases_before_done(); test_release_retried_until_sink_lets_go();

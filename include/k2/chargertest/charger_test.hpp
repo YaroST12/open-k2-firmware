@@ -1240,7 +1240,7 @@ private:
     void end_legacy(bool rd_back = true);   // rd_back false (Done / Stopped): no Rd and no rescan, the run's owner releases the Rd at once
     void end_probe();
     void end_sag_recovery(const Input& in);
-    void retry_pd_row(const Input& in);
+    void retry_pd_row(const Input& in, bool lost = false);
     // Shared compact helpers for poll_impl and its phase handlers.
     [[gnu::noinline]] bool stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms);
     [[gnu::noinline]] void stop_run(State st, Reason r = Reason::None, bool skip = false);

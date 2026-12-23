@@ -2543,7 +2543,7 @@ bool Runner::can_retry(const Step& s) const {
     K2LOG("[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n", unsigned(index_), int(in.vbus_mv), unsigned(in.session),
           unsigned(session_), unsigned(link_resets(in.pd)), unsigned(resets_), unsigned(pd::user_hold(in.pd)), unsigned(in.pd.mv));
 }
-void Runner::retry_pd_row(const Input& in) {
+void Runner::retry_pd_row(const Input& in, bool lost) {
     if (pd_retry_ != index_) retries_ = 0;
     pd_retry_ = index_; ++retries_; end_probe();
     const auto algo = steps_[index_].algorithm;
@@ -2551,8 +2551,8 @@ void Runner::retry_pd_row(const Input& in) {
     if (low_programmable(steps_[index_])) cut_index_ = index_;
     Step& s = steps_[index_];
     s.verdict = Verdict::Pending; s.reason = Reason::None;
-    // A contract already made at the maximum says nothing about the current: the source was lost, so the row asks it again.
-    if (asks_maximum(s) && state_ != State::Holding) {   // the maximum was refused or reset on: ask once more at 1 A
+    // A source that was lost, or a contract already made at the maximum, says nothing about the current: the row asks it again.
+    if (asks_maximum(s) && !lost && state_ != State::Holding) {   // the maximum was refused or reset on: ask once more at 1 A
         K2LOG("[CT] pd row %u: %u mA failed, asking 1 A\n", unsigned(index_), unsigned(s.ma));
         s.detail = uint8_t(s.ma / 50); s.ma = kFallbackRowMa;
     }
@@ -3752,7 +3752,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
             steps_[index_].group == Group::Pd) {
             const auto& row = steps_[index_];
             const bool cut = low_programmable(row) && in.vbus_mv < int(row.mv) * 85 / 100;
-            if (can_retry(row) && !cut) { retry_pd_row(in); return; }
+            if (can_retry(row) && !cut) { retry_pd_row(in, true); return; }
             const bool nl = !cut && needs_load(in);
             fail_and_recover(in, nl ? Verdict::Skip : Verdict::Fail, nl ? Reason::NeedsLoad : cut ? Reason::CutRecovered : fault, 0, true);
             return;
