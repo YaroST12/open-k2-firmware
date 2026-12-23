@@ -129,7 +129,7 @@ static void dump(const char *scene) {
     settle();
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_flow_%s.panel", dir, scene);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);
@@ -270,7 +270,7 @@ void check_ramp_lands(uint8_t rot) {
         shown[f] = hero_ink(rot, g_panel);
     }
     if (const char *dir = std::getenv("K2_DUMP")) {   // the live panel at the top of the ramp, not settled
-        char p[256];
+        char p[4096];
         std::snprintf(p, sizeof p, "%s/k2_flow_ramp_live_r%u.panel", dir, rot);
         if (FILE *fp = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, fp); std::fclose(fp); }
     }

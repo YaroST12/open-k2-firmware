@@ -27,7 +27,7 @@ int g_bad = 0;
 void dump(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_nd_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, sizeof g_panel[0], LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
 }

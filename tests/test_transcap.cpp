@@ -381,7 +381,7 @@ static void dump_for_python() {
     std::vector<std::uint8_t> buf(8192);
     const std::size_t n = encode(r, buf);
     CHECK_EQ(n > 0, true);
-    char path[512];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/transcap.bin", dir);
     if (FILE* f = std::fopen(path, "wb")) { std::fwrite(buf.data(), 1, n, f); std::fclose(f); }
 }

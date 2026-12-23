@@ -834,7 +834,7 @@ static void test_spoof_tool() {
     {   // K2_DUMP=dir: the Spoof page disarmed, the charger test's pick on row 2 (tools/panel2png.py)
         ui.tick(30705); ui.tick(30706);
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_disarmed.panel", dir);
+            char p[4096]; std::snprintf(p, sizeof p, "%s/k2_spoof_disarmed.panel", dir);
             if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         }
         int amber = 0;   // the State row reads OFF alone: no amber left of the ARMED it replaced
@@ -852,7 +852,7 @@ static void test_spoof_tool() {
         ui.context().cables.select(builtin(1));
         ui.tick(30725); ui.tick(30726);
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_armed.panel", dir);
+            char p[4096]; std::snprintf(p, sizeof p, "%s/k2_spoof_armed.panel", dir);
             if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         }
         ui.context().cables.select(keep);
@@ -2245,7 +2245,7 @@ static void test_ct_settings_dump() {
     open_ct_settings(ui, kT0);
     auto shot = [&](const char *name, uint32_t t) {
         for (uint32_t k = 0; k < 15; k++) ui.tick(t + k);
-        char p[256]; std::snprintf(p, sizeof p, "%s/k2_%s.panel", dir, name);
+        char p[4096]; std::snprintf(p, sizeof p, "%s/k2_%s.panel", dir, name);
         if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
     };
     char nm[32];
@@ -3855,7 +3855,7 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
 static void dump_panel(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_limit_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);
@@ -3867,7 +3867,7 @@ static void dump_panel(const char *name, int rot) {
 static void dump_ui(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_ui_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);

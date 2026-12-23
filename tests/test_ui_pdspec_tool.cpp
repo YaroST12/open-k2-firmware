@@ -375,7 +375,7 @@ void test_cells_paint_plain_words() {
 // K2_DUMP=dir: every page of the tool in the four rotations (k2_pdspec_<frame>_r<rot>.panel; tools/panel2png.py).
 void dump(const char *frame, uint8_t rot) {
     if (const char *dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_pdspec_%s_r%u.panel", dir, frame, unsigned(rot));
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }

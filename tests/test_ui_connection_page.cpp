@@ -266,7 +266,7 @@ static std::vector<uint16_t> show(Ui &ui, uint8_t tab, uint32_t &t) {
     while (ui.painting()) ui.tick(t += 2);
     if (const char *dir = std::getenv("K2_DUMP")) {
         static int n = 0;
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_side%02d_tab%d.panel", dir, n++, tab);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }
@@ -856,7 +856,7 @@ static void test_cable_full_rows() {
     auto tick_paint = [&]() { for (int i = 0; i < 12; i++) ui.tick(t += 100); while (ui.painting()) ui.tick(t += 2); };
     auto dump = [&](int n) {   // K2_DUMP: the windows as panel files (tools/panel2png.py)
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cable_full_%02d.panel", dir, n);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }
@@ -981,7 +981,7 @@ static void test_empty_pages_say_what_fills_them() {
                 show(ui, tab, t);
                 CHECK_EQ(cp(ui).result_rows(), 0);                          // the identity block alone, no fact rows
                 if (const char *dir = std::getenv("K2_DUMP")) {
-                    char path[256];
+                    char path[4096];
                     std::snprintf(path, sizeof path, "%s/k2_empty_%s_%s_rot%u.panel", dir, sc.name, tab ? "cable" : "charger", unsigned(rot));
                     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
                 }
@@ -2105,7 +2105,7 @@ static void test_identify_log_keeps_fixed_text_in_the_format() {
 
 static void dump_panel(const char *name) {
     if (const char *dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/%s.panel", dir, name);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }
@@ -2807,7 +2807,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         };
         auto dump = [&](int n) {   // K2_DUMP: the Sink tab of the bank as panel files (tools/panel2png.py)
             if (const char *dir = std::getenv("K2_DUMP")) {
-                char path[256];
+                char path[4096];
                 std::snprintf(path, sizeof path, "%s/k2_drp_bank_%d.panel", dir, n);
                 if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
             }
@@ -2876,7 +2876,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         CHECK(row_value_is(5 - cp(ui).window_first(), "SPR 27/45W"));
         CHECK(row_value_is(6 - cp(ui).window_first(), "VBUS"));
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_drp_selfpwr.panel", dir);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }

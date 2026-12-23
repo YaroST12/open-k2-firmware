@@ -264,7 +264,7 @@ static void test_render() {
 
     if (const char* d = std::getenv("K2_DUMP")) {
         bootscreen::draw(s, 7);
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_bootscreen.panel", d);
         if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         std::printf("record: %s\nframe:  %s\n", record.c_str(), text.c_str());

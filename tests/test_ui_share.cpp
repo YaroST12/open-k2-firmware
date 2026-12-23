@@ -160,7 +160,7 @@ static qs::Type link_type(char kind) {
 static void dump_panel(const char* name) {
     const char* d = std::getenv("K2_DUMP");
     if (!d || !name) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/%s.panel", d, name);
     if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
 }
@@ -397,7 +397,7 @@ static void test_emarker_opener() {
 
     if (const char* d = std::getenv("K2_DUMP")) {   // the two-part code of a saved clone, for a render
         while (ui.share().index() != 0) ui.on_button(Button::Plus, ButtonEvent::Short, 22000);
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_share_cable.panel", d);
         if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
     }

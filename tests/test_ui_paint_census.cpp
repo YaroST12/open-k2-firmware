@@ -72,7 +72,7 @@ void exactness_check(Ui &ui, const char *label) {
     if (diff) {
         std::printf("EXACT %s: %u px differ from a whole render, x %d..%d y %d..%d\n", label, diff, x0, x1, y0, y1);
         if (const char *dir = std::getenv("K2_CENSUS_DUMP")) {   // raw RGB565 panels: <label>.inc and <label>.full
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/%s.inc", dir, label);
             if (std::FILE *f = std::fopen(path, "wb")) { std::fwrite(g_before, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
             std::snprintf(path, sizeof path, "%s/%s.full", dir, label);

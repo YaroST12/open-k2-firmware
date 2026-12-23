@@ -267,7 +267,7 @@ static void test_pd_tabs_dump() {
         ui.goto_page(static_cast<uint8_t>(kConnTabAlias + i), t);
         ui.tick(t); t += 300; ui.tick(t); t += 300;
         if (dir) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_pdtab_%s.panel", dir, names[i]);
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
@@ -279,7 +279,7 @@ static void test_pd_tabs_dump() {
 static void dump_panel(const char *name, unsigned rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_%s_r%u.panel", dir, name, rot);
     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
 }

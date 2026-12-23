@@ -465,7 +465,7 @@ static void test_continue_never_under_the_cursor() {
 static void dump(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_bt_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(path, "wb")) {
         std::fwrite(g_panel, sizeof g_panel[0], LCD_WIDTH * LCD_HEIGHT, f);
