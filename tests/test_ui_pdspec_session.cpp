@@ -1285,6 +1285,7 @@ void test_start_alone_with_a_spoof_does_not_detach() {
             CHECK_EQ(emk_spoof::active(), false);
             run(ui, 500);
             CHECK_EQ(s.running(), true);
+            if (read) CHECK_COND(g_stub.log_text.find("e-marker read on this attach, 5000 mA 28000 mV") != std::string::npos);
             s.cancel();
             finish(ui);
             CHECK_EQ(blob_cable(s), sc::kCableRefused);

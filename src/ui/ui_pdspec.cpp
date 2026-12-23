@@ -227,7 +227,7 @@ void PdSpecSession::cable_real(std::uint8_t id) {
         cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
     }
     cable_cls_ = cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
-    if (p.observed) K2LOG("[PDSPEC] cable: e-marker read on this attach, %u mA %u V\n", unsigned(p.max_ma), unsigned(p.max_mv));
+    if (p.observed) K2LOG("[PDSPEC] cable: e-marker read on this attach, %u mA %u mV\n", unsigned(p.max_ma), unsigned(p.max_mv));
     else K2LOG("[PDSPEC] cable: none read on this attach%s\n", guess ? K2_P(", 3 A / 20 V assumed") : K2_P(", cable rules are notes"));
 }
 void PdSpecSession::present_cable(bool may_detach) {
