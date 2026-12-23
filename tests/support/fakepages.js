@@ -288,11 +288,12 @@
     sup: { state: 0, mode: 0, end: 0, pos: 0, type: 0, trip: 0, set_mv: 0, set_ma: 0, mv: 5000, ma: 0, trip_mv: 0, trip_ma: 0 },
     fuse: { state: 0, why: 0, ov: 0, uv: 0, oc: 0, op: 0, delay: 100, trip_mv: 0, trip_ma: 0, over: 0 },
     lim: { on: 0, why: 0, mwh: 0, mah: 0, secs: 0, tail: 0, uwh: 0, uah: 0, run: 0 },
-    trace: [] };
+    trace: [], head: { owner: 0, cut: 0, resets: 0 } };
   function block(which, res) {
     var p = new Uint8Array([40, 52, 56][which]), v = new DataView(p.buffer), s = G.sup, f = G.fuse, l = G.lim;
     var w = function (at, x) { v.setUint16(at, x, true); }, u = function (at, x) { v.setUint32(at, x, true); };
     p[0] = which; p[1] = res; p[2] = 1; p[3] = s.state ? 1 : 0;
+    if (G.head.cut) { p[3] = G.head.owner; p[4] = G.head.cut; p[5] = G.head.resets; }
     w(8, s.mv); w(10, s.ma);
     if (which === 0) {
       p[12] = f.state; p[13] = f.why; p[17] = 150;

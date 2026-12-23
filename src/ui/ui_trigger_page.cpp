@@ -615,7 +615,7 @@ void TriggerPage::paint_kv(const Kv *rows, int n) {
 void TriggerPage::hero(int32_t milli, char unit, uint16_t col, int16_t y, bool show) {
     const Surface &c = ctx_.content;
     if (fresh_) {
-        const int16_t x0 = static_cast<int16_t>((c.w - (kHeroChars * kBig.adv + 2 + kMid.adv)) / 2);
+        const int16_t x0 = static_cast<int16_t>((c.w - (kHeroChars * kBig.adv + kit::kHeroUnitGap + kMid.adv)) / 2);
         hero_.init(c, kBig, x0, y, kHeroChars, Align::Right, col, kBg);
         const char u[2] = {unit, 0};
         kit::draw_big_unit(c, x0, y, kHeroChars, u, col);
@@ -690,7 +690,7 @@ void TriggerPage::paint_value() {
         pg::put_exact_unit(s, hi, unit);
         gfx_text(c, kLabelFont, static_cast<int16_t>(kRangeX + kRangeW - static_cast<int>(s.view().size()) * kLabelFont.adv), ly, s.view(), kDim, kBg);
         range_.init(c, kRangeX, kRangeY, kRangeW);
-        const int16_t x0 = static_cast<int16_t>((c.w - (kHeroChars * kBig.adv + 2 + kMid.adv)) / 2);
+        const int16_t x0 = static_cast<int16_t>((c.w - (kHeroChars * kBig.adv + kit::kHeroUnitGap + kMid.adv)) / 2);
         hero_.init(c, kBig, x0, kValueHeroY, kHeroChars, Align::Right, col, kBg);
         const char u[2] = {unit, 0};
         kit::draw_big_unit(c, x0, kValueHeroY, kHeroChars, u, col);

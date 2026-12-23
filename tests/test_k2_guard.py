@@ -70,6 +70,13 @@ class Guard(unittest.TestCase):
             run("fuse", "arm", "--ov", "9.5", "--inline", "reset", link=Link(3))
         self.assertIn("--confirm", str(c.exception))
 
+    def test_cut_words_say_what_is_true(self):
+        behind = {"cut": "off", "cut_ms": 0, "resets": 2}
+        self.assertEqual(g._cut_line(behind), ["cut: the link was reset, the current stopped"])
+        self.assertEqual(g._cut_line({"cut": "off", "cut_ms": 40, "resets": 0}), ["cut: output off (40 ms)"])
+        self.assertEqual(g._cut_line({"cut": "gave-up", "cut_ms": 0, "resets": 3}),
+                         ["cut: the link was reset 3 times and the current kept flowing"])
+
     def test_limit(self):
         self.assertEqual(g.ENDS.index("another-sink"), 14)   # guard::End::Inline
         link, r = run("charge-limit", "arm", "--wh", "10", "--time", "3600", "--tail", "0.12")

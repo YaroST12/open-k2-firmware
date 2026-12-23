@@ -135,16 +135,18 @@ const char *limiter_word(twin::Limiter l) {
     }
 }
 
-// The charger's top offer in the protocol-row format: its highest-power fixed level, "PD 20V 3A" ("EPR 28V 5A" above 20 V).
+// The charger's best offer (pd::better_offer) in the protocol-row format: "PD 20V 3A", "EPR 28V 5A" above 20 V,
+// "PPS 21V 5A" / "AVS 28V 5A" for an APDO that carries more than every fixed level.
 void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
     const pd::Pdo *best = nullptr;
     for (std::size_t i = 0; caps.valid && i < caps.num_pdos && i < caps.pdos.size(); i++) {
         const pd::Pdo &p = caps.pdos[i];
-        if (p.type != pd::PdoType::Fixed) continue;
-        if (!best || p.max_mw > best->max_mw || (p.max_mw == best->max_mw && p.max_mv > best->max_mv)) best = &p;
+        if (p.type != pd::PdoType::Fixed && p.type != pd::PdoType::Pps && p.type != pd::PdoType::Avs) continue;
+        if (p.max_mv && (!best || pd::better_offer(p, *best))) best = &p;
     }
     if (!best) return;
-    b.fmt<"%s%lV %lA">(best->max_mv > 20000 ? K2_R("EPR ") : K2_R("PD "), best->max_mv, best->max_ma);
+    b.fmt<"%s%lV %lA">(best->type == pd::PdoType::Pps ? K2_R("PPS ") : best->type == pd::PdoType::Avs ? K2_R("AVS ")
+                       : best->max_mv > 20000 ? K2_R("EPR ") : K2_R("PD "), best->max_mv, pd::rated_ma(*best));
 }
 
 // The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.

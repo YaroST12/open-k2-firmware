@@ -20,8 +20,9 @@ MODES = ["none", "cv", "cc"]
 ENDS = ["none", "user", "no-source", "no-level", "refused", "list-changed", "source-reset", "contract-lost", "test-running", "host-gone",
         "fuse", "no-monitor", "reboot", "charge-limit", "another-sink"]
 PDO_TYPES = ["unknown", "fixed", "battery", "variable", "pps", "avs"]
-CUT_TEXT = {"off": "output off", "at-5v": "the source stays at 5 V: the K2 cannot cut it further", "alarm": "alarm only: nothing was sent",
-            "gave-up": "the link was reset 3 times and current still flows", "failed": "the voltage did not come down: unplug the source"}
+CUT_TEXT = {"off": "output off", "stopped": "the link was reset, the current stopped",
+            "at-5v": "the source stays at 5 V: the K2 cannot cut it further", "alarm": "alarm only: nothing was sent",
+            "gave-up": "the link was reset 3 times and the current kept flowing", "failed": "the voltage did not come down: unplug the source"}
 SAMPLE_MS = 20
 NTC_NOTE = "over-temperature: not offered, the connector NTC is not calibrated"
 
@@ -157,7 +158,7 @@ def _live(s):
 
 
 def _cut_line(s):
-    c = s["cut"]
+    c = "stopped" if s["cut"] == "off" and s.get("resets") else s["cut"]
     return [] if c == "idle" else ["cut: " + CUT_TEXT.get(c, c + " ...") + (f" ({s['cut_ms']} ms)" if s["cut_ms"] else "")]
 
 

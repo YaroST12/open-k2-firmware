@@ -178,7 +178,8 @@ on the place page.
 | List | the action first, then its settings. OK opens a value, a second OK takes the fine step, a third closes it. Values are locked while the fuse or limit is armed |
 | Confirm | above 5 V, a link reset for an inline device and a retry take a second OK; Back or a move cancels |
 | Back | `Stop` while the supply is on; long Back leaves with the output on |
-| A cut by itself | a toast on any page: `Fuse tripped. Output off`, `Charge limit. Still 5V` |
+| A cut by itself | a toast on any page: `Fuse tripped. Output off`, `Charge limit. Still 5V`; behind a sink `Current stopped` after a reset, `Unplug it` only while current flows, else `Charge limit reached` |
+| Behind a sink | the reset is a PD Hard Reset where a contract is known or the CC line reads Rp with no fast-charge session, else a D+/D- clamp, which also follows a Hard Reset that left VBUS up. `Disarm`, `End` (and `fuse off`, `charge-limit off`) end the resets still to come |
 | Over temp | a dim `n/a` row: the connector NTC is not calibrated |
 
 ### 0.5 Changed parts

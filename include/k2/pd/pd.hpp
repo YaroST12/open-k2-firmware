@@ -23,6 +23,25 @@ struct Pdo {
     std::uint32_t max_mw = 0;
 };
 
+// A PDO's power: what it states (AVS, battery), else its volts times amps.
+constexpr std::uint32_t power_mw(const Pdo &p) {
+    return p.max_mw ? p.max_mw : static_cast<std::uint32_t>(p.max_mv) * p.max_ma / 1000u;
+}
+// The amps to name beside its volts: the offer's own, else (AVS) its power at its top voltage, up to a cable's 5 A.
+constexpr std::uint32_t rated_ma(const Pdo &p) {
+    if (p.max_ma || !p.max_mv) return p.max_ma;
+    const std::uint32_t ma = p.max_mw * 1000u / p.max_mv;
+    return ma > 5000u ? 5000u : ma;
+}
+// The one "best offer" rule, wherever a charger's best is named: the most power, on a tie the fixed offer, then the
+// higher voltage.
+constexpr bool better_offer(const Pdo &a, const Pdo &b) {
+    const std::uint32_t aw = power_mw(a), bw = power_mw(b);
+    if (aw != bw) return aw > bw;
+    if ((a.type == PdoType::Fixed) != (b.type == PdoType::Fixed)) return a.type == PdoType::Fixed;
+    return a.max_mv > b.max_mv;
+}
+
 // 7 SPR positions (the 3-bit "number of data objects" field) plus 4 EPR positions: an
 // EPR_Source_Capabilities message carries up to 11 PDOs, EPR ones from position 8 on.
 inline constexpr std::size_t kMaxPdos = 11;

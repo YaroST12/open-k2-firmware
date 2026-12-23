@@ -4,6 +4,7 @@
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "k2/ui/ui_widgets.hpp"
+#include "k2/ui/kit.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui_viewport.hpp"
@@ -58,6 +59,25 @@ static void test_single_pass_updates() {
     CHECK_EQ(std::equal(expected.begin(), expected.end(), std::begin(g_panel)), true);
 }
 
+
+// Every hero unit sits the same 3 px behind its digit box (user 2026-12-23: one gap for all).
+static void test_hero_unit_gap() {
+    const auto first_ink = [](int from) {
+        for (int x = from; x < LCD_WIDTH; ++x)
+            for (int y = 0; y < 60; ++y)
+                if (px(x, y) != kBg) return x - from;
+        return -1;
+    };
+    clear(kBg);
+    kit::draw_big_unit(kScr, 0, 0, 4, "M", 0xFFFF);
+    const int big = first_ink(4 * kBig.adv);
+    clear(kBg);
+    Field digits;
+    kit::draw_hero(kScr, digits, kit::HeroSpec{&kBig, static_cast<int16_t>(4 * kBig.adv), 0, 4, 0xFFFF, "M"}, "", true);
+    const int hero = first_ink(4 * kBig.adv);
+    CHECK_EQ(big, hero);
+    CHECK_EQ(hero >= kit::kHeroUnitGap, true);
+}
 
 static void test_geometry() {
     CHECK_EQ(pill_width(0), 8);
@@ -494,6 +514,7 @@ static void test_fit_text_mid() {
 
 int main() {
     test_single_pass_updates();
+    test_hero_unit_gap();
     test_fit_text();
     test_fit_text_mid();
     test_footer_tones();

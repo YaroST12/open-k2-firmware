@@ -548,6 +548,18 @@ static void test_floating_lines_are_not_a_protocol() {
 
 // The label the remote and the shell print (what Home shows): a live proven VOOC session names the source SVOOC whatever
 // the passive classifier said (USB DATA while the lines float, PD under a contract); with no session the verdict stands.
+// The verdicts that mean a fast-charge handshake holds VBUS up over D+/D- (the power guard's inline reset): never a
+// PD-family word, a 5 V level or a band guess.
+static void test_raised_by_dpdm() {
+    for (const Protocol p : {Protocol::Qc3, Protocol::Qc2_9V, Protocol::Qc2_12V, Protocol::Qc2_20V, Protocol::AfcFcp,
+                             Protocol::Scp, Protocol::VoocWarp, Protocol::Svooc})
+        CHECK_COND(raised_by_dpdm(p));
+    for (const Protocol p : {Protocol::Pending, Protocol::NoInput, Protocol::NoQuick, Protocol::Dcp5V, Protocol::Qc2_5V,
+                             Protocol::Apple24, Protocol::UsbData, Protocol::PdPe, Protocol::PdMtk, Protocol::Pd, Protocol::PdLikely,
+                             Protocol::Sam20})
+        CHECK_COND(!raised_by_dpdm(p));
+}
+
 static void test_report_label_follows_a_live_vooc_session() {
     for (const Protocol p : {Protocol::UsbData, Protocol::Pd, Protocol::PdLikely, Protocol::Pending, Protocol::NoQuick}) {
         CHECK_EQ(int(report_label(p, true)), int(Protocol::Svooc));
@@ -790,6 +802,7 @@ static void test_a_to_c_dcp_and_data_idle_band() {
 }
 
 int main() {
+    test_raised_by_dpdm();
     test_cut_replay_never_reads_usb_data_on_an_a_to_c_cable();
     test_equal_pair_is_not_a_data_host_but_real_data_is();
     test_equal_low_pair_is_not_afc_fcp();

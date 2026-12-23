@@ -298,6 +298,10 @@ class PdtabsMirror(unittest.TestCase):
         self.assertFalse(kr._cable_limits_power(kr._kind_best(m, pdos), 100, 20, 5))   # a 20V cable carries PPS 21V
         m["rows"][2] = "gone"
         self.assertEqual(kr._kind_best(m, pdos)[0], 100000)
+        # a tie in power: the fixed offer, then the higher voltage
+        pdos = [p("fixed", 15000, 4000, 60000), p("battery", 20000, 0, 60000), p("fixed", 20000, 3000, 60000)]
+        m = {"request_seen": False, "want_pos": 0, "flags": [], "rows": ["ok"] * 3}
+        self.assertEqual(kr._kind_best(m, pdos), (60000, 20000, 3000))
 
     def test_data_line(self):
         self.assertEqual(kr._data_line({"cable": 10000, "sink": 5000}, False), "5G of 10G")

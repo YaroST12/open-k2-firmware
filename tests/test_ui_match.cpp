@@ -452,6 +452,14 @@ static void test_kind_best() {
     CHECK_EQ(r.kind_mv, 21000u);
     r = match_compute({caps, c, Tri::Unknown, {}, 0x3u});   // the PPS position is gone: fixed again
     CHECK_EQ(r.kind_mw, 100000u);
+    // A tie in power goes to the fixed offer, then to the higher voltage (user 2026-12-23).
+    caps.num_pdos = 3;
+    caps.pdos[0] = {pd::PdoType::Fixed, 0, 15000, 15000, 4000, 60000};
+    caps.pdos[1] = {pd::PdoType::Battery, 0, 5000, 20000, 0, 60000};
+    caps.pdos[2] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+    r = match_compute({caps, pd::Contract{}, Tri::Unknown, {}, ~0u});
+    CHECK_EQ(r.kind_mv, 20000u);
+    CHECK_EQ(r.kind_ma, 3000u);
 }
 
 static void test_lim_chip() {

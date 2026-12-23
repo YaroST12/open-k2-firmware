@@ -6488,9 +6488,17 @@ var K2Kit = (function () {
   }
   function fcTextHtml(s) { return taggedHtml(s, FC_RE); }
   function offerLabelHtml(p) { var k = pdoKind(p); return k ? kindBadgeHtml(k) + " " + esc(pdoBody(p)) : esc(pdoLabel(p)); }
+  // The K2's best-offer rule (pd::better_offer): the most power, on a tie the fixed offer, then the higher voltage.
+  function bestOffer(pdos) {
+    var best = null, rank = null;
+    (pdos || []).forEach(function (p) {
+      var mine = [p.max_mw || 0, /fixed/i.test(p.type) ? 1 : 0, p.max_mv || 0];
+      if (!rank || (mine[0] - rank[0] || mine[1] - rank[1] || mine[2] - rank[2]) > 0) { best = p; rank = mine; }
+    });
+    return best;
+  }
   function maxOfferHtml(pdos) {
-    var best = null;
-    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    var best = bestOffer(pdos);
     return best ? offerLabelHtml(best) + " " + esc(pdoWatts(best)) : null;
   }
   // "8 PDO, PPS, AVS, EPR" with the kinds as badges.
@@ -6531,8 +6539,7 @@ var K2Kit = (function () {
   }
   // The richest offer, by power: "PPS 3.3-21V 5A 105W".
   function maxOffer(pdos) {
-    var best = null;
-    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    var best = bestOffer(pdos);
     return best ? pdoLabel(best) + " " + pdoWatts(best) : null;
   }
   function maxOfferW(pdos) {
@@ -16027,8 +16034,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
                   "list-changed": "the source changed its list", "source-reset": "the source reset", "contract-lost": "the contract was lost",
                   "test-running": "a test took the port", "host-gone": "the host stopped answering (lease)", fuse: "the fuse",
                   "no-monitor": "no power monitor", reboot: "the K2 rebooted", "charge-limit": "the charge limit", "another-sink": "a device is behind the K2" };
-  var GD_CUTS = { off: "output off", "at-5v": "the source stays at 5 V, the K2 cannot cut it further", alarm: "alarm only, nothing was sent",
-                  "gave-up": "the link was reset 3 times and current still flows", failed: "the voltage did not come down, unplug the source" };
+  var GD_CUTS = { off: "output off", stopped: "the link was reset, the current stopped", "at-5v": "the source stays at 5 V, the K2 cannot cut it further",
+                  alarm: "alarm only, nothing was sent", "gave-up": "the link was reset 3 times and the current kept flowing", failed: "the voltage did not come down, unplug the source" };
+  // An inline reset cycle is in progress: STOP and DISARM still end it.
+  function gdResetting(d) { return /^inline/.test(d.owner) && (d.cut === "clamp" || d.cut === "pause"); }
   function gdV(mv) { return (mv / 1000).toFixed(2) + " V"; }
   function gdA(ma) { return (ma / 1000).toFixed(3) + " A"; }
   function gdNum(id) { var v = Number($(id).value); return isFinite(v) && v > 0 ? v : 0; }
@@ -16044,7 +16053,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function gdNeedsConfirm(mv) { var s = K.gd && K.gd.sup; return mv > 5000 && !(s && s.state !== "off" && mv <= s.set_mv); }
   function gdCutRow(d) {
     if (d.cut === "idle") return [];
-    return [{ label: "Cut", value: (GD_CUTS[d.cut] || d.cut + " in progress") + (d.cut_ms ? " (" + d.cut_ms + " ms)" : "") }];
+    var c = d.cut === "off" && d.resets ? "stopped" : d.cut;
+    return [{ label: "Cut", value: (GD_CUTS[c] || c + " in progress") + (d.cut_ms ? " (" + d.cut_ms + " ms)" : "") }];
   }
   function gdTripText(why, mv, ma) { return why + " at " + gdV(mv) + " " + gdA(ma); }
   function gdSupplyRows(d) {
@@ -16101,10 +16111,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("gd-sup-acts", acell("supon", word.trim(), sv.mv && sv.ma ? false : "Enter volts and amps", "CONFIRM " + KK.lvl(sv.mv) + " V?") +
       K2Kit.actionCellHtml({ id: "supoff", label: "OFF", tone: "danger" }));
     setHtml("gd-fuse-acts", acell("fusearm", "ARM", fc.ov_mv || fc.uv_mv || fc.oc_ma || fc.op_mw ? false : "Set a rule") +
-      acell("fuseoff", "DISARM", live && g.fuse.state === "off" && !g.fuse.supply_fuse_tripped ? "Not armed" : false) +
+      acell("fuseoff", "DISARM", live && g.fuse.state === "off" && !g.fuse.supply_fuse_tripped && !gdResetting(g.fuse) ? "Not armed" : false) +
       acell("fusereset", "RESET", live && g.fuse.state !== "tripped" && !g.fuse.supply_fuse_tripped ? "No trip" : false));
     setHtml("gd-chg-acts", acell("chgarm", "ARM", lc.mwh || lc.mah || lc.secs || lc.tail_ma ? false : "Set a stop") +
-      acell("chgoff", "STOP", live && !g.lim.on ? "Not armed" : false));
+      acell("chgoff", "STOP", live && !g.lim.on && !gdResetting(g.lim) ? "Not armed" : false));
     var t = live && g.trace;
     setHtml("gd-trace", t && t.points.length ? '<div class="k-sub">Samples around the trip</div>' + table(t.points.map(function (p, i) {
       var trip = i + 1 === t.trip_point;

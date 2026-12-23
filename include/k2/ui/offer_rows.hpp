@@ -194,7 +194,7 @@ struct StackModel {
          : p.max_mv > 20000           ? StackKind::Epr
                                       : StackKind::Pd;
 }
-inline uint32_t pdo_mw(const pd::Pdo &p) { return p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma); }
+inline uint32_t pdo_mw(const pd::Pdo &p) { return pd::power_mw(p); }
 inline std::size_t volt_cells(uint32_t mv) { StrBuf<8> s; put_v(s, mv); return s.view().size(); }
 inline std::size_t amp_cells(uint32_t ma) { StrBuf<8> s; put_a(s, ma); return s.view().size(); }
 

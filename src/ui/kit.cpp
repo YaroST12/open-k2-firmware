@@ -437,7 +437,7 @@ void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, i
 
 [[gnu::noinline]] void draw_big_unit(const Surface &s, int16_t x, int16_t y, uint8_t num_chars,
                                      std::string_view unit, uint16_t col) {
-    gfx_text(s, kMid, static_cast<int16_t>(x + num_chars * kBig.adv + 2),
+    gfx_text(s, kMid, static_cast<int16_t>(x + num_chars * kBig.adv + kHeroUnitGap),
              static_cast<int16_t>(y + kBig.ascent - kMid.ascent), unit, col, kBg);
 }
 
@@ -1298,7 +1298,7 @@ void draw_hero(const Surface &s, Field &digits, const HeroSpec &h, std::string_v
     if (full) {
         digits.init(s, f, static_cast<int16_t>(h.x - h.chars * f.adv), h.y, h.chars, Align::Right, h.color, kBg);
         if (!h.unit.empty())
-            gfx_text(s, kMid, static_cast<int16_t>(h.x + 3), top_for_baseline(kMid, static_cast<int16_t>(h.y + f.ascent)), h.unit, h.color, kBg);
+            gfx_text(s, kMid, static_cast<int16_t>(h.x + kHeroUnitGap), top_for_baseline(kMid, static_cast<int16_t>(h.y + f.ascent)), h.unit, h.color, kBg);
     }
     digits.draw(value);
 }
@@ -1325,7 +1325,7 @@ void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &
     for (const char ch : h.unit) if (n < int(sizeof next)) next[n++] = ch;
     if (full || !tail.n) {
         if (!tail.n && !h.unit.empty())   // the plain unit's place, which the tail does not cover in every mapping
-            gfx_text(s, kMid, static_cast<int16_t>(h.x + 3), ty, std::string_view("    ", h.unit.size()), h.color, kBg);
+            gfx_text(s, kMid, static_cast<int16_t>(h.x + kHeroUnitGap), ty, std::string_view("    ", h.unit.size()), h.color, kBg);
         digits.init(s, f, fx, h.y, h.chars, Align::Right, h.color, kBg);
     }
     digits.draw(big);

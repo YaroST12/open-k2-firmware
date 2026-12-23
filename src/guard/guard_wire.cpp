@@ -37,9 +37,14 @@ std::size_t put(std::span<u8> out, const T& b) {
 
 std::size_t status(const Service& s, u8 which, Res res, std::span<u8> out) {
     const Facts& f = s.facts();
+    // How long the cut took, said only for one that ended with the output down and only when it fits: a give-up after
+    // the inline pauses is minutes, not a reaction time.
+    const CutState cs = s.cut().state();
+    const u32 took = s.cut().took_ms();
+    const u16 cut_ms = (cs == CutState::Off || cs == CutState::At5V) && took <= 0xFFFF ? u16(took) : u16(0);
     const Head h{which, u8(res),
                  u8((f.meter ? 1 : 0) | (f.busy ? 2 : 0) | (f.detached ? 4 : 0) | (s.latched() ? 8 : 0) | (f.ready ? 16 : 0)),
-                 u8(f.own), u8(s.cut().state()), s.cut().resets(), cap(s.cut().took_ms()), cap(f.mv), cap(f.ma)};
+                 u8(f.own), u8(cs), s.cut().resets(), cut_ms, cap(f.mv), cap(f.ma)};
     if (which == kFuse) {
         const Fuse& u = s.fuse();
         return put(out, FuseBlk{h, u8(u.state()), u8(u.why()), s.retries_done(),

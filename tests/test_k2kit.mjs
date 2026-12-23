@@ -616,9 +616,14 @@ test("offers: watts tail, the contract's PDO is the solid square; summaries from
   assert.match(K.itemRowsHtml(r), /<span class="k-nm"><b class="k-kb k-kb-pps">PPS<\/b> 3\.3-21V 5A<\/span>/);
   assert.equal(r[0].mark, "");
   assert.deepEqual(K.offerRows(null, 1), []);
-  assert.equal(K.maxOffer(PD8), "EPR AVS 15-28V 140W");
+  assert.equal(K.maxOffer(PD8), "EPR Fixed 28V 5A 140W", "140 W both ways: the fixed offer");
   assert.equal(K.maxOffer([]), null);
   assert.equal(K.maxOfferW(PD8), 140);
+  // A tie in power: the fixed offer, then the higher voltage (the K2's rule).
+  const tie = (type, mv, ma) => ({ type, min_mv: type === "fixed" ? mv : 5000, max_mv: mv, max_ma: ma, max_mw: mv * ma / 1000 });
+  assert.match(K.maxOffer([tie("pps", 20000, 3000), tie("fixed", 12000, 5000)]), /^Fixed 12V 5A /);
+  assert.match(K.maxOffer([tie("fixed", 15000, 4000), tie("fixed", 20000, 3000)]), / 20V 3A /);
+  assert.match(K.maxOfferHtml([tie("fixed", 15000, 4000), tie("fixed", 20000, 3000)]), / 20V 3A /);
   assert.equal(K.capsText(PD8), "5 PDO, PPS, AVS, EPR");
   assert.equal(K.capsText([PD8[0]]), "1 PDO");
   assert.equal(K.capsText([]), null);
@@ -636,7 +641,7 @@ test("offer-kind badges: the K2's kinds and colours, black text, a dim off look;
   assert.equal(K.kindTextHtml("EPR", true), '<span class="k-kt"><b class="k-kb k-kb-epr k-kb-off">EPR</b></span>', "an unavailable kind: the grey badge");
   assert.equal(K.kindTextHtml("PPS/AVS"), '<span class="k-kt"><b class="k-kb k-kb-pps">PPS</b>/<b class="k-kb k-kb-avs">AVS</b></span>');
   assert.deepEqual(["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"].map((s) => K.kindTextHtml(s)), ["QC3 3.6-12V", "PDO 3", "PD3.x", "AFC 9V"]);
-  assert.equal(K.maxOfferHtml(PD8), '<b class="k-kb k-kb-avs">AVS</b> 15-28V 140W');
+  assert.equal(K.maxOfferHtml(PD8), '<b class="k-kb k-kb-epr">EPR</b> 28V 5A 140W');
   assert.equal(K.capsHtml(PD8), '5 PDO <b class="k-kb k-kb-pps">PPS</b> <b class="k-kb k-kb-avs">AVS</b> <b class="k-kb k-kb-epr">EPR</b>');
   assert.equal(K.offerRows([{ type: "avs", min_mv: 15000, max_mv: 28000, max_mw: 140000 }])[0].kind, "avs", "an EPR AVS row reads AVS, as the K2's Stack");
   const css = readFileSync(new URL("../tools/web/k2kit.css", import.meta.url), "utf8");

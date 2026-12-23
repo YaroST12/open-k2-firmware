@@ -1821,12 +1821,15 @@ def _kind_best(m, pdos):
     for i, p in live:
         if i + 1 == pos and p["type"] in ("pps", "avs"):
             kind = p["type"]
-    best = (0, 0, 0)
+    best, rank = (0, 0, 0), (0, False, 0)
     for _, p in live:
         if (p["type"] not in ("fixed", "battery", "variable")) if kind == "fixed" else p["type"] != kind:
             continue
         mw = p["max_mw"] or p["max_mv"] * p["max_ma"] // 1000
-        if mw > best[0]:
+        # pd::better_offer: the most power, on a tie the fixed offer, then the higher voltage
+        mine = (mw, p["type"] == "fixed", p["max_mv"])
+        if mw and mine > rank:
+            rank = mine
             ma = p["max_ma"] or (mw * 1000 // p["max_mv"] if p["max_mv"] else 0)
             best = (mw, p["max_mv"], ma)
     return best

@@ -117,12 +117,13 @@ bool steady_snapshot(int32_t prev_mv, int32_t cur_mv, const ProtoInfo &prev, con
     const int64_t d = a > b ? a - b : b - a, hi = a > b ? a : b;
     if (d * 10 > hi) return false;
     return prev.kind == cur.kind && prev.ma == cur.ma && prev.lo_mv == cur.lo_mv && prev.hi_mv == cur.hi_mv &&
-           prev.mw == cur.mw && prev.max_mv == cur.max_mv && prev.measured == cur.measured &&
+           prev.mw == cur.mw && prev.max_mv == cur.max_mv && prev.top_mv == cur.top_mv &&
+           prev.top_ma == cur.top_ma && prev.measured == cur.measured &&
            (cur.measured || prev.mv == cur.mv);
 }
 
 ProtoInfo top_offer(const ProtoInfo &p) {
-    if (p.max_mv && p.top_ma) return {.kind = ProtoKind::PdFixed, .mv = p.max_mv, .ma = p.top_ma, .max_mv = p.max_mv};
+    if (p.top_mv && p.top_ma) return {.kind = ProtoKind::PdFixed, .mv = p.top_mv, .ma = p.top_ma, .max_mv = p.max_mv};
     ProtoInfo top = p;
     if (p.kind == ProtoKind::PdFixed || p.kind == ProtoKind::PdEpr) {
         top.mv = p.max_mv ? p.max_mv : p.mv;

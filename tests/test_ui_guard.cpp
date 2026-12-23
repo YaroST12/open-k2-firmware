@@ -186,6 +186,33 @@ void test_fuse_and_limit_keys() {
     CHECK_EQ(int(sv().limiter().why()), int(gd::Stop::User));
 }
 
+// Behind a sink: the Charge limit page ends the resets still to come with its own key, and never asks to unplug what
+// draws nothing.
+void test_inline_limit_cut_on_the_page() {
+    world();
+    Ui& ui = fresh_ui(0);
+    gd::LimitCfg l; l.secs = 1; l.flags = gd::kFuseResetInline;
+    CHECK_EQ(int(sv().limit_arm(l, true)), int(gd::Res::Ok));
+    g_f.own = gd::Own::InlinePd; g_f.ma = 2000; go(1100);
+    const GuardPage* p = open(ui, Menu::ChargeLimit);
+    CHECK(sv().cut().resetting());
+    CHECK(p->status() == "Link reset. Watching the amps");
+    press(ui, Button::Ok);                                        // the first row: End
+    CHECK(!sv().cut().resetting());
+    CHECK(!sv().cut().busy());
+    CHECK(!sv().limiter().on());                                  // End, not a new Start
+    press(ui, Button::Back);
+    world();                                                      // alarm only
+    l.flags = 0;
+    sv().limit_off();
+    CHECK_EQ(int(sv().limit_arm(l, false)), int(gd::Res::Ok));
+    g_f.own = gd::Own::InlinePd; g_f.ma = 2000; go(1100);
+    p = open(ui, Menu::ChargeLimit);
+    CHECK(p->status() == "K2 can't cut it. Unplug device");
+    g_f.ma = 20; go(100); settle(ui);
+    CHECK(p->status() != "K2 can't cut it. Unplug device");
+}
+
 std::vector<std::uint16_t> snap() { return std::vector<std::uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
 
 // Settings written from the shell or the web show on the open page; a value in an open editor stays the user's.
@@ -393,6 +420,7 @@ int main() {
     CHECK_EQ(kMid.adv, 12);   // the guard page's state word is placed on this advance
     test_supply_keys();
     test_fuse_and_limit_keys();
+    test_inline_limit_cut_on_the_page();
     test_supply_fixed_line();
     test_fuse_word_render();
     test_outside_settings();
