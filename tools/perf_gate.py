@@ -310,16 +310,29 @@ def run_selftest(port=PORT, timeout=SERIAL_TIMEOUT_S):
         a[2] |= termios.CLOCAL | termios.CREAD
         termios.tcsetattr(fd, termios.TCSANOW, a)
         time.sleep(0.3)
+
+        def read():
+            # A port whose device left stays readable and reads nothing (or fails): an error, or the drain never ends.
+            data = os.read(fd, 4096)
+            if not data:
+                raise PerfError(f"{port} vanished (hung up)")
+            return data
+
+        drain_end = time.monotonic() + timeout
         while select.select([fd], [], [], 0.1)[0]:
-            os.read(fd, 4096)
+            read()
+            if time.monotonic() >= drain_end:
+                raise PerfError(f"{port} never stops talking")
         os.write(fd, b"\r\nselftest\r\n")
         out, t0 = b"", time.monotonic()
         while time.monotonic() - t0 < timeout:
             if select.select([fd], [], [], 0.2)[0]:
-                out += os.read(fd, 4096)
+                out += read()
                 if finished(out.decode(errors="replace")):
                     break
         return out.decode(errors="replace")
+    except (OSError, termios.error) as e:
+        raise PerfError(f"{port} failed mid-run: {e}")
     finally:
         os.close(fd)
 
