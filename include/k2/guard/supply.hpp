@@ -8,6 +8,8 @@
 // two steps above the setpoint, and a load that leaves takes the trim back at once.
 // CC: the source's own limit first (the PPS operating current; a source need not limit below kPpsMinMa). While it limits, the trim
 // holds. When the current still passes the limit, the voltage walks down, and back up as the load eases.
+// A new list from the source (after the K2's own vendor chain, a source sharing its power): the level is picked again from it
+// when it gives the same voltage and no less of the current asked for, and the run goes on; else it ends.
 #pragma once
 
 #include <cstdint>
@@ -64,6 +66,7 @@ public:
 
 private:
     Act request(std::int32_t mv, const Facts& f);
+    bool repick(const Facts& f);
     Act regulate(const Facts& f);
     std::int32_t bound(std::int32_t mv, bool no_load) const;
     SupplyState state_ = SupplyState::Off;

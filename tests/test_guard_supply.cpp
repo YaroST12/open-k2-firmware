@@ -53,6 +53,23 @@ struct Rig {
         f.negotiating = true; f.ready = false;
         done_at = f.now + 60;
     }
+    // The source sends a new list on a held contract. The sink engine answers it first (pd_sink, answer_reannounce): the held
+    // level looked up by voltage in the new list, else 5 V.
+    void reannounce(std::initializer_list<pd::Pdo> list) {
+        const pd::PdoType held = caps.pdos[std::size_t(pos - 1)].type;
+        std::uint8_t n = 0;
+        for (const pd::Pdo& d : list) caps.pdos[n++] = d;
+        caps.num_pdos = n;
+        const pd::Choice c = pd::lookup_held(caps, std::uint16_t(req_mv), std::uint16_t(req_ma), held);
+        ask(c.pos ? c.pos : 1, c.pos ? req_mv : 5000, c.pos ? req_ma : 3000);
+        requests--;
+    }
+    bool from(int level_mv) const {                  // the supply's level is an object of the list in force that gives it
+        const Level& l = s.supply().level();
+        if (!l.pos || l.pos > caps.num_pdos) return false;
+        const pd::Pdo& d = caps.pdos[std::size_t(l.pos - 1)];
+        return d.type == l.type && (l.step ? level_mv >= d.min_mv && level_mv <= d.max_mv : d.max_mv == l.mv);
+    }
     void step() {
         f.now += 20;
         if (f.negotiating && std::int32_t(f.now - done_at) >= 0) {
@@ -227,7 +244,7 @@ void test_every_end_goes_off() {
     { Rig r; r.on(9000, 1000); r.go(3000); r.s.supply_off(); off(r, End::User); }
     { Rig r; r.on(9000, 1000); r.go(3000); r.f.host = false; off(r, End::HostGone); }
     { Rig r; r.on(9000, 1000); r.go(3000); r.f.resets++; off(r, End::SourceReset); }
-    { Rig r; r.on(9000, 1000); r.go(3000); r.caps.pdos[4] = pps(5000, 11000, 2000); off(r, End::ListChanged); }
+    { Rig r; r.on(9000, 1000); r.go(3000); r.caps.num_pdos = 1; off(r, End::ListChanged); }                        // 5 V alone
     { Rig r; r.on(9000, 1000); r.go(3000); r.f.ready = false; off(r, End::Lost); }
     { Rig r; r.on(9000, 1000); r.go(3000); LimitCfg l; l.secs = 1; r.s.limit_arm(l, false); off(r, End::Limit); }
     { Rig r; r.reject = true; r.attached = true; r.f.ready = true; r.f.caps = &r.caps; r.f.pos = 1; r.f.c_mv = 5000; r.f.own = Own::Pd;
@@ -235,6 +252,84 @@ void test_every_end_goes_off() {
     { Rig r; r.answers = false; r.on(9000, 1000); r.go(14000); CHECK_EQ(int(r.s.supply().why()), int(End::NoSource)); CHECK_EQ(r.attaches, 1); }
     { Rig r; r.on(3500, 1000); r.go(9000); CHECK_EQ(int(r.s.supply().why()), int(End::NoLevel)); CHECK_COND(r.f.detached); }
     { Rig r; r.on(9000, 1000); r.go(3000); r.f.busy = true; r.go(100); CHECK_EQ(int(r.s.supply().why()), int(End::Busy)); CHECK_EQ(r.releases, 0); }
+}
+
+// A source that lists SVID 0x2717 sends another list a second after the attach, once the K2's own vendor chain is over: the
+// AVS range goes, a PPS range joins and the widest one gives less.
+#define BEFORE_CHAIN fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 3000), avs(9000, 20000, 60), \
+    pps(5000, 11000, 3000), pps(4500, 21000, 3000)
+#define AFTER_CHAIN fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 3000), pps(5000, 11000, 3000), \
+    pps(5000, 16000, 3000), pps(4500, 20000, 2750)
+void offer(Rig& r, std::initializer_list<pd::Pdo> list) {
+    std::uint8_t n = 0;
+    for (const pd::Pdo& d : list) r.caps.pdos[n++] = d;
+    r.caps.num_pdos = n;
+}
+
+void test_a_new_list_picks_the_level_again() {
+    for (const int mv : {5000, 9000}) {                                          // from a detached K2
+        Rig r; offer(r, {BEFORE_CHAIN});
+        r.on(mv, 1000); r.go(2000);
+        CHECK_COND(r.is_on());
+        r.reannounce({AFTER_CHAIN});
+        r.go(3000);
+        CHECK_COND(r.is_on()); CHECK_EQ(int(r.s.supply().why()), int(End::None));
+        CHECK_COND(r.from(mv)); CHECK_EQ(r.pos, int(r.s.supply().level().pos));
+        CHECK_COND(r.err() <= 20); CHECK_COND(r.max_v <= mv + 40);
+        CHECK_EQ(r.releases, 0); CHECK_EQ(r.detaches, 0);
+        CHECK_COND(r.s.supply_fuse().armed());
+    }
+    Rig q; offer(q, {BEFORE_CHAIN}); q.on(9000, 1000);                           // with its own Request still in flight
+    while (q.s.supply().state() != SupplyState::Set || !q.f.negotiating) q.step();
+    q.reannounce({AFTER_CHAIN}); q.go(3000);
+    CHECK_COND(q.is_on()); CHECK_COND(q.from(9000)); CHECK_COND(q.err() <= 20);
+    Rig a; a.on(16000, 1000); a.go(3000);                                        // the engine's answer is 5 V: AVS has the level
+    a.reannounce({fixed(5000, 3000), fixed(15000, 3000), fixed(20000, 3000), avs(9000, 20000, 60), pps(5000, 11000, 3000)});
+    a.go(3000);
+    CHECK_COND(a.is_on()); CHECK_EQ(int(a.s.supply().level().type), int(pd::PdoType::Avs));
+    CHECK_EQ(int(a.f.mv), 16000); CHECK_COND(a.max_v <= 16040); CHECK_EQ(a.releases, 0);
+    CHECK_EQ(a.s.supply_fuse().cfg().ov_mv, 17100);
+}
+
+void test_a_new_list_that_no_longer_covers_ends_the_run() {
+    const auto ends = [](Rig& r, int set_mv) {
+        r.go(3000);
+        CHECK_EQ(int(r.s.supply().why()), int(End::ListChanged));
+        CHECK_COND(!r.s.supply().on()); CHECK_COND(!r.s.supply_fuse().armed());
+        CHECK_COND(r.max_v <= set_mv + 40);
+        CHECK_COND(r.s.cut().state() == CutState::Off);
+    };
+    { Rig r; r.on(16000, 1000); r.go(3000);                                      // volts: the fixed 15 V under it is not the level
+      r.reannounce({fixed(5000, 3000), fixed(15000, 3000), pps(5000, 11000, 3000)}); ends(r, 16000); }
+    { Rig r; offer(r, {BEFORE_CHAIN}); r.on(9000, 3000); r.go(3000);             // amps: less than it gave
+      r.reannounce({fixed(5000, 3000), pps(5000, 11000, 2000), pps(4500, 20000, 2750)}); ends(r, 9000); }
+    { Rig r; offer(r, {fixed(5000, 3000), pps(5000, 11000, 3000), pps(4500, 21000, 3000)});   // 5 A asked of a 3 A source:
+      r.on(9000, 5000); r.go(3000); r.reannounce({AFTER_CHAIN}); r.go(3000);                     // what it gave has to stay
+      CHECK_COND(r.is_on()); CHECK_COND(r.from(9000)); }
+}
+
+void test_a_new_list_keeps_the_current_limit() {
+    Rig r; r.on(12000, 500); r.go(3000);
+    r.load_mohm = 18000; r.go(12000);                                            // walked down to hold 500 mA
+    CHECK_COND(r.s.supply().mode() == Mode::Cc);
+    const int walked = r.req_mv;
+    r.max_req = 0;
+    r.reannounce({fixed(5000, 3000), pps(5000, 16000, 3000), pps(5000, 20000, 3000)});
+    r.go(400);
+    CHECK_COND(r.s.supply().mode() == Mode::Cc);
+    CHECK_COND(r.max_req <= walked + 100);
+    r.go(5000);
+    CHECK_COND(r.is_on()); CHECK_COND(r.f.ma <= 540);
+}
+
+// The K2 already holds a higher contract when the supply starts: VBUS still on its way down is no over-voltage of the new level.
+void test_a_start_under_a_higher_contract() {
+    const auto held = [](Rig& r) { r.attached = true; r.ask(3, 15000, 1000); r.requests--; r.go(200); CHECK_EQ(int(r.f.mv), 15000); };
+    { Rig r; held(r); r.on(9000, 1000); r.go(3000);
+      CHECK_EQ(int(r.s.supply().why()), int(End::None)); CHECK_COND(r.is_on()); CHECK_COND(r.err() <= 20);
+      r.out = 11000; r.go(20); CHECK_EQ(int(r.s.supply_fuse().why()), int(Trip::Ov)); }           // the new line, once under it
+    { Rig r; held(r); r.on(9000, 1000); r.out = 17000; r.go(20);                                  // above what was held: at once
+      CHECK_EQ(int(r.s.supply().why()), int(End::Fuse)); CHECK_EQ(int(r.s.supply_fuse().why()), int(Trip::Ov)); }
 }
 
 // The real link verdict (pd::Link) fed the way ui_hot does it, and the owner the way guard_hw does it.
@@ -307,5 +402,9 @@ int main() {
     test_every_end_goes_off();
     test_a_far_sink_still_latches_inline();
     test_a_refused_trim_keeps_the_level();
+    test_a_new_list_picks_the_level_again();
+    test_a_new_list_that_no_longer_covers_ends_the_run();
+    test_a_new_list_keeps_the_current_limit();
+    test_a_start_under_a_higher_contract();
     return test_report("test_guard_supply");
 }
