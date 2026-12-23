@@ -98,6 +98,7 @@ void count(Tally& t, const ct::Step& y) {
     }
 }
 Tone tone(const ct::Step& x) {   // a chip of one step (a fixed level, a Xiaomi mode)
+    if (never_offered(x)) return Tone::Dim;   // not offered, never Skipped (user, 2026-11-28)
     Tally t;
     count(t, x);
     return roll_up(t);
@@ -117,6 +118,19 @@ struct TokenBuf {
         std::memcpy(dst, s.data(), n);
         dst[n] = 0;
         if (n < s.size() && cuts && *cuts < 255) ++(*cuts);
+    }
+    // Of the tokens from `from` on, keeps the chips something was measured on (`unrun`: only those nothing was), each with its glued
+    // tags; a plain word stays with the measured ones.
+    [[gnu::noinline]] void split(unsigned from, bool unrun) {
+        if (!data || !count) return;
+        unsigned n = from;
+        bool keep = false;
+        for (unsigned i = from; i < *count; ++i) {
+            const Token& k = data[i];
+            if (!k.glue) keep = (k.chip && k.tone == Tone::Skip) == unrun;
+            if (keep) data[n++] = k;
+        }
+        *count = static_cast<uint8_t>(n);
     }
     [[gnu::noinline]] Token* token(bool chip, Tone t, bool glue = false) {
         if (!data || !count || *count >= cap) return nullptr;
@@ -159,7 +173,7 @@ struct TokenBuf {
 };
 
 [[gnu::noinline]] void wrap_row_tokens(std::span<const Token> toks, const Metrics& m,
-                                      void (*emit)(void*, uint8_t first, uint8_t count, bool head), void* ctx) {
+                                      void (*emit)(void*, uint8_t first, uint8_t count, bool head), void* ctx, bool one_family = false) {
     if (toks.empty()) { emit(ctx, 0, 0, true); return; }
     uint8_t first = 0, count = 0;
     bool head = true;
@@ -175,18 +189,22 @@ struct TokenBuf {
                                   : x + m.gap + gw > m.avail;
         // One family, one line (user 2026-12-08): the range chips of one kind word and the EPR levels share lines of their own (the
         // word is the line's label), so a line never mixes PD, EPR, PPS and AVS; it wraps only when the cells do not fit.
-        const uint8_t w = toks[i].kind ? uint8_t(kind_word(toks[i].kind)[0]) : toks[i].epr ? uint8_t('E') : uint8_t(0);
+        const uint8_t w = one_family ? uint8_t(0) : toks[i].kind ? uint8_t(kind_word(toks[i].kind)[0]) : toks[i].epr ? uint8_t('E') : uint8_t(0);
         if (count && (full || w != word || (m.max_groups && groups >= m.max_groups))) {
             emit(ctx, first, count, head);
             first = static_cast<uint8_t>(i);
             count = 0;
             head = false;
             x = 0; groups = 0; widest = 0;
+            if (one_family) {   // a "Skipped" line: the family word leads every wrapped line too, the painter repeats it
+                x = widest = m.cells ? cell_width(toks[0], m) : token_width(toks[0], m);
+                groups = 1;
+            }
         }
         ++groups;
         word = w;
         widest = std::max(widest, gw);
-        x += (count ? m.gap : 0) + gw;
+        x += (groups > 1 ? m.gap : 0) + gw;
         count = static_cast<uint8_t>(count + (end - i));
         i = end;
     }
@@ -210,7 +228,8 @@ struct Sink {
     Row* lrow = nullptr;
     CompactRow crow{};
     bool active = false;
-    uint8_t ltok_cap = 0;
+    unsigned* tally = nullptr;   // skipped_count(): no rows, only the entries of the Skipped lines
+    uint8_t dummy_cuts = 0;
 
     bool layout() const { return kLayoutForm && l; }
     [[gnu::noinline]] TokenBuf buf() {
@@ -219,10 +238,10 @@ struct Sink {
                                     ? static_cast<uint8_t>(l->tokens.size() - l->token_count) : 0;
             return {lrow ? l->tokens.data() + l->token_count : nullptr, rem, lrow ? &lrow->count : nullptr, &l->cuts};
         }
-        return {active ? rt->toks.data() : nullptr, kMaxRowTokens, active ? &rt->count : nullptr, &g->cuts};
+        return {active ? rt->toks.data() : nullptr, kMaxRowTokens, active ? &rt->count : nullptr, g ? &g->cuts : &dummy_cuts};
     }
 
-    size_t row_count() const { return layout() ? l->row_count : g->row_count; }
+    size_t row_count() const { return layout() ? l->row_count : g ? g->row_count : 0u; }
     size_t line_count() const { return line_n ? *line_n : 0; }
     uint8_t open_tok_count() const { return layout() ? (lrow ? lrow->count : 0) : (active ? rt->count : 0); }
 
@@ -232,6 +251,12 @@ struct Sink {
         if (layout()) {
             if (lrow) l->token_count += lrow->count;
             lrow = nullptr;
+            return;
+        }
+        if (tally) {
+            const bool words = crow.kind == CompactKind::Collapsed && crow.mv == 1;
+            for (uint8_t i = 0; i < rt->count; ++i)
+                *tally += words || (crow.part == Part::Unrun && rt->toks[i].chip && !rt->toks[i].glue);
             return;
         }
         if (g->row_count >= g->rows.size()) return;
@@ -270,7 +295,7 @@ struct Sink {
                             if (*cx->s->line_n < cx->s->lines.size())
                                 cx->s->lines[(*cx->s->line_n)++] = CompactLine::make(cx->r, first, count, head);
                         },
-                        &c);
+                        &c, crow.part == Part::Unrun);
     }
 
     [[gnu::noinline]] void begin(CompactKind kind, std::string_view label, Tone label_tone, A a, uint16_t mv = 0) {
@@ -293,10 +318,10 @@ struct Sink {
             active = true;
             return;
         }
-        if (g->row_count >= g->rows.size()) return;
+        if (!tally && g->row_count >= g->rows.size()) return;
         rt->count = 0;
         rt->label_tone = label_tone;
-        TokenBuf tb{nullptr, 0, nullptr, &g->cuts};
+        TokenBuf tb{nullptr, 0, nullptr, g ? &g->cuts : &dummy_cuts};
         tb.put_str(rt->label, sizeof rt->label, label);
         crow = {};
         crow.kind = kind;
@@ -313,6 +338,14 @@ struct Sink {
         if (layout()) { if (lrow) lrow->fact_of = static_cast<uint8_t>(f); }
         else crow.algo = static_cast<uint8_t>((crow.algo & 7u) | unsigned(f) << 3);
     }
+
+    // Which part of its unit the open row shows (CompactRow::part).
+    void part(Part p) {
+        if (!active) return;
+        if (layout()) { if (lrow) lrow->part = p; }
+        else crow.part = p;
+    }
+    void split(unsigned from, bool unrun) { TokenBuf tb = buf(); tb.split(from, unrun); }
 
     void levels(uint8_t first, uint8_t count) {
         if (layout()) { if (lrow) lrow->pos = first; }
@@ -438,9 +471,10 @@ bool on_chip(const ct::Step& x, uint16_t ranges, bool fold) {
     if (kind_of(x.algorithm) && x.pdo && x.pos < 16 && (ranges >> x.pos & 1)) return true;
     return fixed_chip(x, fold);
 }
-// A PD step of the folded Results block (fold on) that no chip stands for: it sits on the "Skipped" row (collapsed_pick).
+// A PD step of the finished grid that no chip stands for, on the block's line or its "Skipped" one (`ranges`: every APDO's, a
+// skipped EPR AVS too): it is a word of the "Skipped" row (collapsed_pick).
 bool chipless(const ct::Step& x, uint16_t ranges) {
-    return !x.hunt && ct::group(x.algorithm) == ct::Group::Pd && !on_chip(x, ranges, true);
+    return !x.hunt && x.verdict == ct::Verdict::Skip && ct::group(x.algorithm) == ct::Group::Pd && !on_chip(x, ranges, false);
 }
 // The fixed chip after sort key `done` (0: the first): its key, or 0 when there is none. Keys are unique and start above 0.
 [[gnu::noinline]] uint32_t next_fixed(std::span<const ct::Step> s, bool fold, uint32_t done, const ct::Step** out = nullptr) {
@@ -468,15 +502,13 @@ bool chipless(const ct::Step& x, uint16_t ranges) {
     }
 }
 // The worse of two chip tones, for the merge of an APDO's range steps with its deep sweep: pending while anything is pending,
-// then fail, then partial (a caution is one), then pass; a listing (Noted) and a skip rank last, so a chip is Skip only when
-// every part skipped.
+// then fail, then partial (a caution is one), then pass; a skip ranks last, so a chip is Skip only when every part skipped.
 unsigned tone_rank(Tone t) {
     switch (t) {
     case Tone::Pending: return 5;
     case Tone::Fail: return 4;
     case Tone::Partial: return 3;
     case Tone::Pass: return 2;
-    case Tone::Noted: return 1;
     default: return 0;
     }
 }
@@ -595,7 +627,8 @@ bool same_level(const ct::Step& x, const ct::Step& y) {
             count(t, y);
         }
         const bool fail = t.fail != 0;
-        Token* k = b.token(true, roll_up(t));
+        const bool neutral = class_a && !t.pass && !fail;   // never offered, never Skipped
+        Token* k = b.token(true, neutral ? Tone::Dim : roll_up(t));
         if (!k) return;
         k->mv = x.mv;
         Out o{k->text, sizeof k->text};
@@ -605,7 +638,7 @@ bool same_level(const ct::Step& x, const ct::Step& y) {
         else if (is_vooc(a)) put_text(*k, display_name(a));   // the K2 asks no voltage (detection only): the unit, never "5V"
         else if (a == A::Ufcs) put_text(*k, step_label::ufcs_level(x).c_str());   // "9V": planned before the mode list was read
         else put_text(*k, step_label::params(x).c_str());   // "9V"
-        if (class_a && !t.pass && !fail) {   // a Class A charger: the neutral chip says why the 20 V level shows no verdict
+        if (neutral) {   // a Class A charger: the neutral chip says why the 20 V level shows no verdict
             if (Token* t = b.token(false, Tone::Dim, true)) std::strncpy(t->text, "Class A", sizeof t->text - 1);
         }
     }
@@ -618,9 +651,9 @@ const char* fold_word(A a, bool& vooc) {
     vooc = true;
     return "VOOC";
 }
-// A level the K2 never draws is never a pass: claimed reads framed (Noted), not reached plain dim, not tested struck (Skip).
+// A claimed level reads as an advertised PD offer does (the adapter says it has it), not reached plain dim, not tested Skip.
 Tone level_tone(oem_watts::Claim c) {
-    return c == oem_watts::Claim::Claimed ? Tone::Noted : c == oem_watts::Claim::NotReached ? Tone::Dim : Tone::Skip;
+    return c == oem_watts::Claim::Claimed ? Tone::Pass : c == oem_watts::Claim::NotReached ? Tone::Dim : Tone::Skip;
 }
 // One level row, levels first .. first+count of oem_watts::kLevels: the family's first row leads with the detection chip of
 // `lead` (the unit the plan runs first), then one chip per level, its watts ("120W") in the tone of its claim.
@@ -636,19 +669,21 @@ Tone level_tone(oem_watts::Claim c) {
 // The Xiaomi row: one chip per mode the chain unlocked, by the watts of its new level ("55W", "66W"). With no mode, one "auth" chip:
 // passed (the chain finished, nothing raised), skipped (it did not run or failed; the reason stays on the steps page), or as it
 // stands while it waits. The chain row's own chip shows only then.
-[[gnu::noinline]] void probe_row(TokenBuf& b, std::span<const ct::Step> steps) {
+// `run`: the finished grid's row, which keeps the "auth" chip when the chain ran and no mode did (they sit on its "Skipped" line).
+[[gnu::noinline]] void probe_row(TokenBuf& b, std::span<const ct::Step> steps, bool run = false) {
     const ct::Step* chain = nullptr;
-    bool modes = false;
+    bool modes = false, mode_ran = false;
     for (const auto& x : steps) {
         if (!x.hunt) continue;
         if (ct::is_mi_chain(x)) { chain = &x; continue; }
         modes = true;
+        mode_ran |= x.verdict != ct::Verdict::Skip;
         Token* k = b.token(true, tone(x));
         if (!k) break;
         put_text(*k, step_label::params(x).c_str());   // the mode's new level by its watts: "55W", "66W"
         tag(b, x);
     }
-    if (modes || !chain) return;
+    if (!chain || (modes && (!run || mode_ran || chain->verdict == ct::Verdict::Skip))) return;
     Token* k = b.token(true, chain->verdict == ct::Verdict::Skip ? Tone::Skip : tone(*chain));
     if (k) put_text(*k, "auth");
 }
@@ -702,10 +737,27 @@ void put_word(step_label::Text& t, const char* w) {
 }
 }  // namespace
 
+bool in_skipped(std::span<const ct::Step> s, size_t i) {
+    const ct::Step& x = s[i];
+    if (x.verdict != ct::Verdict::Skip || advertised(x) || never_offered(x)) return false;
+    if (x.hunt) return true;   // a Xiaomi mode is a chip of its own
+    const bool pd = ct::group(x.algorithm) == ct::Group::Pd;
+    if (pd && !(kind_of(x.algorithm) && x.pdo)) return true;   // a fixed level: one step, one chip
+    if (!pd) {
+        const Unit u = unit_of(s, x.algorithm);
+        if (u.lines_open() || u.absent() || u.no_qc3plus || u.class_a_ramp()) return false;   // named by a row of their own
+    }
+    for (const auto& y : s) {   // a level that ran in part keeps its chip (amber): a range and its sweep, a level's up and down legs
+        if (y.algorithm != x.algorithm || y.hunt || y.verdict == ct::Verdict::Skip) continue;
+        if (pd ? y.pdo && y.pos == x.pos : ct::is_fc_sweep(x) || (!ct::is_fc_sweep(y) && same_level(x, y))) return false;
+    }
+    return true;
+}
+
 Tone roll_up(const Tally& t) {
     if (t.pending) return Tone::Pending;
     const unsigned ok = t.pass + t.adv;   // an advertised PD offer reads as a pass (nothing measured: only the tone)
-    if (!ok && !t.fail && !t.capped) return t.skip ? Tone::Skip : t.noted ? Tone::Noted : Tone::Pending;
+    if (!ok && !t.fail && !t.capped) return t.skip || t.noted ? Tone::Skip : Tone::Pending;
     if (!t.fail && !t.capped && !t.skip) return Tone::Pass;
     return ok || t.capped ? Tone::Partial : Tone::Fail;
 }
@@ -972,6 +1024,10 @@ namespace {
     bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
     for (uint8_t r = 0; r < kRanks; ++r)
         for (const auto& s : steps) {
+            if (r == kRankXiaomi && (mask >> unsigned(A::Count) & 1)) {
+                b.word(K2_P("Xiaomi"), t);
+                mask &= ~(1u << unsigned(A::Count));
+            }
             if (s.hunt || is_revision(s.algorithm) || display_rank(s.algorithm) != r) continue;
             const unsigned a = unsigned(s.algorithm);
             if (a < 32 && (mask >> a & 1) && !said[a]) {
@@ -994,14 +1050,25 @@ namespace {
     }
 }
 
-// The units that fold into the "No reply", "Skipped" and "No D+/D-" rows, a bit per algorithm.
+// The units that fold into the "No reply", "Skipped" and "No D+/D-" rows, a bit per algorithm; bit A::Count: the Xiaomi modes.
 struct Folded { uint32_t absent = 0, skipped = 0, open = 0; };
-static_assert(unsigned(A::Count) <= 32);
+static_assert(unsigned(A::Count) < 32);
+// The "Skipped" line of a family with levels of both kinds: open it, name the family in its first cell, then (after the row's own
+// chips) keep only the ones nothing was measured on. Nothing left: no line.
+void unrun_open(Sink& b, CompactKind kind, A a, const char* word, uint16_t mv = 0) {
+    b.begin(kind, K2_P("Skipped"), Tone::Caution, a, mv);
+    b.part(Part::Unrun);
+    b.word(word, Tone::Dim);
+}
+void unrun_close(Sink& b) {
+    b.split(1, true);
+    if (b.open_tok_count() <= 1) b.drop_open();
+}
 
 // The VOOC family as level rows (OemNotes::vooc_watts): "VOOC" then "SVOOC", one row per run of equal words in the level table.
 // A family that never answered (no step passed) folds as its lead unit's one word into "No reply" / "Skipped", never three words.
 [[gnu::noinline]] void vooc_rows(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, A lead,
-                                 Folded& folded) {
+                                 Folded& folded, bool unrun) {
     bool pass = false, gone = false, skipped_only = true, open_only = true;
     for (const A a : {A::Vooc, A::SuperVooc, A::SuperVooc65}) {
         const Unit u = unit_of(steps, a);
@@ -1019,24 +1086,35 @@ static_assert(unsigned(A::Count) <= 32);
     for (unsigned i = sp.first; i < unsigned(sp.first) + sp.count;) {
         unsigned j = i + 1;
         while (j < unsigned(sp.first) + sp.count && std::strcmp(oem_watts::kLevels[j].word, oem_watts::kLevels[i].word) == 0) ++j;
-        b.begin_cstr(CompactKind::Levels, oem_watts::kLevels[i].word, Tone::Dim, lead, oem.vooc_claims);
+        const char* word = oem_watts::kLevels[i].word;
+        if (unrun) unrun_open(b, CompactKind::Levels, lead, word, oem.vooc_claims);
+        else b.begin_cstr(CompactKind::Levels, word, Tone::Dim, lead, oem.vooc_claims);
         b.levels(uint8_t(i), uint8_t(j - i));
-        TokenBuf tb = b.buf();
-        levels_row(tb, steps, lead, oem.vooc_claims, uint8_t(i), uint8_t(j - i));
+        {
+            TokenBuf tb = b.buf();
+            levels_row(tb, steps, lead, oem.vooc_claims, uint8_t(i), uint8_t(j - i));
+        }
+        if (unrun) unrun_close(b);
+        else if (oem.fold) {
+            b.part(Part::Run);
+            b.split(0, false);
+            if (!b.open_tok_count()) b.drop_open();
+        }
         i = j;
     }
 }
 
 void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, const ctsweep::View& sweep) {
     // keys are filled in plan order below; the finished grid (oem.fold) then sorts them by display_rank (stable)
-    struct Key { A a; bool probe, pd; };   // a: the protocol, or the PD block's lead (the first PD algorithm the plan runs)
+    struct Key { A a; bool probe, pd, rows; };   // a: the protocol, or the PD block's lead (the first PD algorithm the plan runs);
+                                                 // rows: it has a line of its own, so it may have a "Skipped" one too
     Key keys[unsigned(A::Count) + 2];
     size_t key_n = 0;
     Folded folded;
     for (const auto& s : steps) {
         if (is_revision(s.algorithm)) continue;
         const bool pd = !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
-        const Key k{s.hunt ? A::Count : s.algorithm, s.hunt, pd};   // every PD step shares one key (the block); the Xiaomi unit is one row
+        const Key k{s.hunt ? A::Count : s.algorithm, s.hunt, pd, false};   // every PD step shares one key (the block); the Xiaomi unit is one row
         bool seen = false;
         for (size_t i = 0; i < key_n && !seen; ++i)
             seen = pd ? keys[i].pd : (!keys[i].pd && keys[i].a == k.a && keys[i].probe == k.probe);
@@ -1064,17 +1142,30 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         header(b, oem, sec);
         const size_t after_header = b.row_count();
         for (size_t i = at; i < end; ++i) {
-            const Key& key = keys[i];
+            Key& key = keys[i];
             if (key.probe) {
                 b.begin(CompactKind::Probe, K2_P("Xiaomi"), Tone::Dim, A::Count, 0);
                 TokenBuf tb = b.buf();
-                probe_row(tb, steps);
+                probe_row(tb, steps, oem.fold);
+                key.rows = true;
+                if (oem.fold) {
+                    b.part(Part::Run);
+                    b.split(0, false);
+                    if (!b.open_tok_count()) {
+                        b.drop_open();
+                        folded.skipped |= 1u << unsigned(A::Count);
+                        key.rows = false;
+                    }
+                }
                 continue;
             }
             const A a = key.a;
             const uint32_t bit = 1u << unsigned(a);
             if (oem.vooc_watts && is_vooc(a)) {   // the family's rows stand where the plan first runs one of its units
-                if (!vooc_done) vooc_rows(b, steps, oem, a, folded);
+                if (!vooc_done) {
+                    vooc_rows(b, steps, oem, a, folded, false);
+                    key.rows = !((folded.open | folded.absent | folded.skipped) & bit);
+                }
                 vooc_done = true;
                 continue;
             }
@@ -1082,10 +1173,14 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 b.begin(CompactKind::Pd, "PD", Tone::Dim, a, oem.fold ? 1 : 0);
                 TokenBuf tb = b.buf();
                 pd_row(tb, steps, sweep, oem.fold);
+                if (oem.fold) {
+                    b.part(Part::Run);
+                    b.split(0, false);
+                }
                 if (b.open_tok_count() == 0) {
                     b.drop_open();
                     (pd_absent(steps) ? folded.absent : folded.skipped) |= bit;
-                } else pd_chips = true;
+                } else pd_chips = key.rows = true;
                 continue;
             }
             const Unit u = unit_of(steps, a);
@@ -1101,9 +1196,15 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
             if (b.layout() && b.lrow) b.lrow->label_sweep = fc_sweep_mark(steps, sweep, a, b.lrow->label_tone);
             TokenBuf tb = b.buf();
             legacy_row(tb, steps, a);
-            if (b.open_tok_count() == 0 && u.skipped_only()) {
+            key.rows = true;
+            if (oem.fold) {
+                b.part(Part::Run);
+                b.split(0, false);
+            }
+            if (b.open_tok_count() == 0 && u.skipped_only()) {   // nothing was measured on any level: the "Skipped" row names the unit
                 b.drop_open();
                 folded.skipped |= bit;
+                key.rows = false;
             }
         }
         b.flush();
@@ -1129,6 +1230,30 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         collapsed_words(tb, steps, mask, r ? (slot == 3 ? 2 : 1) : 0, t);
     };
     collapsed(folded.absent, K2_P("No reply"), Tone::Dim, 0);
+    // The levels nothing was measured on, a "Skipped" line per unit (family word, then the levels): the units with a line of their own.
+    vooc_done = false;
+    for (size_t i = 0; oem.fold && i < key_n; ++i) {
+        const Key& key = keys[i];
+        if (!key.rows) continue;
+        if (key.probe) {
+            unrun_open(b, CompactKind::Probe, A::Count, K2_P("Xiaomi"));
+            {
+                TokenBuf tb = b.buf();
+                probe_row(tb, steps);
+            }
+            unrun_close(b);
+        } else if (oem.vooc_watts && is_vooc(key.a)) {
+            vooc_rows(b, steps, oem, key.a, folded, true);
+        } else {
+            unrun_open(b, key.pd ? CompactKind::Pd : CompactKind::Legacy, key.a, key.pd ? "PD" : display_name(key.a));
+            {
+                TokenBuf tb = b.buf();
+                if (key.pd) pd_row(tb, steps, sweep, false);
+                else legacy_row(tb, steps, key.a);
+            }
+            unrun_close(b);
+        }
+    }
     collapsed(folded.skipped, K2_P("Skipped"), Tone::Caution, 1);
     collapsed(0, K2_P("None"), Tone::Dim, 3);
     collapsed(folded.open, K2_P("No D+/D-"), Tone::Caution, 2);
@@ -1145,6 +1270,19 @@ void build(Layout& l, std::span<const ct::Step> steps, const OemNotes& oem, cons
     Sink s;
     s.l = &l;
     build_impl(s, steps, oem, sweep);
+}
+
+unsigned skipped_count(std::span<const ct::Step> steps, const OemNotes& oem) {
+    unsigned n = 0;
+    RowTokens rt;
+    Sink s;
+    s.rt = &rt;
+    s.tally = &n;
+    OemNotes o = oem;
+    o.fold = true;
+    o.headers = false;
+    build_impl(s, steps, o, {});
+    return n;
 }
 
 size_t build_compact(CompactGrid& g, const Metrics& m, std::span<CompactLine> out_lines,
@@ -1166,7 +1304,7 @@ size_t build_compact(CompactGrid& g, const Metrics& m, std::span<CompactLine> ou
 }
 
 namespace {
-static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 bits");
+static_assert(unsigned(Tone::Skip) < 8, "a fact row packs its label Tone in 3 bits");
 bool fact_has(FactOf f, const ct::Step& s) {
     switch (f) {
     case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
@@ -1190,6 +1328,11 @@ bool row_has(const CompactRow& r, const ct::Step& s) {
     return !ct::is_pd_sweep(s) && static_cast<A>(r.algo) == s.algorithm;   // the SCP sweep is the SCP row's step
 }
 
+bool row_lists(const CompactRow& r, std::span<const ct::Step> s, size_t i) {
+    if (!row_has(r, s[i])) return false;
+    return r.part == Part::Whole || r.kind == CompactKind::Levels || in_skipped(s, i) == (r.part == Part::Unrun);
+}
+
 int row_section(const CompactGrid& g, size_t row) {
     for (size_t r = row + 1; r-- > 0;) {
         const CompactRow& cr = g.rows[r];
@@ -1202,6 +1345,7 @@ int row_section(const CompactGrid& g, size_t row) {
 
 const char* row_label(const CompactGrid& g, size_t row) {
     const CompactRow& cr = g.rows[row];
+    if (cr.part == Part::Unrun) return K2_P("Skipped");
     switch (cr.kind) {
     case CompactKind::Header: return section_name(static_cast<Section>(cr.algo));
     case CompactKind::Probe: return K2_P("Xiaomi");
@@ -1223,14 +1367,19 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
     uint8_t dummy_cuts = 0;
     TokenBuf tb{out.toks.data(), kMaxRowTokens, &out.count, &dummy_cuts};
     tb.put_str(out.label, sizeof out.label, lbl);
+    const bool unrun = cr.part == Part::Unrun;
+    if (unrun)   // the family word of its "Skipped" line
+        tb.word(cr.kind == CompactKind::Pd ? "PD" : cr.kind == CompactKind::Probe ? K2_P("Xiaomi") :
+                    cr.kind == CompactKind::Levels ? oem_watts::kLevels[cr.first].word : display_name(static_cast<A>(cr.algo)),
+                Tone::Dim);
     switch (cr.kind) {
     case CompactKind::Header: break;
-    case CompactKind::Probe: probe_row(tb, steps); break;
+    case CompactKind::Probe: probe_row(tb, steps, cr.part == Part::Run); break;
     case CompactKind::Pd: pd_row(tb, steps, sweep, cr.mv & 1u); break;
     case CompactKind::Word: tb.word(row_word(static_cast<A>(cr.algo)), Tone::Dim); break;
     case CompactKind::Legacy:
         legacy_row(tb, steps, static_cast<A>(cr.algo));
-        out.label_sweep = fc_sweep_mark(steps, sweep, static_cast<A>(cr.algo), out.label_tone);
+        if (!unrun) out.label_sweep = fc_sweep_mark(steps, sweep, static_cast<A>(cr.algo), out.label_tone);
         break;
     case CompactKind::Levels: levels_row(tb, steps, static_cast<A>(cr.algo), cr.mv, cr.first, cr.count); break;
     case CompactKind::Fact:
@@ -1244,11 +1393,13 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
         collapsed_words(tb, steps, g.collapsed_masks[cr.mv], cr.first ? (cr.mv == 3 ? 2 : 1) : 0, cr.mv == 1 || cr.mv == 2 ? Tone::Caution : Tone::Dim);
         break;
     }
+    if (cr.part != Part::Whole) tb.split(unrun ? 1u : 0u, unrun);
 }
 
-LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const ct::Step> s, bool fold) {
+LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const ct::Step> s, bool fold, Part part) {
     LinePick p;
     p.fold = fold;
+    p.part = part;
     unsigned before = 0, on = 0;   // fixed chips before the line, on it
     for (unsigned k = 0; k < row.count; ++k) {
         const Token& t = row.toks[k];
@@ -1265,18 +1416,22 @@ LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<cons
         }
     }
     uint32_t key = 0;
-    for (unsigned n = 0; on && n < before + on; ++n) {   // the chips come out in fixed_row's order: walk to the line's first and last
-        key = next_fixed(s, fold, key);
+    for (unsigned n = 0; on && n < before + on;) {   // the chips come out in fixed_row's order: walk to the line's first and last
+        const ct::Step* x = nullptr;
+        key = next_fixed(s, fold, key, &x);
         if (!key) break;
+        if (part != Part::Whole && in_skipped(s, size_t(x - s.data())) != (part == Part::Unrun)) continue;   // not this line's part
         if (n == before) p.lo = key;
         p.hi = key;
+        ++n;
     }
     return p;
 }
 bool line_has(const LinePick& p, std::span<const ct::Step> s, size_t i) {
     if (i >= s.size()) return false;
     const ct::Step& x = s[i];
-    if (x.hunt) return false;
+    if (p.part != Part::Whole && in_skipped(s, i) != (p.part == Part::Unrun)) return false;
+    if (x.hunt) return p.units >> unsigned(A::Count) & 1;
     if (unsigned(x.algorithm) < 32 && (p.units >> unsigned(x.algorithm) & 1)) return true;   // a unit the folded row names
     if (ct::group(x.algorithm) != ct::Group::Pd) return false;
     if (p.pd) return true;   // the PD block folded as one word
@@ -1299,7 +1454,7 @@ LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const ct::St
         if (is_vooc(static_cast<A>(a)))   // the VOOC family folds as its lead's one word: the row opens all three units
             for (const A v : {A::Vooc, A::SuperVooc, A::SuperVooc65}) p.units |= 1u << unsigned(v);
     }
-    if (cr.first) { p.rest = p.fold = true; p.none = cr.mv == 3; p.ranges = range_positions(s); }   // the PD steps no chip stands for
+    if (cr.first) { p.rest = true; p.none = cr.mv == 3; p.ranges = range_positions(s); }   // the PD steps no chip stands for
     return p;
 }
 A line_algorithm(const LinePick& p, std::span<const ct::Step> s) {
@@ -1456,12 +1611,11 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
 uint8_t kind_of(A a) { return a == A::Pps ? kKindPps : a == A::SprAvs ? kKindSprAvs : a == A::EprAvs ? kKindEprAvs : uint8_t(0); }
 A kind_algorithm(uint8_t kind) { return kind == kKindPps ? A::Pps : kind == kKindSprAvs ? A::SprAvs : kind == kKindEprAvs ? A::EprAvs : A::Count; }
 const char* kind_word(uint8_t kind) { return kind == kKindPps ? "PPS" : kind ? "AVS" : ""; }
-// range_row's chip rule: any step names the range; a folded EPR AVS range needs one that was not skipped.
+// range_row's chip rule: any step names the range (a skipped one's chip sits on the PD "Skipped" line).
 uint16_t range_positions(std::span<const ct::Step> s) {
     uint16_t m = 0;
     for (const auto& x : s) {
         if (!kind_of(x.algorithm) || !x.pdo || x.hunt || !x.pos || x.pos > 15) continue;
-        if (x.algorithm == A::EprAvs && x.verdict == ct::Verdict::Skip) continue;
         m = uint16_t(m | 1u << x.pos);
     }
     return m;
@@ -1482,7 +1636,6 @@ char mark(Tone t) {
     case Tone::Partial: return '~';
     case Tone::Skip: return '-';
     case Tone::Pending: return '.';
-    case Tone::Noted: return 'i';   // listed (advertised / not asked): information, not a verdict
     default: return ' ';
     }
 }
@@ -1504,7 +1657,7 @@ size_t wrap(const Layout& l, const Metrics& m, std::span<Line> out) {
                             if (cx->n < cx->out.size())
                                 cx->out[cx->n++] = {cx->r, static_cast<uint8_t>(cx->rfirst + first), count, head};
                         },
-                        &c);
+                        &c, row.part == Part::Unrun);
     }
     return c.n;
 }

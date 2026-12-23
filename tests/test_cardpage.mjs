@@ -452,23 +452,24 @@ test("the SCP current limit (src_flags bits 1..7, 50 mA units) decodes as scp_ma
 
 // include/k2/chargertest/card_tone.hpp: a Light run measured 5 V only and requested nothing else, so what the PD family advertises
 // (the PD group, a listed range, a listed EPR level) reads green with the word "advertised"; a legacy group that answered at 5 V
-// stays noted ("detected", no fill); the same card at Medium keeps its words.
-test("a Light card: PD and listed ranges advertised in green, legacy groups detected and noted", () => {
+// reads green too, as the K2's card, with the word "detected" (user 2026-12-23); the same card at Medium keeps its words.
+test("a Light card: PD and listed ranges advertised in green, legacy groups detected", () => {
   const base = K2Card.parseLink(golden.allpass.link).card;
   const card = { ...base, level: "Light", ranges: base.ranges.map((r) => ({ ...r, max_mv: 0, fail_mv: 0 })) };
   const b = K2Card.badges(card);
   const green = b.filter((x) => x.tone === "pass");
   assert.ok(green.some((x) => x.kind === "pd") && green.some((x) => x.kind === "range"));
-  for (const x of green) assert.equal(x.word, "advertised");
+  const legacy = green.filter((x) => x.kind === "group");
+  assert.ok(legacy.length && legacy.every((x) => x.word === "detected"));
+  for (const x of green.filter((x) => x.kind !== "group")) assert.equal(x.word, "advertised");
   for (const x of green.filter((x) => x.kind === "range")) assert.equal(x.status, "advertised");
-  const noted = b.filter((x) => x.tone === "noted");
-  assert.ok(noted.length && noted.every((x) => x.kind === "group" && x.word === "detected"));
+  assert.ok(b.every((x) => x.tone !== "noted"));
   const groups = K2Card.sections(card).flatMap((s) => s.groups);
   const pdRows = groups.find((g) => g.title === "PD fixed levels");
   assert.equal(pdRows.tone, "pass");
   assert.equal(pdRows.rows[0].value, "advertised");
   assert.ok(groups.filter((g) => g.title !== "PD fixed levels" && /^(PPS|AVS)/.test(g.title)).every((g) => g.tone === "pass" && g.rows[0].value === "advertised"));
-  assert.ok(groups.filter((g) => noted.some((x) => x.label.startsWith(g.title))).every((g) => g.tone === "noted" && g.rows[0].value === "detected"));
+  assert.ok(groups.filter((g) => legacy.some((x) => x.label.startsWith(g.title))).every((g) => g.tone === "pass" && g.rows[0].value === "detected"));
   assert.ok(K2Card.badges(base).every((x) => x.tone === "pass"));   // Medium: unchanged
   assert.ok(K2Card.badges(base).every((x) => x.word === "achieved"));
   // an EPR level the Light run only listed (a skip with the reason "advertised") reads green too
@@ -755,7 +756,7 @@ test("the VOOC family is one group; its levels read in watts, claimed only from 
   assert.equal(fam[0].tone, "pass");
   const lv = b.filter((x) => x.id.startsWith("lvl:"));
   assert.deepEqual(lv.map((x) => x.label), ["SVOOC 50W"]);
-  assert.equal(lv[0].tone, "noted");   // framed, never green: no current was drawn
+  assert.equal(lv[0].tone, "pass");   // as the K2's Results; the word says no current was drawn
   assert.equal(lv[0].word, "claimed");
   const g = K2Card.sections(card).flatMap((s) => s.groups).filter((x) => /VOOC/.test(x.title) && x.title !== "SVOOC ceiling");   // the Deep block keeps its ceiling group
   assert.deepEqual(g.map((x) => x.title), ["VOOC"]);

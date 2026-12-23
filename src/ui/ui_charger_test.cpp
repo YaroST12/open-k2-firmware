@@ -253,16 +253,13 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
 // by verdict, as it always counted. The sweep view is the Results grid's: a chip and its counts read one rule.
 struct Counts {
-    unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
-    unsigned none = 0;   // never offered (result_layout::never_offered, the "None" row), also in skip: the headers' skip count leaves it out
-    // The headers' S: steps whose VerdictCell is a skip (vmap), neither the "None" row nor a Light run's listing.
-    unsigned skip_cells() const { return skip - none - listed; }
+    unsigned pass = 0, fail = 0, skip = 0, caution = 0, total = 0;
 };
 // The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid
 // row (`row`, result_layout::row_has; a fact row its protocol's steps) within its protocol family (`f`, -1 none); neither: every step.
 bool listed(std::span<const ct::Step> steps, size_t n, const result_layout::CompactRow* row, int f, const result_layout::LinePick* line) {
     if (line) return result_layout::line_has(*line, steps, n);
-    return (!row || result_layout::row_has(*row, steps[n])) && (f < 0 || family(steps[n]) == f);
+    return (!row || result_layout::row_lists(*row, steps, n)) && (f < 0 || family(steps[n]) == f);
 }
 Counts counts(const ct::Runner& runner, const result_layout::CompactRow* row = nullptr, int f = -1, const result_layout::LinePick* line = nullptr) {
     Counts out;
@@ -276,12 +273,22 @@ Counts counts(const ct::Runner& runner, const result_layout::CompactRow* row = n
         out.caution += caution;
         out.pass += s.verdict == ct::Verdict::Pass && !caution;
         out.fail += s.verdict == ct::Verdict::Fail;
-        out.listed += result_layout::noted(s);
-        out.adv += result_layout::advertised(s);
-        out.none += result_layout::never_offered(s);
         out.skip += s.verdict == ct::Verdict::Skip;
     }
     return out;
+}
+// What the ceiling stage claimed of each VOOC level (every one not tested without it).
+uint16_t vooc_claims(const ct::Runner& r) {
+    const auto& ev = r.evidence();
+    return oem_watts::claims(oem_watts::Family::Vooc, {ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
+                                                       ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why});
+}
+// The strips' S: the entries the Results' "Skipped" lines list (result_layout::skipped_count), the same mid-run and after.
+unsigned strip_skips(const ct::Runner& r) {
+    result_layout::OemNotes oem;
+    oem.vooc_watts = true;
+    oem.vooc_claims = vooc_claims(r);
+    return result_layout::skipped_count(r.steps(), oem);
 }
 // One slice of a grid's paint under the page budget: a whole row when the pass is fresh, else what is left. True when the
 // budget wants the rest of the page held back until the next tick.
@@ -1557,7 +1564,7 @@ result_layout::LinePick ChargerTestPage::pick_line(int line) const {
     if (row.kind != result_layout::CompactKind::Pd) return {};
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), s_.runner_.steps(), s_.runner_.sweep_view(), rt);
-    return result_layout::line_pick(rt, ln, s_.runner_.steps(), row.mv & 1u);
+    return result_layout::line_pick(rt, ln, s_.runner_.steps(), row.mv & 1u, row.part);
 }
 bool ChargerTestSession::confirm_live() const {
     return confirming_ && static_cast<int32_t>(ctx_.now - confirm_until_) < 0 && proposal(input(ctx_.now)) == confirm_proposal_;
@@ -1973,7 +1980,7 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     }
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;
-    oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
+    oem.vooc_claims = vooc_claims(s_.runner_);
     line_n_ = result_layout::build_compact(layout_, kGridMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
     // build_compact() counts a row label or word it had to shorten: the gate fails on it like on any other cut.
     if (note_cuts && layout_.cuts) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results grid label or word", layout_.cuts);   // k2-plain: host truncation note
@@ -2265,12 +2272,11 @@ kit::Verdict vmap(ct::Verdict v) {
 // A step held a plateau below its target: amber (Partial), the same tone its chip wears (result_layout::tone). A caution (a voltage fold) is
 // amber too: vmap(Step) below.
 bool is_capped(const ct::Step& s) { return s.verdict == ct::Verdict::Fail && s.reason == ct::Reason::Capped; }
-// A Light run's listing is never a skip mark: a PD offer the source advertises wears the pass look, any other listing (LightLevel,
-// UFCS, SCP) is Noted: the same tones its chip wears. A kind the charger never offered is None: dim, no strike.
+// A PD offer the source advertises wears the pass look; any other step a Light run only listed (LightLevel, UFCS, SCP) is Skip like
+// every level nothing was measured on: the same tones its chip wears. A kind the charger never offered is None: dim, no strike.
 kit::Verdict vmap(const ct::Step& s, const ctsweep::View& view) {
     if (result_layout::never_offered(s)) return kit::Verdict::None;
-    return is_capped(s) || result_layout::caution(s, view) ? kit::Verdict::Partial : result_layout::advertised(s) ? kit::Verdict::Pass :
-           result_layout::noted(s) ? kit::Verdict::Noted : vmap(s.verdict);
+    return is_capped(s) || result_layout::caution(s, view) ? kit::Verdict::Partial : result_layout::advertised(s) ? kit::Verdict::Pass : vmap(s.verdict);
 }
 // One line of the Running grid's step counters: the unit of step `at`, and which of its steps this is.
 void unit_progress(const ct::Runner &runner, size_t at, unsigned &i, unsigned &n, const char *&unit) {
@@ -3175,7 +3181,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
+    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(r)};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
@@ -3311,10 +3317,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     }
     const GridRowArgs ga = grid_args(header, results, -1, s_.selection_, false);
     build_grid_row(ga, index, grid_buf_, out);
-    if (header && hdr_line > 0) {   // a row's second header line reads as on the grid: no label (nor sweep mark) of its own
-        out.label = {};
-        out.label_mark = kit::Verdict::None;
-    }
+    if (header && hdr_line > 0) out.label_mark = kit::Verdict::None;   // a row's second header line: the label, no second sweep mark
 }
 
 void ChargerTestPage::paint_results() {
@@ -3332,7 +3335,7 @@ void ChargerTestPage::paint_results() {
     // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
     {
         const auto work = result_layout::run_progress(s_.runner_.steps());
-        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
+        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(s_.runner_)};
         const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
         const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
         if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
@@ -3616,7 +3619,11 @@ bool ChargerTestPage::on_event(Event e) {
     if (is_capped(s)) { t.fmt<"Reached %s">(
         result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).c_str()); return tone; }
     if (ct::is_mi_chain(s)) { t.fmt<"Auth %s">(mi_unlock::chain_text(s.detail).c_str()); return tone; }
-    if (result_layout::noted(s)) { put_sentence(t, result_layout::verdict_word(s, view)); return FooterTone::Info; }
+    if (result_layout::noted(s)) {   // "Listed" / "Not run", with the watts an SCP / UFCS level claims: its chip may be only a word
+        put_sentence(t, result_layout::verdict_word(s, view));
+        if (const uint32_t mw = oem_watts::step_mw(s)) t.fmt<", %s claimed">(oem_watts::watts(mw).c_str());
+        return FooterTone::Info;
+    }
     const char* r = detail_name(s);
     if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
         t.fmt<"Not run">();
@@ -3741,8 +3748,9 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
                                                                                      : pick_line(s_.selection_);
                 s_.result_row_ = row;   // every protocol row its own steps (row_has)
                 char dec[sizeof s_.result_label_];
-                const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
-                                                                                                       : result_layout::row_label(layout_, r_idx), dec);
+                const std::string_view lbl = strpack::unpack(row.kind == result_layout::CompactKind::Pd && row.part != result_layout::Part::Unrun
+                                                                 ? result_layout::line_word(s_.result_line_, s_.runner_.steps())
+                                                                 : result_layout::row_label(layout_, r_idx), dec);
                 std::memset(s_.result_label_, 0, sizeof s_.result_label_);
                 std::memcpy(s_.result_label_, lbl.data(), std::min(lbl.size(), sizeof s_.result_label_ - 1));
                 set_stage(Stage::Steps);

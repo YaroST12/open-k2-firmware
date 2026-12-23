@@ -92,7 +92,7 @@ test("an APDO decodes with unsigned shifts (the kind bits are the top two)", () 
 test("the finished grid folds the silent and the skipped units into word rows", () => {
   assert.deepEqual(lines(baseus(), { fold: true }), [
     "PD: 5V/3A:pass 9V/3A:pass 12V/3A:pass 15V/3A:pass 20V/3.35A:pass",   // one PD block: the fixed levels, then the range chips,
-    ": PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                          // one line per kind word (the continuation lines carry no label)
+    "PD: PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                        // one line per kind word, each with the block's label
     "No reply: UFCS:none FCP:none",                                        // display order (UFCS before the vendor modes); no "None" row
     "Skipped: QC2:none QC3:none",
     "None: EPR:none AVS:none",                                         // the PD kinds never offered (result_layout collapsed_words)
@@ -125,13 +125,13 @@ test("sections: a 2 px rule where the unit's section changes, never on the first
   assert.ok(!got.find((l) => l.startsWith("-- QC3:")));   // QC2 and QC3 share a section
   // A finished grid (not live) in display order: PD, QC2, QC3, UFCS, then FCP (user 2026-12-10)
   const done = lines(baseus(), { fold: false }).filter((l) => /^(-- )?[A-Z]/.test(l)).map((l) => l.replace("-- ", "").split(":")[0]);
-  assert.deepEqual(done, ["PD", "QC2", "QC3", "UFCS", "FCP"]);
+  assert.deepEqual(done, ["PD", "PD", "QC2", "QC3", "UFCS", "FCP"]);   // PD wraps: fixed levels, then PPS
 });
 
 test("running grid keeps every unit in its place; an unoffered mode never shows red", () => {
   const got = lines(baseus(), { fold: false, absentCell: true });
   assert.ok(!got.some((l) => /None|EPR/.test(l)), "an unoffered PD kind has no row, no chip and no word");
-  assert.equal(got.filter((l) => /^PD:/.test(l)).length, 1);   // PD is one block: its label on the first line only
+  assert.ok(got.filter((l) => /^PD:/.test(l)).length > 1);   // PD is one block; every line of it wears the label
   assert.ok(got.some((l) => /^QC2: PD active:none$/.test(l.replace("-- ", ""))));
   assert.ok(got.some((l) => /^FCP: no reply:none$/.test(l.replace("-- ", ""))));    // failed at 5 V: the charger does not speak it
   assert.ok(got.some((l) => /^UFCS: no reply:none$/.test(l.replace("-- ", ""))));
@@ -208,7 +208,7 @@ test("the APDOs of one kind share a line, each line marked by its worst sweep", 
              S("pps", 5000, "pass", { pos: 5, pdo: p1, detail: 161, sweep: true }),
              S("pps", 5000, "pass", { pos: 6, pdo: p2, detail: 161, sweep: true, reason: "output folds back" }),
              S("epr-avs", 15000, "pass", { pos: 9, pdo: av, detail: 161, sweep: true })];
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass", ": PPS 5-11V/5A:pass PPS 5-21V/5A:partial", ": AVS 15-28V/5A:pass"]);
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass", "PD: PPS 5-11V/5A:pass PPS 5-21V/5A:partial", "PD: AVS 15-28V/5A:pass"]);
   const lay = CtGrid.layout(s, { fold: true });
   assert.deepEqual(lay.map((l) => [l.kind, l.mark || ""]), [["pd", ""], ["pps", "partial"], ["avs", "pass"]]);
   assert.equal(lay[1].markStep, 8, "the S opens the worst sweep");
@@ -290,9 +290,9 @@ test("legacy levels roll the up and down steps into one cell; a ramp that stops 
   assert.deepEqual(lines(u, { fold: false }), ["UFCS: 9V/27W:pass"]);   // OEM watts: the volts x the mode's 3 A, claimed
 });
 
-test("more than five cells wrap onto a continuation line without a label", () => {
+test("more than five cells wrap onto a continuation line that repeats the label", () => {
   const s = [5, 6, 7, 8, 9, 10, 11].map((v) => S("qc3+", v * 1000, "pass"));
-  assert.deepEqual(lines(s, { fold: false }), ["QC3+: 5V:pass 6V:pass 7V:pass 8V:pass 9V:pass", ": 10V:pass 11V:pass"]);
+  assert.deepEqual(lines(s, { fold: false }), ["QC3+: 5V:pass 6V:pass 7V:pass 8V:pass 9V:pass", "QC3+: 10V:pass 11V:pass"]);
 });
 
 test("a long label takes a wider cell, so fewer fit on a line (the device's width rule)", () => {
@@ -301,7 +301,7 @@ test("a long label takes a wider cell, so fewer fit on a line (the device's widt
   // one range chip per APDO slot; the PPS chips share lines as wide as the widest ("3.3-21V": 60 px, two fit 153 px, three do not)
   const blk = CtGrid.layout(s, { fold: false });
   assert.equal(blk.length, 2);
-  assert.deepEqual(blk.map((l) => l.label), ["PD", ""]);
+  assert.deepEqual(blk.map((l) => l.label), ["PD", "PD"]);
   assert.deepEqual(blk.map((l) => l.cells.length), [2, 1]);
   assert.ok(blk.every((l) => l.cells.every((c) => c.kind === "pps" && /^[\d.]+-[\d.]+V$/.test(c.label)) && l.kind === "pps"), "every range line wears the badge, the chip reads the range");
   const many = [3, 4, 5, 6].map((v) => S("scp", v * 1000, "pass", { ma: 2250 }));
@@ -343,12 +343,12 @@ test("an EPR source: EPR levels are a line of their own under the EPR badge, a s
              S("epr", 28000, "pass", { pos: 6, pdo: 573940 }), S("epr", 36000, "skip", { pos: 7, pdo: 573940, reason: "over voltage cap", detail: 144 }),
              S("epr-avs", 15000, "pass", { pos: 8, pdo: apdo }), S("epr-avs", 28000, "pass", { pos: 8, pdo: apdo })];
   // one family, one line (user 2026-12-08): the EPR levels never share the PD line, as the Offers grid (PD 5-20V, EPR 28V 36V)
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", ": AVS 15-28V/5A:pass", "Skipped: EPR:none"]);
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "PD: AVS 15-28V/5A:pass", "Skipped: PD:none 36V/5A:skip"]);
   // the running grid keeps the skipped level (its reason is a tag, the steps page says it)
-  assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass 36V/5A:skip", ": AVS 15-28V/5A:pass"]);
-  // an EPR AVS range that was only skipped has no chip at all: its kind word joins "Skipped"
+  assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass 36V/5A:skip", "PD: AVS 15-28V/5A:pass"]);
+  // an EPR AVS range that was only skipped is listed on the PD block's "Skipped" line with its range
   const refused = s.slice(0, 4).concat([S("epr-avs", 15000, "skip", { pos: 8, pdo: apdo, reason: "EPR entry refused" })]);
-  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "Skipped: EPR:none AVS:none"]);
+  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "Skipped: PD:none 36V/5A:skip", "Skipped: PD:none AVS 15-28V/5A:skip"]);
   // the tooltip names the kind
   assert.match(CtGrid.layout(s, { fold: true })[2].cells[0].title, /^AVS 15-28V 5A: pass/);
   // the offer-kind badges: PD, EPR, and the range chip's kind word (an EPR AVS reads AVS)
@@ -390,11 +390,11 @@ test("the running dot lands on the range chip of the step under test", () => {
   const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }),
              S("pps", 5000, "pending", { pos: 6, pdo: 3235656292 }), S("pps", 11000, "pending", { pos: 6, pdo: 3235656292 }),
              S("pps", 5000, "pending", { pos: 7, pdo: 3248763456 })];
-  assert.deepEqual(lines(s, { fold: false, live: true, current: 3 }), ["PD: 5V/3A:pass", ": PPS 5-11V/5A:pending PPS 5-21V/3.2A:running"]);
-  assert.deepEqual(lines(s, { fold: false, live: true, current: 1 })[1], ": PPS 5-11V/5A:running PPS 5-21V/3.2A:pending");
+  assert.deepEqual(lines(s, { fold: false, live: true, current: 3 }), ["PD: 5V/3A:pass", "PD: PPS 5-11V/5A:pending PPS 5-21V/3.2A:running"]);
+  assert.deepEqual(lines(s, { fold: false, live: true, current: 1 })[1], "PD: PPS 5-11V/5A:running PPS 5-21V/3.2A:pending");
   // a sweep step under test: the dot on its APDO's chip (the sweep is no row of its own)
   const sw = s.concat([S("pps", 5000, "pending", { pos: 7, pdo: 3248763456, detail: 161, sweep: true })]);
-  assert.deepEqual(lines(sw, { fold: false, live: true, current: 4 })[1], ": PPS 5-11V/5A:pending PPS 5-21V/3.2A:running");
+  assert.deepEqual(lines(sw, { fold: false, live: true, current: 4 })[1], "PD: PPS 5-11V/5A:pending PPS 5-21V/3.2A:running");
 });
 
 // ---- the kit ---------------------------------------------------------------------------------------------------------------
@@ -514,9 +514,9 @@ test("layout B: each range line carries its spec word, and a split kind's merged
   const none = lines(steps.slice(0, 4), { spec: Object.assign({}, sp, { ranges: [] }) });
   assert.equal(none[1], "-- PPS: 5-21V/3.2A:pass -:none");
   // running (live) or no spec stage: the plain chip
-  assert.equal(lines(steps.slice(0, 4), { spec: sp, live: true })[1], ": PPS 5-21V/3.2A:pass");
-  assert.equal(lines(steps.slice(0, 4), {})[1], ": PPS 5-21V/3.2A:pass");
-  assert.equal(lines(steps.slice(0, 4), { spec: { end: "not run", cells: [] } })[1], ": PPS 5-21V/3.2A:pass");
+  assert.equal(lines(steps.slice(0, 4), { spec: sp, live: true })[1], "PD: PPS 5-21V/3.2A:pass");
+  assert.equal(lines(steps.slice(0, 4), {})[1], "PD: PPS 5-21V/3.2A:pass");
+  assert.equal(lines(steps.slice(0, 4), { spec: { end: "not run", cells: [] } })[1], "PD: PPS 5-21V/3.2A:pass");
   // the kit draws it: the bracket under the chip only, the word as a verdict cell of its own
   const html = K2Kit.resultGridHtml([CtGrid.layout(steps, { spec: sp })[1]]);
   assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pps">PPS<\/b></, "the kind label is its offer-kind badge");
@@ -555,14 +555,14 @@ test("the finished grid reads the VOOC family as watts levels", () => {
   const fam = ["vooc", "svooc", "svooc65"].map((p) => S(p, 5000, "pass", { detail: 15 }));
   // Medium: the detection alone, every level not tested (struck)
   assert.deepEqual(lines(fam, { fold: true, oemWatts: true }),
-    ["VOOC: detected:pass 20W:skip", "SVOOC: 50W:skip 65W:skip 100W:skip 120W:skip"]);
+    ["VOOC: detected:pass", "Skipped: VOOC:none 20W:skip", "Skipped: SVOOC:none 50W:skip 65W:skip", "Skipped: SVOOC:none 100W:skip 120W:skip"]);
   // Deep, the hardware ceiling: 0x06D under 11.02 V = 120 W claimed
   const sv = { end: "stopped", word: 0x06D, vmax_mv: 11020 };
   assert.deepEqual(lines(fam, { fold: true, oemWatts: true, svooc: sv }),
-    ["VOOC: detected:pass 20W:skip", "SVOOC: 50W:unverified 65W:unverified 100W:unverified 120W:unverified"]);
+    ["VOOC: detected:pass", "SVOOC: 50W:pass 65W:pass 100W:pass 120W:pass", "Skipped: VOOC:none 20W:skip"]);
   // 69 W: the levels above it not reached
   assert.deepEqual(lines(fam, { fold: true, oemWatts: true, svooc: { end: "judged", word: 0x03F, vmax_mv: 11000 } })[1],
-    "SVOOC: 50W:unverified 65W:unverified 100W:none 120W:none");
+    "SVOOC: 50W:pass 65W:pass 100W:none 120W:none");
   const cell = CtGrid.layout(fam, { fold: true, oemWatts: true, svooc: sv })[1].cells[3];
   assert.equal(cell.title, "SVOOC 120W: claimed (no load)");
   // without the option (the Running grid): the plan's unit rows
@@ -696,7 +696,7 @@ test("SCP and UFCS chips read the level's claimed watts", () => {
   assert.equal(CtGrid.oemWatts(110250), "110W");
 });
 
-test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-run not-asked is none", () => {
+test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; a level not asked is skipped", () => {
   const light = [
     S("pd3x-fixed", 5000, "skip", { pos: 1, pdo: 0x0A01912C, reason: "advertised" }),
     S("pd3x-fixed", 9000, "skip", { pos: 2, pdo: 0x0002D12C, reason: "advertised" }),
@@ -709,20 +709,62 @@ test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-ru
   assert.ok(got.some((l) => l.includes("PPS 5-11V/5A:pass")), got.join(" | "));
   assert.ok(got.some((l) => /AVS .*:pass/.test(l)), got.join(" | "));
   assert.ok(got.some((l) => l.includes("xiaomi-auth:none")), got.join(" | "));
-  // only a PD offer wears the pass look (result_layout.cpp advertised: group == Pd): an SCP level a Light run lists is noted
+  // only a PD offer wears the pass look (result_layout.cpp advertised: group == Pd): an SCP level a Light run lists is skipped
   const scp = lines([S("scp", 10000, "skip", { reason: "advertised" })], { fold: true });
   assert.ok(!scp.some((l) => /:pass/.test(l)), scp.join(" | "));
   const t = CtGrid.tallyOf(light.concat([S("scp", 10000, "skip", { reason: "advertised" }), S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x0A01912C }),
                                     S("qc2", 9000, "skip", { reason: "request failed" })]));
-  assert.deepEqual([t.pass, t.fail, t.adv, t.noted, t.skip], [1, 0, 4, 6, 1]);
-  assert.equal(CtGrid.tallyText(t), "1 pass · 0 fail · 6 listed · 1 skip");
+  assert.deepEqual([t.pass, t.fail, t.adv, t.noted, t.skip], [1, 0, 4, 6, 3]);   // skipped: the auth chain, the SCP level, QC2
+  assert.equal(CtGrid.tallyText(t), "1 pass · 0 fail · 4 listed · 3 skip");
+});
+
+// User 2026-12-23: a level that was not run is Skipped. It leaves its family's row and is listed on a "Skipped" line of the family;
+// the watts stay with it; the head's skip count is what those lines list; a PD offer a Light run listed stays green.
+test("a finished grid moves the levels nobody ran to their family's Skipped line", () => {
+  const asked = { reason: "light run: not asked" };
+  const run = [
+    S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x0A01912C }), S("pd3x-fixed", 9000, "skip", { pos: 2, pdo: 0x0002D12C, reason: "advertised" }),
+    S("qc3", 5000, "pass"), S("qc3", 9000, "skip", asked), S("qc3", 12000, "skip", asked), S("qc3", 9000, "skip", asked),
+    S("qc3b", 20000, "skip", asked), S("qc3b", 5000, "skip", asked),
+    S("scp", 5000, "pass"), S("scp", 10000, "skip", { reason: "advertised", ma: 2250 }),
+    S("vivo", 5000, "pass", { detail: 15 }), S("vivo", 9000, "skip", asked),
+  ];
+  for (const fold of [true, false]) {
+    const got = lines(run, { fold, split: true }).map((l) => l.replace("-- ", ""));
+    assert.deepEqual(got, ["PD: 5V/3A:pass 9V/3A:pass", "QC3: 5V:pass", "SCP: 5V:pass", "VIVO: detected:pass",
+      "Skipped: QC3:none 9V:skip 12V:skip", "Skipped: SCP:none 10V/22.5W:skip", "Skipped: VIVO:none 9V:skip", "Skipped: QC3B:none"], "fold " + fold);
+  }
+  const t = CtGrid.tallyOf(run);
+  assert.deepEqual([t.pass, t.fail, t.skip], [4, 0, 5]);   // QC3 9V and 12V once each, SCP 10V, VIVO 9V, the QC3B word
+  assert.equal(CtGrid.layout(run, { fold: true }).skipped, 5);
+  assert.equal(CtGrid.tallyText(t), "4 pass · 0 fail · 1 listed · 5 skip");
+  // while running, a level stays in its unit's row, struck
+  const live = lines(run, { fold: false, live: true }).map((l) => l.replace("-- ", ""));
+  assert.ok(live.includes("QC3: 5V:pass 9V:skip 12V:skip"), live.join(" | "));
+});
+
+test("a wrapped line repeats its family's label", () => {
+  const many = [5000, 9000, 12000, 15000, 18000, 20000, 24000].map((mv) => S("qc3", mv, "pass"));
+  const got = CtGrid.layout(many, { fold: true, avail: 153, cells: 5 });
+  assert.ok(got.length > 1);
+  assert.deepEqual(got.map((r) => r.label), got.map(() => "QC3"));
+});
+
+test("a wrapped Skipped line names its family again", () => {
+  const levels = [6000, 7000, 8000, 9000, 10000, 11000, 12000, 20000];
+  const steps = [S("ufcs", 5000, "pass")].concat(levels.map((mv) => S("ufcs", mv, "skip", { reason: "advertised" })));
+  const got = CtGrid.layout(steps, { fold: true, avail: 153, cells: 5 }).filter((r) => r.label === "Skipped");
+  assert.ok(got.length > 1);
+  for (const r of got) assert.equal(r.cells[0].label, "UFCS");
+  assert.deepEqual([].concat(...got.map((r) => r.cells.slice(1).map((c) => c.label))), levels.map((mv) => mv / 1000 + "V"));
 });
 
 test("the tally's skip leaves out the never-offered PD placeholders, as the device's Results header does", () => {
-  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "None" row); the real skips: a PPS point, QC2, QC3, an FCP level
+  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "None" row); the "Skipped" row lists QC2 and QC3. The skipped PPS
+  // point lies in a range that ran, and FCP never answered ("No reply"): neither is listed, so neither is counted.
   const t = CtGrid.tallyOf(baseus());
-  assert.equal(t.skip, 4);
-  assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 4 skip");
+  assert.equal(t.skip, 2);
+  assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 2 skip");
 });
 
 // Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only". One neutral
@@ -749,7 +791,8 @@ test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", 
   // a failed 20 V first row (QC3 fell short of 12 V) is a real failure: the folded grid keeps the row (result_layout.cpp is_absent)
   const fell = [S("qc3b", 20000, "fail", { reason: "timeout", cont: true }), S("qc3b", 12000, "skip", { reason: "timeout", cont: true }),
                 S("qc3b", 5000, "skip", { reason: "timeout", cont: true })];
-  for (const fold of [true, false]) assert.match(lines(fell, { fold })[0] || "", /^QC3B: 5V:\w+ 12V:\w+ 20V:fail/);
+  assert.match(lines(fell, { fold: false })[0] || "", /^QC3B: 5V:\w+ 12V:\w+ 20V:fail/);
+  assert.deepEqual(lines(fell, { fold: true }), ["QC3B: 20V:fail", "Skipped: QC3B:none 5V:skip 12V:skip"]);
 });
 
 test("the web lays the grid out at its own width: a family is one line wherever it fits, the K2 metrics keep the K2's wrap", () => {
@@ -762,7 +805,7 @@ test("the web lays the grid out at its own width: a family is one line wherever 
   assert.deepEqual(fam(u, desk), ["UFCS:6"]);
   assert.deepEqual(fam(scp, desk), ["SCP:4"]);
   assert.deepEqual(fam(pd, desk), ["PD:5", "EPR:2"], "PD fixed and EPR fixed: a family each, never a second PD line");
-  assert.deepEqual(fam(u, { fold: true }), ["UFCS:5", "+:1"], "the K2's 153 px grid (the golden's metrics) still wraps UFCS");
+  assert.deepEqual(fam(u, { fold: true }), ["UFCS:5", "UFCS:1"], "the K2's 153 px grid (the golden's metrics) still wraps UFCS");
   // a phone: a line wraps only where its equal cells no longer fit
   const m = CtGrid.webMetrics(300), lay = CtGrid.layout(u, { fold: true, metrics: m });
   assert.ok(lay.length > 1);

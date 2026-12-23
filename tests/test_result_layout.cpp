@@ -9,6 +9,7 @@
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
+#include "k2/ui/result_grid_row.hpp"
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -63,7 +64,7 @@ static const rl::Row* pd_row(const rl::Layout& l) { return find(l, "PD"); }
 static std::string fixed_chips(const rl::Layout& l) {
     std::string out;
     for (size_t i = 0; i < l.row_count; ++i) {
-        if (!l.rows[i].pd) continue;
+        if (!l.rows[i].pd || l.rows[i].part == rl::Part::Unrun) continue;
         for (unsigned k = l.rows[i].first; k < unsigned(l.rows[i].first) + l.rows[i].count; ++k) {
             if (l.tokens[k].kind != 0) break;
             if (!out.empty()) out += ' ';
@@ -103,6 +104,22 @@ static size_t rows_labelled(const rl::Layout& l, const char* label) {
     for (size_t i = 0; i < l.row_count; ++i) n += std::string(l.rows[i].label) == label;
     return n;
 }
+// The first line whose label is "Skipped" and whose first word is `family`; its chips after the word ("" when there is none).
+static std::string unrun(const rl::Layout& l, const std::string& family) {
+    for (size_t r = 0; r < l.row_count; ++r) {
+        const auto& row = l.rows[r];
+        if (row.part != rl::Part::Unrun || !row.count || family != l.tokens[row.first].text) continue;
+        std::string out;
+        for (unsigned i = 1; i < row.count; ++i) {
+            const rl::Token& k = l.tokens[row.first + i];
+            if (i > 1) out += ' ';
+            out += k.text;
+            if (k.chip) CHECK_EQ(int(k.tone), int(rl::Tone::Skip));
+        }
+        return out;
+    }
+    return "";
+}
 static void test_fixed_pd_chips_carry_advertised_current() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
     const size_t r = row_of(l, "PD");
@@ -110,12 +127,42 @@ static void test_fixed_pd_chips_carry_advertised_current() {
     CHECK_EQ(int(l.tokens[l.rows[r].first].tone), int(rl::Tone::Pass));
     CHECK_EQ(l.tokens[l.rows[r].first].chip, true);
 }
+// A "Skipped" line that runs out of width names its family again (user 2026-12-23: a wrapped family line says whose it is).
+static void test_a_wrapped_skipped_line_names_its_family_again() {
+    std::vector<ct::Step> s{step(A::Ufcs, 5000, V::Pass)};
+    for (unsigned mv : {6000u, 7000u, 8000u, 9000u, 10000u, 11000u, 12000u, 20000u})
+        s.push_back(step(A::Ufcs, mv, V::Skip, 0, 0, ct::Reason::Advertised));
+    rl::OemNotes oem;
+    oem.fold = true;
+    rl::CompactGrid g;
+    std::array<rl::CompactLine, rl::kMaxLines> lines{};
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s, oem);
+    std::string said;
+    unsigned wrapped = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (g.rows[lines[i].row()].part != rl::Part::Unrun) continue;
+        GridRowBuf buf;
+        kit::ResultRowSpec spec;
+        build_grid_row({g, std::span(lines.data(), n), s}, int(i), buf, spec);
+        CHECK_STR(std::string(spec.label).c_str(), "Skipped");
+        CHECK_STR(std::string(spec.cells[0].label).c_str(), "UFCS");
+        for (unsigned c = 1; c < spec.n; ++c) said += std::string(spec.cells[c].label) + ' ';
+        wrapped += !lines[i].head();
+    }
+    CHECK_STR(said.c_str(), "6V 7V 8V 9V 10V 11V 12V 20V ");
+    CHECK_EQ(wrapped >= 1, true);
+}
 static void test_failed_and_skipped_fixed_chips() {
     auto s = baseus(); s[1].verdict = V::Fail; s[2].verdict = V::Skip;
-    rl::Layout l; rl::build(l, s);
+    rl::OemNotes plan;   // the Running grid keeps the skipped chip in the block
+    plan.fold = false;
+    rl::Layout l; rl::build(l, s, plan);
     const auto& r = l.rows[row_of(l, "PD")];
     CHECK_EQ(int(l.tokens[r.first + 1].tone), int(rl::Tone::Fail));
     CHECK_EQ(int(l.tokens[r.first + 2].tone), int(rl::Tone::Skip));   // a skip is its own tone (grey dash), not "some passed"
+    rl::build(l, s);   // the finished one lists it on the PD "Skipped" line
+    CHECK_STR(fixed_chips(l).c_str(), "5V 3A 9V 3A 15V 3A 20V 3.35A");
+    CHECK_STR(unrun(l, "PD").c_str(), "12V 3A");
 }
 // The plan runs the fixed rows from the top voltage down (2026-11-17); the grid still reads left to right, ascending, with a chip's
 // reason tag glued behind it, and each chip keeps its own level (the Running view finds the step in flight by it).
@@ -126,7 +173,9 @@ static void test_fixed_chips_read_ascending_whatever_the_plan_order() {
     for (int i = 4; i >= 0; --i) s.push_back(step(A::Pd3Fixed, mv[i], V::Pass, uint8_t(i + 1), fixed[i]));   // 20 V first, 5 V last
     s[0] = step(A::Pd3Fixed, 20000, V::Skip, 5, fixed[4], ct::Reason::CableLimit);   // a tagged chip travels with its voltage
     s[4].verdict = V::Running;
-    rl::Layout l; rl::build(l, s);
+    rl::OemNotes plan;
+    plan.fold = false;
+    rl::Layout l; rl::build(l, s, plan);
     const size_t r = row_of(l, "PD");
     CHECK_STR(fixed_chips(l).c_str(), "5V 3A 9V 3A 12V 3A 15V 3A 20V 3.35A cable");
     CHECK_EQ(int(l.tokens[l.rows[r].first].mv), 5000);
@@ -576,7 +625,9 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     s.push_back(step(A::Pps, 5000, V::Skip, 7, 3248763456u, ct::Reason::CableLimit));
     s.push_back(sweep_step(A::Pps, 7, 3248763456u, V::Skip));
     s.back().reason = ct::Reason::CableLimit;
-    rl::build(l, s);
+    rl::OemNotes plan;   // the Running grid keeps the chip in the block
+    plan.fold = false;
+    rl::build(l, s, plan);
     const rl::Row* r = sweep_row_of(l, 7);
     CHECK_EQ(r != nullptr, true);
     if (!r) return;
@@ -647,13 +698,13 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         const auto& cr = g.rows[lines[k].row()];
         if (cr.kind != rl::CompactKind::Pd) continue;
         rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
-        picks.push_back(rl::line_pick(rt, lines[k], s, cr.mv & 1u));
+        picks.push_back(rl::line_pick(rt, lines[k], s, cr.mv & 1u, cr.part));
         std::string w;
         for (unsigned i = lines[k].first(); i < unsigned(lines[k].first()) + lines[k].count(); ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
         words.push_back(w);
     }
-    CHECK_EQ(picks.size(), 3u);   // 5 9 12 15 20 | 28 | PPS 6 + PPS 7 (one PPS line)
-    if (picks.size() != 3) return;
+    CHECK_EQ(picks.size(), 4u);   // 5 9 12 15 20 | 28 | PPS 6 + PPS 7 (one PPS line) | the skipped 36 V
+    if (picks.size() != 4) return;
     CHECK_STR(words[1].c_str(), "28V");
     const auto owned = [&](size_t line) {
         std::string out;
@@ -663,21 +714,22 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_STR(owned(0).c_str(), "0 1 2 3 4 ");              // the five levels alone
     CHECK_STR(owned(1).c_str(), "22 ");                     // 28 V alone
     CHECK_STR(owned(2).c_str(), "7 8 9 10 11 12 13 14 21 ");   // the PPS line: #6's five range steps, #7's range steps and its sweep
-    // the Skipped row: QC2 and QC3 (PD active), then the Epr / SPR AVS / EPR AVS placeholders and the folded 36 V
+    CHECK_STR(owned(3).c_str(), "23 ");                       // the "Skipped" line's 36 V
+    // the Skipped row: QC2 and QC3 (PD active), then the Epr / SPR AVS / EPR AVS placeholders
     size_t skipped = n;
     for (size_t k = 0; k < n; ++k)
         if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 1) skipped = k;
     CHECK_EQ(skipped < n, true);
     if (skipped == n) return;
     picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
-    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "None" row's (user, 2026-11-28)
+    CHECK_STR(owned(4).c_str(), "16 17 ");   // the placeholders of a kind not offered are the "None" row's (user, 2026-11-28)
     const auto row_words = [&](size_t line) {
         rl::RowTokens rt; rl::row_tokens(g, lines[line].row(), s, {}, rt);
         std::string w;
         for (unsigned i = 0; i < rt.count; ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
         return w;
     };
-    CHECK_STR(row_words(skipped).c_str(), "QC2 QC3 EPR");
+    CHECK_STR(row_words(skipped).c_str(), "QC2 QC3");
     // the "None" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
     size_t none = n;
     for (size_t k = 0; k < n; ++k)
@@ -686,7 +738,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     if (none == n) return;
     CHECK_STR(rl::row_label(g, lines[none].row()), "None");
     picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
-    CHECK_STR(owned(4).c_str(), "5 6 15 ");
+    CHECK_STR(owned(5).c_str(), "5 6 15 ");
     CHECK_STR(row_words(none).c_str(), "EPR AVS");
     {
         rl::RowTokens rt; rl::row_tokens(g, lines[none].row(), s, {}, rt);
@@ -922,15 +974,14 @@ static std::vector<ct::Step> fh22() {
     s[2].measured_mv = 12970; s[3].measured_mv = 8990; s[4].measured_mv = 4990;
     return s;
 }
-// ---- A Light run lists what it did not ask for: "advertised" / "not asked" steps read Noted, never pass or struck -------------
-static void test_light_run_chips_read_noted() {
+// ---- A Light run lists what it did not ask for: a PD offer reads green, every other listed level is Skipped, on a line of its
+// own under "Skipped" (family, then levels; user 2026-12-23: no blank black fields) ---------------------------------------------
+static void test_light_run_listed_levels_are_skipped() {
     using T = rl::Tally;
-    CHECK_EQ(int(rl::roll_up(T{.noted = 2})), int(rl::Tone::Noted));             // only listed: its own tone
+    CHECK_EQ(int(rl::roll_up(T{.noted = 2})), int(rl::Tone::Skip));              // only listed: Skipped
     CHECK_EQ(int(rl::roll_up(T{.pass = 1, .noted = 2})), int(rl::Tone::Pass));     // a measured level beside listed ones
     CHECK_EQ(int(rl::roll_up(T{.skip = 1, .noted = 1})), int(rl::Tone::Skip));
     CHECK_EQ(int(rl::roll_up(T{.noted = 1, .pending = 1})), int(rl::Tone::Pending));
-    CHECK_EQ(rl::mark(rl::Tone::Noted) != rl::mark(rl::Tone::Pass) && rl::mark(rl::Tone::Noted) != rl::mark(rl::Tone::Skip) &&
-             rl::mark(rl::Tone::Noted) != rl::mark(rl::Tone::Dim), true);          // a shape of its own
     std::vector<ct::Step> s;
     s.push_back(step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u));
     s.push_back(step(A::Pd3Fixed, 9000, V::Skip, 2, 184620u, ct::Reason::Advertised));
@@ -943,10 +994,10 @@ static void test_light_run_chips_read_noted() {
     CHECK_EQ(int(l.tokens[pd.first + 1].tone), int(rl::Tone::Pass));    // 9 V is advertised by the source: the pass look, no request went out
     CHECK_EQ(int(l.tokens[sweep_row_of(l, 6)->first].tone), int(rl::Tone::Pass));    // an advertised range reads green too
     const auto& qc = l.rows[row_of(l, "QC2")];
-    CHECK_STR(chips(l, row_of(l, "QC2")).c_str(), "5V 9V 12V");
+    CHECK_STR(chips(l, row_of(l, "QC2")).c_str(), "5V");
     CHECK_EQ(int(l.tokens[qc.first].tone), int(rl::Tone::Pass));
-    CHECK_EQ(int(l.tokens[qc.first + 1].tone), int(rl::Tone::Noted));
-    CHECK_EQ(int(l.tokens[qc.first + 2].tone), int(rl::Tone::Noted));
+    CHECK_STR(unrun(l, "QC2").c_str(), "9V 12V");
+    CHECK_EQ(rl::skipped_count(s, {}), 2u);   // the head counts what the Skipped lines list, never the advertised offers
     // The Step detail band names a listing for what it is, never SKIP: LISTED (the source advertised it), NOT RUN (a Light
     // run did not ask it); a skip for any other reason stays SKIP.
     CHECK_STR(rl::verdict_word(s[1]), "LISTED");
@@ -957,13 +1008,28 @@ static void test_light_run_chips_read_noted() {
     CHECK_STR(rl::verdict_word(step(A::Pps, 11000, V::Fail, 6, 3235656292u, ct::Reason::Timeout)), "FAIL");
     CHECK_EQ(rl::noted(s[1]) && rl::noted(s[4]) && !rl::noted(s[0]), true);
     // A PD offer the source advertises is green (advertised()); a legacy level nothing advertises, and a non-PD listing (a UFCS mode,
-    // an SCP level), stay Noted: the green is the PD family's "we have it", never a measured pass.
+    // an SCP level), are Skipped: the green is the PD family's "we have it", never a measured pass.
     CHECK_EQ(rl::advertised(s[1]) && rl::advertised(s[2]) && !rl::advertised(s[0]) && !rl::advertised(s[4]), true);
     const auto ufcs = step(A::Ufcs, 9000, V::Skip, 0, 0, ct::Reason::Advertised);
     CHECK_EQ(rl::advertised(ufcs), false);
     CHECK_EQ(rl::noted(ufcs), true);
     rl::Layout lu; rl::build(lu, std::vector<ct::Step>{step(A::Ufcs, 5000, V::Pass), ufcs});
-    CHECK_EQ(int(lu.tokens[lu.rows[row_of(lu, "UFCS")].first + 1].tone), int(rl::Tone::Noted));
+    CHECK_STR(chips(lu, row_of(lu, "UFCS")).c_str(), "5V");
+    CHECK_STR(unrun(lu, "UFCS").c_str(), "9V");
+    // nothing measured at all: the family is one word of the "Skipped" row, counted once
+    const std::vector<ct::Step> none{step(A::Qc2, 9000, V::Skip, 0, 0, ct::Reason::LightLevel), step(A::Qc2, 12000, V::Skip, 0, 0, ct::Reason::LightLevel)};
+    rl::Layout ln; rl::build(ln, none);
+    CHECK_STR(chips(ln, row_of(ln, "Skipped")).c_str(), "QC2");
+    CHECK_EQ(rl::skipped_count(none, {}), 1u);
+    // up and down legs of one level: one entry; a level that ran in part keeps its chip in the family's row
+    const std::vector<ct::Step> legs{step(A::Qc3, 5000, V::Pass), step(A::Qc3, 9000, V::Skip, 0, 0, ct::Reason::LightLevel),
+                                     step(A::Qc3, 9000, V::Skip, 0, 0, ct::Reason::LightLevel), step(A::Qc3, 12000, V::Pass),
+                                     step(A::Qc3, 12000, V::Skip, 0, 0, ct::Reason::LightLevel)};
+    rl::Layout lg; rl::build(lg, legs);
+    CHECK_STR(chips(lg, row_of(lg, "QC3")).c_str(), "5V 12V");
+    CHECK_STR(unrun(lg, "QC3").c_str(), "9V");
+    CHECK_EQ(rl::skipped_count(legs, {}), 1u);
+    CHECK_EQ(rl::in_skipped(legs, 1) && rl::in_skipped(legs, 2) && !rl::in_skipped(legs, 4) && !rl::in_skipped(legs, 0), true);
     // a step the port's own 5 V cut spoiled twice is a plain skip: no verdict, but never "listed" and never a pass or fail
     const auto cut = step(A::Qc2, 5000, V::Skip, 0, 0, ct::Reason::PortCuts);
     CHECK_STR(rl::verdict_word(cut), "SKIP");
@@ -985,8 +1051,12 @@ static void test_a_range_with_nothing_passed_stays_red_and_all_skipped_grey() {
     rl::Layout l; rl::build(l, s);
     CHECK_EQ(int(l.tokens[sweep_row_of(l, 7)->first].tone), int(rl::Tone::Fail));
     for (auto& x : s) { x.verdict = V::Skip; x.reason = ct::Reason::Request; }
-    rl::build(l, s);
+    rl::OemNotes plan;
+    plan.fold = false;   // the Running grid keeps the grey chip in the block
+    rl::build(l, s, plan);
     CHECK_EQ(int(l.tokens[sweep_row_of(l, 7)->first].tone), int(rl::Tone::Skip));
+    rl::build(l, s);     // the finished one: nothing measured at all, one "Skipped" word
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "PD");
     // a capped step with nothing else passed is still amber: the source delivered something below the target
     s = fh22();
     for (auto& x : s) if (x.reason != ct::Reason::Capped) { x.verdict = V::Fail; x.reason = ct::Reason::Timeout; }
@@ -1316,8 +1386,11 @@ static void test_no_pd_step_is_left_without_an_owner() {
     rl::build_compact(g, rl::kGridMetrics, lines, s);
     for (const auto& x : s) {
         size_t owners = 0, cowners = 0;
-        for (size_t i = 0; i < l.row_count; ++i) owners += rl::row_has(l.rows[i], x);
-        for (size_t i = 0; i < g.row_count; ++i) cowners += rl::row_has(g.rows[i], x);
+        const size_t at = size_t(&x - s.data());
+        for (size_t i = 0; i < l.row_count; ++i)
+            owners += rl::row_has(l.rows[i], x) &&
+                      (l.rows[i].part == rl::Part::Whole || rl::in_skipped(s, at) == (l.rows[i].part == rl::Part::Unrun));
+        for (size_t i = 0; i < g.row_count; ++i) cowners += rl::row_lists(g.rows[i], s, at);
         CHECK_EQ(owners, 1u);
         CHECK_EQ(cowners, 1u);
     }
@@ -1405,8 +1478,7 @@ static void test_epr_levels_are_chips_with_the_skip_reason() {
     rl::build(l, s);
     CHECK_EQ(sweep_row_of(l, 11, A::EprAvs) == nullptr, true);
 }
-// The positions with a range line on the Results grid (the spec section's split rule reads them): the chips build() keeps, so a
-// skipped-only EPR AVS range (folded, no line) is not one.
+// The positions with a range chip on the Results grid, on the PD block's line or its "Skipped" one.
 static uint16_t chip_positions(const rl::Layout& l) {
     uint16_t m = 0;
     for (size_t i = 0; i < l.token_count; ++i) if (l.tokens[i].kind) m |= uint16_t(1u << l.tokens[i].mv);
@@ -1420,7 +1492,7 @@ static void test_range_positions_are_the_range_chips() {
     s.push_back(step(A::EprAvs, 15000, V::Skip, 11, 0xD0000000u | (480u << 17) | (150u << 8) | 140, ct::Reason::EprRefused));
     rl::build(l, s);
     CHECK_EQ(unsigned(rl::range_positions(s)), unsigned(chip_positions(l)));
-    CHECK_EQ(rl::range_positions(s) >> 11 & 1u, 0u);
+    CHECK_EQ(rl::range_positions(s) >> 11 & 1u, 1u);   // skipped: its chip is on the PD "Skipped" line
     s.push_back(step(A::SprAvs, 9000, V::Skip, 12, 0xE004B145u, ct::Reason::Request));   // a skipped SPR AVS range keeps its chip
     rl::build(l, s);
     CHECK_EQ(unsigned(rl::range_positions(s)), unsigned(chip_positions(l)));
@@ -1862,7 +1934,9 @@ static void test_the_xiaomi_row_stands_where_the_plan_runs_it() {
 // that could not run is one skipped "auth" chip (its reason stays on the steps page); a mode the cable cannot carry is a neutral skip.
 static void test_the_xiaomi_row_says_how_the_chain_ended() {
     rl::Layout l;
-    const auto only = [&](std::vector<ct::Step> s) { rl::build(l, s); return chips(l, row_of(l, "Xiaomi") + 1); };
+    rl::OemNotes plan;   // the Running grid keeps every chip in the row
+    plan.fold = false;
+    const auto only = [&](std::vector<ct::Step> s) { rl::build(l, s, plan); return chips(l, row_of(l, "Xiaomi") + 1); };
     const auto first = [&](rl::Tone t) { const rl::Token& k = l.tokens[l.rows[row_of(l, "Xiaomi") + 1].first]; return k.chip && k.tone == t; };
     for (const uint8_t code : {k2::mi_unlock::kCodeNoSvid, k2::mi_unlock::kCodeNoAnswer, k2::mi_unlock::chain_code(true, false, 5, 0)}) {
         CHECK_STR(only({mi_chain(V::Skip, code)}).c_str(), "auth");
@@ -1875,6 +1949,10 @@ static void test_the_xiaomi_row_says_how_the_chain_ended() {
     ct::Step cut = mi_mode(A::Pps, 11000, 6000, V::Skip, 6, 0xC0DC3278u); cut.reason = ct::Reason::CableLimit;
     CHECK_STR(only({mi_chain(V::Pass, k2::mi_unlock::kCodeVerified), cut}).c_str(), "66W cable");
     CHECK_EQ(int(l.tokens[l.rows[row_of(l, "Xiaomi") + 1].first].tone) != int(rl::Tone::Fail), true);
+    // the finished grid: nothing ran, so the family is one "Skipped" word and has no row
+    rl::build(l, std::vector<ct::Step>{mi_chain(V::Skip, k2::mi_unlock::kCodeNoSvid)});
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "Xiaomi");
+    CHECK_EQ(find(l, "Xiaomi") == nullptr, true);
 }
 
 // ---- summarize(): the best passing mode per protocol family, as words with volts and amps ---------------------------
@@ -2025,7 +2103,8 @@ static void test_qc3b_20v_first_fail_keeps_its_row() {
         rl::OemNotes o; o.fold = fold;
         rl::Layout l; rl::build(l, f, o);
         CHECK_EQ(find(l, "QC3B") != nullptr, true);
-        if (find(l, "QC3B")) CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "5V 12V 20V");
+        if (find(l, "QC3B")) CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), fold ? "20V" : "5V 12V 20V");
+        if (fold) CHECK_STR(unrun(l, "QC3B").c_str(), "5V 12V");
     }
 }
 // The best line names QC3 for a Class A charger, never "QC3B 12V".
@@ -2145,9 +2224,12 @@ static void test_pps_needs_load_reads_as_a_skip_not_a_fail() {
     for (unsigned i = r->first; i < unsigned(r->first) + r->count; ++i) CHECK_EQ(int(l.tokens[i].tone) != int(rl::Tone::Fail), true);
     CHECK_EQ(l.cuts, 0u);
     std::vector<ct::Step> all_skipped{step(A::Pps, 13000, V::Skip, 7, pdo, ct::Reason::NeedsLoad)};
-    rl::Layout m; rl::build(m, all_skipped);
-    CHECK_EQ(chips(m, row_of(m, "PD")).find("needs load") != std::string::npos, true);
-    CHECK_EQ(int(m.tokens[pd_row(m)->first].tone), int(rl::Tone::Skip));
+    rl::Layout m; rl::build(m, all_skipped);   // nothing measured on any PD level: the block is one "Skipped" word
+    CHECK_EQ(pd_row(m) == nullptr, true);
+    CHECK_STR(chips(m, row_of(m, "Skipped")).c_str(), "PD");
+    all_skipped.push_back(step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u));   // beside a measured level: its own chip on the line
+    rl::build(m, all_skipped);
+    CHECK_EQ(unrun(m, "PD").find("needs load") != std::string::npos, true);
 }
 // The Running view's progress bar counts rows the run executes: plan-time skips (a Light run's advertised PD rows, a protocol the
 // charger never offered) are not part of the work, so a fresh run starts at 0 and the bar never starts half full.
@@ -2188,7 +2270,7 @@ static std::string tones(const rl::Layout& l, size_t row) {
     std::string out;
     for (unsigned i = l.rows[row].first; i < unsigned(l.rows[row].first) + l.rows[row].count; ++i) {
         const rl::Tone t = l.tokens[i].tone;
-        out += t == rl::Tone::Pass ? 'P' : t == rl::Tone::Noted ? 'N' : t == rl::Tone::Dim ? 'D' : t == rl::Tone::Skip ? 'S' : '?';
+        out += t == rl::Tone::Pass ? 'P' : t == rl::Tone::Dim ? 'D' : t == rl::Tone::Skip ? 'S' : '?';
     }
     return out;
 }
@@ -2201,16 +2283,18 @@ static void test_vooc_family_reads_as_watts_levels() {
     rl::Layout l;
     rl::build(l, vooc_detected(), n);
     CHECK_EQ(find(l, "SVOOC65") == nullptr, true);   // no version label
-    CHECK_STR(chips(l, row_of(l, "VOOC")).c_str(), "detected 20W");
-    CHECK_STR(tones(l, row_of(l, "VOOC")).c_str(), "PS");   // the detection passed; 20 W (5 V 4 A) is never asked
+    CHECK_STR(chips(l, row_of(l, "VOOC")).c_str(), "detected");
+    CHECK_STR(tones(l, row_of(l, "VOOC")).c_str(), "P");   // the detection passed
+    CHECK_STR(unrun(l, "VOOC").c_str(), "20W");            // 5 V 4 A is never asked
     CHECK_STR(chips(l, row_of(l, "SVOOC")).c_str(), "50W 65W 100W 120W");
-    CHECK_STR(tones(l, row_of(l, "SVOOC")).c_str(), "NNNN");
+    CHECK_STR(tones(l, row_of(l, "SVOOC")).c_str(), "PPPP");   // claimed: the adapter says it has it, as an advertised PD offer
+    CHECK_EQ(rl::skipped_count(vooc_detected(), n), 1u);
     CHECK_EQ(row_of(l, "OPPO") < row_of(l, "VOOC") && row_of(l, "VOOC") < row_of(l, "SVOOC"), true);
     CHECK_EQ(l.cuts, 0u);
     for (size_t r = 0; r < l.row_count; ++r) {   // the Layout rows own the same steps as the compact rows below
         if (!l.rows[r].levels) continue;
         const auto st = vooc_detected();
-        const bool vooc = std::string_view(l.rows[r].label) == "VOOC";
+        const bool vooc = l.rows[r].pos == ow::span(ow::Family::Vooc).first;
         CHECK_EQ(rl::row_has(l.rows[r], st[0]), vooc);
         CHECK_EQ(rl::row_has(l.rows[r], st[1]) && rl::row_has(l.rows[r], st[2]), !vooc);
         CHECK_EQ(rl::row_has(l.rows[r], st[3]), false);
@@ -2224,25 +2308,26 @@ static void test_vooc_family_reads_as_watts_levels() {
     for (size_t r = 0; r < g.row_count; ++r) {
         if (g.rows[r].kind != rl::CompactKind::Levels) continue;
         ++level_rows;
-        const bool vooc = label_of(g, r) == "VOOC";
+        const bool vooc = g.rows[r].first == ow::span(ow::Family::Vooc).first;
+        const bool left = g.rows[r].part == rl::Part::Unrun;
         for (size_t i = 0; i < 3; ++i) CHECK_EQ(rl::row_has(g.rows[r], steps[i]), (i == 0) == vooc);
         CHECK_EQ(rl::row_has(g.rows[r], steps[3]), false);
         CHECK_EQ(rl::row_section(g, r), int(rl::Section::Oppo));
         rl::RowTokens rt;
         rl::row_tokens(g, r, steps, {}, rt);
-        const std::string want = label_of(g, r) == "VOOC" ? "detected 20W" : "50W 65W 100W 120W";
+        const std::string want = left ? "VOOC 20W" : vooc ? "detected" : "50W 65W 100W 120W";
         std::string got;
         for (unsigned i = 0; i < rt.count; ++i) { if (i) got += ' '; got += rt.toks[i].text; }
         CHECK_STR(got.c_str(), want.c_str());
     }
-    CHECK_EQ(level_rows, 2);
+    CHECK_EQ(level_rows, 3);   // VOOC, SVOOC and VOOC's "Skipped" line
     {   // a plan without the VOOC unit: the first row draws its lead (SVOOC), the SVOOC row the rest; every step on exactly one row
         std::vector<ct::Step> s2(steps.begin() + 1, steps.end());
         rl::CompactGrid g2; std::array<rl::CompactLine, rl::kMaxLines> l2;
         rl::build_compact(g2, rl::kGridMetrics, l2, s2, n);
         for (size_t i = 0; i + 1 < s2.size(); ++i) {
             int owners = 0;
-            for (size_t r = 0; r < g2.row_count; ++r) owners += g2.rows[r].kind == rl::CompactKind::Levels && rl::row_has(g2.rows[r], s2[i]);
+            for (size_t r = 0; r < g2.row_count; ++r) owners += g2.rows[r].kind == rl::CompactKind::Levels && g2.rows[r].part != rl::Part::Unrun && rl::row_has(g2.rows[r], s2[i]);
             CHECK_EQ(owners, 1);
         }
     }
@@ -2251,8 +2336,11 @@ static void test_vooc_family_reads_as_watts_levels() {
         m.vooc_watts = true;
         rl::Layout v;
         rl::build(v, vooc_detected(), m);
-        CHECK_STR(tones(v, row_of(v, "SVOOC")).c_str(), "SSSS");
-        CHECK_STR(tones(v, row_of(v, "VOOC")).c_str(), "PS");
+        CHECK_EQ(find(v, "SVOOC") == nullptr, true);   // nothing of it measured: its levels read on a "Skipped" line
+        CHECK_STR(unrun(v, "SVOOC").c_str(), "50W 65W 100W 120W");
+        CHECK_STR(tones(v, row_of(v, "VOOC")).c_str(), "P");
+        CHECK_STR(unrun(v, "VOOC").c_str(), "20W");
+        CHECK_EQ(rl::skipped_count(vooc_detected(), m), 5u);
     }
     {   // a ladder that stood at 6.3 A at 11 V (69 W): 50 and 65 W claimed, 100 and 120 W not reached
         rl::OemNotes p;
@@ -2260,7 +2348,7 @@ static void test_vooc_family_reads_as_watts_levels() {
         p.vooc_claims = ow::claims(ow::Family::Vooc, {0x03F, sc::End::Judged, 11000, 0, 0});
         rl::Layout v;
         rl::build(v, vooc_detected(), p);
-        CHECK_STR(tones(v, row_of(v, "SVOOC")).c_str(), "NNDD");
+        CHECK_STR(tones(v, row_of(v, "SVOOC")).c_str(), "PPDD");
     }
     {   // the Running grid (no level notes) keeps the plan's unit rows
         rl::Layout v;
@@ -2654,6 +2742,7 @@ int main() {
     test_headers_can_be_left_out();
     test_fixed_pd_chips_carry_advertised_current();
     test_failed_and_skipped_fixed_chips();
+    test_a_wrapped_skipped_line_names_its_family_again();
     test_fixed_chips_read_ascending_whatever_the_plan_order();
     test_marks_give_each_verdict_its_own_shape();
     test_chip_width_includes_the_mark_cell();
@@ -2718,7 +2807,7 @@ int main() {
     test_summary_names_a_handshake_without_a_voltage();
     test_summary_class_b_folds_into_the_qc_family();
     test_default_sweep_rows_fit_without_a_cut();
-    test_light_run_chips_read_noted();
+    test_light_run_listed_levels_are_skipped();
     test_vooc_family_reads_as_watts_levels();
     test_each_fact_row_lists_only_its_protocols_steps();
     test_a_silent_vooc_family_folds_as_one_word();

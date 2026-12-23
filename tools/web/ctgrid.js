@@ -226,9 +226,9 @@ var CtGrid = (function () {
     if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
   }
-  // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;
-  // "light run: not asked" is noted without strikethrough (matches include/k2/chargertest/result_layout.hpp).
-  // advertised(): PD offers only (result_layout.cpp advertised: group == Pd); an SCP or UFCS listing stays noted.
+  // Light-run listing: a Skip whose reason is "advertised" on a PD offer (result_layout.cpp advertised: group == Pd) rolls up as
+  // pass. Every other level nobody ran is a skip, an SCP or UFCS level the adapter listed included (user 2026-12-23). `noted`
+  // counts the Light run's rows for the tone alone.
   function isPdStep(s) { return s.raw && s.raw.group !== undefined ? s.raw.group === "pd" : has(PD_GROUP, s.alg) || /^epr/.test(s.alg || ""); }
   function isAdvertised(s) { return s.result === "skip" && s.reason === "advertised" && isPdStep(s); }
   function isNoted(s) { return s.result === "skip" && (s.reason === "advertised" || s.reason === "light run: not asked"); }
@@ -245,7 +245,7 @@ var CtGrid = (function () {
   function rollUp(t) {
     if (t.pending) return "pending";
     var ok = t.pass + t.adv;
-    if (!ok && !t.fail && !t.capped) return t.skip ? "skip" : t.noted ? "none" : "pending";
+    if (!ok && !t.fail && !t.capped) return t.skip || t.noted ? "skip" : "pending";   // nobody ran it: skipped, whatever the reason
     if (!t.fail && !t.capped && !t.skip) return "pass";
     return (ok || t.capped) ? "partial" : "fail";
   }
@@ -263,15 +263,18 @@ var CtGrid = (function () {
     return xs.length > 0 && xs.some(function (s) { return s.result === "skip" && s.reason === CLASS_A; }) &&
            xs.every(function (s) { return s.result === "pass" || s.result === "skip"; });
   }
-  function tallyOf(rows) {
-    var t = tally();
-    (rows || []).forEach(function (r, i) { if (!r) return; var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
+  // A run's counts. `skip` is what the finished grid's "Skipped" lines list, as the K2's Results head counts it: a level once
+  // whatever its legs, a family nobody ran once (layout().skipped). svooc: the VOOC ceiling readout, its claimed levels ran.
+  function tallyOf(rows, svooc) {
+    var t = tally(), got = (rows || []).filter(Boolean);
+    got.forEach(function (r, i) { var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
+    t.skip = layout(got, { fold: true, oemWatts: true, svooc: svooc }).skipped;
     return t;
   }
   function tallyText(t) {
     var p = [t.pass + " pass", t.fail + " fail"];
     if (t.capped) p.push(t.capped + " caution");
-    if (t.noted) p.push(t.noted + " listed");
+    if (t.adv) p.push(t.adv + " listed");
     if (t.skip) p.push(t.skip + " skip");
     return p.join(" · ");
   }
@@ -314,7 +317,10 @@ var CtGrid = (function () {
   //   stopped     a step that never ran reads stopped (no fill, dim), not pending
   //   spec        the Deep run's PD spec section (k2proto decodeChargerSpecSection): its checks follow the unit lines
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
-  //               ("unverified" look), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
+  //               (pass), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
+  //   split       a finished grid (default: fold) moves every level nobody ran off its unit's line to a "Skipped" line of that
+  //               family, struck; a family none of whose levels ran is one word of the "Skipped" row. The returned array's
+  //               .skipped counts what those list. A running grid keeps the level in its unit's line.
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
   // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
   var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
@@ -354,6 +360,7 @@ var CtGrid = (function () {
 
   function layout(wire, opts) {
     opts = opts || {};
+    var split = !opts.live && (opts.split !== undefined ? !!opts.split : !!opts.fold);
     var steps = (wire || []).map(norm);
     var of = function (a) { return steps.filter(function (s) { return s.alg === a; }); };
     var isPd = function (a) { return has(PD_GROUP, a) || !!REVISIONS[a]; };
@@ -422,7 +429,6 @@ var CtGrid = (function () {
         var next = null, best = Infinity;
         steps.forEach(function (s, i) {
           if (!has(PD_FIXED, s.alg) || !s.mv || s.hunt) return;
-          if (opts.fold && s.alg === "epr" && s.result === "skip" && s.reason !== "advertised" && s.reason !== "light run: not asked") return;
           var key = s.mv * 1024 + i;
           if (key > done && key < best) { best = key; next = s; }
         });
@@ -448,7 +454,6 @@ var CtGrid = (function () {
       var tone = xs.length ? rollUp(t) : "skip";
       var swept = w.pass + w.fail + w.capped + w.pending > 0, swTone = w.fail ? "fail" : rollUp(w);
       if (swept) tone = worse(tone, swTone);
-      if (opts.fold && a === "epr-avs" && tone === "skip") return;   // an EPR AVS range that was only skipped: no chip, like the EPR levels
       var c = chip(row, pdoRange(first.pdo) || params(first.raw), tone, xs.concat(sw), pos, { kind: KIND_WORD[a], alg: a });
       if (swept) {
         c.sweep = swTone;
@@ -497,7 +502,7 @@ var CtGrid = (function () {
         else if (detected && !failed) { c = chip(row, "detected", tone, at, x.mv); c.word = true; }
         else if (VOOC_ALGS.indexOf(a) >= 0) c = chip(row, NAMES[a], tone, at, x.mv);   // no voltage asked (detection only): the unit, never "5V"
         else c = chip(row, oemChip(x.raw) || (a === "ufcs" ? ufcsLevel(x.raw) : params(x.raw)), tone, at, x.mv);   // SCP / UFCS: watts
-        if (classA && !t.pass && !failed) c.note = "Class A";
+        if (classA && !t.pass && !failed) { c.note = "Class A"; c.tone = "dim"; }   // never offered: neutral, never a skip
       });
       // The SCP / QC3 / UFCS deep sweep (result_layout fc_sweep_mark): once it ran, the label wears the "S" in its tone (a pass with a
       // caution amber).
@@ -508,7 +513,7 @@ var CtGrid = (function () {
       }
     }
     // The VOOC family as level rows (opts.oemWatts): a family that never answered folds as one word, never three versions.
-    var voocDone = false, LEVEL_TONE = { claimed: "unverified", "not reached": "dim", "not tested": "skip" };
+    var voocDone = false, LEVEL_TONE = { claimed: "pass", "not reached": "dim", "not tested": "skip" };
     function voocRows(key, a) {
       var fam = steps.filter(function (s) { return has(VOOC_ALGS, s.alg); });
       var pass = fam.some(function (s) { return s.result === "pass"; });
@@ -540,8 +545,10 @@ var CtGrid = (function () {
         row = begin("Xiaomi", key);
         var modes = steps.filter(function (s) { return s.hunt && s.mv; });
         modes.forEach(function (s) { chip(row, params(s.raw), toneOf(s), [s], s.mv); });
-        if (!modes.length) steps.forEach(function (s) {
-          if (s.hunt && !s.mv) chip(row, "auth", s.result === "skip" ? "skip" : toneOf(s), [s], 0);
+        // the chain ran and no mode did: its "auth" chip stays on the Xiaomi line, the modes go to "Skipped"
+        var idle = split && modes.length && modes.every(function (s) { return s.result === "skip"; });
+        if (!modes.length || idle) steps.forEach(function (s) {
+          if (s.hunt && !s.mv && !(idle && s.result === "skip")) chip(row, "auth", s.result === "skip" ? "skip" : toneOf(s), [s], 0);
         });
         return;
       }
@@ -569,13 +576,13 @@ var CtGrid = (function () {
     // The PD steps no chip of the folded block stands for (result_layout.cpp chipless): a skipped EPR level, a kind never offered.
     var rangePos = {};   // range_positions: the APDO slots with a range chip (a folded EPR AVS needs a step that was not skipped)
     steps.forEach(function (x) {
-      if (!has(RANGE_ALGS, x.alg) || !x.pdo || x.hunt || !x.pos || x.pos > 15 || (x.alg === "epr-avs" && x.result === "skip")) return;
+      if (!has(RANGE_ALGS, x.alg) || !x.pdo || x.hunt || !x.pos || x.pos > 15) return;
       rangePos[x.pos] = true;
     });
     function chipless(x) {
       if (x.hunt || !isPd(x.alg)) return false;
       if (has(RANGE_ALGS, x.alg) && x.pdo && rangePos[x.pos]) return false;
-      return !(has(PD_FIXED, x.alg) && x.mv && !(x.alg === "epr" && x.result === "skip" && !isNoted(x)));
+      return !(has(PD_FIXED, x.alg) && x.mv);
     }
     // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "None" (never offered), each kind's
     // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
@@ -590,17 +597,30 @@ var CtGrid = (function () {
       return out;
     }
     function collapsed(set, text, tone, rest) {
-      var any = keys.some(function (k) { return !k.probe && set[k.alg]; });
+      var at = function (k) { return k.probe ? set.xiaomi : set[k.alg]; };
       rest = rest || [];
-      if (!any && !rest.length) return;
+      if (!keys.some(at) && !rest.length) return 0;
       var row = begin(text, null), said = {};
       keys.forEach(function (k) {
-        if (k.probe || !set[k.alg]) return;
-        var name = k.pd ? "PD" : has(VOOC_ALGS, k.alg) ? "VOOC" : NAMES[k.alg] || k.alg;   // the VOOC family folds as one word, PD as one
+        if (!at(k)) return;
+        var name = k.probe ? "Xiaomi" : k.pd ? "PD" : has(VOOC_ALGS, k.alg) ? "VOOC" : NAMES[k.alg] || k.alg;   // the VOOC family folds as one word, PD as one
         if (!said[name]) { said[name] = true; word(row, name, tone); }
       });
       rest.forEach(function (w) { word(row, w, tone); });
+      return row.chips.length;
     }
+    // A finished grid (user 2026-12-23, result_layout.cpp): a level nobody ran leaves its family's line for a "Skipped" line of the
+    // family; a family none of whose levels ran is one word of the "Skipped" row. `left` = what both list, the head's skip count.
+    var unrun = [], left = 0;
+    if (split) rows = rows.filter(function (r) {
+      var gone = r.chips.filter(function (c) { return !c.word && c.tone === "skip"; });
+      if (!gone.length) return true;
+      r.chips = r.chips.filter(function (c) { return gone.indexOf(c) < 0; });
+      var none = !r.chips.length && !r.levels && (r.pd || (r.probe ? steps.every(function (s) { return !s.hunt || s.result === "skip"; }) : skippedOnly(r.alg)));
+      if (none) skipped[r.probe ? "xiaomi" : r.alg] = true;
+      else unrun.push({ label: r.label, chips: gone });
+      return r.chips.length > 0;
+    });
     deepRows(opts.deep, opts.pdp_w || 0).forEach(function (d) {   // result_layout.cpp emit_deep: Cable, D+/D-, Switch (no steps)
       var row = begin(d.label, null);
       row.deep = true; row.tone = d.tone;
@@ -610,7 +630,14 @@ var CtGrid = (function () {
       });
     });
     collapsed(absent, "No reply", "dim");
-    collapsed(skipped, "Skipped", "caution", restWords(false));
+    unrun.forEach(function (u) {
+      var row = begin("Skipped", null);
+      row.unrun = true;
+      word(row, u.label, "dim");   // the family, then its levels
+      row.chips = row.chips.concat(u.chips);
+      left += u.chips.length;
+    });
+    left += collapsed(skipped, "Skipped", "caution", restWords(false));
     collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
@@ -644,7 +671,6 @@ var CtGrid = (function () {
 
     function verdictOf(c) {
       if (c === dot) return "running";
-      if (c.tone === "unverified") return "unverified";   // a claimed level: a number with no pass or fail look
       if (c.tone === "dim" || c.tone === "caution") return "none";
       if (c.tone === "pending" && opts.stopped) return "stopped";
       return c.tone;
@@ -697,11 +723,12 @@ var CtGrid = (function () {
       r.chips.forEach(function (c) {
         // One family, one line (user 2026-12-08): the range chips of one kind word (PPS, AVS) and the EPR levels share lines of their
         // own; a line wraps only when its equal cells do not fit (M.cells: the K2's row capacity, 0 on the web).
-        var gw = cellWidth(c), kw = c.kind || (c.epr ? "EPR" : "");
+        var gw = cellWidth(c), kw = r.unrun ? "" : c.kind || (c.epr ? "EPR" : "");
         var full = (cur.length + 1) * (Math.max(widest, gw) + M.gap) - M.gap > M.avail;
         if (cur.length && (full || (M.cells && cur.length >= M.cells) || kw !== word)) {
           pendingLines.push({ head: head, cells: cur });
           head = false; cur = []; widest = 0;
+          if (r.unrun) { cur.push(r.chips[0]); widest = cellWidth(r.chips[0]); }   // a "Skipped" line names its family again
         }
         cur.push(c); widest = Math.max(widest, gw); word = kw;
       });
@@ -709,16 +736,18 @@ var CtGrid = (function () {
       var prevKind = false;
       pendingLines.forEach(function (pl, k) {
         var isRangeChip = function (c) { return c.kind && !c.word; };
-        var rc = pl.cells.filter(isRangeChip)[0], kc = specB ? rc : null;
+        var rc = r.unrun ? null : pl.cells.filter(isRangeChip)[0], kc = specB ? rc : null;   // a "Skipped" line wears no kind badge
         // Layout B: each range chip reads bare, its spec word cell right after it
         var cells = [];
         pl.cells.forEach(function (c) {
           cells.push(cellOf(c, specB && isRangeChip(c)));
           if (specB && isRangeChip(c)) cells.push(rangeWordCell(c.mv));
         });
-        var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: cells };
-        if (pl.head && r.label === "Xiaomi") line.fc = "MI";
-        if (pl.cells.length && pl.cells.every(function (c) { return c.epr; })) { line.label = "EPR"; line.kind = "epr"; }   // the Offers grid's EPR badge
+        // every line of a wrapped family wears its label (user 2026-12-23); `cont` draws it as the same block
+        var line = { label: r.label, kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: cells };
+        if (!pl.head) line.cont = true;
+        if (r.label === "Xiaomi") line.fc = "MI";
+        if (!r.unrun && pl.cells.length && pl.cells.every(function (c) { return c.epr; })) { line.label = "EPR"; line.kind = "epr"; }   // the Offers grid's EPR badge
         if (pl.head && r.mark) { line.mark = r.mark; line.markStep = r.markStep; }
         // a range line whose APDOs swept: the badge wears the "S" in their worst sweep tone (result_layout line_sweep)
         pl.cells.forEach(function (c) {
@@ -736,7 +765,9 @@ var CtGrid = (function () {
       if (r.sec !== null) lastSec = r.sec;
       prevSec = sec; first = false;
     });
-    return lines.concat(specLines(opts.spec));
+    var out = lines.concat(specLines(opts.spec));
+    Object.defineProperty(out, "skipped", { value: left });   // not enumerable: the lines stay the whole value
+    return out;
   }
 
   // The merged checks a split kind leaves to its range lines (specsec::split, pdspec_blob.split_keys): the PPS block, the AVS block.
