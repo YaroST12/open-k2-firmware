@@ -1393,7 +1393,7 @@ int WindowBar::paint(int budget_px) {
     const bool moved = shown_ != 0 && look == look_;   // only the needle: its old place and its new one
     // the bar's columns [from, from + n) are laid again, all of them or the needle's old place
     const int from = moved ? at_ : 0, n = moved ? kNeedleW : w_;   // (no needle before: at_ < 0, all clipped)
-    const int px = n * h_;
+    const int px = (n * h_) << int{moved};   // (moved: the needle's new place is painted too)
     if (px > budget_px) return 0;
     const Surface c{static_cast<int16_t>(surf_.x + x_ + from), surf_.y, static_cast<int16_t>(n), surf_.h};
     const auto col = [&](int mv) { return static_cast<int16_t>(bar_col(mv, m_.lo_mv, m_.hi_mv, w_) - from); };

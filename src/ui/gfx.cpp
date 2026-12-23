@@ -228,6 +228,7 @@ bool gfx_text_change(const Surface &s, const Font &f, int16_t x, int16_t y, std:
     const std::string_view run = now.substr(from, to - from);
     // the run's place: what reads before it (a string turned to read up starts at its end: what reads after it)
     const int16_t at = static_cast<int16_t>(text_width(f, rotated && dir == TextDir::Ccw ? now.substr(to) : now.substr(0, from)));
+    K2_OVERLAP_OK;   // the run takes its own cells of the string on the panel
     if (!rotated) gfx_text(s, f, x, y, run, fg, bg, at);
     else gfx_text_rot(s, f, x, static_cast<int16_t>(y + at), run, fg, bg, dir);
     return true;
