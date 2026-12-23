@@ -153,6 +153,8 @@ bool press(std::uint32_t now) {
     return deliver;
 }
 
+void page_opens(std::uint32_t now) { paint_boost(now); }
+
 void touch(std::uint32_t now) { g_m.touch(now); }
 
 void request(bool state_changing, std::uint32_t now) {

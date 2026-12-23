@@ -1213,6 +1213,7 @@ void Remote::power_set(const remote::PowerSet& s) {
 }
 
 remote::Status Remote::set_page(uint8_t page) {
+    idle_hw::page_opens(systick::millis());
     if (!ui_.goto_page(page, systick::millis())) return remote::Status::BadArg;
     K2LOG("[RMT] page=%d\n", static_cast<int>(page));
     return remote::Status::Ok;

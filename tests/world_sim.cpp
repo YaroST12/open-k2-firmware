@@ -1178,6 +1178,7 @@ namespace usb { void log_stats() {} }
 // The idle glue (src/core/idle_hw.cpp drives the real backlight, panel and clock): the world keeps the screen awake. A test that
 // wants to see the main loop's swallow of a wake press sets world::idle_swallow_next; the touch / press counts show the calls.
 namespace idle_hw {
+void page_opens(std::uint32_t) {}
 void service(Ui&, bool, std::uint32_t) {}
 bool press(std::uint32_t) { return !std::exchange(world::idle_swallow_next, false); }
 void touch(std::uint32_t) { world::idle_touches++; }

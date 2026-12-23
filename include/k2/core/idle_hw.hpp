@@ -51,6 +51,8 @@ void load_config();
 void service(Ui& ui, bool boot_screen, std::uint32_t now);
 // A physical button went down. Returns whether it is delivered to the UI: false = it only woke the screen, drop the whole press.
 bool press(std::uint32_t now);
+// A remote request opens a page: the full clock from its first slice on, as a button press has it (pass_guard sees the paint a pass later).
+void page_opens(std::uint32_t now);
 // Any other physical button event (release, long press).
 void touch(std::uint32_t now);
 // A remote request is about to run. state_changing = it is not on the read-only list (remote::wakes_screen): it counts as
