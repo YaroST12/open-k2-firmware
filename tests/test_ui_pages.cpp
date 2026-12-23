@@ -3946,6 +3946,46 @@ static void test_lines_numbers_entered_renders() {
     }
 }
 
+// A 2 ms/div capture blocks for 8.6 ms: a service round (USB and PD) runs right before and right after it, so the capture
+// is the whole gap (a K2 timed an 11 ms PD service gap on this page).
+static void test_ripple_slow_capture_is_serviced_around() {
+    Ui &ui = fresh_ui();
+    static unsigned captures, seen, unserved_before, unserved_after;
+    captures = unserved_before = unserved_after = 0;
+    seen = g_lcd_pumps;
+    g_stub.ripple_fn = [](std::span<std::uint16_t, adc::kRippleSamples> out, std::uint8_t code) -> std::uint32_t {
+        if (code == 7) {
+            captures++;
+            unserved_before += g_lcd_pumps == seen;
+            seen = g_lcd_pumps;
+        }
+        for (std::size_t i = 0; i < out.size(); i++) out[i] = std::uint16_t(2000 + (((i + captures * 7) / 32) % 2 ? 60 : 0));
+        return adc::sample_period_ns(code, adc::kAdcClockHz);
+    };
+    uint32_t t = 41000;
+    ui.goto_page(static_cast<uint8_t>(Page::Ripple), t += 100);
+    t = settle(ui, t);
+    const auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 50); t = settle(ui, t); };
+    key(Button::Ok);                        // the settings rows
+    key(Button::Plus);                      // Time / div
+    key(Button::Ok);
+    for (int i = 0; i < 8; i++) key(Button::Plus);   // 2 ms
+    key(Button::Back);
+    key(Button::Back);                      // the scope
+    captures = unserved_before = 0;
+    for (int i = 0; i < 100; i++) {
+        const unsigned before = captures;
+        seen = g_lcd_pumps;
+        ui.tick(t += 100);
+        if (captures != before) unserved_after += g_lcd_pumps == seen;
+        t = settle(ui, t);
+    }
+    CHECK_COND(captures > 10);
+    CHECK_EQ(unserved_before, 0u);
+    CHECK_EQ(unserved_after, 0u);
+    g_stub.ripple_fn = nullptr;
+}
+
 // Numbers > Readings holds the longest USB and Alt values whole in every rotation (a cut fails test_report).
 static void test_numbers_usb_alt_whole() {
     struct { usblink::Family family; std::uint32_t mbps; bool dp; usblink::Tbt tbt; } static const kLinks[] = {
@@ -4177,6 +4217,7 @@ int main() {
     test_strip_fix_renders();
     test_lines_numbers_entered_renders();
     test_numbers_usb_alt_whole();
+    test_ripple_slow_capture_is_serviced_around();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
     test_pd_limit_confirm_window();
