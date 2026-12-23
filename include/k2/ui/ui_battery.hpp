@@ -82,7 +82,7 @@ private:
     uint32_t id_sig_ K2_BSS_INIT(0);              // the identity block as painted (kit::paint_ident)
     bool full_ = true;                 // the next paint lays the identity block whole
     K2_BSS_OBJ(Elem, foot_);           // footer element cache (draw_footer_cached)
-    bool pill_ = false;                // a status pill is on screen: when it goes, the page under it comes back
+    uint32_t pill_sig_ = 0;            // the status pill on screen: 0 none, 1 up but to draw again, else its text's hash
 };
 
 }  // namespace k2

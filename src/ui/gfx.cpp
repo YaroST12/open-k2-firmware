@@ -218,6 +218,22 @@ constexpr char kBlanks[FieldBase::kMaxChars + 1] = "                            
 static_assert(sizeof kBlanks == FieldBase::kMaxChars + 1);
 }  // namespace
 
+bool gfx_text_change(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view was, std::string_view now,
+                     uint16_t fg, uint16_t bg, bool rotated, TextDir dir) {
+    if (was.size() != now.size()) return false;
+    std::size_t from = 0, to = now.size();   // the changed run (ASCII readings: a byte is a glyph)
+    while (from < to && was[from] == now[from]) from++;
+    while (to > from && was[to - 1] == now[to - 1]) to--;
+    if (from == to) return true;
+    const std::string_view run = now.substr(from, to - from);
+    // the run's place: what reads before it (a string turned to read up starts at its end: what reads after it)
+    const int16_t at = static_cast<int16_t>(text_width(f, rotated && dir == TextDir::Ccw ? now.substr(to) : now.substr(0, from)));
+    K2_OVERLAP_OK;   // the run takes its own cells of the string on the panel
+    if (!rotated) gfx_text(s, f, x, y, run, fg, bg, at);
+    else gfx_text_rot(s, f, x, static_cast<int16_t>(y + at), run, fg, bg, dir);
+    return true;
+}
+
 // Cells, not bytes: a two-byte glyph (the degree sign) takes one cell, so right-aligned text still ends on the last one.
 void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y, uint8_t chars, Align a,
                            uint16_t fg, uint16_t bg, bool &valid, char *cur,

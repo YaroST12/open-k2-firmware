@@ -557,7 +557,7 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
         const pd::SinkStatus &st = fusb302::sink_status();
         if (st.held && st.state == pd::SinkState::Ready && st.pos == k.index + 1) {
             out.marker = kit::Marker::Icon;
-            out.icon = Icon::Bolt;
+            out.icon = Icon::Full;
             out.marker_color = kEnergy;
         }
         out.text = p->line_.text.view();

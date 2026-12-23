@@ -1126,18 +1126,35 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     return oc;
 }
 
-uint32_t opp_cell_sig(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) {
+// All of a rail cell's look but its reading; opp_cell_sig adds that.
+[[gnu::noinline]] uint32_t opp_cell_layout(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) {
     uint32_t h = mix_u32(static_cast<uint32_t>(opp_edge) | (static_cast<uint32_t>(pos) << 4) |
                    (static_cast<uint32_t>(c.masthead) << 24) |
                    (static_cast<uint32_t>(c.dot_count) << 25) | (static_cast<uint32_t>(c.dot_cur) << 28) |
                    (static_cast<uint32_t>(c.active) << 31));
     h = mix_u32(h, static_cast<uint32_t>(c.spot) | (static_cast<uint32_t>(c.value_color) << 16));
     h = mix_u32(h, c.tag_color | (static_cast<uint32_t>(c.link) << 16));
-    h = mix(h, c.tag);
-    h = mix(h, c.value);
-    return h | 1u;
+    return mix(h, c.tag);
 }
+uint32_t opp_cell_sig(PanelEdge opp_edge, int16_t pos, const kit::OppCell &c) { return mix(opp_cell_layout(opp_edge, pos, c), c.value) | 1u; }
 }  // namespace
+
+// Draws rail slot i. A reading that moved inside an unchanged cell (same tag, colours, length) sends only its glyphs.
+void Ui::paint_opp(unsigned i, const Surface &s, PanelEdge opp_edge, TextDir dir, const kit::OppCell &c, uint32_t sig) {
+    RailText *t = nullptr;
+    std::string_view was;
+    if (i > 0 && c.value.size() <= sizeof t->value) {   // not the title cell
+        t = &opp_text_[i - 1];
+        const uint32_t layout = mix_u32(opp_cell_layout(opp_edge, panel_is_column(opp_edge) ? s.y : s.x, c), static_cast<uint32_t>(c.value.size()));
+        // the record is of the paint opp_sig_ speaks for (a capture, or a longer value, leaves it behind); a capture paints all
+        if (t->sig == opp_sig_[i] && t->layout == layout && ContentViewport::to_panel()) was = {t->value, c.value.size()};
+        t->sig = sig;
+        t->layout = layout;
+    }
+    opp_sig_[i] = sig;
+    kit::draw_opp_slot(s, opp_edge, dir, i, c, was);
+    if (t) std::memcpy(t->value, c.value.data(), c.value.size());
+}
 
 void Ui::draw_opp_slot(unsigned slot) {
     if (slot > 3 || !uses_opp_rail()) return;
@@ -1146,8 +1163,7 @@ void Ui::draw_opp_slot(unsigned slot) {
     const OppCells oc = build_opp_cells(ctx_, opp_spec(), !ring_view_, pc_state_);
     const TextDir dir = rail_text_dir(orient_.edge);
     const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, dir, slot);   // slot 0 is the title in every rotation
-    opp_sig_[slot] = opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]);
-    kit::draw_opp_slot(surface_of(sr), opp_edge, dir, slot, oc.c[slot]);
+    paint_opp(slot, surface_of(sr), opp_edge, dir, oc.c[slot], opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]));
 }
 
 bool Ui::opp_shown(unsigned slot) const {
@@ -1173,8 +1189,7 @@ void Ui::sync_opp_rail() {
         const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, dir, i);
         const uint32_t sig = opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[i]);
         if (sig == opp_sig_[i]) continue;
-        opp_sig_[i] = sig;
-        kit::draw_opp_slot(surface_of(sr), opp_edge, dir, i, oc.c[i]);
+        paint_opp(i, surface_of(sr), opp_edge, dir, oc.c[i], sig);
     }
 }
 

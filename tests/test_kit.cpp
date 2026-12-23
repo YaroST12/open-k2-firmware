@@ -2101,7 +2101,7 @@ void test_window_bar() {
     bar.needle(9301, kVolt);                      // the same column: no repaint
     CHECK_EQ(bar.paint(1 << 20), 0);
     bar.needle(9700, kError);                     // out of the window: red, and the old column is band again
-    CHECK_EQ(bar.paint(1 << 20), Wd * H);
+    CHECK_EQ(bar.paint(1 << 20), 2 * kit::WindowBar::kNeedleW * H);   // only the needle's two places
     CHECK_EQ(px(col(9700), row), kError);
     CHECK_EQ(px(col(9300), row), kOkT);
     CHECK_EQ(bar.rescales(), 0u);
@@ -2118,6 +2118,19 @@ void test_window_bar() {
     ContentViewport viewport({0, 16, 240, 208}, 208, 240);
     CHECK_COND(bar.paint(1 << 20) > 0);
     CHECK_COND(!bar.pending());
+    // ... and a needle that walks it leaves what one whole paint would, stretched or not
+    static uint16_t walked[LCD_WIDTH * LCD_HEIGHT];
+    for (int mv = 8300; mv <= 10900; mv += 137) {
+        bar.needle(mv, kVolt);
+        bar.paint(1 << 20);
+        std::copy(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT, walked);
+        kit::WindowBar whole;
+        whole.bind(kSurf, X, Y, Wd, H);
+        whole.set(m);
+        whole.needle(mv, kVolt);
+        whole.paint(1 << 20);
+        CHECK_COND(std::equal(walked, walked + LCD_WIDTH * LCD_HEIGHT, g_panel));
+    }
 }
 } // namespace
 

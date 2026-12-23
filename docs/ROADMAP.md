@@ -1930,6 +1930,26 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **Pages sent most of their LCD bytes for pixels that had not changed** (user, 2026-12-23: extra redrawing, e.g. in Prove
+  live; built 2026-12-23 on `k2/redraw`, 043d4f01 and 383b889f; host tests; **not verified on hardware**).
+  `tests/test_ui_redraw.cpp` replays about 50 page states over time in four rotations and budgets the bytes each sends,
+  wastes and flashes per second. Fixed by cause: the rail sends only the changed digits of a reading; key/value rows lay
+  their ground around the texts, not under them; a Link section heading stays when only a chip or a row changed; the
+  volts bar repaints the needle's columns; Twins detail and Prove live paint the lines and box parts that changed; the
+  battery status pill is drawn when its text changes. Worst rotation, wasted bytes per second, before to after: Link
+  overview 136000 to 52000, Trigger in an FC mode 101000 to 32000, a list being walked (K2 page) 93000 to 52000, Ripple
+  63000 to 7000, a Trigger PD contract 57000 to 4600, Prove live running 19000 to 3900, a still list page's rail 38000
+  to 4700. Image +1 KB, .bss +64 B. Still whole: the Home cells on a change (33000 B/s wasted), PD Spec Results while
+  scrolled (83000), focus moves on lists, Trigger's FC rows. Validate by eye on the K2, in portrait and landscape: Sink
+  library > a saved sink > Prove live (arm, run, result): no line or box blinks and only the changing numbers move; Home
+  to Numbers, Lines, Ripple, Link, Trigger with a contract, Battery with a status pill: no stale digit, rule or text is
+  left anywhere after values change, a view switches, or a toast closes.
+- **Grade shapes and a dot replace the bolt marks** (user, 2026-12-23: the yellow bolt looked overlapped with red; built
+  2026-12-23 on `k2/redraw`, f86a30a1; host tests and renders; **not verified on hardware**). Sink library rows: a green
+  dot (full), an amber diamond (partial), a red ring (poor). The Trigger list marks the offer in use with the green dot.
+  The shapes are the Spleen 12x24 glyphs as 12x12 icons; `Icon::Bolt` is gone. The web showed no bolt. Validate by eye:
+  Tools > Sink library: each proved or predicted sink wears a dot, diamond or ring in its colour with clean edges, also
+  on the focused row; Tools > Trigger with a contract: the offer in use wears a green dot.
 - **Link > Charger: "Ask for 5A/EPR offers" and the CABLE 3A tag on a charger held at 3 A** (user decision 2026-12-23; built 2026-12-23 on `k2/link-5a`;
   host tests; **not verified on hardware**). Seen 2026-12-23, Anker Nano Neo 65W on a direct plug: 20 V 3 A (hero 60W) with a rating of 65 W and no EPR
   bit, 20 V 3.25 A behind a 5 A cable identity; the old rule wanted the EPR bit or a rating 10 W above the best offer, so it showed neither tag nor

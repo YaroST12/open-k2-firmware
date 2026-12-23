@@ -228,7 +228,7 @@ void draw_top_bar(const Surface &s, std::string_view title, int step, std::strin
         buf[n++] = ' ';
     }
     strpack::for_chars(title, [&](char c) { if (n < sizeof(buf)) buf[n++] = c; });
-    draw_status_left(s, false, Icon::Bolt, std::string_view(buf, n), 132, badge, readout_follows);
+    draw_status_left(s, false, Icon{}, std::string_view(buf, n), 132, badge, readout_follows);
     if (step > 0) draw_progress_rule(s, step, segs);
     else gfx_fill(s, 0, kProgY + 1, s.w, kProgH - 1, kBg);
 }
@@ -409,20 +409,32 @@ void kv_ground_row(const Surface &s, const KvLayout &l, const char *label, int i
     fill_except(s, {0, static_cast<int16_t>(y + 1), s.w, static_cast<int16_t>(l.pitch - 1)}, holes, h, kBg);
 }
 
-void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-            bool ours K2_TRUNC_DEF) {
+void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+                 bool ours, std::string_view units K2_TRUNC_DEF) {
     const Font &kf = detail::font_or_small(l.label_font), &vf = detail::font_or_small(l.value_font);
     char buf[kFitBuf];
-    gfx_fill(s, 0, y, s.w, l.clear ? l.pitch : 1, kBg);
-    gfx_text(s, kf, l.label_x, static_cast<int16_t>(y + row_text_y(l.pitch, kf.height)), key, kInk2, kBg);
     const int box = l.value_chars * vf.adv;
-    gfx_text(s, vf, l.value_x, static_cast<int16_t>(y + row_text_y(l.pitch, vf.height)),
-             ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG), value_color, kBg);
+    const std::string_view v = ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG);
+    const int16_t ky = static_cast<int16_t>(y + row_text_y(l.pitch, kf.height)), vy = static_cast<int16_t>(y + row_text_y(l.pitch, vf.height));
+    const int16_t vw = static_cast<int16_t>(text_width(vf, v));
+    const int16_t ux = static_cast<int16_t>(l.value_x + vw);
+    // the ground around the key, the value and the units: no wipe under them
+    const Box holes[3] = {{l.label_x, ky, static_cast<int16_t>(text_width(kf, key)), static_cast<int16_t>(kf.height)},
+                          {l.value_x, vy, vw, static_cast<int16_t>(vf.height)},
+                          {ux, vy, static_cast<int16_t>(text_width(vf, units)), static_cast<int16_t>(vf.height)}};
+    fill_except(s, {0, y, s.w, static_cast<int16_t>(l.clear ? l.pitch : 1)}, holes, 3, kBg);
+    gfx_text(s, kf, l.label_x, ky, key, kInk2, kBg);
+    gfx_text(s, vf, l.value_x, vy, v, value_color, kBg);
+    draw_units_text(s, vf, ux, vy, units, value_color, kBg);
+}
+
+void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+            bool ours K2_TRUNC_DEF) {
+    kv_row_tail(s, l, y, key, value, value_color, ours, {} K2_TRUNC_ARG);
 }
 
 void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink) {
-    kv_row(s, l, y, key, {}, ink, true);   // the ground and the key
-    draw_units_text(s, kSmall, l.value_x, static_cast<int16_t>(y + row_text_y(l.pitch, kSmall.height)), value, ink, kBg);
+    kv_row_tail(s, l, y, key, {}, ink, true, value);
 }
 
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
@@ -621,7 +633,7 @@ void SecOut::row(const SecRow &r) {
 }
 
 bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
-                   uint32_t &sig, PaintBudget *bg, bool full) {
+                   uint32_t &sig, PaintBudget *bg, bool full, uint32_t *head) {
     Section s;
     s.focused = focused;
     SecOut o;
@@ -629,13 +641,20 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     if (stale) s.make_stale();
     const bool pin = s.pin;
     h = pin ? pinned_h(o.n_) : section_h(o.n_);
-    uint32_t hs = mix_u32(o.h_, uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(pin) << 3 | uint32_t(s.n) << 4 |
-                                    uint32_t(o.n_) << 8 | uint32_t(uint16_t(y)) << 16);
+    // hs: the heading's look, then the rows mixed in
+    uint32_t hs = mix_u32(uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(pin) << 3 | uint32_t(s.n) << 4,
+                          uint32_t(o.n_) << 8 | uint32_t(uint16_t(y)) << 16);
     hs = mix(hs, s.name);
-    for (int i = 0; i < s.n; i++) hs = mix(mix_u32(hs, 0x100u | s.chip[i].k), s.chip[i].t.view());
-    hs |= 1u;
+    uint32_t vals = o.h_;   // the rows and the chip words
+    for (int i = 0; i < s.n; i++) {
+        hs = mix_u32(hs, 0x100u | s.chip[i].k | static_cast<uint32_t>(s.chip[i].t.view().size()) << 16);
+        vals = mix(vals, s.chip[i].t.view());
+    }
+    const uint32_t look = hs | 1u;
+    hs = mix_u32(hs, vals) | 1u;
     if (!full && hs == sig) return true;
     if (bg && !bg->admit(static_cast<int>(c.w) * h, true)) return false;
+    const bool held = sig != 0 && !full;   // the panel shows this section as it was last painted
     sig = hs;
 
     const bool focus_bar = !pin && s.focused && kFocusBar != 0;
@@ -643,7 +662,6 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     const uint16_t ground = s.focused ? kFocusFill : (s.warn ? kCautionT : kBg);
     const int16_t gx = pin ? kPinInset : has_bar ? 3 : 0, rin = pin ? kPinInset : 0;
     const int16_t body_h = static_cast<int16_t>(h - kSecGapH);
-    if (has_bar) gfx_fill(c, 0, y, 3, body_h, focus_bar ? kFocusBar : kCaution);
     const int16_t top = pin ? static_cast<int16_t>(y + 2) : y;   // the heading's top: under the outline and its pad
 
     // the heading: the icon and the name, then the chips that fit, right-aligned before the drill lane
@@ -670,11 +688,19 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
         holes[nh++] = {cx[i], chip_y, chip_w(s.chip[i]), kChipH};
         x += chip_w(s.chip[i]) + 2;
     }
-    fill_except(c, {gx, top, static_cast<int16_t>(c.w - gx - rin), kSecHeadH}, holes, nh, ground);
-    if (s.icon >= 0) draw_icon(c, kSecBadgeX, iy, Icon(s.icon), s.dim ? kInk3 : kInk2, ground);
-    if (tw) gfx_text(c, kLabelFont, nx, ty, s.name, s.warn && !s.focused ? kCaution : kInk2, ground);
+    bool stands = false;   // the heading is on the panel: only its chips and the rows paint
+    if (head) {
+        stands = held && look == *head;
+        *head = look;
+    }
+    if (!stands) {
+        if (has_bar) gfx_fill(c, 0, y, 3, body_h, focus_bar ? kFocusBar : kCaution);
+        fill_except(c, {gx, top, static_cast<int16_t>(c.w - gx - rin), kSecHeadH}, holes, nh, ground);
+        if (s.icon >= 0) draw_icon(c, kSecBadgeX, iy, Icon(s.icon), s.dim ? kInk3 : kInk2, ground);
+        if (tw) gfx_text(c, kLabelFont, nx, ty, s.name, s.warn && !s.focused ? kCaution : kInk2, ground);
+        if (s.focused) draw_drill(c, kSecRight, static_cast<int16_t>(y + kSecHeadH / 2), kFocusBar ? kFocusBar : kOnFocus);
+    }
     for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false, s.dim);
-    if (s.focused) draw_drill(c, kSecRight, static_cast<int16_t>(y + kSecHeadH / 2), kFocusBar ? kFocusBar : kOnFocus);
 
     // the rows (the paint pass), then ground, the rule, ground
     SecOut p;
@@ -687,6 +713,7 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     s.n = 0;   // the heading is painted: the second build only streams its rows
     s.dim = s.warn = false;
     fn(s, p, ctx);
+    if (stands) return true;
     if (pin) {   // the kInk3 outline (muted, never a focus colour), its two pads and the ground outside it (the box is the whole h: no rule under it)
         const int16_t fw = static_cast<int16_t>(c.w - 4), fy = static_cast<int16_t>(y + h - 1);
         gfx_fill(c, 2, y, fw, 1, kInk3);
@@ -1347,32 +1374,44 @@ void WindowBar::needle(int mv, uint16_t ink) {
     needle_mv_ = mv;
     needle_ink_ = ink;
 }
-uint32_t WindowBar::sig() const {
+uint32_t WindowBar::scale_sig() const {
     uint32_t h = mix_u32(mix_u32(static_cast<uint32_t>(m_.lo_mv), static_cast<uint32_t>(m_.hi_mv)),
                          mix_u32(static_cast<uint32_t>(m_.band_lo), static_cast<uint32_t>(m_.band_hi)));
     for (int i = 0; i < m_.n; ++i) h = mix_u32(h, static_cast<uint32_t>(m_.mv[i]) << 16 | m_.ink[i]);
+    return h;
+}
+uint32_t WindowBar::sig() const {
+    uint32_t h = scale_sig();
     // the needle by its column: a reading that moves inside one column repaints nothing
     const int nx = needle_mv_ < 0 ? -1 : bar_col(needle_mv_, m_.lo_mv, m_.hi_mv, w_);
     return mix_u32(mix_u32(h, static_cast<uint32_t>(nx)), needle_ink_) | 1u;
 }
 int WindowBar::paint(int budget_px) {
     const uint32_t s = sig();
-    const int px = w_ * h_;
-    if (s == shown_ || px > budget_px) return 0;
-    shown_ = s;
-    const auto col = [&](int mv) { return static_cast<int16_t>(x_ + bar_col(mv, m_.lo_mv, m_.hi_mv, w_)); };
-    gfx_fill(surf_, x_, y_, w_, h_, kBg);
-    gfx_fill(surf_, x_, static_cast<int16_t>(y_ + (h_ - kTrackH) / 2), w_, kTrackH, kRule);
+    if (s == shown_) return 0;
+    const uint32_t look = scale_sig();
+    const bool moved = shown_ != 0 && look == look_;   // only the needle: its old place and its new one
+    // the bar's columns [from, from + n) are laid again, all of them or the needle's old place
+    const int from = moved ? at_ : 0, n = moved ? kNeedleW : w_;   // (no needle before: at_ < 0, all clipped)
+    const int px = (n * h_) << int{moved};   // (moved: the needle's new place is painted too)
+    if (px > budget_px) return 0;
+    const Surface c{static_cast<int16_t>(surf_.x + x_ + from), surf_.y, static_cast<int16_t>(n), surf_.h};
+    const auto col = [&](int mv) { return static_cast<int16_t>(bar_col(mv, m_.lo_mv, m_.hi_mv, w_) - from); };
+    const int16_t at0 = static_cast<int16_t>(-from), end = static_cast<int16_t>(w_ - from);
+    gfx_fill(c, at0, y_, w_, h_, kBg);
+    gfx_fill(c, at0, static_cast<int16_t>(y_ + (h_ - kTrackH) / 2), w_, kTrackH, kRule);
     if (m_.band_hi >= m_.band_lo) {
         const int16_t a = col(m_.band_lo), b = col(m_.band_hi);
-        gfx_fill(surf_, a, y_, static_cast<int16_t>(b - a + 1), h_, kOkT);
-        gfx_fill(surf_, a, y_, 1, h_, kOk);
-        gfx_fill(surf_, b, y_, 1, h_, kOk);
+        gfx_fill(c, a, y_, static_cast<int16_t>(b - a + 1), h_, kOkT);
+        gfx_fill(c, a, y_, 1, h_, kOk);
+        gfx_fill(c, b, y_, 1, h_, kOk);
     }
     for (int i = 0; i < m_.n; ++i)
-        gfx_fill(surf_, static_cast<int16_t>(std::min<int>(col(m_.mv[i]), x_ + w_ - kTickW)), y_, kTickW, h_, m_.ink[i]);
-    if (needle_mv_ >= 0)
-        gfx_fill(surf_, static_cast<int16_t>(std::clamp<int>(col(needle_mv_) - 1, x_, x_ + w_ - kNeedleW)), y_, kNeedleW, h_, needle_ink_);
+        gfx_fill(c, static_cast<int16_t>(std::min<int>(col(m_.mv[i]), end - kTickW)), y_, kTickW, h_, m_.ink[i]);
+    at_ = static_cast<int16_t>(needle_mv_ < 0 ? -kNeedleW : std::clamp<int>(col(needle_mv_) + from - 1, 0, w_ - kNeedleW));
+    if (at_ >= 0) gfx_fill(surf_, static_cast<int16_t>(x_ + at_), y_, kNeedleW, h_, needle_ink_);
+    shown_ = s;
+    look_ = look;
     return px;
 }
 
