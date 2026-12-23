@@ -1113,6 +1113,11 @@ void test_rd_window_recheck_moves_a_low_attached_line_to_the_live_net() {
     detach_and_forget_levels();
 }
 
+// main_loop's passes over `ms` milliseconds: each takes the next step of a CC scan in flight.
+void pass_ms(unsigned ms) {
+    while (ms--) { ++g_ms; fusb302::scan_continue(); }
+}
+
 // The second half of the late attach: after a no-Rp detach the scan used to wait for the 25-poll tick (up to 500 ms; 350 ms
 // in the capture, past Source_Caps / Request / Accept). Now the line is scanned on the next poll at least kScanKickMinMs
 // after the last scan. The levels are unknown here, so only the detach + scan path can find the other line.
@@ -1124,7 +1129,7 @@ void test_a_no_rp_detach_rescans_on_the_next_poll() {
     CHECK_EQ(usb_has("Detach: no Rp on the active line"), true);
     g_usb.clear();
     int after = 0;
-    for (; after < 30 && !usb_has("Active CC detected"); after++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    for (; after < 30 && !usb_has("Active CC detected"); after++) { pass_ms(20); fusb302::poll(); fusb302::service(); }
     CHECK_EQ(usb_has("Active CC detected: CC1"), true);
     CHECK_EQ(after <= 4, true);                       // 60 ms min gap + the 20 ms poll: never the old 500 ms tick
     detach_and_forget_levels();
@@ -1155,10 +1160,10 @@ void test_scan_service_attaches_on_a_vbus_rise_without_poll() {
     CHECK_EQ(usb_has("Detach: VBUS low"), true);
     g_usb.clear();
     fusb302::scan_service(0);                         // the redraw starts: VBUS still off, the period just restarted
-    g_ms += 10; fusb302::scan_service(0);
+    pass_ms(10); fusb302::scan_service(0);
     CHECK_EQ(usb_has("Active CC detected"), false);
     int ms = 0;
-    for (; ms < 200 && !usb_has("Active CC detected"); ms += 10) { g_ms += 10; fusb302::scan_service(5100); }
+    for (; ms < 200 && !usb_has("Active CC detected"); ms += 10) { pass_ms(10); fusb302::scan_service(5100); }
     CHECK_EQ(usb_has("Active CC detected: CC2"), true);
     CHECK_EQ(ms <= 70, true);                         // kScanKickMinMs after the last scan, never the 500 ms period
     fusb302::scan_service(5100);                      // attached: a no-op
@@ -5286,6 +5291,52 @@ void test_floating_cc_line_is_not_attached_and_says_so() {
     CHECK_EQ(sw0_rd(), 0u);                                  // the probe's Rd comes off again: idle stays Rd-less
     floating_end();
 }
+// With nothing attached the scan is taken in steps: no call holds the main loop for more than the Rd probe (it took 19 ms of
+// one pass: two 5 ms settles, the 3 ms MDAC settle and the 5 ms probe on the floating CC2), and no call leaves the probe's Rd on.
+void test_an_unattached_scan_never_blocks_a_pass_and_leaves_no_rd_between_steps() {
+    floating_world(1700, 0);
+    unsigned worst = 0, rd_left = 0, scans = 0;
+    auto timed = [&](void (*call)()) {
+        const std::uint32_t t0 = g_ms;
+        call();
+        worst = std::max(worst, unsigned(g_ms - t0));
+        rd_left += sw0_rd() != 0;
+    };
+    g_usb.clear();
+    for (unsigned t = 0; t < 3000; t++) {
+        ++g_ms;
+        g_log.clear();
+        timed([] { fusb302::scan_continue(); });
+        if (t % 20 == 0) timed([] { fusb302::sink_vbus(0); fusb302::sink_cc(6, 1700); fusb302::poll(); });
+        for (const auto& e : g_log) scans += e == "W 04=05";   // MEASURE back to 210 mV: a scan's first write
+    }
+    CHECK_EQ(worst <= 8, true);
+    CHECK_EQ(rd_left, 0u);
+    CHECK_EQ(scans >= 5, true);                        // the 500 ms period still runs
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    CHECK_EQ(usb_has("Floating CC"), true);
+    floating_end();
+}
+
+// Another owner of the switches between two steps drops the scan in flight: it starts over and still reads both lines right.
+void test_a_switch_write_between_scan_steps_starts_the_scan_over() {
+    floating_world(1650, 0);
+    for (unsigned t = 0; t < 700; t++) { ++g_ms; fusb302::scan_continue(); if (t % 20 == 0) { fusb302::sink_vbus(0); fusb302::poll(); } }
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    g_lvl_nord[1] = g_lvl_rd[1] = 1650;                // an Rp on CC2 as a scan is due
+    g_ms += 500;
+    fusb302::poll();                                   // the scan's first step: MEAS on CC1
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    CHECK_EQ(fusb302::rp_on_line(), true);             // writes SWITCHES0 and MEASURE under it
+    g_log.clear();
+    pass_ms(20);
+    CHECK_EQ(g_log.empty(), true);                     // the scan in flight is dropped, not continued on foreign switches
+    fusb302::poll();                                   // the next poll starts it over
+    pass_ms(40);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    floating_end();
+}
+
 // A toggling dual-role source (Thunderbolt dock, 2026-12-22): a scan catches its Rp with no Rd and its Rd phase under our probe,
 // the next scan finds nothing at all. That is not a floating line: a floating net reads the same on every scan.
 void test_toggling_port_is_not_logged_as_a_floating_line() {
@@ -9554,6 +9605,8 @@ int main() {
     test_idle_wake_on_holds_one_rd_on_the_standby_line_and_off_releases_it();
     test_idle_wake_off_after_on_leaves_nothing_behind();
     test_floating_cc_line_is_not_attached_and_says_so();
+    test_an_unattached_scan_never_blocks_a_pass_and_leaves_no_rd_between_steps();
+    test_a_switch_write_between_scan_steps_starts_the_scan_over();
     test_toggling_port_is_not_logged_as_a_floating_line();
     test_dual_role_verdict_is_logged_once_per_port();
     test_rp_with_a_load_still_attaches_through_the_rd_probe();

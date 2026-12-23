@@ -178,6 +178,7 @@ bool wr(Reg r, std::uint8_t v) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));   // anyone but the retry's own pass ends it (restore) first
     const bool ok = i2c::write_reg(Bus::Fusb, kAddr, r, v);
     pdtrace::reg_write(r, v, ok);
+    if (r == kSwitches0 || r == kMeasure || r == kReset) g_st.scan_step = 0;   // the unattached scan sets it again after its own
     if (r == kSwitches0) {
         if (ok && ((v ^ g_st.sw0) & (kPdwn1 | kPdwn2)) != 0) rdseek().rd_changed(systick::millis());
         if (ok) g_st.sw0 = v;
@@ -1262,14 +1263,28 @@ bool idle_owner_free() {
 }  // namespace detail
 
 namespace {
-// The unattached scan, when pd::ScanPace says so; from poll() and, during long redraws, from scan_service().
+// A sample of the scan in flight that stands: COMP, and for an Rd-less one our Rd probe too.
+static bool scan_saw_source() {
+    for (unsigned i = 0; i < (g_st.scan_step - 1u) / 2u; i++) if (g_st.scan_samples[i].comp) return true;
+    return false;
+}
+
+// The unattached scan, when pd::ScanPace says so; from poll() and, during long redraws, from scan_service(). It goes one
+// step a call (cc_scan_step), and scan_continue() takes the next one as soon as its settle is over.
 void scan_if_due() {
     const std::uint32_t now = systick::millis();
     // No scan while a lab listen holds Rd off for its detach: the wait is the point, and the scan's Rd-less measuring must not find an "attach".
-    if (g_st.active_cc == 0 && !g_st.cc_open && g_st.scan_pace.due(now) && !g_st.rd_hold.held(now) && !g_st.idle_wake.reading(now) && !g_st.listen.dropping()) {
-        detect_cc_orientation();
-        g_st.scan_pace.scanned(systick::millis());
+    if (g_st.active_cc != 0 || g_st.cc_open || g_st.rd_hold.held(now) || g_st.idle_wake.reading(now) || g_st.listen.dropping()) {
+        g_st.scan_step = 0;
+        return;
     }
+    if (g_st.scan_step == 0 ? !g_st.scan_pace.due(now) : std::uint16_t(now - g_st.scan_at) <= g_st.scan_wait) return;
+    unsigned wait = cc_scan_step();
+    // Once a line has read a source (not a floating net), the rest runs without a break: the charger sees the timing it did.
+    while (wait != 0 && scan_saw_source()) { delay_ms(wait); wait = cc_scan_step(); }
+    g_st.scan_wait = std::uint8_t(wait);
+    g_st.scan_at = std::uint16_t(systick::millis());
+    if (wait == 0) g_st.scan_pace.scanned(systick::millis());
 }
 }  // namespace
 
@@ -1584,6 +1599,10 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     g_st.cc_sink_mv.set(dist(cc1_mv) <= dist(cc2_mv) ? cc1_mv : cc2_mv);
     // No verdict is drawn from a sink-band level while the K2 presents no Rd: a floating CC2 reads ~1.75 V on a USB-A port with
     // nothing plugged in (hardware 2026-11-15), so a level is never evidence of a sink behind the K2.
+}
+
+void scan_continue() {
+    if (g_st.scan_step != 0 && g_st.retry_lock == emk_retry::Lock::Off) scan_if_due();
 }
 void scan_service(std::int32_t vbus_mv) {
     if (g_st.active_cc != 0 || g_st.retry_lock != emk_retry::Lock::Off) return;

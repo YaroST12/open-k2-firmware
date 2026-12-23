@@ -119,6 +119,8 @@ void service();
 // late-attach captures). vbus_mv (>= 0, a direct reading) is fed to pd::ScanPace first; -1 = no reading. Does nothing
 // while a line is attached; otherwise the same gates as poll()'s scan (ScanPace due, no Rd hold, no idle-wake reading window).
 void scan_service(std::int32_t vbus_mv);
+// The next step of an unattached scan in flight, once its settle is over; nothing otherwise. Every main-loop pass.
+void scan_continue();
 
 // Standalone: open the CC lines for ~150 ms so the source re-sends its capabilities, then
 // re-detect. Inline (set_inline(true)): purely passive. No Rd change, no CC switch, no

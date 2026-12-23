@@ -301,6 +301,7 @@ void idle_hook() {   // drain PD frames during long draws (tSenderResponse ~30 m
         last = t;
         k2::loopstat::stats.service.note(t);   // instrumentation: the PD service cadence inside a paint
         k2::fusb302::service(); k2::fctrig::service_ufcs(); k2::fctrig::service_hs();
+        k2::fusb302::scan_continue();
     }
     k2::guard::hw::fast(t);   // an armed fuse keeps its sampling through a long draw
     sample_buttons(t);   // capture 1 ms button edges even across long draws (E3)
@@ -381,6 +382,10 @@ void begin(Context& ctx) {
         }
         mark(Stage::Service);
         k2::fusb302::service();
+    }
+    if (tick_due) {   // the CC scan's next step, if one is in flight
+        mark(Stage::Fusb302);
+        k2::fusb302::scan_continue();
     }
     const bool sampled = sample_buttons(now);
     if (sampled || g_st.btn_count > 0) {

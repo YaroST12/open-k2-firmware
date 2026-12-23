@@ -3182,55 +3182,79 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     pdtrace::cc(pdtrace::CcEvent::Attach, std::uint8_t(c.line), status0);
 }
 
-void detect_cc_orientation() {
-    wr(kMeasure, kMdac210mV);
+// One step of the unattached scan; returns the milliseconds to wait before the next one, 0 when the scan is done. A comparator
+// settle with nothing of ours new on the lines is a return, so the idle path (scan_continue) never holds the main loop for it
+// (the whole scan took 19 ms of one pass, with nothing attached). The Rd probe stays inside one step: its 5 ms is what a
+// source sees. A write of SWITCHES0 or MEASURE by anyone else drops a scan in flight (wr()), and it starts over.
+unsigned cc_scan_step() {
     const std::uint8_t rd_both = idle_rd();
-    std::array<pd::CcSample, 6> samples{};
-    int n = 0;
     const bool pinned = g_st.pin_rd != 0;
-    // A hit with no Rd of ours is only a voltage on a high-impedance net: a floating line reads anything (CC2 ~1.7 V with nothing
-    // plugged in, 2026-12-08). Our Rd on that line for 5 ms tells: an Rp still holds it above 210 mV, a floating net drops to 0.
-    // Far under tCCDebounce, so no source acts on it; never inline or under another Rd owner, never with VBUS up (a live link).
-    // The boot scan runs before the first VBUS feed: ask the power monitor directly, so a live link is never probed.
-    std::int32_t vb = g_st.vbus_mv.get();
-    if (vb < 0 && g_st.vbus_source) vb = g_st.vbus_source();
-    const bool rd_probe = !inline_now() && idle_owner_free() && !g_st.lh && vb < pd::kDarkVbusMv;
-    std::uint8_t floating = 0;
-    bool sweep = pinned;
-    std::uint8_t pin_line = 0;
-    for (const std::uint8_t mask : pd::kCcScanMasks) {
-        if (n == 2 && pinned) {
-            pin_line = pd::pinned_live_line(g_st.pin_rd, {samples.data(), 2});
-            sweep = pin_line == 0 && pd::sweep_needed({samples.data(), 2});
-        }
-        if (!sweep && mask != 3) { samples[n++] = {mask, 1, false, 0}; samples[n++] = {mask, 2, false, 0}; continue; }
-        cc_switches(false, mask);
-        for (int line = 1; line <= 2; line++) {
-            wr(kSwitches0, rd_both | (line == 1 ? kMeasCc1 : kMeasCc2));
-            delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
-            std::uint8_t status0 = 0;
+    std::array<pd::CcSample, 6>& samples = g_st.scan_samples;
+    const unsigned at = g_st.scan_step;   // 1 + 2 * sample, + 1 while the MDAC settles at the VCONN level
+    unsigned n = 0;
+    if (at == 0) {
+        wr(kMeasure, kMdac210mV);
+        g_st.scan_floating = 0;
+    } else {
+        n = (at - 1) / 2;
+        const std::uint8_t mask = pd::kCcScanMasks[n / 2];
+        const int line = int(n % 2) + 1;
+        std::uint8_t status0 = g_st.scan_status0;
+        bool comp = true;
+        if ((at - 1) % 2 == 0) {
+            status0 = 0;
             rd(kStatus0, status0);
-            bool comp = (status0 & kComp) != 0;
+            comp = (status0 & kComp) != 0;
             if (comp && !pinned) {
                 wr(kMeasure, kMdacVconnMv);
-                delay_ms(3);   // MDAC settle, real ms (1 nominal was ~2.8 real)
-                std::uint8_t hi = 0;
-                rd(kStatus0, hi);
-                if (hi & kComp) comp = false;
-                wr(kMeasure, kMdac210mV);
+                g_st.scan_status0 = status0;
+                g_st.scan_step = std::uint8_t(at + 1);
+                return 3;   // MDAC settle, real ms (1 nominal was ~2.8 real)
             }
-            const std::uint8_t pdwn = line == 1 ? kPdwn1 : kPdwn2;
-            if (comp && rd_probe && rd_both == 0) {   // one Rd line only: never both (the Debug Accessory signature)
-                wr(kSwitches0, std::uint8_t(rd_both | pdwn | (line == 1 ? kMeasCc1 : kMeasCc2)));
+        } else {
+            std::uint8_t hi = 0;
+            rd(kStatus0, hi);
+            if (hi & kComp) comp = false;
+            wr(kMeasure, kMdac210mV);
+        }
+        // A hit with no Rd of ours is only a voltage on a high-impedance net: a floating line reads anything (CC2 ~1.7 V with
+        // nothing plugged in, 2026-12-08). Our Rd on that line for 5 ms tells: an Rp still holds it above 210 mV, a floating
+        // net drops to 0. Far under tCCDebounce, so no source acts on it; never inline or under another Rd owner, never with
+        // VBUS up (a live link). The boot scan runs before the first VBUS feed: ask the power monitor directly, so a live
+        // link is never probed.
+        if (comp && rd_both == 0 && !inline_now() && idle_owner_free() && !g_st.lh) {   // one Rd line only: never both (the Debug Accessory signature)
+            std::int32_t vb = g_st.vbus_mv.get();
+            if (vb < 0 && g_st.vbus_source) vb = g_st.vbus_source();
+            if (vb < pd::kDarkVbusMv) {
+                const std::uint8_t meas = line == 1 ? kMeasCc1 : kMeasCc2;
+                wr(kSwitches0, std::uint8_t((line == 1 ? kPdwn1 : kPdwn2) | meas));
                 delay_ms(5);   // MEAS_CC settle with the Rd, real ms
                 std::uint8_t loaded = 0;
                 rd(kStatus0, loaded);
+                wr(kSwitches0, meas);   // the Rd off before anything else waits
                 if (loaded & kComp) status0 = loaded;   // BC_LVL means something only under an Rd
-                else { comp = false; floating |= std::uint8_t(1u << (line - 1)); }
+                else { comp = false; g_st.scan_floating |= std::uint8_t(1u << (line - 1)); }
             }
-            samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
         }
+        samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
     }
+    bool sweep = pinned;
+    std::uint8_t pin_line = 0;
+    for (; n < samples.size(); n++) {
+        const std::uint8_t mask = pd::kCcScanMasks[n / 2];
+        const std::uint8_t line = std::uint8_t(n % 2 + 1);
+        if (n >= 2 && pinned) {
+            pin_line = pd::pinned_live_line(g_st.pin_rd, {samples.data(), 2});
+            sweep = pin_line == 0 && pd::sweep_needed({samples.data(), 2});
+        }
+        if (!sweep && mask != 3) { samples[n] = {mask, line, false, 0}; continue; }
+        if (line == 1) cc_switches(false, mask);
+        wr(kSwitches0, rd_both | (line == 1 ? kMeasCc1 : kMeasCc2));
+        g_st.scan_step = std::uint8_t(1 + 2 * n);
+        return 5;   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
+    }
+    g_st.scan_step = 0;
+    const std::uint8_t floating = g_st.scan_floating;
     const std::uint8_t held = g_st.idle_wake.line();
     // pattern vbus-cut-rp-stays: the re-attach after a VBUS cut with the Rp kept goes back to that line (an Rd on the other line
     // alone is a detach to the source); a line that lost its Rp since gives way to a fresh pick
@@ -3272,16 +3296,22 @@ void detect_cc_orientation() {
         K2LOG("[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n",
               unsigned(floating), int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()));
     g_st.float_cc = floating;
-    g_st.scan_samples = samples;
-    g_st.scan_sample_n = unsigned(n);
+    g_st.scan_sample_n = unsigned(samples.size());
     if (c.found) {
         apply_cc_choice(c, pinned, rd_both);
-        return;
+        return 0;
     }
     g_st.active_cc = 0;
     set_cc_mask(3);
     cc_switches(false, cc_mask());
     wr(kSwitches0, rd_both);
+    return 0;
+}
+
+// The whole scan at once, from the start: the boot, a START's wait loop, the end of a commanded detach.
+void detect_cc_orientation() {
+    g_st.scan_step = 0;
+    while (const unsigned ms = cc_scan_step()) delay_ms(ms);
 }
 
 bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_st.lh; }

@@ -122,6 +122,7 @@ bool inline_now();
 bool downstream_now();
 void rebase_far_sink();
 void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move = false);
+unsigned cc_scan_step();
 void detect_cc_orientation();
 void cc_window_recheck();
 void ra_wire_poll();   // ra-on-the-cable-cc, the CC2 orientation (cold; sink_cc() calls it only with the Ra mode on)
@@ -243,6 +244,10 @@ struct State {
     bool pd_seen_attach = false;
     volatile bool irq = false;
     std::uint8_t bc_max = 0;
+    // The unattached scan between two of its steps (cc_scan_step): 0 = none in flight, the ms it waits and since when (the
+    // low half of millis()), the STATUS0 held over the MDAC settle and the lines found floating so far.
+    std::uint8_t scan_step{}, scan_wait{}, scan_status0{}, scan_floating{};
+    std::uint16_t scan_at{};
     bool new_source = false;
     std::uint8_t pin_rd = 0;
     std::uint8_t boot_pin_rd = 0;
