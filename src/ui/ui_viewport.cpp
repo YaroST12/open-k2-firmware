@@ -188,7 +188,7 @@ void ContentViewport::push(uint16_t color) {
 }
 void ContentViewport::flush() {
     const int x0 = mapped(x0_, destination_.w, logical_w_);
-    const int x1 = mapped(x0_ + width_, destination_.w, logical_w_);
+    const int x1 = std::min<int>(mapped(x0_ + width_, destination_.w, logical_w_), destination_.w);   // g_line holds no more
     int y0 = mapped(y0_ + row_, destination_.h, logical_h_);
     int y1 = mapped(y0_ + row_ + 1, destination_.h, logical_h_);
     if (has_band_) {

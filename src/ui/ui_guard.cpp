@@ -68,7 +68,9 @@ constexpr bool items_fit() {
     return true;
 }
 // k2-plain-end
+#ifndef __SANITIZE_ADDRESS__   // GCC takes no address of a packed text for a constant under -fsanitize
 static_assert(items_fit(), "a guard row or its note is wider than its box");
+#endif
 
 constexpr const char *kEndText[] = {K2_P("Output off"), K2_P("Output off"), K2_P("Off. No PD charger"), K2_P("Off. No level fits"),
                                     K2_P("Off. Charger refused"), K2_P("Off. Charger changed its list"), K2_P("Off. Charger reset"),
