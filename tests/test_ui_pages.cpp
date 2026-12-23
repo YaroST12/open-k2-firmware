@@ -1091,6 +1091,7 @@ static void test_lines_dpdm_row_is_the_lines() {
     settle(ui, 20500);
     trunc::set_text_hook(nullptr);
     bool lines_word = false;
+    for (const Drawn &d : g_drawn) CHECK_COND(d.text.find("PD PD") == std::string::npos);   // the summary names PD itself
     int pd_rows = 0, pd_y = -1;
     for (const Drawn &d : g_drawn) {
         const std::string t = d.text.substr(std::min(d.text.find_first_not_of(' '), d.text.size()));   // a Field pads left

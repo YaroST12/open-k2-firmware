@@ -733,6 +733,7 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     const std::string_view m = v.main.view(), ex = v.extra.view();
     StrBuf<40> w;
     if (ex.empty() || ex.size() > kLnVerdictChars) w.put(m);
+    else if (m == "PD" && ex.starts_with("PD")) w.put(ex);   // "PD3.x 15W" says PD already
     else if (m.size() + 1 + ex.size() <= kLnVerdictChars) w.fmt<"%s %s">(m, ex);
     else w.put(ex);
     return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
