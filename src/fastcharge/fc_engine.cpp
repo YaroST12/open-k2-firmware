@@ -436,7 +436,7 @@ void Engine::ufcs_on_ack(const ufcs::Frame& f, std::uint32_t now) {
 // live session (Request, Power wait, Keep) the opening starts over: the opener (Ping), Get_Output_Capabilities,
 // then the Request for the current target. A source that resets again before its Power_Ready is not answered with
 // a third try (see ufcs_on_msg).
-void Engine::ufcs_source_reset(std::uint32_t now) {
+[[gnu::noinline]] void Engine::ufcs_source_reset(std::uint32_t now) {
     uid_ = 0;
     utx_n_ = 0;
     uretx_ = 0;

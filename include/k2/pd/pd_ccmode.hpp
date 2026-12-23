@@ -101,7 +101,7 @@ constexpr bool self_hold_wanted(std::uint8_t pin, bool inline_sink, bool legacy_
 
 // Rd is needed for the start when no sink is inline and VBUS is not up yet (unknown, -1, counts as down), or when VBUS
 // pulses with no sink (k2/pd/vbus_pulse.hpp): its tops are not a source that is up, and only an Rd holds it.
-constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv, bool vbus_pulsing) {
+[[gnu::noinline]] constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv, bool vbus_pulsing) {
     return !inline_sink && (vbus_mv < kStartVbusMv || vbus_pulsing);
 }
 

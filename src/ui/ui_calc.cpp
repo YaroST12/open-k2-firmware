@@ -32,7 +32,7 @@ inline void note_full([[maybe_unused]] const char *kept) { K2_TRUNC_NOTE_HERE(tr
     return (h ^ 0xFFu) * 16777619u;
 }
 
-void EnergyMeter::reset(uint32_t now_ms) {
+[[gnu::noinline]] void EnergyMeter::reset(uint32_t now_ms) {
     uj_ = 0;
     uc_ = 0;
     start_ms_ = now_ms;

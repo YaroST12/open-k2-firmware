@@ -288,7 +288,7 @@ inline std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_m
 template <class Rec>
 class Encoder {
 public:
-    explicit Encoder(const Rec& r) : r_(r), n_(r.sample_count()), m_(r.marker_count()) {}
+    [[gnu::noinline]] explicit Encoder(const Rec& r) : r_(r), n_(r.sample_count()), m_(r.marker_count()) {}
     bool done() const { return stage_ == Stage::Done && pos_ == len_; }
     // Returns the bytes written to `out` (0 once done).
     std::size_t read(std::span<std::uint8_t> out) {

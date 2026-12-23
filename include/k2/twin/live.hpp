@@ -129,7 +129,7 @@ constexpr bool may_wake(raguard::WaitKind wait, int vbus_mv, bool inline_link) {
 
 inline constexpr std::uint16_t kXiaomiSvid = 0x2717;
 // Does the twin's stored Discover SVIDs answer (the first six) hold `svid`? A twin made up or learned without Identify holds none.
-constexpr bool declares_svid(const Twin& t, std::uint16_t svid) {
+[[gnu::noinline]] constexpr bool declares_svid(const Twin& t, std::uint16_t svid) {
     for (std::size_t i = 0; i < t.decl.n_svids && i < t.decl.svids.size(); ++i)
         if (t.decl.svids[i] == svid) return true;
     return false;

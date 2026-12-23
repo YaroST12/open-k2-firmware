@@ -573,7 +573,7 @@ constexpr int16_t kTicketInset = 8;
 class ActionCell {
 public:
     static constexpr int16_t kBarH = 4;
-    void init(const Surface &s, int16_t y, int16_t h) { surf_ = s; y_ = y; h_ = h; invalidate(); }
+    [[gnu::noinline]] void init(const Surface &s, int16_t y, int16_t h) { surf_ = s; y_ = y; h_ = h; invalidate(); }
     // `focused` false: the cell is not under the cursor (another row of the page is): plain ground, a 2 px kRule outline and
     // the verb and hint in kInk2, so the focus is never on two things at once.
     bool draw_idle(std::string_view verb, std::string_view hint, PaintBudget *bg = nullptr, bool focused = true);
@@ -595,7 +595,7 @@ private:
 class ProgressBar {
 public:
     static constexpr int16_t kH = 3;
-    void init(const Surface &s, int16_t x, int16_t y, int16_t w) { surf_ = s; x_ = x; y_ = y; w_ = w; px_ = -1; }
+    [[gnu::noinline]] void init(const Surface &s, int16_t x, int16_t y, int16_t w) { surf_ = s; x_ = x; y_ = y; w_ = w; px_ = -1; }
     void set(int done, int total);
     // The pixels set(done, total) would write now: 0 when the bar is already there (a budget asks before it paints).
     int cost(int done, int total) const;

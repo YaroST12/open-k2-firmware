@@ -174,7 +174,7 @@ constexpr bool sink_takes(const pd::Pdo& s, std::uint16_t mv) {
     return false;
 }
 // The current a sink PDO says the device needs at `mv` (sink_takes): its operational current; a Battery PDO's power over the voltage.
-constexpr std::uint16_t sink_ma_at(const pd::Pdo& s, std::uint16_t mv) {
+[[gnu::noinline]] constexpr std::uint16_t sink_ma_at(const pd::Pdo& s, std::uint16_t mv) {
     if (s.type != pd::PdoType::Battery) return s.max_ma;
     const std::uint32_t ma = mv != 0 ? s.max_mw * 1000u / mv : 0;
     return std::uint16_t(ma > 0xFFFFu ? 0xFFFFu : ma);

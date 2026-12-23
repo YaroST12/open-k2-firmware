@@ -202,7 +202,7 @@ void Interrogate::stop(IqWhy why) {
     end(w == IqWhy::None ? IqPhase::Done : IqPhase::Aborted, w);
 }
 
-void Interrogate::abort(IqWhy why, std::uint32_t now) {
+[[gnu::noinline]] void Interrogate::abort(IqWhy why, std::uint32_t now) {
     now_ = now;
     if (!running()) return;
     if (why == IqWhy::Detached || why == IqWhy::NotInline) {   // nobody left to resync
