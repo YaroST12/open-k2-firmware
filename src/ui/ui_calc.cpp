@@ -298,7 +298,11 @@ StrBufBase &StrBufBase::vputf(strpack::Reader &r, std::va_list ap) {
         if (c == textfmt::kStr) { put(strpack::detail::from_arg(va_arg(ap, const char *))); continue; }
         const int k = c == textfmt::kExt ? r.next() : 'u';
         if (k == 'n') { clear(); continue; }
-        if (k == 'v') { put(va_arg(ap, std::string_view)); continue; }
+        if (k == 'v') {
+            const auto t = va_arg(ap, textfmt::Text);
+            put(std::string_view{t.p, t.n});
+            continue;
+        }
         uint32_t v = va_arg(ap, uint32_t);
         switch (k) {
         case 'c': put_char(static_cast<char>(v)); break;

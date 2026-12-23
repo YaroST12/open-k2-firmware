@@ -34,11 +34,15 @@ consteval char kind() {
     else return 0;
 }
 
+// A string_view on its way through the variadic call: clang takes no class with constructors there.
+struct Text { const char *p; std::size_t n; };
+
 // What the call passes: a 64-bit count on the host is cut to the 32 bits the formatter reads, as put_u32() did.
 template <class A>
 constexpr auto arg(A a) {
     if constexpr (sizeof(A) > 4 && std::is_integral_v<A>) return static_cast<std::uint32_t>(a);
     else if constexpr (std::is_same_v<A, strpack::detail::Ref>) return strpack::detail::as_arg(a);
+    else if constexpr (std::is_same_v<A, std::string_view>) return Text{a.data(), a.size()};
     else return a;
 }
 
