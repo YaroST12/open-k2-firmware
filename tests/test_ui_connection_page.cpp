@@ -2290,6 +2290,12 @@ static void test_widest_vendor_identify_all_rotations() {
         g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = 0x0456; g_stub.ident_identity.pid = 0x0001;
         g_stub.ident_identity.vendor = name;
         g_stub.ident.revision = 0x31200000u;
+        static std::string drawn;
+        drawn.clear();
+        trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+            drawn += text;
+            drawn += '\n';
+        });
         for (int r = 0; r < 4; r++) {
             ui.set_rotation(r, t += 100);
             ui.goto_page(kConnTabAlias + 2, t += 100);
@@ -2299,6 +2305,11 @@ static void test_widest_vendor_identify_all_rotations() {
             dump_panel(dump);
         }
         ui.set_rotation(0, t += 100);
+        trunc::set_text_hook(nullptr);
+        // The identity line joins its two facts with a comma, never a middle dot (the copy rules).
+        // The 16 character name leaves the head, so it takes the tag's place on the line.
+        CHECK_COND(drawn.find(std::strlen(name) > 14 ? "0456:0001 SIXTEEN CHARS OK" : "0456:0001, standalone") != std::string::npos);
+        CHECK_COND(drawn.find("\xC2\xB7") == std::string::npos);
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
@@ -2620,8 +2631,8 @@ static void test_device_place_inline_interrogate_and_readout() {
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec to inspect rows
     settle(ui, t);
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Device read");
-    // Mfr, Rev, PDP, Sink, Batt, Health, Batt mfr, Status, SVIDs, EPR all added (+10 rows) with zero truncation
-    CHECK_EQ(cp(ui).result_rows(), before_rows + 10);
+    // Mfr, Rev, PDP, Sink, Batt, Health, Bat mfr (two rows), Status, SVIDs, EPR all added (+11 rows) with zero truncation
+    CHECK_EQ(cp(ui).result_rows(), before_rows + 11);   // the battery maker's name takes its own row
     auto row_visible_is = [&](int row_idx, const char *val, uint16_t ink = kText) {
         while (cp(ui).window_first() > row_idx) {
             ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
@@ -2635,8 +2646,9 @@ static void test_device_place_inline_interrogate_and_readout() {
     };
     CHECK(row_visible_is(before_rows + 2, "SPR 27/37W PPS AVS"));
     CHECK(row_visible_is(before_rows + 3, "FW1 HW2 VBUS 1bat"));
-    CHECK(row_visible_is(before_rows + 6, "18D1:0001 ATL-4800m"));
-    CHECK(row_visible_is(before_rows + 7, "34C Ext"));
+    CHECK(row_visible_is(before_rows + 6, "18D1:0001"));
+    CHECK(row_visible_is(before_rows + 7, "ATL-4800mAh"));
+    CHECK(row_visible_is(before_rows + 8, "34C Ext"));
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif
@@ -2689,7 +2701,7 @@ static void test_device_place_inline_interrogate_with_sink_pdos() {
     ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec
     settle(ui, t);
-    // Caps: Not seen (1 row) -> grouped Fixed (1 row) + PPS (1 row) (+1 net), plus Mfr, Rev, PDP, Sink, Batt, Health, Batt mfr, Status, SVIDs, EPR (+10) = +11 rows
+    // Caps: Not seen (1 row) -> grouped Fixed (1 row) + PPS (1 row) (+1 net), plus Mfr, Rev, PDP, Sink, Batt, Health, Bat mfr, Status, SVIDs, EPR (+10) = +11 rows
     CHECK_EQ(cp(ui).result_rows(), before_rows + 11);
     auto row_visible_is = [&](int row_idx, const char *val, uint16_t ink = kText) {
         while (cp(ui).window_first() > row_idx) {
@@ -3076,7 +3088,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec
     settle(ui, t);
-    const int base_rows = cp(ui).result_rows();   // includes PDP ("SPR 45W min 15"), no Sink/Batt mfr/Status yet
+    const int base_rows = cp(ui).result_rows();   // includes PDP ("SPR 45W min 15"), no Sink/Bat mfr/Status yet
     auto row_visible_is = [&](int row_idx, const char *val, uint16_t ink = kText) {
         while (cp(ui).window_first() > row_idx) { ui.on_button(Button::Minus, ButtonEvent::Short, t += 100); settle(ui, t); }
         while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
@@ -3101,21 +3113,22 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     g_stub.ext.status.internal_temp_c = 1;
     g_stub.ext.status.present_input = 0x10;
     settle(ui, t);
-    CHECK_EQ(cp(ui).result_rows(), base_rows + 3);
-    CHECK(row_visible_is(base_rows + 1, "VeryLongBatteryVend"));
-    CHECK(row_visible_is(base_rows + 2, "<2C Int"));
+    CHECK_EQ(cp(ui).result_rows(), base_rows + 4);
+    CHECK(row_visible_is(base_rows + 1, "VeryLongBatteryVend"));   // a name past one row runs on, never cut
+    CHECK(row_visible_is(base_rows + 2, "orName26"));
+    CHECK(row_visible_is(base_rows + 3, "<2C Int"));
 
     g_stub.ext.status.internal_temp_c = 0;
     g_stub.ext.status.temp_status = 1;
     g_stub.ext.status.present_input = 0x06;
     settle(ui, t);
-    CHECK(row_visible_is(base_rows + 2, "Norm AC"));
+    CHECK(row_visible_is(base_rows + 3, "Norm AC"));
 
     g_stub.ext.status.internal_temp_c = 40;
     g_stub.ext.status.temp_status = 2;
     g_stub.ext.status.present_input = 0x08;
     settle(ui, t);
-    CHECK(row_visible_is(base_rows + 2, "40C Warn Batt", kCaution));
+    CHECK(row_visible_is(base_rows + 3, "40C Warn Batt", kCaution));
 
     // temp_status == 3 + event_flags OTP (0x04) must not duplicate "OTP".
     g_stub.ext.status.internal_temp_c = 125;
@@ -3123,7 +3136,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     g_stub.ext.status.event_flags = 0x0E;
     g_stub.ext.status.present_input = 0x1A;
     settle(ui, t);
-    CHECK(row_visible_is(base_rows + 2, "125C OTP OCP OVP", kError));
+    CHECK(row_visible_is(base_rows + 3, "125C OTP OCP OVP", kError));
 
     // 2. Standalone Identify also surfaces id_ext.batt_mfr and id_ext.status and updates immediately.
     Ui &ui2 = fresh_ui();
@@ -3143,7 +3156,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     settle(ui2, t2);
     while (cp(ui2).action_row() >= 0 || cp(ui2).window_first() > 0) ui2.on_button(Button::Minus, ButtonEvent::Short, t2 += 100);
     settle(ui2, t2);
-    CHECK_EQ(cp(ui2).result_rows(), 3);   // ID, Batt mfr, Status
+    CHECK_EQ(cp(ui2).result_rows(), 3);   // ID, Bat mfr, Status
     CHECK(row_value_is(1, "04A9:1234"));
     CHECK(row_value_is(2, "29C Ext"));
 
@@ -6142,7 +6155,8 @@ int main() {
         while (cp(ui).action_row() < 1) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         settle(ui, t);
-        CHECK(has_row("291A:0102 Anker Inn"));
+        CHECK(has_row("291A:0102"));
+        CHECK(has_row("Anker Innovations"));   // whole, on its own row
         CHECK(has_row("2717:4321 XIAOMI"));
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);

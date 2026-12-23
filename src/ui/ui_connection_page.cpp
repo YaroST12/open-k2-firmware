@@ -1107,11 +1107,11 @@ constexpr bool answered_rows_fit() {
     return std::string_view("Replied").size() * 6 + 4 <= static_cast<std::size_t>(kValX - kKeyX);
 }
 static_assert(answered_rows_fit(), "the Replied row's key and value fit their columns");
-// The Cable tab's full-read rows: every key fits the 12 px key column and the fixed texts the value column. Appended
+// The full-read rows (Cable and Device): every key fits the 12 px key column and the fixed texts the value column. Appended
 // tags go through put_if_fits / put_tag; the table texts (U3 power, TBT speed) are walked by test_ui_no_truncation.
 constexpr bool cable_full_rows_fit() {
     for (std::string_view k : {"Temp", "U3 pwr", "Build", "USB", "Lanes", "SVIDs", "SVIDs 2", "TBT3", "TBT ext", "DP", "DP pins",
-                               "Mode", "Mode 2", "Plug 2"})
+                               "Mode", "Mode 2", "Plug 2", "Mfr", "Bat mfr", "Health", "Status"})
         if (k.size() * 6 + 4 > static_cast<std::size_t>(kValX - kKeyX)) return false;
     return std::string_view("max 255C off 255C").size() <= static_cast<std::size_t>(kValCells) &&
            std::string_view("Optical retimer").size() <= static_cast<std::size_t>(kValCells);
@@ -1247,15 +1247,23 @@ void put_tag(StrBuf<28> &v, std::string_view tag) {
 [[gnu::noinline]] void put_if_fits(StrBuf<28> &v, const char *tag) { put_if_fits(v, strpack::sv_of(tag)); }
 [[gnu::noinline]] void put_tag(StrBuf<28> &v, const char *tag) { put_tag(v, strpack::sv_of(tag)); }
 
-// Appends a Manufacturer_Info row (VID:PID alongside name clipped to kValCells, or VID:PID alone).
+// Appends a Manufacturer_Info row: VID:PID and the name beside it when both fit; else the ids, and the name whole on the
+// rows below (the device's own string can be longer than one row).
 void put_mfr_row(Rows &R, const char *key, const pd::ManufacturerInfo &mfr) {
-    if (mfr.name[0]) {
-        StrBuf<28> &v = R.add(key);
-        if (pd::real_vid(mfr.vid)) v.fmt<"%x4:%x4 ">(mfr.vid, mfr.pid);
-        for (std::size_t i = 0; i < sizeof mfr.name && mfr.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++)
-            v.put_char(mfr.name[i]);
-    } else if (mfr.vid || mfr.pid) {
-        put_id(R.add(key), mfr.vid, mfr.pid, nullptr);
+    const std::string_view name(mfr.name, std::find(std::begin(mfr.name), std::end(mfr.name), '\0'));
+    if (name.empty()) {
+        if (mfr.vid || mfr.pid) put_id(R.add(key), mfr.vid, mfr.pid, nullptr);
+        return;
+    }
+    StrBuf<28> *v = &R.add(key);
+    if (pd::real_vid(mfr.vid)) {
+        v->fmt<"%x4:%x4">(mfr.vid, mfr.pid);
+        if (v->view().size() + 1 + name.size() <= static_cast<std::size_t>(kValCells)) v->put_char(' ');
+        else v = &R.add("");
+    }
+    for (std::size_t at = 0; at < name.size(); at += kValCells) {
+        if (at) v = &R.add("");
+        v->put(name.substr(at, kValCells));
     }
 }
 
@@ -1721,7 +1729,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     const pd::ManufacturerInfo &batt_mfr = (iq_ok && iq.batt_mfr.valid) ? iq.batt_mfr
                                          : (id_cur && id_ext.batt_mfr.valid) ? id_ext.batt_mfr
                                          : ext.batt_mfr;
-    if (batt_mfr.valid && (batt_mfr.name[0] || batt_mfr.vid || batt_mfr.pid)) put_mfr_row(R, K2_P("Batt mfr"), batt_mfr);
+    if (batt_mfr.valid && (batt_mfr.name[0] || batt_mfr.vid || batt_mfr.pid)) put_mfr_row(R, K2_P("Bat mfr"), batt_mfr);
 
     // Status (SDB): internal temperature, thermal state, faults, and present power input.
     const pd::Status &st = (iq_ok && iq.status.valid) ? iq.status
@@ -2310,7 +2318,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             add_soc_chip(id, bat, bst, true);
 
             const char *fallback = d.k2_sink ? K2_P("Self-powered PD read") : K2_P("Standalone PD read");
-            const std::string_view tag = d.k2_sink ? std::string_view(" \xC2\xB7 self-powered") : std::string_view(" \xC2\xB7 standalone");
+            const std::string_view tag = d.k2_sink ? std::string_view(", self-powered") : std::string_view(", standalone");   // k2-plain: measured before it is appended
             if (pid.valid) {
                 put_line_id(id.line, pid.vid, pid.pid, has_vendor ? nullptr : pid.vendor.c_str());
                 // A name that did not fit the head sits on the line; it wins over the tag (whole or not at all).
