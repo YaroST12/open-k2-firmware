@@ -665,6 +665,7 @@ var K2Report = (function () {
   function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
   function dur(s) { return s >= 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s >= 60 ? Math.floor(s / 60) + " min " + s % 60 + " s" : s + " s"; }
   function hex4(v) { return hex8(v).slice(4); }
+  function realVid(v) { return !!v && v !== 0xFFFF; }   // pd::real_vid: a placeholder is no identity, never printed
 
   // ---- where a result came from: the firmware build and the cable the charger saw (exported beside a card's test and a PD Spec run) -
   // fw: the version text ("1.4.2-3-abcd1234"); an older export has only the card's 8-hex build hash in fw, or nothing.
@@ -808,7 +809,7 @@ var K2Report = (function () {
       ["Cable", card.cable_seen ? esc(cableSeenText(card.cable_seen)) || dim("unknown")
         : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
       cableIdText(card.cable_seen) ? [["Cable id", esc(cableIdText(card.cable_seen))]] : []));
-    var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
+    var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(realVid(card.vid) ? hex4(card.vid) + ":" + hex4(card.pid) : "none")], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
       ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", cardFw(card) ? esc(cardFw(card)) : dim("unknown")]]);
     out += g2(n, left, right);
     // The K2's ResultGrid from the stored steps (any tier that carries them). No notes panel (user, 2026-12-10): the identity facts stay
@@ -1280,8 +1281,8 @@ var K2Report = (function () {
     var nc = newest.card || {}, m = f.meta || {}, ports = m.ports || null;   // the ports the charger has (the form), never guessed from the lists
     // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
     // VID:PID: the charger's ACKed Discover Identity first (any list's), else the card's own header fields
-    var ack = ls.map(function (e) { return (e.card || {}).identity; }).filter(function (i) { return i && i.outcome === "ack" && i.vid !== null; })[0];
-    var id = ack ? hex4(ack.vid) + ":" + hex4(ack.pid || 0) : c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "";
+    var ack = ls.map(function (e) { return (e.card || {}).identity; }).filter(function (i) { return i && i.outcome === "ack" && realVid(i.vid); })[0];
+    var id = ack ? hex4(ack.vid) + ":" + hex4(ack.pid || 0) : realVid(c.vid) ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "";
     return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: id, rev: ls.length ? listRev(ls[0]) : "",
              lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
   }
@@ -1391,7 +1392,7 @@ var K2Report = (function () {
     if (!i) return sec("Charger identity", "not recorded", hint("An older export without Discover Identity"));
     if (i.outcome !== "ack") return sec("Charger identity", ID_WORDS[i.outcome] ? "not answered" : "", rowsHtml([{ label: "Discover Identity", value: ID_WORDS[i.outcome] || i.outcome }]));
     if (i.vid === null) return sec("Charger identity", "answered", rowsHtml([{ label: "Discover Identity", value: "ACK with no VDOs" }]));
-    var brand = C().BRANDS[i.vid], rows = [{ label: "VID:PID", value: hex4(i.vid) + (i.pid !== null ? ":" + hex4(i.pid) : "") + (brand ? " (" + brand + ")" : "") }];
+    var brand = C().BRANDS[i.vid], rows = [{ label: "VID:PID", value: realVid(i.vid) ? hex4(i.vid) + (i.pid !== null ? ":" + hex4(i.pid) : "") + (brand ? " (" + brand + ")" : "") : "none" }];
     if (i.xid !== null) rows.push({ label: "XID", value: i.xid ? i.xid + " (USB-IF certified)" : "none (not certified)" });
     if (i.bcd !== null) rows.push({ label: "bcdDevice", value: hex4(i.bcd) });
     rows.push({ label: "Product type", value: [i.dfp, i.ufp].filter(Boolean).join(" / ") || "not given" });
@@ -1453,7 +1454,7 @@ var K2Report = (function () {
   // and verdict; never the measured mV) and the same PD Spec verdict per check (or neither ran PD Spec). A list without steps is never
   // equal to one. -> [[list index, ...], ...] in file order; a group of one is a plain list.
   function equalKey(e) {
-    var c = e.card || {}, m = e.meta || {}, sp = specOf(e), id = c.identity && c.identity.outcome === "ack" && c.identity.vid !== null ? hex4(c.identity.vid) + ":" + hex4(c.identity.pid || 0) : "";
+    var c = e.card || {}, m = e.meta || {}, sp = specOf(e), id = c.identity && c.identity.outcome === "ack" && realVid(c.identity.vid) ? hex4(c.identity.vid) + ":" + hex4(c.identity.pid || 0) : "";
     if (!e.steps || !e.steps.length || !m.port) return null;
     var setup = ["other_ports", "other_ports_what", "cable_used", "notes"].map(function (k) { return m[k] === undefined ? null : m[k]; });
     var v = m.variant || null;

@@ -126,6 +126,21 @@ int main() {
         identify_status_text(st, s);
         CHECK_STR(s.c_str(), "OK: identify device");
         v.identity.valid = true;
+        {   // a placeholder VID: no ids, only that there are none
+            pd::VdmInfo z = v;
+            z.identity.valid = true;
+            z.identity.vid = 0;
+            z.identity.pid = 0x1234;
+            z.identity.bcd = 0x0100;
+            const int k = identify_rows(st, z, rows);
+            std::string all;
+            for (int i = 0; i < k; i++) { all += rows[i].text.c_str(); all += ';'; }
+            CHECK_EQ(all.find("VID none;") != std::string::npos, true);
+            CHECK_EQ(all.find("0000") == std::string::npos && all.find("1234") == std::string::npos, true);
+            StrBuf<12> key; StrBuf<16> value;
+            identify_kv(st, z, 0, key, value); CHECK_STR(value.c_str(), "none");
+            identify_kv(st, z, 1, key = {}, value = {}); CHECK_STR(value.c_str(), "none");
+        }
         v.identity.vid = 0x05AC;
         v.identity.pid = 0x1234;
         v.identity.vendor = "Apple";

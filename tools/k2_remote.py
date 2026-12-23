@@ -3437,7 +3437,7 @@ def render_learn(r):
     s = r["summary"]
     if s["outcome"] == "none":
         return "no learn run yet"
-    lines = [f"learn {s['outcome']}: vid=0x{s['vid']:04X} pid=0x{s['pid']:04X} svids={s['svids']} probes={s['probes']} "
+    lines = [f"learn {s['outcome']}: {_vid_pid(s['vid'], s['pid'])} svids={s['svids']} probes={s['probes']} "
              f"silent={s['silent']} rows={s['rows']} unmatched={s['unmatched_policy']}"
              + (" TRUNCATED (more answers than rows)" if s["truncated"] else "")
              + (" (transcript full)" if s["log_full"] else "")]
@@ -3646,6 +3646,18 @@ IDENT_WORDS = {"ack": "answered", "nak": "NAK", "busy": "BUSY", "not-supported":
                "stopped": "cut short by the run", "not-asked": "not asked", "resumed": "not asked (resumed run)"}
 
 
+def _real(vid):
+    return vid not in (None, 0, 0xFFFF)   # pd::real_vid: a placeholder is no identity, never printed
+
+
+def _ids(vid, pid):
+    return f"{vid:04X}:{pid:04X}" if _real(vid) else "none"
+
+
+def _vid_pid(vid, pid):
+    return f"vid=0x{vid:04X} pid=0x{pid:04X}" if _real(vid) else "vid=none pid=none"
+
+
 def ident_line(ident):
     """One line for a card's charger identity: "2B01:0020 (VENDOR) XID 291 bcd 0100, power brick" or the outcome; None when the
     card has no record (an older save)."""
@@ -3655,11 +3667,13 @@ def ident_line(ident):
         return "identity: " + IDENT_WORDS.get(ident["outcome"], ident["outcome"])
     if ident["vid"] is None:
         return "identity: answered, no VDOs"
-    s = f"identity: {ident['vid']:04X}"
-    if ident["pid"] is not None:
-        s += f":{ident['pid']:04X}"
-    if report_card.BRANDS.get(ident["vid"]):
-        s += f" ({report_card.BRANDS[ident['vid']]})"
+    s = "identity: no VID"
+    if _real(ident["vid"]):
+        s = f"identity: {ident['vid']:04X}"
+        if ident["pid"] is not None:
+            s += f":{ident['pid']:04X}"
+        if report_card.BRANDS.get(ident["vid"]):
+            s += f" ({report_card.BRANDS[ident['vid']]})"
     if ident["xid"] is not None:
         s += f", XID {ident['xid']}" if ident["xid"] else ", no XID (not certified)"
     if ident["bcd"] is not None:
@@ -3677,7 +3691,7 @@ def _prov_lines(card):
             cab = report_card.prov_text(pv)[1]
             full = pv["fw"] or "n/a"
             c = pv["cable_seen"]
-            ids = f" {c['vid']:04X}:{c['pid']:04X}" if c["vid"] is not None else ""
+            ids = f" {c['vid']:04X}:{c['pid']:04X}" if _real(c["vid"]) else ""
             out += f"\n- {label} made with: firmware {full}, cable {cab}{ids}"
     il = ident_line(card.get("identity"))
     if il:
@@ -3943,7 +3957,7 @@ def _render_learn_inline(r):
                      "  cable spoof: nobody queried the cable (no reply was due; the K2 cannot present an Ra toward the charger "
                      "inline, so a charger that reads the cable by Ra does not ask)")
     if s["vid"] or s["pid"]:
-        lines.append(f"  identity: {s['vid']:04X}:{s['pid']:04X}" + (f", VDOs {' '.join(f'0x{v:08X}' for v in x['identity_vdos'])}"
+        lines.append(f"  identity: {_ids(s['vid'], s['pid'])}" + (f", VDOs {' '.join(f'0x{v:08X}' for v in x['identity_vdos'])}"
                                                                     if x.get("identity_vdos") else ""))
     lines += [f"  sink PDO {i + 1}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(x.get("sink_pdos", []))]
     lines += [f"  EPR sink PDO {i + 1}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(x.get("epr_pdos", []))]
@@ -4038,12 +4052,12 @@ def render_twin(r):
     if k == "list":
         if not r["list"]:
             return "no twins: learn one with `twin learn identify`"
-        return "\n".join(f"  {t['seq']:3} {t['name'] or '(unnamed)':24} {t['vid']:04X}:{t['pid']:04X} {len(t['pdos'])} sink PDOs"
+        return "\n".join(f"  {t['seq']:3} {t['name'] or '(unnamed)':24} {_ids(t['vid'], t['pid']):9} {len(t['pdos'])} sink PDOs"
                          f"{' +' + str(len(t['epr'])) + ' EPR' if t['epr'] else ''}  "
                          f"{_twin_flags(t):28} {t['bytes']} B" for t in r["list"])
     if k == "show":
         t = r["record"]
-        lines = [f"twin {t['seq']}: {t['name']}  {t['vid']:04X}:{t['pid']:04X}  id header 0x{t['id_hi']:04X}  PD rev {({1: '2.0', 2: '3.x'}).get(t['pd_rev'], t['pd_rev'])}  "
+        lines = [f"twin {t['seq']}: {t['name']}  {_ids(t['vid'], t['pid'])}  id header 0x{t['id_hi']:04X}  PD rev {({1: '2.0', 2: '3.x'}).get(t['pd_rev'], t['pd_rev'])}  "
                  f"({t['bytes']} bytes, format {t['version']})", f"  learned: {t['learned']}"]
         lines += [f"  sink PDO {i + 1}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(t["pdos"])]
         lines += [f"  EPR sink PDO {8 + i}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(t["epr"])]
@@ -4087,7 +4101,7 @@ def render_twin(r):
         return _render_learn_inline(r)
     if k == "learn":
         x = r["learn"]
-        what = f"{x['vid']:04X}:{x['pid']:04X}, {x['num_pdos']} sink PDOs" + (f", {', '.join(x['has'])}" if x["has"] else "")
+        what = f"{_ids(x['vid'], x['pid'])}, {x['num_pdos']} sink PDOs" + (f", {', '.join(x['has'])}" if x["has"] else "")
         if r["dry"]:
             return f"learned (dry run, nothing saved): {what}"
         return f"saved as twin {x['seq']}: {what}" + (" (already known" + (", unchanged)" if x["unchanged"] else ", merged)") if x["existed"] else "")
@@ -7345,7 +7359,8 @@ def _render(name, r):
         lines = [f"identify {p['state']} answered={','.join(p['answered']) or '-'} "
                  f"no_answer={','.join(p['no_answer']) or '-'} retries={p['retries']}"]
         if i["valid"]:
-            lines.append(f"  vid=0x{i['vid']:04X} {i['vendor']} pid=0x{i['pid']:04X} bcd=0x{i['bcd']:04X}"
+            who = f"vid=0x{i['vid']:04X} {i['vendor']} pid=0x{i['pid']:04X}" if _real(i["vid"]) else "vid=none pid=none"
+            lines.append(f"  {who} bcd=0x{i['bcd']:04X}"
                          + (f" model={i['model']}" if i["model"] else ""))
         if i["svids"]:
             lines.append("  svids " + " ".join(f"0x{s:04X}" for s in i["svids"]))
@@ -7399,7 +7414,7 @@ def _render(name, r):
         if k == "list":
             if not r["list"]:
                 return "no report cards"
-            return "\n".join(f"  {c['no']:4} {report_card.title(c):27} fp={c['fp']} {c['vid']:04X}:{c['pid']:04X} "
+            return "\n".join(f"  {c['no']:4} {report_card.title(c):27} fp={c['fp']} {_ids(c['vid'], c['pid']):9} "
                              f"{c.get('brand', ''):8} {str(c['pdp_w']) + 'W' if c.get('pdp_w') else '':5} runs={c['runs']}"
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
@@ -7417,7 +7432,7 @@ def _render(name, r):
         if k == "merge":
             return f"merged card {r['src']} into card {r['no']}: {report_card.title(r['card'])}, runs={r['card']['runs']}"
         if k == "set-id":
-            return f"card {r['no']} charger id {r['card']['vid']:04X}:{r['card']['pid']:04X} ({r['card']['name']})"
+            return f"card {r['no']} charger id {_ids(r['card']['vid'], r['card']['pid'])} ({r['card']['name']})"
         if k == "steps":
             steps = r["steps"]
             if steps is None:
@@ -7447,8 +7462,7 @@ def _render(name, r):
         if k == "list":
             if not r["cables"]:
                 return "no saved cables"
-            return "\n".join(f"  {c['seq']:4} {c['name']}  vid=0x{c['vid']:04X} pid=0x{c['pid']:04X}"
-                             for c in r["cables"])
+            return "\n".join(f"  {c['seq']:4} {c['name']}  {_vid_pid(c['vid'], c['pid'])}" for c in r["cables"])
         if k == "save":
             return f"{'already saved' if r['existed'] else 'saved'} as {r['cable']['name']} (id {r['seq']})"
         if k == "delete":
@@ -7474,7 +7488,8 @@ def _render(name, r):
             return "no source identity (no Discover Identity ACK seen)"
         svids = " ".join(f"0x{s:04X}" for s in r["svids"]) or "none"
         flags = ",".join(k for k in ("epr", "epr_partial", "cuktech", "xiaomi") if r[k]) or "-"
-        return (f"source vid=0x{r['vid']:04X} ({r['vendor']}) pid=0x{r['pid']:04X} bcd=0x{r['bcd']:04X}"
+        who = f"vid=0x{r['vid']:04X} ({r['vendor']}) pid=0x{r['pid']:04X}" if _real(r["vid"]) else "vid=none pid=none"
+        return (f"source {who} bcd=0x{r['bcd']:04X}"
                 f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}"
                 + "".join("\n" + line for line in _usb_lines(r)))
     if name == "adc-raw":

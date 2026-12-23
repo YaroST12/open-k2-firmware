@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_pdtrig.hpp"
+#include "k2/pd/pd_probe.hpp"
 
 #include <algorithm>
 
@@ -78,11 +79,16 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
     if (id.valid) {
         add(rows, n, RowTone::Head, [](StrBufBase &s) { s.fmt<"-- Identity --">(); });
         // "VID xxxx " leaves 13 of the row's 22 cells: a longer name takes a row of its own, never a cut.
-        const std::string_view vendor = pd::vendor_known(id.vendor.view()) ? id.vendor.view() : std::string_view("n/a");
-        const bool beside = vendor.size() <= 13;
-        add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.fmt<"VID %x4">(id.vid); if (beside) s.fmt<" %s">(vendor); });
-        if (!beside) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(vendor); });
-        add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"PID %x4 bcd %x4">(id.pid, id.bcd); });
+        if (pd::real_vid(id.vid)) {
+            const std::string_view vendor = pd::vendor_known(id.vendor.view()) ? id.vendor.view() : std::string_view("n/a");
+            const bool beside = vendor.size() <= 13;
+            add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.fmt<"VID %x4">(id.vid); if (beside) s.fmt<" %s">(vendor); });
+            if (!beside) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(vendor); });
+            add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"PID %x4 bcd %x4">(id.pid, id.bcd); });
+        } else {   // 0 / FFFF is no identity: the ids are never printed
+            add(rows, n, RowTone::Value, [](StrBufBase &s) { s.fmt<"VID none">(); });
+            add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"bcd %x4">(id.bcd); });
+        }
         if (id.model) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(id.model); });
     } else if (st.state == pd::IdState::Done) {
         add(rows, n, RowTone::Dim, [](StrBufBase &s) { s.fmt<"No identity answer">(); });
@@ -169,8 +175,11 @@ void identify_kv(const pd::IdStatus &, const pd::VdmInfo &vdm, int i, StrBuf<12>
     const int svids = std::min<int>(vdm.num_svids, kIdSvids);
     const pd::Identity &id = vdm.identity;
     const char *type = pd::id_product_type(id.id_header), *usb = pd::id_usb_role(id.id_header);
-    if (i == 0) { key.fmt<"VID">(); val.put_hex(id.vid, 4); return; }
-    if (i == 1) { key.fmt<"PID">(); val.put_hex(id.pid, 4); return; }
+    if (i < 2) {
+        if (i == 0) key.fmt<"VID">(); else key.fmt<"PID">();
+        if (pd::real_vid(id.vid)) val.put_hex(i ? id.pid : id.vid, 4); else val.fmt<"none">();
+        return;
+    }
     i -= 2;
     if (*type) { if (i-- == 0) { key.fmt<"Type">(); val.put(type); return; } }
     if (*usb) { if (i-- == 0) { key.fmt<"USB">(); val.put(usb); return; } }

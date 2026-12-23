@@ -511,6 +511,15 @@ test("a cable with VID 0 or FFFF shows no ids, never 0000:0000", () => {
   assert.deepEqual(rows.map((r) => r.value), ["none", "none"]);
 });
 
+test("a twin or a report card with a placeholder VID shows no ids", () => {
+  for (const vid of [0, 0xffff]) {
+    const rows = Object.fromEntries(K.twinDetailRows({ vid, pid: 0x1234, id_hi: 0, pdos: [], learned: "x", pd_rev: 2 }, {}).map((r) => [r.label, r.value]));
+    assert.equal(rows["VID:PID"], "none");
+    const note = K.cardRows([{ no: 3, name: "IQ4", vid, pid: vid, pdos: 6, runs: 2, pass: 1, fail: 0, skip: 0, state: "ok" }])[0].note;
+    assert.equal(note, "#3, 6 PDOs, 2 runs, ok");
+  }
+});
+
 test("unmatchedView: what the firmware held back, with the counts, or an empty note", () => {
   const empty = K.unmatchedView({ total: 0, held: 0, entries: [] });
   assert.equal(empty.rows.length, 1);

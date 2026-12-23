@@ -22,6 +22,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/pd/cc_crossed.hpp"
+#include "k2/pd/pd_probe.hpp"
 #include "k2/pd/pd_rdseek.hpp"
 #include "k2/pd/pd_survey.hpp"
 #include "k2/pd/pd_tabs.hpp"
@@ -597,6 +598,7 @@ bool protocol_text(std::span<const std::uint16_t> svids, StrBuf<N> &out) {
 // kept whole or left out, never cut.
 inline void id_value(StrBufBase &out, int val_cells, bool asked, std::uint16_t vid, std::uint16_t pid, const char *vendor) {
     out.clear();
+    if (!pd::real_vid(vid)) { out.put(K2_P("none")); return; }   // 0 / FFFF is no identity: never printed
     if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.fmt<"sniff ">();
     out.fmt<"%x4:%x4">(vid, pid);
     if (asked && vendor && pd::vendor_known(vendor) &&

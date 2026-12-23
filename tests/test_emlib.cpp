@@ -57,6 +57,9 @@ static void test_name() {
         const std::array<std::uint32_t, 5> v = {0xFF00A041, 0x18000000u | vid, 0, 0, cab};
         return std::string(emname::make(emrec::make(v, 2), ord).data());
     };
+    // a placeholder VID names no maker: never "0x0000"
+    CHECK_STR(name(0, 2u << 5).c_str(), "Cable-USB2-100W");
+    CHECK_STR(name(0xFFFF, 2u << 5).c_str(), "Cable-USB2-100W");
     // a listed brand: "<Brand> <W>W", the way a charger card is named; the speed is on the e-marker page
     CHECK_STR(name(0x05AC, 4 | (2u << 5) | (3u << 9)).c_str(), "APPLE 240W");
     CHECK_STR(name(0x05AC, 3 | (2u << 5) | (3u << 9)).c_str(), "APPLE 240W");

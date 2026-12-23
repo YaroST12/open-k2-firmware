@@ -3087,6 +3087,38 @@ static void test_cable_with_vid_0_shows_no_zero_ids() {
     g_stub.em = {};
 }
 
+// An identified device with VID 0 or FFFF shows no ids anywhere: the two placeholders paint the same frames, on the
+// overview and on the device's own place.
+static void test_device_with_a_placeholder_vid_shows_no_ids() {
+    std::vector<uint16_t> seen[2];
+    for (int k = 0; k < 2; k++) {
+        Ui &ui = fresh_ui();
+        g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 0;
+        g_stub.caps.valid = false; g_stub.caps_this_attach = false;
+        uint32_t t = 12000;
+        for (; t <= 13400; t += 100) {
+            set_cc(0, (t / 100) % 2 == 0 ? 3300 : 0);
+            ui.tick(t);
+        }
+        g_stub.ident_current = true;
+        g_stub.ident.state = pd::IdState::Done;
+        g_stub.ident.ok_mask = uint16_t(1u << int(pd::IdStep::Identity));
+        const uint16_t vid = k ? 0xFFFF : 0;
+        g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = vid; g_stub.ident_identity.pid = vid;
+        g_stub.ident_identity.vendor = "";
+        g_stub.ident.revision = 0x31200000u;
+        for (const int tab : {0, 2}) {
+            ui.goto_page(kConnTabAlias + tab, t += 100);
+            settle(ui, t);
+            const auto f = frame();
+            seen[k].insert(seen[k].end(), f.begin(), f.end());
+        }
+    }
+    CHECK(seen[0] == seen[1]);
+    g_stub.ident_identity = {};
+    g_stub.ident_current = false;
+}
+
 static void test_device_place_telemetry_rows_and_live_repaints() {
     // 1. Live updates to ext.status, ext.batt_mfr, and iq.sink_ext trigger immediate repaints via dev_sig.
     Ui &ui = fresh_ui();
@@ -6106,6 +6138,7 @@ int main() {
     test_place_two_page_info_and_actions();
     test_cable_identity_positive_chips_and_no_trunc();
     test_cable_with_vid_0_shows_no_zero_ids();
+    test_device_with_a_placeholder_vid_shows_no_ids();
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
     test_cable_alone_miss_retries_until_back();

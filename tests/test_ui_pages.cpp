@@ -897,6 +897,18 @@ static void test_em_row_text() {
     }
 }
 
+// A saved cable whose e-marker declares VID 0 or FFFF shows no ids.
+static void test_em_detail_of_a_placeholder_vid() {
+    for (const std::uint32_t vid : {0u, 0xFFFFu}) {
+        const std::uint32_t v[5] = {0xFF00A041, 0x1C000000u | vid, 0, 0, 0x00082052};
+        emlib::Entry r;
+        r.rec = emrec::make(v, 2);
+        StrBuf<24> s;
+        em_detail_value(1, r, s);
+        CHECK_STR(std::string(s.view()).c_str(), "none");
+    }
+}
+
 static void test_page_actions() {
     Ui &ui = fresh_ui();
     // Home in the ring: OK enters it, and a short OK there cycles the span (the page consumes it).
@@ -4250,6 +4262,7 @@ int main() {
     test_spoof_tool();
     test_spoof_external_identity();
     test_em_row_text();
+    test_em_detail_of_a_placeholder_vid();
     test_inline_gates_emarker_scan();
     test_emarker_mode_by_link();
     test_contract_text();

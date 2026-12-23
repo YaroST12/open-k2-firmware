@@ -215,6 +215,19 @@ static void test_worst_case_fits() {
     CHECK_EQ(sb[m - 1], '\n');
 }
 
+// A card whose charger answered no real identity prints no ids.
+static void test_summary_of_a_placeholder_vid() {
+    for (const uint16_t vid : {uint16_t(0), uint16_t(0xFFFF)}) {
+        rc::Card c = sample();
+        c.id.vid = vid;
+        c.id.pid = vid;
+        std::array<char, rc::kSummaryMax> sb;
+        const std::string s(sb.data(), rc::render_summary(c, std::span<char>(sb.data(), sb.size() - 1)));
+        CHECK_EQ(s.find("0000:0000"), std::string::npos);
+        CHECK_EQ(s.find("FFFF:FFFF"), std::string::npos);
+    }
+}
+
 static void test_summary_text() {
     rc::Card c = sample();
     std::array<char, rc::kSummaryMax> sb;
@@ -439,6 +452,7 @@ int main() {
     test_legacy_fixture_hex_decodes();
     test_worst_case_fits();
     test_summary_text();
+    test_summary_of_a_placeholder_vid();
     test_summary_folds_the_vooc_family();
     return test_report(__FILE__);
 }
