@@ -19,7 +19,10 @@ bool back_at_5v(const Snapshot& s) {
 constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 }  // namespace
 
-Engine::Engine(EnvT& env) : env_(&env), pool_(env.record_pool()) {}
+Engine::Engine(EnvT& env) : EngineState{} {
+    env_ = &env;
+    pool_ = env.record_pool();
+}
 const pd::SourceCaps& Engine::caps() const { return env_->caps(); }
 const pd::SourceCaps* Engine::epr_list() const { return env_->epr_list(); }
 

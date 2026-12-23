@@ -2009,7 +2009,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   - 791376 -> 791024 (-352): the same for 12 more.
   - 791024 -> 790384 (-640): a glyph's entry is one 4-byte word (6 bytes before) and the coded glyphs of a font share bytes where
     one ends as another starts. `gen_font.py` picks the field widths and checks that every value fits.
-- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
+
+  - 790384 -> 790056 (-328): the PD Spec engine's run variables are an aggregate (`EngineState`), so a fresh engine is one clear and the few
+    values that are not zero; as members of `Engine` each was set by itself.- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
   - 435d6991 -1968, ca0db8ba -848, fb01e8ae -200, c47993e4 -316, bcc761cd -316: `StrBuf::fmt<"...">` writes a text of several pieces in one
