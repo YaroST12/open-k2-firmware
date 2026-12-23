@@ -1195,27 +1195,28 @@ struct Rows {
     void colour(uint16_t c) { open->c = c; }                                       // recolours the open row
 };
 
+// No member defaults: the three painters that hold one only make room for it, fill_tab_data() writes all of it.
 struct TabData {
     const MatchResult *r;
     const pd::SourceCaps *caps;
     std::span<const uint32_t> sink;
     usblink::Link ul;
     bool waiting, k2_sink, k2_sink_ok;
-    bool k2_holds = false;  // the voltage on the line is the K2's own asking (its contract, fast charge or run): no second device
-    bool in_use = false;    // possibly inline: the line is live and a device behind the K2 may be using it
-    bool replug = false;    // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
+    bool k2_holds;         // the voltage on the line is the K2's own asking (its contract, fast charge or run): no second device
+    bool in_use;           // possibly inline: the line is live and a device behind the K2 may be using it
+    bool replug;           // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
     fastcharge::Protocol fc;
-    int32_t vbus_mv = -1;       // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
-    int32_t live_vbus_mv = -1;  // Settings-smoothed display VBUS (ctx_.pm, >= 1000 mV), -1 unknown
-    int32_t ibus_ma = -1;       // Settings-smoothed |IBUS| magnitude (ctx_.pm), -1 unknown
-    uint32_t live_mw = 0;       // Settings-smoothed display power (ctx_.pm) when VBUS >= 1000 mV
-    uint32_t vooc = 0;      // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
-    bool iq_ok = false;     // fusb302::interrogate_status() belongs to the current session
+    int32_t vbus_mv;       // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
+    int32_t live_vbus_mv;  // Settings-smoothed display VBUS (ctx_.pm, >= 1000 mV), -1 unknown
+    int32_t ibus_ma;       // Settings-smoothed |IBUS| magnitude (ctx_.pm), -1 unknown
+    uint32_t live_mw;      // Settings-smoothed display power (ctx_.pm) when VBUS >= 1000 mV
+    uint32_t vooc;         // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
+    bool iq_ok;            // fusb302::interrogate_status() belongs to the current session
     // The shown data belongs to a session that ended: the charger detached, the cable was read before the last CC detach, the
     // sink that sent the Request left. The slices show it grey with a LAST pill.
-    bool stale_charger = false, stale_cable = false, stale_sink = false;
-    bool req_ready = false;   // contract.ready or within the post-Ready PPS/AVS transition grace window
-    bool kept_3a = false;     // Ui::cable_kept_3a
+    bool stale_charger, stale_cable, stale_sink;
+    bool req_ready;        // contract.ready or within the post-Ready PPS/AVS transition grace window
+    bool kept_3a;          // Ui::cable_kept_3a
 };
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the

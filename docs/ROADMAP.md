@@ -2015,7 +2015,10 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   - 790056 -> 789336 (-720): a page holds a pointer to its rail name instead of a copy of the 9 bytes, and always the name it shows:
     the table of base page names, the bar flags and the unread page icon go. The place and ring name tables are pointers too.
   - 789336 -> 788992 (-344): `cleared()` (`bss_zero.hpp`) clears a large struct once, before its members' defaults: the PD diagnosis
-    session (204 B of zero stores), the report card and the result grid. Not for `pd::VdmInfo`: -72 B there, +24 B in pinned PD code.- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
+    session (204 B of zero stores), the report card and the result grid. Not for `pd::VdmInfo`: -72 B there, +24 B in pinned PD code.
+  - 788992 -> 788520 (-472): the clear moves into the constructor's body (`zero_all()`), where it makes every zero store before it dead;
+    also for the PD engine and the Apple readout. `tests/test_bss_obj_zero.cpp` fails on a default that the clear would lose (it found
+    `drops_quiet`). The Link page's readings are written by `fill_tab_data()` alone, not first cleared at three places (-80).- **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
   - 435d6991 -1968, ca0db8ba -848, fb01e8ae -200, c47993e4 -316, bcc761cd -316: `StrBuf::fmt<"...">` writes a text of several pieces in one

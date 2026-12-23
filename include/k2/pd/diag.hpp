@@ -111,7 +111,7 @@ inline constexpr std::size_t kVdmKeys = 3;
 // The evidence of one attach session (what evaluate() reads). Times are ms on the analyser's unwrapped clock.
 // Fields are grouped by width (64, 32, 16, then 8 bit) so the struct carries no padding: two of them live in RAM.
 struct Session {
-    constexpr Session() : mj(cleared<std::uint64_t>(this)) {}
+    constexpr Session() { zero_all(this); drops_quiet = true; }
     // ---- 64 bit ----
     // The energy sums (mJ, mV x s): means over obs_ms / cobs_ms. 32 bits wrapped after 4.1 h (mJ at 288 W) and 25 h
     // (mV x s at 48 V); these only ever grow by addition, never divided here (the means divide in evaluate()).
@@ -199,7 +199,7 @@ struct Session {
                                            // reset after it, bit2 a peak above the offer's own maximum current
     std::uint8_t lost = 0;
     std::uint8_t drops = 0;
-    bool drops_quiet = true;
+    bool drops_quiet = false;              // starts true: Session()
     std::uint8_t bursts = 0;               // over-draw bursts (kOverBurstMs or longer)
 
     pdtrace::view::LinkAcc link;

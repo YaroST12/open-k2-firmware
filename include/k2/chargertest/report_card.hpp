@@ -191,7 +191,7 @@ struct Counts { unsigned pass = 0, fail = 0, skip = 0; };
 
 struct Card {
     // Out of line (report_card.cpp): nine pages and stores each built a Card inline. Clears the whole card and then sets the members
-    // that do not start at zero (format, level, state, times, spread): such a value as a default here splits the clear.
+    // that do not start at zero (format, level, state, times, spread): a default here must be zero (zero_all).
     [[gnu::noinline]] Card();
     Identity id;
     // Member order is flash: the scalars before the arrays, where a load or store takes 2 bytes.

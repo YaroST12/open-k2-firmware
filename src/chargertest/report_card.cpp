@@ -12,7 +12,8 @@
 
 namespace k2::report_card {
 
-Card::Card() : id(cleared<Identity>(this)) {
+Card::Card() {
+    zero_all(this);
     format = kFormat;
     level = ct::Level::Medium;
     state = ct::State::Done;

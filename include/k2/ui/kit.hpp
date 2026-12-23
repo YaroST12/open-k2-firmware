@@ -685,7 +685,7 @@ class ResultGrid {
 public:
     using RowFn = void (*)(void *ctx, int index, ResultRowSpec &out);
     static constexpr int kMaxSlots = 8;
-    ResultGrid() : surf_(cleared<Surface>(this)) { end_y_ = -1; }
+    ResultGrid() { zero_all(this); end_y_ = -1; }
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
     // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.

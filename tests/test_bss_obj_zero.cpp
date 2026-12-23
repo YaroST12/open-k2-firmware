@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include "k2/pd/apple_readout.hpp"
+#include "k2/pd/diag.hpp"
+#include "k2/pd/pd_engine.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_battery.hpp"
 #include "k2/ui/ui_cards.hpp"
@@ -88,7 +91,55 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(twin::Twin);
 }
 
+// zero_all(this) in a constructor clears the whole object on ARM, the member defaults before it included: a default that is not zero
+// would be lost there. The bytes as they stand at the call must therefore be zeros (or padding).
+static const void* g_obj;
+static unsigned char* g_copy;
+static int g_calls;
+static void probe(const void* obj, std::size_t size) {
+    if (obj != g_obj || g_calls++) return;
+    std::memcpy(g_copy, obj, size);
+}
+template <class T>
+static void cleared(const char* name) {
+    alignas(T) static unsigned char at[sizeof(T)];
+    static unsigned char seen[2][sizeof(T)];
+    for (int k = 0; k < 2; k++) {
+        std::memset(at, k ? 0x5A : 0xA5, sizeof at);
+        __asm__ volatile("" : : "r"(at) : "memory");
+        g_obj = at; g_copy = seen[k]; g_calls = 0;
+        g_zero_all_probe = probe;
+        ::new (static_cast<void*>(at)) T();
+        g_zero_all_probe = nullptr;
+        CHECK_EQ(g_calls, 1);
+    }
+    int bad = 0;
+    for (std::size_t i = 0; i < sizeof(T); i++)
+        if (seen[0][i] == seen[1][i] && seen[0][i] != 0) {
+            if (!bad++) std::printf("%s: byte %zu of %zu has a default that zero_all() clears\n", name, i, sizeof(T));
+        }
+    CHECK_EQ(bad, 0);
+}
+#define CLEARED(T) cleared<T>(#T)
+
+static void test_types_cleared_at_once_have_zero_defaults() {
+    CLEARED(kit::ResultGrid);
+    CLEARED(pd::AppleReadout);
+    CLEARED(pd::Engine);
+    CLEARED(pd::diag::Session);
+    CLEARED(report_card::Card);
+    CHECK_EQ(pd::diag::Session().drops_quiet, true);   // what the constructors set after the clear
+    const report_card::Card c;
+    CHECK_EQ(c.format, report_card::kFormat);
+    CHECK_EQ(c.times, 1);
+    CHECK_EQ(static_cast<int>(c.level), static_cast<int>(charger_test::Level::Medium));
+    CHECK_EQ(static_cast<int>(c.state), static_cast<int>(charger_test::State::Done));
+    CHECK_EQ(c.spread[0][0], report_card::kSpreadNone);
+    CHECK_EQ(c.spread.back().back(), report_card::kSpreadNone);
+}
+
 int main() {
+    test_types_cleared_at_once_have_zero_defaults();
     test_types_left_unconstructed_have_zero_defaults();
     return test_report("test_bss_obj_zero");
 }
