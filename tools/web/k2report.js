@@ -1171,7 +1171,7 @@ var K2Report = (function () {
     var right = sec("Runs", cur.name, tbl(n ? "r-hrn" : "r-hrw", n ? ["run", ""] : ["when", "kind", "name", "result", ""], rows)) +
       acts([{ id: "h-compare", label: "COMPARE A-B", state: canCmp ? "idle" : "disabled", reason: canCmp ? "" : "Pick two runs of this charger" },
         { id: "h-clear", label: "CLEAR ALL", state: "idle" }]) + hint("History stays in this browser. Nothing is uploaded");
-    return '<div class="' + (n ? "k-stk" : "r-g38") + '"><div class="k-stk">' + left + '</div><div class="k-stk">' + right + "</div></div>";
+    return '<div class="' + (n ? "k-stk" : "r-g38 r-hg") + '"><div class="k-stk">' + left + '</div><div class="k-stk">' + right + "</div></div>";
   }
 
   // ---- a QR reading as a history entry ------------------------------------------------------------------------------------------
