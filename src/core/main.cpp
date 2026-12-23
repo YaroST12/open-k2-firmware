@@ -206,6 +206,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
         K2LOG("[BOOT] reset=%s\n", k2::sysreset::cause_name(k2::sysreset::cause(sts)));
         K2LOG("[RST] CTRLSTS=%08X %s\n", static_cast<unsigned>(sts), names);
     }
+    k2::fault::report_last(warm_reset);
     if (bb_kept.result == k2::pdtrace::Retain::Kept)
         K2LOG("[BB] noinit: kept %u captures, ring tail %u B\n", unsigned(bb_kept.kept), unsigned(bb_kept.tail_bytes));
     else

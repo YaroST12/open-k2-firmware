@@ -22,6 +22,13 @@ namespace k2::fault {
 namespace {
 
 bool g_in_fault;
+[[gnu::section(".noinit")]] Kept g_kept;
+
+void log_lines(const Info& i) {
+    char line[64];
+    usb::log({line, line_regs(i, line, sizeof line)});
+    usb::log({line, line_status(i, line, sizeof line)});
+}
 
 Guard stack_guard() {
     return {reinterpret_cast<std::uint32_t>(&_sguard), reinterpret_cast<std::uint32_t>(&_eguard)};
@@ -33,9 +40,8 @@ void report(Kind kind, const std::uint32_t* frame) {
     kind = classify(kind, s.CFSR, s.MMFAR, stack_guard());
     Info i{kind, frame[6], frame[5], frame[7], s.CFSR, s.HFSR, s.BFAR, s.MMFAR,
            reinterpret_cast<std::uint32_t>(frame)};
-    char line[64];
-    usb::log({line, line_regs(i, line, sizeof line)});
-    usb::log({line, line_status(i, line, sizeof line)});
+    g_kept.keep(i);   // first: the live lines need the USB stack and somebody who listens
+    log_lines(i);
     // Interrupts cannot run here: drive the USB stack by hand so the lines leave the device.
     for (int n = 0; n < 80; n++) {   // ~200 ms, as the old long delay_us(1000) took
         usb::pump();
@@ -68,6 +74,12 @@ void init() {
     const bool on = mpu::guard(g.lo, g.hi - g.lo);              // no-access region under the application stack
     K2LOG("[MPU] stack guard %08X..%08X %s\n", static_cast<unsigned>(g.lo), static_cast<unsigned>(g.hi),
           on ? "on" : K2_P("NOT ACTIVE"));
+}
+
+void report_last(bool warm) {
+    if (!g_kept.take(warm)) return;
+    K2LOG("[BOOT] the last reset was a CPU fault:\n");
+    log_lines(g_kept.info);
 }
 
 namespace {

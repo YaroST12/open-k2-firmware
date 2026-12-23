@@ -15,6 +15,10 @@ namespace k2::fault {
 // stack (k2/drivers/mpu.hpp). Call early in main.
 void init();
 
+// Boot, once the log runs: the fault that caused this reset, when it was one, as a "[BOOT]" line and the same two [FAULT] lines.
+// `warm`: SRAM survived the reset (sysreset::warm).
+void report_last(bool warm);
+
 // Debug trigger for the on-device test of the handler. 0: undefined instruction (UsageFault),
 // 1: read of SRAM above the default 96 KB (BusFault if that region is not mapped), 2: recurse until the
 // stack overflows into the MPU guard (reports "[FAULT] SO"). Returns when the read did not fault.

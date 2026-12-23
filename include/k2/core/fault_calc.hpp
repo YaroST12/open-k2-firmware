@@ -82,4 +82,24 @@ inline std::size_t line_status(const Info& i, char* buf, std::size_t n) {
     return o.done();
 }
 
+// The report kept over the fault's own reset, for the log of the next boot: the two lines above go out live only and are lost when
+// nothing records. It lies in .noinit, so the check word says whether a record is there; take() gives it once.
+struct Kept {
+    std::uint32_t check;
+    Info info;
+
+    void keep(const Info& i) {
+        info = i;
+        check = sum();
+    }
+    bool take(bool warm) {
+        const bool ok = warm && check == sum();
+        check = ~sum();
+        return ok;
+    }
+
+private:
+    std::uint32_t sum() const { return 0x4B324654u ^ info.pc ^ info.sp ^ info.cfsr ^ static_cast<std::uint32_t>(info.kind); }
+};
+
 }  // namespace k2::fault

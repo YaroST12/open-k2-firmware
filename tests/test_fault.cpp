@@ -57,5 +57,23 @@ int main() {
     CHECK_EQ(fault::classify(fault::Kind::Bus, MSTK, 0x20016040, g) == fault::Kind::Bus, 1);             // only MemManage
     CHECK_EQ(fault::classify(fault::Kind::Hard, MSTK, 0x20016040, g) == fault::Kind::Hard, 1);
     CHECK_EQ(fault::classify(fault::Kind::Usage, 0, 0, g) == fault::Kind::Usage, 1);
+
+    // The record kept over the reset: once, after a warm reset only, and never from SRAM that holds something else.
+    fault::Kept k;
+    std::memset(static_cast<void*>(&k), 0xA5, sizeof k);
+    CHECK_EQ(k.take(true), false);
+    k.keep(i);
+    CHECK_EQ(k.take(true), true);
+    fault::line_regs(k.info, buf, sizeof buf);
+    CHECK_STR(buf, "[FAULT] SO PC=08009123 LR=080091A5 CFSR=00000400 BFAR=20037FC0");
+    CHECK_EQ(k.take(true), false);    // told once
+    k.keep(i);
+    k.info.sp ^= 4;                   // a word changed: not the record that was written
+    CHECK_EQ(k.take(true), false);
+    k.keep(i);
+    CHECK_EQ(k.take(false), false);   // after a cold start SRAM is noise
+    CHECK_EQ(k.take(true), false);
+    std::memset(static_cast<void*>(&k), 0, sizeof k);
+    CHECK_EQ(k.take(true), false);
     return test_report("test_fault");
 }

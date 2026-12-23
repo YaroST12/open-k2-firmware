@@ -220,8 +220,8 @@ SECTIONS
   } > RAM
 
   /* Not zeroed at reset (NOLOAD, above _ebss where Reset_Handler's zero loop stops): the SRAM retention probe
-     (src/core/rd_comeback.cpp), the Black Box ring and captures (src/pd/pdtrace.cpp), the battery recorder checkpoint.
-     They survive a warm reset and whatever dark SRAM itself survives; each carries its own magic/check.
+     (src/core/rd_comeback.cpp), the Black Box ring and captures (src/pd/pdtrace.cpp), the battery recorder checkpoint, the
+     last CPU fault (src/core/fault.cpp). They survive a warm reset and whatever dark SRAM itself survives; each carries its own magic/check.
      It sits above .bss, never right after .data: the bootloader runs on every reset and zeroes its own RAM below
      0x20000660 (its stack top), so a .noinit there reads 0 after any reset (2026-12-12). Asserted below and by the gate.
      sysreset::wipe_and_reset (the DFU entry) zeroes all of SRAM, so a reflashed K2 never carries one. */
