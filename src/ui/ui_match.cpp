@@ -116,16 +116,18 @@ MatchResult match_compute(const MatchInput &in) {
             const pd::PdoType t = caps.pdos[r.want_pos - 1].type;
             if (t == pd::PdoType::Pps || t == pd::PdoType::Avs) kind = t;
         }
+        const pd::Pdo *top = nullptr;
         for (int i = 0; i < r.rows; i++) {
             if (!(in.offered >> i & 1)) continue;
             const pd::Pdo &p = caps.pdos[i];
             const bool fixed = p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Battery || p.type == pd::PdoType::Variable;
             if (kind == pd::PdoType::Fixed ? !fixed : p.type != kind) continue;
-            const uint32_t mw = p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma);
-            if (mw <= r.kind_mw) continue;
-            r.kind_mw = mw;
-            r.kind_mv = p.max_mv;
-            r.kind_ma = p.max_ma ? p.max_ma : (p.max_mv ? mw * 1000u / p.max_mv : 0u);
+            if (pd::power_mw(p) && (!top || pd::better_offer(p, *top))) top = &p;
+        }
+        if (top) {
+            r.kind_mw = pd::power_mw(*top);
+            r.kind_mv = top->max_mv;
+            r.kind_ma = top->max_ma ? top->max_ma : (top->max_mv ? r.kind_mw * 1000u / top->max_mv : 0u);
         }
     }
 

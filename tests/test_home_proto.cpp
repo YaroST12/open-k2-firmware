@@ -348,8 +348,8 @@ static void test_shell_label_and_home_row_agree_on_a_live_session() {
     CHECK_EQ(static_cast<int>(derive_proto(none).kind), static_cast<int>(ProtoKind::None));
 }
 
-// Home's PD box names the charger's highest-voltage offer with that offer's own current (user, 2026-12-05): a ZIMI whose
-// 20 V offer is 2 A reads "20V2A", never the 3 A of its lower offers. An APDO wins only when it reaches higher.
+// Home's PD box names the charger's most powerful offer with that offer's own volts and amps (user 2026-12-23, a laptop
+// on 20V 3.25A under a "21V 3A" PPS line). A tie goes to the fixed offer, then to the higher voltage.
 static pd::Pdo apdo(pd::PdoType t, uint16_t lo, uint16_t hi, uint16_t ma, uint32_t mw = 0) {
     pd::Pdo p;
     p.type = t; p.raw = 1; p.min_mv = lo; p.max_mv = hi; p.max_ma = ma; p.max_mw = mw;
@@ -360,16 +360,25 @@ static std::string top_text(const pd::SourceCaps &c, uint8_t pos, uint16_t mv) {
     format_proto(top_offer(derive_proto(pd_source(c, pos, mv))), t);
     return std::string(t.value.view());
 }
-static void test_pd_box_names_the_highest_voltage_offer() {
+static void test_pd_box_names_the_most_powerful_offer() {
     pd::SourceCaps z;   // ZIMI: 5/9/12/15V 3A, 20V 2A, PPS 5-11V 3A, PPS 5-20V 2A
     z.valid = true; z.num_pdos = 7;
     z.pdos[0] = fixed(5000, 3000); z.pdos[1] = fixed(9000, 3000); z.pdos[2] = fixed(12000, 3000); z.pdos[3] = fixed(15000, 3000);
     z.pdos[4] = fixed(20000, 2000);
     z.pdos[5] = apdo(pd::PdoType::Pps, 5000, 11000, 3000);
     z.pdos[6] = apdo(pd::PdoType::Pps, 5000, 20000, 2000);
-    CHECK_STR(top_text(z, 1, 5000).c_str(), "20V 2A");    // on a 5 V contract
-    CHECK_STR(top_text(z, 6, 9000).c_str(), "20V 2A");    // on a PPS contract
-    pd::SourceCaps p = z;   // a PPS above every fixed offer: its own max V and max A
+    CHECK_STR(top_text(z, 1, 5000).c_str(), "15V 3A");    // 45 W beats the 40 W at 20 V, on a 5 V contract
+    CHECK_STR(top_text(z, 6, 9000).c_str(), "15V 3A");    // and on a PPS contract
+    pd::SourceCaps l = z;   // a 65 W brick: the 21 V PPS carries 63 W only
+    l.pdos[4] = fixed(20000, 3250); l.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 3000);
+    CHECK_STR(top_text(l, 5, 20000).c_str(), "20V 3.25A");
+    pd::SourceCaps t = z;   // ties at 60 W: the fixed offer, then the higher voltage
+    t.num_pdos = 2; t.pdos[0] = fixed(15000, 4000); t.pdos[1] = fixed(20000, 3000);
+    CHECK_STR(top_text(t, 1, 15000).c_str(), "20V 3A");
+    t.pdos[0] = fixed(12000, 5000); t.pdos[1] = apdo(pd::PdoType::Pps, 5000, 20000, 3000);
+    CHECK_STR(top_text(t, 1, 12000).c_str(), "12V 5A");
+    CHECK_EQ(derive_proto(pd_source(t, 1, 12000)).max_mv, 20000);   // "max 20V" stays the highest voltage
+    pd::SourceCaps p = z;   // a PPS with the most power: its own max V and max A
     p.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 5000);
     CHECK_STR(top_text(p, 1, 5000).c_str(), "21V 5A");
     const pd::SourceCaps e = caps_epr();   // EPR fixed 28V 5A ties the AVS 28V: the fixed offer
@@ -380,7 +389,7 @@ static void test_pd_box_names_the_highest_voltage_offer() {
 }
 
 int main() {
-    test_pd_box_names_the_highest_voltage_offer();
+    test_pd_box_names_the_most_powerful_offer();
     test_shell_label_and_home_row_agree_on_a_live_session();
     test_inline_vooc_session_shows_measured_level_and_current();
     test_pd_fixed();

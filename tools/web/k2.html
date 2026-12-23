@@ -6488,9 +6488,17 @@ var K2Kit = (function () {
   }
   function fcTextHtml(s) { return taggedHtml(s, FC_RE); }
   function offerLabelHtml(p) { var k = pdoKind(p); return k ? kindBadgeHtml(k) + " " + esc(pdoBody(p)) : esc(pdoLabel(p)); }
+  // The K2's best-offer rule (pd::better_offer): the most power, on a tie the fixed offer, then the higher voltage.
+  function bestOffer(pdos) {
+    var best = null, rank = null;
+    (pdos || []).forEach(function (p) {
+      var mine = [p.max_mw || 0, /fixed/i.test(p.type) ? 1 : 0, p.max_mv || 0];
+      if (!rank || (mine[0] - rank[0] || mine[1] - rank[1] || mine[2] - rank[2]) > 0) { best = p; rank = mine; }
+    });
+    return best;
+  }
   function maxOfferHtml(pdos) {
-    var best = null;
-    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    var best = bestOffer(pdos);
     return best ? offerLabelHtml(best) + " " + esc(pdoWatts(best)) : null;
   }
   // "8 PDO, PPS, AVS, EPR" with the kinds as badges.
@@ -6531,8 +6539,7 @@ var K2Kit = (function () {
   }
   // The richest offer, by power: "PPS 3.3-21V 5A 105W".
   function maxOffer(pdos) {
-    var best = null;
-    (pdos || []).forEach(function (p) { if (!best || (p.max_mw || 0) > (best.max_mw || 0)) best = p; });
+    var best = bestOffer(pdos);
     return best ? pdoLabel(best) + " " + pdoWatts(best) : null;
   }
   function maxOfferW(pdos) {

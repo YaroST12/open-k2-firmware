@@ -213,6 +213,9 @@ void test_repredict_on_new_charger() {
     step(ui, 100);
     CHECK_STR(note_of(ui, 0).c_str(), "gets 27 of 33W, charger");
     CHECK_STR(footer_of(ui).c_str(), "PD 9V 3A: 0 of 3 full");
+    g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(0xC1A42164u);   // a PPS 3.3-21V 5A: the most power there
+    step(ui, 100);
+    CHECK_EQ(footer_of(ui).rfind("PPS 21V 5A:", 0) == 0, true);
 }
 
 void test_detail_opens_and_closes() {
