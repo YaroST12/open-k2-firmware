@@ -622,10 +622,10 @@ K2_ST_COLD("gfx_fill") bool check_gfx_fill(Out& o) {
         static constexpr R kR[3] = {{5, 1, 30, 4, 0x07E0u}, {-4, 9, 20, 6, 0xF800u}, {95, 0, 20, 3, 0x001Fu}};
         {
             const SinkGuard guard(buf.v, kW, kH);
-            const auto fill = opaque(&gfx_fill);
+            const auto fill = opaque(&gfx_fill_packed);   // the body that ships out of line; gfx_fill itself is inline
             for (const R& r : kR) {
-                fill(s, static_cast<std::int16_t>(keep(r.x)), static_cast<std::int16_t>(keep(r.y)), static_cast<std::int16_t>(r.w),
-                     static_cast<std::int16_t>(r.h), r.c);
+                fill(s, gfx_pair(static_cast<std::int16_t>(keep(r.x)), static_cast<std::int16_t>(keep(r.y))),
+                     gfx_pair(static_cast<std::int16_t>(r.w), static_cast<std::int16_t>(r.h)), r.c);
             }
         }
         for (int y = 0; y < kH; ++y) {
@@ -639,7 +639,7 @@ K2_ST_COLD("gfx_fill") bool check_gfx_fill(Out& o) {
             }
         }
     }
-    touch(o, &gfx_fill);
+    touch(o, &gfx_fill_packed);
     touch(o, &fill_except);
     o.crc = acc;
     return ok;

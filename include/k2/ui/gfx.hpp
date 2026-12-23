@@ -17,7 +17,15 @@ struct Surface { int16_t x, y, w, h; };
 
 constexpr Surface surface_of(const Rect &r) { return {r.x, r.y, r.w, r.h}; }
 
-void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
+// gfx_fill's body. The rect travels as two words (x | y << 16, w | h << 16): all four arguments sit in registers, so none
+// of the ~200 call sites stores arguments on the stack (about 300 B of code). Call gfx_fill.
+constexpr uint32_t gfx_pair(int16_t lo, int16_t hi) {
+    return static_cast<uint16_t>(lo) | static_cast<uint32_t>(static_cast<uint16_t>(hi)) << 16;
+}
+void gfx_fill_packed(const Surface &s, uint32_t xy, uint32_t wh, uint16_t color);
+[[gnu::always_inline]] inline void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+    gfx_fill_packed(s, gfx_pair(x, y), gfx_pair(w, h), color);
+}
 
 // Single-burst band-clipped column stream (1 px wide, h px tall) in native surface coordinates.
 void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px);

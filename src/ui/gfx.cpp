@@ -51,7 +51,9 @@ void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
 }
 }  // namespace
 
-void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+void gfx_fill_packed(const Surface &s, uint32_t xy, uint32_t wh, uint16_t color) {
+    int16_t x = static_cast<int16_t>(xy), y = static_cast<int16_t>(xy >> 16);
+    int16_t w = static_cast<int16_t>(wh), h = static_cast<int16_t>(wh >> 16);
     if (x < 0) { w = static_cast<int16_t>(w + x); x = 0; }
     if (y < 0) { h = static_cast<int16_t>(h + y); y = 0; }
     if (x + w > s.w) w = static_cast<int16_t>(s.w - x);
