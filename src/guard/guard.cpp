@@ -428,7 +428,12 @@ Res Service::supply_set(std::uint16_t mv, std::uint16_t ma, bool confirm) {
     cut_.clear();
     supply_.set(mv, ma, f_);
     arm_supply_fuse(f_.now, !on);
-    if (!on) { trip_n_ = n_ = 0; seen_at_ = f_.now; }
+    if (!on) {
+        trip_n_ = n_ = 0;
+        seen_at_ = f_.now;
+        // A higher contract may stand: VBUS on its way down from it is no over-voltage of the new level (as at a level change).
+        sfuse_.hold_ov(std::uint16_t(std::min<std::int32_t>(f_.mv + f_.mv / 20 + 300, 55000)), f_.now);
+    }
     return Res::Ok;
 }
 

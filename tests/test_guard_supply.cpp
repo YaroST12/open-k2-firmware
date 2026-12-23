@@ -322,6 +322,16 @@ void test_a_new_list_keeps_the_current_limit() {
     CHECK_COND(r.is_on()); CHECK_COND(r.f.ma <= 540);
 }
 
+// The K2 already holds a higher contract when the supply starts: VBUS still on its way down is no over-voltage of the new level.
+void test_a_start_under_a_higher_contract() {
+    const auto held = [](Rig& r) { r.attached = true; r.ask(3, 15000, 1000); r.requests--; r.go(200); CHECK_EQ(int(r.f.mv), 15000); };
+    { Rig r; held(r); r.on(9000, 1000); r.go(3000);
+      CHECK_EQ(int(r.s.supply().why()), int(End::None)); CHECK_COND(r.is_on()); CHECK_COND(r.err() <= 20);
+      r.out = 11000; r.go(20); CHECK_EQ(int(r.s.supply_fuse().why()), int(Trip::Ov)); }           // the new line, once under it
+    { Rig r; held(r); r.on(9000, 1000); r.out = 17000; r.go(20);                                  // above what was held: at once
+      CHECK_EQ(int(r.s.supply().why()), int(End::Fuse)); CHECK_EQ(int(r.s.supply_fuse().why()), int(Trip::Ov)); }
+}
+
 // The real link verdict (pd::Link) fed the way ui_hot does it, and the owner the way guard_hw does it.
 struct Linked : Rig {
     pd::Link link;
@@ -395,5 +405,6 @@ int main() {
     test_a_new_list_picks_the_level_again();
     test_a_new_list_that_no_longer_covers_ends_the_run();
     test_a_new_list_keeps_the_current_limit();
+    test_a_start_under_a_higher_contract();
     return test_report("test_guard_supply");
 }
