@@ -1701,13 +1701,9 @@ namespace detail {
 
 [[gnu::noinline]] void Out::c(char ch) { if (n + 1 < b.size()) { b[n++] = ch; b[n] = 0; } }
 [[gnu::noinline]] void Out::s(const char* t) {
-    if (!t) return;
-    if (k2::strpack::is_packed(t)) {
-        k2::strpack::Reader r(t);
-        for (int ch; (ch = r.next()) >= 0;) c(static_cast<char>(ch));
-        return;
-    }
-    while (*t) c(*t++);
+    if (!t || b.empty()) return;
+    n = k2::strpack::append(b.data(), n, b.size() - 1, t);
+    b[n] = 0;
 }
 [[gnu::noinline]] void Out::cap(const char* t) {
     if (!t || !*t) return;

@@ -48,8 +48,7 @@ constexpr std::size_t put_num(std::span<char> out, std::size_t n, unsigned v) {
 }
 constexpr std::size_t put_str(std::span<char> out, std::size_t n, std::string_view s) {
     if !consteval {
-        strpack::for_chars(s, [&](char c) { if (n + 1 < out.size()) out[n++] = c; });
-        return n;
+        return strpack::append(out.data(), n, strpack::text_room(out.size()), s);
     }
     for (char c : s) if (n + 1 < out.size()) out[n++] = c;
     return n;

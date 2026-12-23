@@ -124,7 +124,7 @@ struct Cat {   // a bounded append into a caller's buffer, NUL-terminated by end
     constexpr void p(char ch) { if (n + 1 < out.size()) out[n++] = ch; }
     constexpr void s(std::string_view v) {
         if !consteval {
-            strpack::for_chars(v, [this](char ch) { p(ch); });
+            n = strpack::append(out.data(), n, strpack::text_room(out.size()), v);
             return;
         }
         for (char ch : v) p(ch);
@@ -132,7 +132,7 @@ struct Cat {   // a bounded append into a caller's buffer, NUL-terminated by end
     constexpr void s(const char *v) {   // a C string: no strlen per call site
         if (!v) return;
         if !consteval {
-            strpack::for_cstr(v, [this](char ch) { p(ch); });
+            n = strpack::append(out.data(), n, strpack::text_room(out.size()), v);
             return;
         }
         for (; *v; ++v) p(*v);

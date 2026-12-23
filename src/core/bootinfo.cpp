@@ -19,7 +19,7 @@ struct Out {
     std::size_t n = 0;
 
     void put(char c) { if (n < cap) buf[n++] = c; }
-    void str(const char* s) { strpack::for_cstr(s, [this](char c) { put(c); }); }   // literals and char arrays: no strlen per call
+    void str(const char* s) { n = strpack::append(buf.data(), n, cap, s); }
     void dec(std::uint32_t v) {
         char t[10];
         int k = static_cast<int>(k2::dec_digits(t, v));

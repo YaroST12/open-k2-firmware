@@ -124,7 +124,7 @@ inline std::size_t format_sample(char* out, std::size_t n, const Sample& s, std:
     if (n == 0) return 0;
     std::size_t len = 0;
     auto put = [&](char c) { if (len + 1 < n) out[len++] = c; };
-    auto str = [&](const char* p) { strpack::for_chars(p, put); };
+    auto str = [&](const char* p) { len = strpack::append(out, len, n - 1, p); };
     auto num = [&](unsigned v) {
         char t[10];
         int k = static_cast<int>(k2::dec_digits(t, v));

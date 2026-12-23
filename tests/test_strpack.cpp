@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 using namespace k2;
 
@@ -115,6 +116,30 @@ int main() {
             for (std::size_t k = 0; k < n; ++k)
                 CHECK(strpack::is_literal_byte(static_cast<std::uint8_t>(out[k])));
         }
+    }
+
+    // 5b. append(): the bounded writers' loop. Plain and packed, C string and view, cut at the limit, no NUL written.
+    {
+        char b[8];
+        const auto put = [&](std::size_t n, std::size_t limit, auto s) {
+            std::memset(b, '#', sizeof b);
+            const std::size_t e = strpack::append(b, n, limit, s);
+            CHECK(e == sizeof b || b[e] == '#');
+            return std::string(b, e);
+        };
+        CHECK(put(0, 8, "ab") == "ab");
+        CHECK(put(2, 8, "ab") == "##ab");
+        CHECK(put(6, 8, "abc") == "######ab");
+        CHECK(put(8, 8, "abc") == "########");
+        CHECK(put(0, 0, "abc").empty());
+        CHECK(put(0, 8, "").empty());
+        CHECK(put(0, 8, std::string_view("abcdef", 3)) == "abc");
+        CHECK(put(0, 2, std::string_view("abcdef", 3)) == "ab");
+        CHECK(put(0, 8, std::string_view()).empty());
+        CHECK(put(0, 8, p1) == std::string("Source_Capabilities not answered by the charger").substr(0, 8));
+        CHECK(put(5, 7, p1) == "#####" + std::string("Source_Capabilities not answered by the charger").substr(0, 2));
+        CHECK(put(0, 8, std::string_view(p1)) == std::string("Source_Capabilities not answered by the charger").substr(0, 8));
+        CHECK(strpack::text_room(0) == 0 && strpack::text_room(8) == 7);
     }
 
     // 6. Host guard: a sink gets a packed string whole, a raw seam (usb::log, QR text) never gets one.

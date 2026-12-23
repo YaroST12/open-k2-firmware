@@ -20,7 +20,7 @@ struct Out {
     std::array<char, kMaxLen + 1> buf{};
     std::size_t n = 0;
     void put(std::string_view s) {
-        strpack::for_chars(s, [this](char c) { if (n < buf.size() - 1) buf[n++] = c; });
+        n = strpack::append(buf.data(), n, buf.size() - 1, s);
     }
 };
 

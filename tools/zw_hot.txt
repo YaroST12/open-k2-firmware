@@ -201,6 +201,7 @@ H 25.0 108 _ZN2k25power4readEv
 H 6.0 26 _ZN2k210step_label7TextOut3putEc
 H 12.0 52 _ZN2k27ringlog9crc16_runEtPKhj
 H 15.0 66 _ZN2k211report_card6detail3Out3strEPKc
+H 15.0 76 _ZN2k27strpack6appendEPcjjPKc
 H 30.0 132 _ZN2k27fusb3026detail10trace_sinkEv
 H 6.0 28 _ZN2k25power7flow_ofEl
 H 51.0 240 _ZN2k23adc14average_sweepsESt4spanIKtLj4294967295EERSt5arrayItLj8EE
@@ -442,6 +443,7 @@ H 3.0 236 _ZN2k212_GLOBAL__N_17fmt_oppERNS_6StrBufILj12EEEbmc
 H 0.3 26 _ZN2k23kit7RowList9set_countEi
 H 0.3 26 _ZNK2k215charger_journal7Staging5cleanEv
 H 1.0 80 _ZN2k210step_label7TextOut3putESt17basic_string_viewIcSt11char_traitsIcEE
+H 1.0 72 _ZN2k27strpack6appendEPcjjSt17basic_string_viewIcSt11char_traitsIcEE
 H 2.0 160 _ZN2k213result_layout12_GLOBAL__N_19probe_rowERNS1_8TokenBufESt4spanIKNS_12charger_test4StepELj4294967295EE
 H 1.0 80 _ZN2k27fusb3028typec_maEv
 H 2.0 164 edpt_xfer

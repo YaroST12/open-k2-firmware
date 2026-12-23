@@ -199,6 +199,13 @@ inline void for_cstr(const char *s, F &&f) {
     }
 }
 
+// The bounded text writers' one loop: copies the chars of `s` (packed or plain) to buf[n], buf[n + 1], ... while the index is below
+// `limit`, and returns the next index. Writes no NUL.
+std::size_t append(char *buf, std::size_t n, std::size_t limit, std::string_view s);
+std::size_t append(char *buf, std::size_t n, std::size_t limit, const char *s);   // NUL-terminated
+// The limit of a buffer of `size` bytes that keeps the last one for a NUL.
+constexpr std::size_t text_room(std::size_t size) { return size ? size - 1 : 0; }
+
 // Decoded cell count (UTF-8 code points) of a BPE-packed or plain ASCII string (constexpr for static_assert width checks).
 constexpr int cells_packed(const char *s) {
     if consteval {

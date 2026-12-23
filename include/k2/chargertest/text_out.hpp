@@ -20,7 +20,10 @@ struct Out {
         if (n + 1 < cap) out[n++] = c;
         if (cap) out[n] = 0;
     }
-    void str(const char* s) { strpack::for_cstr(s, [this](char c) { ch(c); }); }   // plain or K2_P
+    void str(const char* s) {   // plain or K2_P
+        n = strpack::append(out, n, strpack::text_room(cap), s);
+        if (cap) out[n] = 0;
+    }
     void u(std::uint32_t v) { char t[10]; unsigned k = k2::dec_digits(t, v); while (k) ch(t[--k]); }
     // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
     void frac(std::uint32_t v, std::uint32_t div) {
