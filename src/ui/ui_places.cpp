@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The places of the page ring (Charger, Cable, Device, Battery, Log, K2): their icons and the tool slots their action rows
-// open. The tables and the row texts are pure (bench:: in ui_tools.cpp).
+// The places of the page ring (Charger, Cable, Device, Battery, Log, K2): the tool slots their action rows open. The tables
+// and the row texts are pure (bench:: in ui_tools.cpp).
 #include "k2/ui/text/tools.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pages.hpp"

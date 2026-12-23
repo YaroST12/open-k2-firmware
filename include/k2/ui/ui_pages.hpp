@@ -206,8 +206,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out);
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &out);   // MCU die temp: "MCU37C" / "MCU --"
 // The live setup the tool readiness reads (the link and the power monitor; ui_tools.hpp).
 SetupState setup_state(const UiContext &c);
-// The Bench's places (ui_bench.cpp): the masthead icon of each, and what an action of a place does when OK opens it (a tool's
-// menu, a page; the place page and the Bench share it).
+// What an action of a place does when OK opens it: a tool's menu or a page.
 void open_bench_act(Ui &ui, const bench::Act &a, uint32_t now_ms);
 
 // FC protocol pill on the Home totals card: the verdict's short name cut to 4 characters
