@@ -29,7 +29,7 @@ COLD = 3.3
 MS = 240000                      # one millisecond in ticks of the full clock
 PX = 128                         # one pixel on the wire at SPI3 /4
 PAGES = {"home": 0, "detail": 1, "chargertest": 2, "lines": 3, "settings": 4, "graphs": 5, "ripple": 6, "trigger": 7,
-         "usblink": 13, "link": 17, "diag": 18, "battery": 24, "tools": 27}
+         "usblink": 13, "link": 17, "diag": 18, "battery": 24, "tools": 27, "pdspec": 29}
 IN_FLIGHT, FULL_US = 0x10, 0x34  # Ui::timing_in_flight_, Ui::full_us_ (llvm-dwarfdump --name=full_us_ build/open_k2.elf)
 CTRL, DTCNT = 0x4002041C, 0x40020420
 IDR, BSRR, BRR, CRH = 0x40010C08, 0x40010C10, 0x40010C14, 0x40010C04
