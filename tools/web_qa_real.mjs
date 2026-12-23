@@ -215,7 +215,9 @@ export async function run(o) {
       await check("results page: charger test", async (d) => {
         await page.eval("location.hash = '#test'");
         await page.until("document.getElementById('main').getAttribute('data-route') === 'test' && document.getElementById('c-chargertest').innerText.trim().length > 20", 30000, "the charger-test page");
-        await sleep(1500);
+        // a run held on the K2 is read row by row, up to 10 s; "No run yet" is the answer only once the card is shown
+        await page.until("!!document.querySelector('#c-ctrun .k-rg, #c-chargertest .k-rg') || (!document.getElementById('c-chargertest').hidden && /No run yet/.test(document.getElementById('c-chargertest').innerText))",
+          20000, "the result grid or No run yet").catch(() => {});   // the check below says what the card holds
         const t = (await page.eval("document.getElementById('c-chargertest').innerText")).replace(/\s+/g, " ");
         // one grid per run: the run view (#c-ctrun) draws it; the results card only for a run that view does not show
         d.state = await page.eval("document.querySelector('#c-ctrun .k-rg, #c-chargertest .k-rg') ? 'grid' : /No run yet/.test(document.getElementById('c-chargertest').innerText) ? 'no run' : 'neither'");

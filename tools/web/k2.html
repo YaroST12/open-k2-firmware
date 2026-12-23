@@ -16685,8 +16685,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     box.dataset.sig = sig;
     box.textContent = "";
     if (!r.run_id) { box.className = "empty"; box.textContent = "No run yet. Start one above, or with the K2's own wizard."; return; }
-    if (r.steps.length !== r.total) {
-      box.className = "empty"; box.textContent = "Results changed. Refresh to read one consistent snapshot."; return;
+    if (r.steps.length !== r.total) {   // a status read has no rows: a schema-2 table is still being read, nothing changed
+      box.className = "empty";
+      box.textContent = r.schema === 2 && !r.steps.length ? "Reading the test plan from the K2." : "Results changed. Refresh to read one consistent snapshot.";
+      return;
     }
     box.className = "";
     if (CT.resPick && CT.resPick.run !== r.run_id + "/" + r.revision) CT.resPick = null;   // a new run drops the pick
