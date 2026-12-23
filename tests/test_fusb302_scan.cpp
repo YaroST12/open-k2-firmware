@@ -1210,6 +1210,7 @@ void test_rescan_is_only_the_cc_switch_cycle() {
     attach_on_cc1();
     g_log.clear();
     fusb302::rescan();
+    fusb302::rescan_finish();
     int chip = 0;                            // PCxx = the CC switches; anything else is a chip access
     for (const auto& e : g_log) if (e[0] != 'P') chip++;
     CHECK_EQ(chip, 0);
@@ -8590,6 +8591,65 @@ void test_cc_cycle_gap_does_not_block() {
     cleanup_attached();
 }
 
+// Runs the main loop until the rescan is over; how long that took.
+unsigned rescan_out(unsigned limit = 1000) {
+    const std::uint32_t t0 = g_ms;
+    while (fusb302::rescan_running() && g_ms - t0 < limit) {
+        g_ms++;
+        fusb302::service();
+        fusb302::scan_continue();
+        if (g_ms % 20 == 0) fusb302::poll();
+    }
+    return g_ms - t0;
+}
+
+// The rescan's CC cycle runs from the main loop (opening Trigger held the loop 450 ms, 48 V K2, 2026-12-23): both switches open at the
+// call, closed 300 ms later, 150 ms of settle, and nothing else on the chip in between: what the charger sees is the blocking plan's.
+void test_rescan_does_not_block() {
+    attached_source_on_cc1();
+    const std::size_t from = g_log.size();
+    const unsigned delays = g_delay_ms_calls;
+    const std::uint32_t t0 = g_ms;
+    fusb302::rescan();
+    CHECK_EQ(g_ms - t0 <= 1u, true);
+    CHECK_EQ(fusb302::rescan_running(), true);
+    CHECK_EQ(fusb302::cable_gap_running(), false);    // the e-marker read's gap is another one
+    CHECK_EQ(g_pin[1] || g_pin[2], false);
+    unsigned open = 0;
+    while (!g_pin[1] && open < 1000) { g_ms++; open++; fusb302::service(); if (g_ms % 20 == 0) fusb302::poll(); }
+    CHECK_EQ(open >= 300u && open <= 303u, true);
+    CHECK_EQ(g_pin[2], true);
+    fusb302::rescan();                                // a second press does not start it again
+    const unsigned settle = rescan_out();
+    CHECK_EQ(settle >= 150u && settle <= 152u, true);
+    CHECK_EQ(g_delay_ms_calls, delays);
+    const std::vector<std::string> w = wire_from(from);
+    CHECK_EQ(w.size() >= 4u, true);
+    if (w.size() >= 4u) {
+        CHECK_EQ(w[0] == "PC14=0", true);
+        CHECK_EQ(w[1] == "PC15=0", true);
+        CHECK_EQ(w[2] == "PC14=1", true);
+        CHECK_EQ(w[3] == "PC15=1", true);
+    }
+    cleanup_attached();
+}
+
+// Anyone who takes the chip in the middle gets it after the whole cycle, as after the blocking one: the open is never cut short.
+void test_rescan_is_never_cut_short() {
+    attached_source_on_cc1();
+    const std::uint32_t t0 = g_ms;
+    fusb302::rescan();
+    for (int i = 0; i < 100; i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ(g_pin[1], false);
+    const std::size_t from = g_log.size();
+    fusb302::cc_detach();                             // writes SWITCHES0
+    CHECK_EQ(fusb302::rescan_running(), false);
+    CHECK_EQ(g_ms - t0 >= 450u, true);
+    const std::vector<std::string> w = wire_from(from);
+    CHECK_EQ(!w.empty() && w[0] == "PC14=1", true);   // the path back before the taker's first write
+    cleanup_attached();
+}
+
 // ---- `pd detach` (fusb302::cmd_detach): the Rd and the CC path off and held until a run or `pd attach` takes the Rd ----
 
 unsigned sw0_pdwn() { return g_reg[0x02] & 0x03u; }
@@ -8672,6 +8732,40 @@ void test_cmd_detach_from_20v_opens_the_line_sends_nothing_and_holds() {
     fusb302::sink_release();             // nothing is left to release
     cmd_stays_off(2);
     CHECK_EQ(sent_nothing(), true);      // no Request, no keep-alive, no Hard Reset
+    cmd_end_case();
+}
+
+// Detached by command there is no Rd and no path to cycle: a rescan (the Trigger page opening) does nothing, at once.
+void test_rescan_after_cmd_detach_does_nothing() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    g_log.clear(); g_usb.clear();
+    const std::uint32_t t0 = g_ms;
+    const unsigned delays = g_delay_ms_calls;
+    fusb302::rescan();
+    CHECK_EQ(fusb302::rescan_running(), false);
+    CHECK_EQ(g_ms, t0);
+    CHECK_EQ(g_delay_ms_calls, delays);
+    CHECK_EQ(g_log.empty(), true);
+    CHECK_EQ(path_open(), true);
+    CHECK_EQ(usb_has("refused: detached by command"), true);
+    cmd_stays_off(2);
+    cmd_end_case();
+}
+
+// `pd detach` inside a rescan's open: the line stays open from there, no pulse of the path between.
+void test_cmd_detach_ends_a_rescan() {
+    cmd_world_20v();
+    fusb302::rescan();
+    for (int i = 0; i < 100; i++) { g_ms++; fusb302::service(); }
+    g_log.clear();
+    const std::uint32_t t0 = g_ms;
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    CHECK_EQ(g_ms - t0 < 20u, true);
+    CHECK_EQ(find_from("PC14=1"), -1);
+    CHECK_EQ(find_from("PC15=1"), -1);
+    CHECK_EQ(fusb302::rescan_running(), false);
+    cmd_stays_off(2);
     cmd_end_case();
 }
 
@@ -9749,6 +9843,10 @@ int main() {
     test_any_other_chip_access_ends_the_stepped_scan();
     test_a_transmit_mid_read_restarts_it();
     test_cc_cycle_gap_does_not_block();
+    test_rescan_does_not_block();
+    test_rescan_is_never_cut_short();
+    test_rescan_after_cmd_detach_does_nothing();
+    test_cmd_detach_ends_a_rescan();
     test_direct_retry_attached_keeps_rd_and_hr_arms_sniff();
     test_cmd_detach_from_20v_opens_the_line_sends_nothing_and_holds();
     test_cmd_detach_twice_says_already_and_keeps_the_time();

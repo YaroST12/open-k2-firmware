@@ -14,11 +14,11 @@ namespace k2::rescan {
 enum class Result : std::uint8_t {
     Passive,  // inline or PD-silent: fusb302::rescan() ran, which does nothing on the wire there
     Asked,    // a Get_Source_Cap went into the sink's gate; poll() watches for the answer
-    Cycled,   // CC was cycled (the K2 survived it, or it is the host-powered / bench-powered kind)
-    Busy,     // a negotiation or another rescan is in flight, or the marker could not be written: nothing happened, ask again
+    Cycled,   // the CC cycle started (fusb302::rescan_running() until it is over); a bridged one the K2 survived is over
+    Busy,     // a negotiation or another rescan is in flight, detached by command, or the marker could not be written: nothing happened
 };
 
-// The Refresh action. Never blocks beyond the CC cycle itself.
+// The Refresh action. Blocks for the CC cycle only on a K2 that lives on the charger's VBUS, which dies in it.
 Result request();
 // Main loop: feeds the Get_Source_Cap flow. A source that stays silent turns into the (bridged) cycle here.
 void poll();
