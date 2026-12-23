@@ -30,10 +30,9 @@
 
 namespace k2::result_layout {
 
-// Partial = some steps of the range passed, some did not; Skip = nothing ran (every step skipped); Noted = only listed: a Light run
-// did not ask for it (a legacy level, a UFCS mode, an SCP level), so nothing was measured there and nothing failed. A PD offer the
-// source advertises (advertised()) wears the pass look instead: the source has it, and a Light run only says so.
-enum class Tone : uint8_t { Pass, Fail, Partial, Pending, Dim, Caution, Skip, Noted };
+// Partial = some steps of the range passed, some did not; Skip = nothing ran or measured (every step skipped, or a Light run only
+// listed it). A PD offer the source advertises (advertised()) wears the pass look instead: the source has it, and a Light run says so.
+enum class Tone : uint8_t { Pass, Fail, Partial, Pending, Dim, Caution, Skip };
 // The shape that says the verdict without the colour: check (pass), cross (fail), tilde (mixed), dash (skip), dot (pending).
 // '\x01' / '\x02' are the in-text check / cross markers of k2::draw_marked_text (include/k2/ui/text.hpp); a plain token has none (' ').
 char mark(Tone);
@@ -41,8 +40,8 @@ char mark(Tone);
 // more steps: a fixed level is one, a PPS / AVS range is all the steps sampling it, a legacy level is its up and down steps.
 //   a step still to run                  -> Pending   dim
 //   nothing sampled (every step skipped) -> Skip      grey, the glued tag says why
-//   only listed (Light: not asked)       -> Noted     framed, neither green nor struck; beside a measured or
-//                                           skipped step it adds nothing (5 V passed + 9 V listed = Pass)
+//   only listed (Light: not asked)       -> Skip      as above; beside a measured or skipped step it adds nothing
+//                                           (5 V passed + 9 V listed = Pass)
 //   a PD offer the source advertises     -> Pass      green, counted as `adv` (a pass for the tone only, never in a count's words)
 //   every step passed                    -> Pass      green
 //   some passed, or the source capped    -> Partial   amber ("~")
@@ -56,8 +55,19 @@ char mark(Tone);
 // offer (advertised()) is also counted in `adv`, which roll_up reads as a pass.
 struct Tally { unsigned pass = 0, fail = 0, capped = 0, skip = 0, noted = 0, pending = 0, adv = 0; };
 Tone roll_up(const Tally&);
-// A Light run's listing: a Skip whose reason is Advertised or LightLevel (counted as `noted`, drawn as kit::Verdict::Noted).
+// A Light run's listing: a Skip whose reason is Advertised or LightLevel (counted as `noted`).
 bool noted(const charger_test::Step& s);
+// A level nothing ran or measured: step `i` is a Skip (not a PD offer the source advertises, which stays green, and not a kind never
+// offered), no step of its level ran, and its unit is not one "No reply" / "No D+/D-" / "no QC3+" names. These steps are the finished
+// grid's Skipped lines and the head's skip count: the two always agree.
+bool in_skipped(std::span<const charger_test::Step> steps, size_t i);
+// Does the Steps page of row `r` list plan step `index`: row_has(), and for a unit split in two the part the step sits on (a VOOC level
+// row has no level steps to divide).
+struct CompactRow;
+bool row_lists(const CompactRow& r, std::span<const charger_test::Step> steps, size_t index);
+// The head's skip count: the entries the finished grid's Skipped lines list (a level once, a family with no result once).
+struct OemNotes;
+unsigned skipped_count(std::span<const charger_test::Step> steps, const OemNotes&);
 // A row skipped because its unit never answered (Skip, Request, ct::no_reply: VOOC NoAnswer, or a protocol's NoResponse / Unsupported): folds as "No reply", not "Skipped".
 bool is_no_answer(const charger_test::Step& s);
 // A D+/D- row skipped because the DCP check found the lines open (Reason::LinesOpen): folds as "No D+/D-", the one cause for the family.
@@ -118,8 +128,11 @@ inline constexpr uint8_t kKindPps = 1, kKindSprAvs = 2, kKindEprAvs = 3;
 uint8_t kind_of(charger_test::Algorithm);   // the chip kind of a range algorithm; 0 for any other
 charger_test::Algorithm kind_algorithm(uint8_t kind);   // back: Count for 0
 const char* kind_word(uint8_t kind);   // "PPS" for kKindPps, "AVS" for both AVS kinds, "" for 0
-// A bit per APDO position (1..15) that has a range chip on the Results grid (build() with the default fold): the spec section's split.
+// A bit per APDO position (1..15) that has a range chip on the Results grid, the block's line or its "Skipped" one.
 uint16_t range_positions(std::span<const charger_test::Step>);
+// The finished grid splits a unit's chips: Run = its row (something was measured), Unrun = its "Skipped" line (in_skipped).
+// Whole = the Running grid and every other kind of row.
+enum class Part : uint8_t { Whole, Run, Unrun };
 struct Row {
     char label[9] = {};
     Tone label_tone = Tone::Dim;
@@ -132,10 +145,11 @@ struct Row {
     uint16_t mv = 0;                // Levels: the claim bits, else 0
     bool levels = false;            // an OEM level row (CompactKind::Levels): the family's first row owns its lead unit, the others the rest
     bool fact = false;              // a fact row (CompactKind::Fact): owns the steps of its protocol (fact_of)
+    Part part = Part::Whole;        // Unrun: a family's "Skipped" line: the family word, then the levels nothing was measured on
     uint8_t fact_of = 0;            // FactOf
     uint8_t first = 0, count = 0;   // tokens
 };
-inline constexpr size_t kMaxTokens = 80, kMaxRows = 24, kMaxLines = 48;
+inline constexpr size_t kMaxTokens = 80, kMaxRows = 31, kMaxLines = 48;   // a row index is 5 bits (CompactLine)
 struct Layout {
     size_t token_count = 0, row_count = 0;   // before the arrays: member order is flash
     uint8_t cuts = 0;   // texts build() had to shorten to fit a Row label (8) or a Token (15): always 0, a gate failure otherwise
@@ -274,6 +288,7 @@ struct CompactRow {
     uint16_t mv = 0;       // Pd: bit 0 = fold (skipped EPR levels get no chip), Fact label pool offset, or Collapsed (0=absent, 1=skipped, 2=lines open)
     uint8_t first = 0;     // Fact: first fact_tok index; Levels: first oem_watts::kLevels index
     uint8_t count = 0;     // Fact: fact_tok count; Levels: level count
+    Part part = Part::Whole;
 };
 struct FactToken {
     uint8_t off = 0;       // byte offset in CompactGrid::pool (not null-terminated)
@@ -335,10 +350,11 @@ struct LinePick {
     bool rest = false;         // the PD steps no chip stands for
     bool none = false;         // with rest: the never-offered ones (the "None" row), else the skipped ones
     bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
+    Part part = Part::Whole;   // a finished PD line: Run lists what was measured, Unrun what its "Skipped" line shows
     bool pd = false;           // a folded row that names the whole PD block
 };
-// `row` = row_tokens() of the PD block, `line` one of its lines.
-LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const charger_test::Step>, bool fold);
+// `row` = row_tokens() of the PD block, `line` one of its lines; `part` = its CompactRow's.
+LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<const charger_test::Step>, bool fold, Part part = Part::Whole);
 // A folded row (CompactKind::Collapsed) of `g`; all zero for any other row.
 LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const charger_test::Step>);
 // Does plan step `index` sit on the picked line? The steps must be the ones the pick read.

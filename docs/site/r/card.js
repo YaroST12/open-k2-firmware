@@ -878,19 +878,17 @@ var K2Card = (function () {
 
   // ---- the view model --------------------------------------------------------------------------------------------------
 
-  var GLYPH = {pass: "✓", partial: "~", fail: "✕", skip: "–", noted: "i"};
-  var TONE_WORD = {pass: "achieved", partial: "partly", fail: "failed", skip: "not offered", noted: "detected"};
+  var GLYPH = {pass: "✓", partial: "~", fail: "✕", skip: "–"};
+  var TONE_WORD = {pass: "achieved", partial: "partly", fail: "failed", skip: "not offered"};
 
   // A Light run (card.level) measured 5 V only and requested nothing else (include/k2/chargertest/card_tone.hpp). What the PD family
   // advertises reads green ("we have it": the PD group, a range it only listed, an EPR level it listed) and says "advertised"; a
-  // legacy group that answered at 5 V stays "detected" in the noted tone (no fill, never green). Medium and Deep cards keep their tones.
+  // legacy group that answered at 5 V is green too and says "detected" (user 2026-12-23). Medium and Deep cards keep their words.
   // kind: "range" (r = the range), "pd", "epr", "group" (a legacy protocol).
   function lightTone(card, tone, kind, r) {
-    if (card.level !== "Light") return tone;
-    if (kind === "range") return !r.fail_mv && !r.max_mv ? "pass" : tone;
-    if (kind === "pd" || kind === "epr") return tone;
-    return tone === "pass" ? "noted" : tone;
+    return card.level === "Light" && kind === "range" && !r.fail_mv && !r.max_mv ? "pass" : tone;
   }
+  function lightDetected(card, tone, kind) { return !!card && card.level === "Light" && kind === "group" && tone === "pass"; }
   // An EPR level a Light run only listed: a skip whose reason is "advertised".
   function lightListed(card, e) { return card.level === "Light" && e.verdict === "skip" && e.reason === "advertised"; }
   // A Light card's advertised item says so in its status; Medium and Deep keep their words.
@@ -901,8 +899,8 @@ var K2Card = (function () {
       b.tone = "pass";
       if (b.kind === "range") b.status = "advertised";
       else if (b.kind === "pd") b.status = b.status.replace(/^levels /, "advertised ");
-    } else if (t === "noted" && b.tone !== "noted") {
-      b.tone = "noted";
+    } else if (lightDetected(card, t, b.kind) && !b.claimed) {
+      b.detected = true;
     }
     delete b.range;
     return b;
@@ -947,7 +945,7 @@ var K2Card = (function () {
     var have = VOOC_GROUPS.filter(function (n) { return card.groups[n]; }).map(function (n) { return card.groups[n]; });
     return have.filter(function (g) { return g.verdict === "pass"; })[0] || have.filter(function (g) { return g.verdict === "fail"; })[0] || have[0] || null;
   }
-  var CLAIM_TONE = {claimed: "noted", "not reached": "", "not tested": "skip"};
+  var CLAIM_TONE = {claimed: "pass", "not reached": "", "not tested": "skip"};
   var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS", "Scp": "SCP"};
 
   function rangeName(alg) { return RANGE_NAMES[alg] || alg; }
@@ -1106,17 +1104,17 @@ var K2Card = (function () {
       if (n !== VOOC_GROUPS.filter(function (x) { return card.groups[x]; })[0]) return;   // the family once
       var vg = voocGroup(card);
       out.push(groupBadge("VOOC", vg, card));
-      if (vg.verdict === "pass")   // each level the Deep ceiling claimed: framed, never green (no current was drawn)
+      if (vg.verdict === "pass")   // each level the Deep ceiling claimed, as the K2's Results; the word says no current was drawn
         voocLevels(card.deep && card.deep.svooc).forEach(function (l) {
-          if (l.state === "claimed") out.push({id: "lvl:" + l.label, kind: "group", tone: "noted", label: l.label, status: "claimed, no load", claimed: true});
+          if (l.state === "claimed") out.push({id: "lvl:" + l.label, kind: "group", tone: "pass", label: l.label, status: "claimed, no load", claimed: true});
         });
     });
     out.forEach(function (b) { lighten(card, b); });
-    var rank = {pass: 0, partial: 1, fail: 2, noted: 3, skip: 4};
+    var rank = {pass: 0, partial: 1, fail: 2, skip: 3};
     out.forEach(function (b, i) {
       b.order = i; b.glyph = GLYPH[b.tone];
-      b.word = b.advertised ? "advertised" : b.claimed ? "claimed" : TONE_WORD[b.tone];
-      delete b.advertised; delete b.claimed;
+      b.word = b.advertised ? "advertised" : b.claimed ? "claimed" : b.detected ? "detected" : TONE_WORD[b.tone];
+      delete b.advertised; delete b.claimed; delete b.detected;
     });
     out.sort(function (a, b) { return rank[a.tone] - rank[b.tone] || a.order - b.order; });
     return out;
@@ -1167,7 +1165,8 @@ var K2Card = (function () {
   function groupRows(name, g, detailRow, extra, card) {
     var kind = name === "PD" ? "pd" : "group";
     var tone = card ? lightTone(card, groupTone(name, g), kind) : groupTone(name, g);
-    var rows = [row("Result", card && card.level === "Light" && kind === "pd" && tone === "pass" ? "advertised" : TONE_WORD[tone], tone)];
+    var rows = [row("Result", card && card.level === "Light" && kind === "pd" && tone === "pass" ? "advertised" :
+                               lightDetected(card, tone, kind) ? "detected" : TONE_WORD[tone], tone)];
     var okDetail = g.detail === 14 || g.detail === 15;
     if (okDetail) rows.push(row("Max reached", g.why || "handshake ok"));
     else rows.push(row("Max reached", g.max_mv ? volts(g.max_mv) : "none"));

@@ -63,7 +63,7 @@ Sel sel_at(const rc::Card &c, int row) {
 // Every verdict marker of a card is the Results grid's tone (report_card::tone, result_layout::roll_up): green all passed, amber
 // some or capped, red none passed, grey nothing offered or nothing ran.
 struct ToneMeta { kit::Verdict verdict; uint16_t color; };
-constexpr ToneMeta kToneMeta[8] = {
+constexpr ToneMeta kToneMeta[7] = {
     {kit::Verdict::Pass,    kOk},       // Pass = 0
     {kit::Verdict::Fail,    kError},    // Fail = 1
     {kit::Verdict::Partial, kCaution},  // Partial = 2
@@ -71,11 +71,10 @@ constexpr ToneMeta kToneMeta[8] = {
     {kit::Verdict::None,    kDim},      // Dim = 4
     {kit::Verdict::None,    kDim},      // Caution = 5
     {kit::Verdict::Skip,    kDim},      // Skip = 6
-    {kit::Verdict::Noted,   kText},     // Noted = 7
 };
 const ToneMeta &tone_meta(tone::Tone t) {
     const unsigned i = static_cast<unsigned>(t);
-    return kToneMeta[i < 8 ? i : 4];
+    return kToneMeta[i < 7 ? i : 4];
 }
 kit::Verdict to_kit(tone::Tone t) { return tone_meta(t).verdict; }
 // Every firmware string this screen draws goes through these two (the one place that calls gfx_text; tests/test_ui_no_truncation
@@ -555,6 +554,12 @@ kit::Verdict level_verdict(rc::GV v) {
     return tone_verdict(result_layout::roll_up(t));
 }
 
+// The look of a group that shows a word, not levels: one the run skipped wears the Skip look ("no QC3+" is a finding, not a skip).
+kit::Verdict group_word_verdict(tone::Tone t, const rc::GroupResult &r) {
+    if (t == tone::Tone::Fail) return kit::Verdict::Fail;
+    return r.verdict == rc::GV::Skip && r.reason != uint8_t(charger_test::Reason::NoQc3Plus) ? kit::Verdict::Skip : kit::Verdict::None;
+}
+
 constexpr unsigned kSprTopDv = 210;   // a fixed level above it is an EPR level (28 V and up)
 
 void pd_cells(GridBuild &b, const rc::Card &c) {
@@ -580,7 +585,7 @@ void pd_cells(GridBuild &b, const rc::Card &c) {
     if (n) return;
     const tone::Tone t = tone::group(c, 0);
     if (t == tone::Tone::Pass) b.add(tone_verdict(t), K2_PSV("advertised"));   // a Light run lists the PD offer, nothing measured
-    else b.add_word(t == tone::Tone::Fail ? kit::Verdict::Fail : kit::Verdict::None, rc::group_why(0, r), t == tone::Tone::Fail ? "fail" : "skip");
+    else b.add_word(group_word_verdict(t, r), rc::group_why(0, r), t == tone::Tone::Fail ? "fail" : "skip");
 }
 
 void range_cells(GridBuild &b, const rc::Card &c, unsigned i) {
@@ -624,14 +629,14 @@ void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
     }
     // Never answered (a fail with nothing passing: the Results' "no reply"), or skipped: grey, the reason.
     if (t == tone::Tone::Skip && r.verdict == rc::GV::Fail) { b.add(kit::Verdict::None, K2_PSV("no reply")); return; }
-    b.add_word(t == tone::Tone::Fail ? kit::Verdict::Fail : kit::Verdict::None, rc::group_why(g, r), t == tone::Tone::Fail ? "fail" : "skip");
+    b.add_word(group_word_verdict(t, r), rc::group_why(g, r), t == tone::Tone::Fail ? "fail" : "skip");
 }
 
 // A note's cells: one word, or a Xiaomi mode each ("55W" passed, failed or skipped).
 int note_cells(GridBuild &b, NoteKind k, const rc::deep::MiSection &mi) {
     switch (k) {
     case NoteKind::Firmware: case NoteKind::Cable: break;   // the caller holds the record
-    case NoteKind::Order: b.add_word(kit::Verdict::Noted, pdspec::order_name(pdspec::kOrdAvsPps), K2_P("AVS late")); break;   // "AVS after PPS"
+    case NoteKind::Order: b.add_word(kit::Verdict::Partial, pdspec::order_name(pdspec::kOrdAvsPps), K2_P("AVS late")); break;   // "AVS after PPS"
     case NoteKind::Mi:
         if (mi_done(mi) && mi.n) {
             for (unsigned i = 0; i < mi.n; ++i) {

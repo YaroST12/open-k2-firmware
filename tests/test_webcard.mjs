@@ -22,14 +22,17 @@ const KW = { pps: "PPS", avs: "AVS" };
 const lineKind = (l) => (l.cells.length && l.cells.every((c) => c.kind && c.kind === l.cells[0].kind) ? KW[l.cells[0].kind] || "" : "");
 // mark: a deep sweep's "+S" on the line's label ("SCP+S", "PPS+S", "AVS+S") in the worst sweep's tone (user 2026-12-08)
 // fc: the Xiaomi row draws its blue FC badge word ("MI") in place of the label, the word the K2 draws there.
-const shape = (lines) => lines.map((l) => ({ label: l.fc || l.label || lineKind(l), section: !!l.section, mark: l.mark || "",
+// a line of one kind's chips draws that kind's badge over its family label
+const shape = (lines) => lines.map((l) => ({ label: l.fc || lineKind(l) || l.label, section: !!l.section, mark: l.mark || "",
   cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
   for (const g of golden.grids) {
-    const want = g.lines.map((l) => ({ label: l.label, section: l.section, mark: l.mark || "", cells: l.cells.map((c) => [c[0], c[1], c[2]]) }));
-    assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)))), want, g.name);
+    const want = g.lines.map((l) => ({ label: l.label, section: l.section, mark: l.mark || "", cells: l.cells.map((c) => [c[0], c[1].trimStart(), c[2]]) }));   // the K2 leaves a cell's kind badge four blanks
+    const lines = R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)));
+    assert.deepEqual(shape(lines), want, g.name);
+    assert.equal(lines.skipped, g.skipped, g.name + ": the head's skip count");
   }
 });
 

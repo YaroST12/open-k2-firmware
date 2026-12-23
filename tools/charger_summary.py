@@ -23,8 +23,8 @@ PROTO_NAMES = {"pd2-fixed": "PD2 fixed", "pd3x-fixed": "PD fixed", "epr-fixed": 
 
 
 NO_QC3PLUS = "no QC3+ response"   # the skip reason of a QC3+ group the charger does not do (Reason::NoQc3Plus)
-# A Light run's rows above 5 V: a level the source lists (Reason::Advertised) or one nothing lists (Reason::LightLevel). They
-# are not skips of a chosen test: the counts name them apart and the rows say "advertised" / "not asked".
+# A Light run's rows above 5 V: a level the source lists (Reason::Advertised) or one nothing lists (Reason::LightLevel). A PD
+# offer listed without asking is named apart ("advertised"); every other level nobody asked is a skip.
 ADVERTISED, NOT_ASKED = "advertised", "light run: not asked"
 NOTED = (ADVERTISED, NOT_ASKED)
 PORT_CUTS = "port cuts without load"   # Reason::PortCuts: the step lost VBUS to the port's own cut twice, so it is no verdict
@@ -117,6 +117,11 @@ def _retry(s):
     return f"passed on retry {n}" if s["result"] == "pass" and pd_row and n > 0 else ""
 
 
+def _listed(s):
+    """A PD offer a Light run listed without asking (result_layout::advertised): named apart, and no skip."""
+    return s["result"] == "skip" and s["reason"] == ADVERTISED and _pd_row(s)
+
+
 def _step_text(s, prev, amps=True, label=None):
     """One row of a group line: its step_label numbers ("5V 3A", "11→8V") and the verdict. `prev` = the plan row before it."""
     # A Xiaomi mode row carries its protocol word and watts ("Mi 55W"): the group has no heading of its own.
@@ -137,8 +142,8 @@ def _step_text(s, prev, amps=True, label=None):
         # An older firmware's refused 6 A row: its classifier names the cause (k2_remote.attach_hunt_evidence).
         hunt = f" [{s['hunt']['cause']}: {s['hunt']['explanation']}]" if "hunt" in s else ""
         return f"{label} ✗ {why}{at}{hunt}"
-    if s["reason"] in NOTED:
-        return f"{label} advertised" if s["reason"] == ADVERTISED else f"{label} not asked"
+    if _listed(s):
+        return f"{label} advertised"
     # An older firmware's 6 A row the source did not offer: its "not unlocked" skip says which link of the OEM chain was missing.
     # A Xiaomi mode skips for a reason worth naming (the cable limit, a light run).
     if s.get("detail_reason") == "set not taken":   # an SCP set the adapter's readback never showed: ran, proved nothing
@@ -215,7 +220,7 @@ def summarize(r):
     n = {k: sum(s["result"] == k for s in steps) for k in ("pass", "fail", "skip")}
     caution = sum(_caution(s) for s in steps)   # a voltage fold: neither a pass nor a failure (the device counts it with "capped")
     n["pass"] -= caution
-    noted = sum(s["result"] == "skip" and s["reason"] in NOTED for s in steps)
+    noted = sum(_listed(s) for s in steps)
     n["skip"] -= noted + sum(_never_offered(s) for s in steps)   # the device's Results header counts neither as a skip
     cable = ev.get("physical_cable", {})
     # PD rows only: a legacy sweep's raw_pdo is its range word (hi << 16 | lo mV), which reads as a fixed PDO of lo & 0x3FF x 10 mA
@@ -243,7 +248,7 @@ def summarize(r):
     ver_txt = pd_version.label(ver) + (f" ({pd_version.conflict_text(ver)})" if ver and ver[3] else "")
     out = [f"Run {r['run_id']} · " + (f"{ver_txt} · " if ver else "") + f"{ev.get('pdo_count', '?')} PDOs · cable {cable_txt}" + spoof,
            f"{n['pass']} pass" + (f", {caution} caution" if caution else "") + f", {n['fail']} fail, {n['skip']} skip"
-           + (f", {noted} not asked (Light run)" if noted else "")
+           + (f", {noted} advertised, not asked (Light run)" if noted else "")
            + f" · {r['state']}"
            + (f" ({r['reason']})" if r.get("reason") not in (None, "none") else ""),
            "Scope: Light run, nothing asked above 5 V, no load" if _run_level(r) == "light" else
@@ -282,11 +287,13 @@ def summarize(r):
             continue
         if all(s["result"] == "skip" for s in rows):
             why = _skip_why(rows[0])
-            if all(s["reason"] in NOTED for s in rows):   # a Light run's listing, not a skip
+            if all(_listed(s) for s in rows):   # a Light run's listing, not a skip
                 rng = step_label.pdo_range(rows[0]["raw_pdo"]) if k[1] else ""
                 head = step_label.protocol(rows[0]) + (f" {rng}" if rng else "")
-                out.append(f"- {head}: " + ("advertised, not asked" if why == ADVERTISED else "not asked (Light run)"))
+                out.append(f"- {head}: advertised, not asked")
                 continue
+            if why in NOTED:   # a Light run asked nothing above 5 V, an adapter-listed level (SCP, UFCS) included
+                why = NOT_ASKED
             if why == "not advertised":
                 not_adv.append(name)
             else:

@@ -15,7 +15,6 @@ inline kit::Verdict tone_verdict(result_layout::Tone t) {
     case T::Partial: return kit::Verdict::Partial;
     case T::Pending: return kit::Verdict::Pending;
     case T::Skip: return kit::Verdict::Skip;
-    case T::Noted: return kit::Verdict::Noted;   // a Light run's listing: advertised / not asked
     default: return kit::Verdict::None;
     }
 }
