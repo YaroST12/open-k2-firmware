@@ -5276,6 +5276,25 @@ static void test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on() {
     for (const auto& st : r.steps()) pass += st.group == ct::Group::Pd && st.verdict == ct::Verdict::Pass;
     CHECK_EQ(pass >= 5, true);
 }
+// A source lost while the row holds a contract it had made at the maximum says nothing about the current: the retry asks the maximum
+// again and no "5A failed, 1A ok" (hardware 2026-12-23).
+static void test_a_source_lost_in_the_hold_keeps_the_rows_current() {
+    for (bool hard : {true, false}) {
+        Fake f; ct::Runner r(f); r.start(f.caps, kPd, f.in, true);
+        run_to_pd_row(f, r, 3);
+        const unsigned ma = r.steps()[3].ma;
+        CHECK_EQ(ma > 1000, true);
+        go_dark(f, r, 2500, hard);
+        come_back(f);
+        f.tick(r, 150000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        const ct::Step &s = r.steps()[3];
+        CHECK_EQ(s.verdict, ct::Verdict::Pass);
+        CHECK_EQ(s.reason == ct::Reason::MaxRefused, false);
+        CHECK_EQ(s.ma, ma);
+    }
+}
+
 // An ordinary (non-hunt) PD row answered by a Hard Reset the SOURCE sends. The sink counts that in source_hard_resets only (hardware
 // 2026-11-07): the runner must still see it, handle it once (one retry, or the HardReset verdict after the second) and never both.
 static unsigned requests_of(const Fake& f, const ct::Step& s) {
@@ -10479,7 +10498,8 @@ int main() {
     test_resume_keeps_the_epr_proof_of_an_unread_cable(); test_resume_replans_the_late_pd_rows(); test_resume_replans_the_late_pd_rows_with_epr();
     test_epr_row_cut_by_a_source_hard_reset_passes_on_retry();
     test_fc_release_is_issued_once_per_row(); test_fcp_rows_after_the_first_are_retargets_in_one_session(); test_scp_unit_joins_the_fcp_session(); test_5v_row_needs_the_handshake(); test_source_drop_recovers_on_a_non_pd_source(); test_a_lost_row_ends_the_session_so_the_next_row_handshakes_again(); test_session_blip_with_vbus_up_is_not_source_lost(); test_source_gone_stops_the_run(); test_pd_row_survives_one_source_hard_reset(); test_pd_row_gives_up_after_a_second_source_hard_reset();
-    test_dark_source_that_returns_is_not_a_change(); test_apdo_current_grow_is_not_offers_changed(); test_dark_source_that_never_returns_is_source_lost(); test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on(); test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once(); test_ordinary_pd_row_cut_by_a_second_source_hard_reset_fails_with_the_reason(); test_pps_low_step_landing_below_the_band_fails_only_that_row();
+    test_dark_source_that_returns_is_not_a_change();
+    test_a_source_lost_in_the_hold_keeps_the_rows_current(); test_apdo_current_grow_is_not_offers_changed(); test_dark_source_that_never_returns_is_source_lost(); test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on(); test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once(); test_ordinary_pd_row_cut_by_a_second_source_hard_reset_fails_with_the_reason(); test_pps_low_step_landing_below_the_band_fails_only_that_row();
     test_low_programmable_rows_are_planned_last(); test_latch_off_at_the_low_step_ends_done_with_a_reason(); test_latch_off_that_returns_is_not_shut_off(); test_cut_that_recovers_on_its_own_is_recorded_as_such(); test_no_request_into_an_invalid_list_after_a_recovered_cut(); test_every_reason_has_a_name(); test_every_failure_kind_has_a_capture_reason();
     test_skip_while_held_releases_before_done(); test_release_retried_until_sink_lets_go();
     test_pd_row_vbus_glitch_still_releases_the_held_contract(); test_epr_row_vbus_glitch_still_releases_the_held_contract();

@@ -2551,7 +2551,8 @@ void Runner::retry_pd_row(const Input& in) {
     if (low_programmable(steps_[index_])) cut_index_ = index_;
     Step& s = steps_[index_];
     s.verdict = Verdict::Pending; s.reason = Reason::None;
-    if (asks_maximum(s)) {   // the maximum was refused or reset on: ask once more at 1 A
+    // A contract already made at the maximum says nothing about the current: the source was lost, so the row asks it again.
+    if (asks_maximum(s) && state_ != State::Holding) {   // the maximum was refused or reset on: ask once more at 1 A
         K2LOG("[CT] pd row %u: %u mA failed, asking 1 A\n", unsigned(index_), unsigned(s.ma));
         s.detail = uint8_t(s.ma / 50); s.ma = kFallbackRowMa;
     }
