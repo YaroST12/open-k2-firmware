@@ -842,7 +842,7 @@ current share a row, `5/9/12/15V 3A`; a throttled charger's last row `Now offeri
 one live. A state section: its word (`No charger`, `Not read`, `PD missed`, `Type-C 5.02V 3A 15W` ...), then up to two dim
 lines.
 
-Compat Setup: `SOURCE`, `CABLE`, `SINK`, every row shown: the saved name with its watts, the cable's rating, `Pick charger` /
+Compat Setup: `SOURCE`, `CABLE`, `SINK`, every row shown: the saved name with its watts (the name whole, up to 27 cells), the cable's rating, `Pick charger` /
 `Pick sink` dim when empty, `No saved PD list` in caution ink.
 
 ### 5.18 Kind badge: `kit::draw_kind_badge`

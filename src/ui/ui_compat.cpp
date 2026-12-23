@@ -500,11 +500,16 @@ void CompatPage::update(std::uint32_t now_ms) {
 
 namespace {
 
+// The name's box: the whole row up to its watts. The longest stored names fit it: a sink or cable name, a card's auto name with its number.
+constexpr int kNamePx = kit::kSecRight - kit::kSecBadgeX - (4 + 1) * kLabelAdv;
+static_assert(fits_px(kLabelAdv, "123456789012345678901234", kNamePx) && twin::kNameMax == 24 && emlib::kNameMax == 24);
+static_assert(fits_px(kLabelAdv, "12345678901234567890 N65535", kNamePx) && rc::kNameMax == 20);
+
 // A Setup row of text: a saved item's name (fitted: external data) with its watts, or a state line.
 void name_row(kit::SecOut &o, const char *name, uint16_t w) {
     kit::SecRow row;
     char fb[kFitBuf];
-    row.v.put(fit_data(kLabelFont, name, 16 * kLabelAdv, fb));
+    row.v.put(fit_data(kLabelFont, name, kNamePx, fb));
     row.ink = kit::SecRow::Ink;
     if (w > 0) row.w.fmt<"%uW">(w);
     o.row(row);
@@ -658,6 +663,8 @@ void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out)
     out.marker = kit::Marker::Radio;
     out.state = on ? 1 : 0;
     out.tail = pk.tail;
+    out.tail_yields = true;   // the name is what the user picks by: a long one takes the room of the watts, a longer one goes to the note
+    if (!fits_px(kSmallAdvPx, out.text, 208 - ListView::kBarW - kit::kTextX)) out.note = out.text;
 }
 
 // No note: the marker carries the verdict (user, 2026-12-04).

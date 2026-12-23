@@ -75,7 +75,7 @@ void rotations(Ui &ui, const char *what) {
 }
 
 uint16_t save_charger_card(const char *name, uint16_t vid, uint16_t pid, uint16_t pdp_w,
-                           std::initializer_list<uint32_t> pdos) {
+                           std::initializer_list<uint32_t> pdos, bool name_auto = false) {
     report_card::Card c{};
     c.id.vid = vid;
     c.id.pid = pid;
@@ -83,6 +83,7 @@ uint16_t save_charger_card(const char *name, uint16_t vid, uint16_t pid, uint16_
     c.id.sid = report_card::stable_id(vid, pid, 0, false);
     c.id.fp = (uint32_t(vid) << 16) | pid;
     report_card::set_name(c, name);
+    c.name_auto = name_auto;   // an auto name prints with its " N<no>"
     c.group[0].verdict = report_card::GV::Pass;
     c.group[0].max_mv = 200;
     report_card::ListTag tag{};
@@ -536,6 +537,39 @@ void test_empty_and_request_only_scenes() {
 
 }  // namespace
 
+// The longest names the stores hold print whole beside their watts on Setup. In the picker (font 16) a long name takes the room of the
+// watts, and one past the row (23 and 24 characters) shows whole in the focused row's note.
+void test_long_names_fit() {
+    g_stub = StubState();
+    stub_cards_reset();
+    stub_twin_reset();
+    Ui &ui = fresh_ui();
+    const uint16_t c_no = save_charger_card("ISMARTWARE-LONG 100W", 0x1234u, 0x0065u, 100, {0x0A01912Cu, 0x0002D12Cu}, true);
+    save_sink_twin("Samsung Galaxy S24 Ultra", 0x04E8u, 0x6860u, {0x3601912Cu, 0x000641F4u});
+    const int cut = trunc::data_hits();
+    CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
+    ui.tick(g_t += 20);
+    rotations(ui, "setup_long_name");
+    CHECK_EQ(trunc::data_hits(), cut);
+    const auto note_ink = [&ui] {   // the focused first row's note line
+        int n = 0;
+        for (int y = kit::kBodyY + kit::kRowH; y < kit::kBodyY + kit::kRowH + kit::kFocusExtra; ++y)
+            for (int x = 16 + kit::kTextX; x < 200; ++x) n += g_panel[y * LCD_WIDTH + x] != kFocusFill;
+        return n;
+    };
+    press(ui, Button::Ok);
+    settle(ui);
+    rotations(ui, "pick_long_name");
+    CHECK_EQ(note_ink() > 0, true);
+    press(ui, Button::Back);
+    stub_twin_reset();
+    save_sink_twin("Samsung Galaxy S24 Ult", 0x04E8u, 0x6860u, {0x3601912Cu, 0x000641F4u});
+    const int cut22 = trunc::data_hits();
+    press(ui, Button::Ok);
+    rotations(ui, "pick_22_name");
+    CHECK_EQ(trunc::data_hits(), cut22);
+}
+
 int main() {
     std::printf("sizeof(CompatPage) = %zu B\n", sizeof(CompatPage));
     test_setup_picker_and_auto_result();
@@ -545,5 +579,6 @@ int main() {
     test_result_worst_case_strings();
     test_picker_reads_bounded();
     test_empty_and_request_only_scenes();
+    test_long_names_fit();
     return test_report("test_ui_compat");
 }
