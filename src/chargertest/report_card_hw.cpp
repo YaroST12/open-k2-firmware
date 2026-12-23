@@ -91,6 +91,7 @@ void open(bool ready) {
 
 bool poll(bool may_write, bool pass_taken) {
     g_quiet = may_write;
+    g_st.lock.pass(may_write, systick::millis());
     if (!may_write || pass_taken || !g_st.ready) return false;
     if (g_st.full && !fs::instance().keeps_floor()) return false;
     const Scope scope(Owner::Merge);   // first: past the merge's own lock

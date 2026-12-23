@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The card store's writer lock (report_card_hw.cpp; the UI tests' stub): a stepped write (Store::stepped, several calls, one flash
-// step each) is its owner's until done. Another writer waits meanwhile, and once the owner has made no call for kStaleMs it drops
-// the write (Store::abandon: the files stay as they were) and goes on. Readers never wait: between two calls the store's files and
-// index are the committed ones. Pure: the caller gives the store's busy() and the time.
+// step each) is its owner's until done. Another writer waits meanwhile, and once the owner has made no call for kStaleMs of
+// passes open to writes (pass()) it drops the write (Store::abandon: the files stay as they were) and goes on. Readers never
+// wait: between two calls the store's files and index are the committed ones. Pure: the caller gives the store's busy() and the time.
 #pragma once
 #include <cstdint>
 
@@ -25,6 +25,12 @@ public:
         }
         as_ = Owner::None;
     }
+    // Once per pass of the writers' loop: `open` = a write may land now. A stretch in which none could (a busy link, a stalled or
+    // skipped pass) is not the owner's silence: its clock restarts, or the first pass after it would drop a live write.
+    void pass(bool open, std::uint32_t now_ms) {
+        if (!open || now_ms - pass_ms_ >= kStaleMs / 2) last_ms_ = now_ms;
+        pass_ms_ = now_ms;
+    }
     // A writer's call: may it write now?
     Gate gate(bool busy, std::uint32_t now_ms) {
         if (owner_ == Owner::None || owner_ == as_) return Gate::Open;
@@ -42,6 +48,7 @@ private:
     Owner owner_ = Owner::None;
     Owner as_ = Owner::None;
     std::uint32_t last_ms_ = 0;
+    std::uint32_t pass_ms_ = 0;
 };
 
 }  // namespace k2::report_card

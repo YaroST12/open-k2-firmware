@@ -52,8 +52,27 @@ static void test_stale_owner_is_dropped() {
     CHECK_EQ(int(l.owner()), int(Owner::None));
 }
 
+// Time in which nobody could write (a busy link, a screenshot holding the loop, a flash-quiet trigger) is not the owner's
+// silence: the writers' pass restarts its clock. An owner that stays silent while writes are open is still dropped.
+static void test_a_closed_stretch_is_not_the_owners_silence() {
+    WriterLock l;
+    l.enter(Owner::Spec);
+    l.leave(true, 1000);
+    for (std::uint32_t t = 1000; t <= 4050; t += 10) l.pass(false, t);   // 3 s of closed passes
+    l.pass(true, 4060);
+    CHECK_EQ(int(l.gate(true, 4060)), int(Gate::Wait));
+    l.enter(Owner::Spec);
+    l.leave(true, 4070);
+    l.pass(true, 7200);   // no pass for 3 s (the loop stood still): held too
+    CHECK_EQ(int(l.gate(true, 7200)), int(Gate::Wait));
+    std::uint32_t t = 7200;
+    for (; t < 7200 + kStaleMs; t += 10) l.pass(true, t);
+    CHECK_EQ(int(l.gate(true, t)), int(Gate::Drop));
+}
+
 int main() {
     test_owner_keeps_its_write();
     test_stale_owner_is_dropped();
+    test_a_closed_stretch_is_not_the_owners_silence();
     return test_report("test_card_lock");
 }
