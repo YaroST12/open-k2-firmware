@@ -1947,6 +1947,11 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     if unused). **Fixed** on `k2/small-1224` (`test_ui_charger_test: test_leaving_without_a_run_keeps_a_foreign_rd`; **not verified on hardware**): the page
     ends only the Rd its own START or run took; a first START press that is refused leaves it too. Validate: `pd attach`, two ring visits to Charger test,
     no `[PD] Run start over: Rd off` in the log, the 5 V contract still held after 60 s; START, then leave the page mid-run: the Rd goes.
+  - **Refresh / Reset & re-read with a spoof armed did not show the spoof on such a leftover contract**, and "Rescanning..." replaced the toast that says
+    so. **Fixed** on `k2/small-1224` (`test_ui_connection_page: test_refresh_with_a_spoof_takes_over_a_leftover_contract`; **not verified on hardware**):
+    the press takes over a 5 V contract nobody holds, as the Ask does. A 5 V level somebody asked for, a higher level, EPR and the supply stay: the
+    plain rescan runs and the toast reads `Spoof not shown. Contract`. The page's own wake takes nothing over. Validate: a 5 A spoof armed, `pd attach`,
+    `pd release`, Link > Charger > Reset & re-read: VBUS drops once, `[LINK] present: done, asked 1`; the same with 9 V held: the toast, 9 V stays.
 
 - **No black cells in the charger test's Results** (2026-12-23, `k2/bugs-1223`; host tests and renders only, **not verified on
   hardware**). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run

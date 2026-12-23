@@ -294,7 +294,9 @@ public:
     static bool present_reboots();                  // the charger powers the K2: present_cable's re-attach reboots it
     // A 5 A identity was presented on this attach and the charger still offers nothing above 3 A: the cable is not the limit.
     bool cable_kept_3a() const;
-    PresentResult present_armed(uint32_t now_ms);   // the armed spoof's identity (Refused: none armed)
+    PresentResult present_armed(uint32_t now_ms, bool take_over = false);   // the armed spoof's identity (Refused: none armed)
+    // The last PdRescan ran plain with a spoof armed: why the charger was not shown it (the caller's toast), else null.
+    const char *spoof_unshown() const;
     bool present_active() const { return present_.active(); }
     // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
     // the global paging is off and a short BACK pops it. push_menu fails when the stack is full.
@@ -834,6 +836,7 @@ private:
     bool present_asked_ K2_BSS_INIT(false);
     emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);            // the Ra's refusal behind the last Refused (None: not the Ra)
     bool present_noisy_ K2_BSS_INIT(false);
+    bool spoof_unshown_ K2_BSS_INIT(false);
 #if K2_PDLIMIT
     bool lim_comeback_scrub_ K2_BSS_INIT(false);
     bool lim_refused_ K2_BSS_INIT(false);       // the give-up lim_refused_poll() acted on

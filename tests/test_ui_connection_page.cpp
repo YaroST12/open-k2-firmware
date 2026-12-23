@@ -2223,15 +2223,49 @@ static void test_ask_takes_over_a_leftover_contract() {
         CHECK_EQ(int(ui.ask_epr_offers(t)), int(Ui::PresentResult::Busy));
         stub_guard_reset();
     }
-    {   // Refresh with a spoof armed is no such press: the leftover contract still keeps the Ra off, the plain rescan runs
+}
+
+// Refresh / Reset & re-read with a spoof armed is a press too: it takes over the 5 V contract nobody holds and shows the armed identity.
+// A level somebody asked for and the supply's 5 V stay: the plain rescan runs, and the page says the spoof was not shown. The page's own wake
+// (present_armed as it is) takes nothing over.
+static void test_refresh_with_a_spoof_takes_over_a_leftover_contract() {
+    struct Case { const char *what; uint8_t pos; uint32_t mv; bool held, supply, shown; };
+    for (const Case k : {Case{"leftover", 1, 5000, false, false, true}, Case{"5 V asked for", 1, 5000, true, false, false},
+                         Case{"9 V trigger", 2, 9000, true, false, false}, Case{"supply", 1, 5000, false, true, false}}) {
         uint32_t t = 30000;
-        Ui &ui = rig(t);
+        Ui &ui = fresh_ui();
+        held_charger(ui, t, 20000, 3000, 65);
+        g_stub.model_ra = true;
+        g_stub.sink.pos = k.pos;
+        g_stub.sink.mv = k.mv;
+        g_stub.sink.held = k.held;
         ctcable::Facts f{};
         char name[emlib::kNameMax + 1] = {};
         CHECK_EQ(int(ui.context().cables.arm({ctcable::Kind::Builtin, 1}, f, name)), int(CableIdentityList::ArmErr::Ok));
+        (void)ask_shown(ui, t);
+        t = run_ticks(ui, t, 650);
+        int row = 0;
+        while (row < 8 && cp(ui).item(row).act != conn::Act::ResetLink) row++;
+        CHECK(row < 8);
         CHECK_EQ(int(ui.present_armed(t)), int(Ui::PresentResult::Refused));
         CHECK(!g_stub.ra_on);
+        if (k.supply) {
+            guard::Facts facts{};
+            facts.cap_mv = 36000;
+            facts.meter = true;
+            (void)guard::hw::service().poll(facts);
+            CHECK_EQ(int(guard::hw::service().supply_set(5000, 1000, false)), int(guard::Res::Ok));
+        }
+        for (int i = 0; i < row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+        const int gaps = g_stub.gap_begins, req = g_stub.rescan_requests;
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.ra_on, k.shown);
+        CHECK_EQ(g_stub.gap_begins, gaps + (k.shown ? 1 : 0));
+        CHECK_EQ(g_stub.rescan_requests, req + (k.shown ? 0 : 1));
+        CHECK_STR(std::string(cp(ui).status_line()).c_str(), k.shown ? "Rescanning..." : "Spoof not shown. Contract");
         CHECK(emk_spoof::active());
+        for (int i = 0; i < 200; i++) ui.tick(t += 100);
+        if (k.supply) stub_guard_reset();
         emk_spoof::disarm();
     }
 }
@@ -6681,6 +6715,7 @@ int main() {
     test_present_read();
     test_ask_for_5a_offers();
     test_ask_takes_over_a_leftover_contract();
+    test_refresh_with_a_spoof_takes_over_a_leftover_contract();
     test_charger_header_pd_label_matches_slice();
     test_charger_header_hero_matches_slice();
     test_refresh_refused_present_says_why();
