@@ -440,6 +440,7 @@ private:
     UKind utx_kind_ K2_BSS_INIT(UKind::Main);
     std::uint8_t utx_id_ K2_BSS_INIT(0);
     std::uint8_t uretx_ K2_BSS_INIT(0);                     // retransmits of it so far
+    std::uint8_t uhs_ K2_BSS_INIT(0);                       // handshakes of this session that only looked answered (our own echo)
     bool uwait_ K2_BSS_INIT(false);                         // the main message was ACKed: its answer is due at due_ms_
     bool usoft_ K2_BSS_INIT(false);                         // a Soft_Reset was already spent on this negotiation
     bool usrst_ K2_BSS_INIT(false);                         // the source's Soft_Reset was already answered with a new opening since the last Power_Ready

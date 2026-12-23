@@ -614,6 +614,16 @@ void Engine::ufcs_poll(std::uint32_t now) {
         if (state_ == State::Failed) return;
     }
 
+    // Our own opener back and nothing else by its first retransmit: the pair is still shorted, its pull-up raised D+ once D- was
+    // released and the handshake only looked answered. A failed attempt like the others: again, ufcs::kHsAttempts in all. The last
+    // one keeps its listen window.
+    if (phase_ == Phase::UfcsPing && uecho_ && !uheard_ && now >= due_ms_ && uhs_ + 1 < ufcs::kHsAttempts) {
+        uhs_++;
+        uart_up_ = false;
+        env_.ufcs_close();
+        return go(Phase::UfcsOpen, 0);
+    }
+
     // Time: the opener's own schedule, an unanswered message, a late answer, the supply wait.
     if (phase_ == Phase::UfcsPing && now - phase_ms_ >= tn.listen_ms) {
         if (!uecho_ || uheard_) return abort(Fail::NoResponse);
@@ -828,6 +838,7 @@ void Engine::begin_protocol() {
         caps_.ufcs_n = ux_n_ = 0;
         ufcs_clear();
         utries_ = 0;
+        uhs_ = 0;
         go(Phase::UfcsOpen, 0);
     } else if (p == Proto::Vivo) {  // no D+/D- handshake: vivo_open() claims the UART with the lines high-Z
         ux_n_ = 0;

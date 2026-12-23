@@ -32,6 +32,8 @@ struct FakeUfcs : FakeCharger {
     bool dead_after_ready = false;     // stops answering anything once Power_Ready was sent
     bool deaf_to_requests = false;     // never ACKs a Request
     bool loopback = false;             // D+/D- shorted (DCP): everything the sink transmits comes straight back to its receiver
+    int false_passes = 0;              // the next N handshakes only look answered (the pair, still shorted, is pulled up): echo, no source
+    int opens = 0;
     int drop_msgs = 0;                 // ignores (no ACK) the next N messages of the sink
     int drop_requests = 0;             // ignores the next N Request frames
     int nack_msgs = 0;                 // answers the next N messages with NCK
@@ -125,8 +127,9 @@ struct FakeUfcs : FakeCharger {
 
     bool ufcs_open() override {
         if (!handshake_ok) return false;
+        opens++;
         up = true;
-        in_mode = true;
+        in_mode = opens > false_passes;
         left_at = 0;
         rxq.insert(rxq.end(), preload.begin(), preload.end());
         return true;
@@ -179,7 +182,7 @@ struct FakeUfcs : FakeCharger {
         std::size_t used = 0;
         if (uf::decode(tx, f, used) != uf::Parse::Ok) return false;
         wire.push_back({now, {tx.begin(), tx.end()}});
-        if (loopback) rxq.insert(rxq.end(), tx.begin(), tx.end());
+        if (loopback || opens <= false_passes) rxq.insert(rxq.end(), tx.begin(), tx.end());
         if (!f.data && f.cmd == uf::kCtlAck) {
             acks++;
             if (owed.empty() || owed.front() != f.id) ack_mismatch++;   // acknowledged in order, each once
@@ -193,7 +196,7 @@ struct FakeUfcs : FakeCharger {
         if (!f.data && f.cmd == uf::kCtlExit) exits++;
         if (f.data && f.cmd == uf::kDataRequest) req_frames++;
         if (!f.data && f.cmd == uf::kCtlExit) { vbus_pending = 5000; apply_at = now + 10; ready_at = 0; }
-        if (!answers || (dead_after_ready && powered())) return true;
+        if (!answers || opens <= false_passes || (dead_after_ready && powered())) return true;
         if (drop_msgs > 0) { drop_msgs--; return true; }
         if (f.data && f.cmd == uf::kDataRequest) {
             if (deaf_to_requests) return true;
@@ -405,6 +408,35 @@ static void loopback_is_no_handshake() {
     CHECK(c.getcaps == 0);                      // an ACKed Ping would have moved on to Get_Output_Capabilities
     CHECK(c.pings >= 3 && c.pings <= 12);       // the opener kept its own pace
     CHECK(c.resets >= 1 && c.closed);
+    CHECK(c.opens == uf::kHsAttempts);          // each false pass counts as an attempt
+}
+
+// A handshake that only looked answered is a failed attempt, not a session: the pair is still shorted and pulled up, so D+ rose once D-
+// was released and our own Ping came back (Anker Nano Neo 65W, 2026-12-23: 3 of 7 handshakes, fin=11978 us; the passes 8977 to 11978 us).
+// The K2 then pinged itself for 500 ms and gave up; it now runs the handshake again, three attempts in all.
+static void false_handshake_is_tried_again() {
+    for (int n = 0; n <= uf::kHsAttempts; n++) {
+        FakeUfcs c;
+        c.false_passes = n;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
+        c.run(e, 1500);
+        CHECK(c.opens == std::min(n + 1, uf::kHsAttempts));
+        CHECK(c.hw_resets == 0);
+        if (n < uf::kHsAttempts) {
+            CHECK(e.state() == State::Active);
+            CHECK(c.requests.size() == 1 && c.requests[0].mv == 9000);
+            CHECK(c.ack_mismatch == 0 && c.id_errors == 0);
+        } else {
+            CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+        }
+        e.stop();
+        c.run(e, 300);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);   // the attempts are counted per session
+        c.false_passes = c.opens + 1;
+        c.run(e, 2500);
+        CHECK(e.state() == State::Active);
+    }
 }
 
 // The echo and a real source together (a source behind a short is not expected, but the guard must not cost a real
@@ -1044,6 +1076,7 @@ int main() {
     stepped_handshake();
     no_answer();
     loopback_is_no_handshake();
+    false_handshake_is_tried_again();
     echo_beside_a_real_source();
     foreign_address_is_ignored();
     ping_listen_window();
