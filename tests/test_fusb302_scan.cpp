@@ -3665,10 +3665,14 @@ void test_ra_takes_over_a_finished_runs_leftover_contract() {
 
     start_attach_to_ready();                 // another tool's end (PD Stress, twin): no mark, still refused
     trigger_9v();
+    CHECK_EQ(fusb302::ra_allowed(true), false);   // asked, not switched: 9 V is nobody's to take over
+    CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
     release_to_5v();
     fusb302::rd_for_run(false);
     settle_ms(2000);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::ra_allowed(true), true);    // the explicit Ask may; the mode stays off until ra_set
+    CHECK_EQ(fusb302::ra_active(), false);
     CHECK_EQ(fusb302::ra_set(true), false);
     CHECK_EQ(int(fusb302::ra_refusal()), int(emkra::Refuse::Contract));
     clean_up_rd_tests();

@@ -1998,6 +1998,17 @@ emkra::Ctx ra_ctx_now() {
 }
 }  // namespace
 
+bool ra_allowed(bool take_over) {
+    if (g_st.ra) return true;
+    emkra::Ctx ctx = ra_ctx_now();
+    if (take_over && pd::plain_5v(sink().status())) ctx.self_hold = true;
+    const emkra::Refuse why = emkra::check(ctx);
+    g_st.ra_refused = why;
+    if (why == emkra::Refuse::None) return true;
+    K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));
+    return false;
+}
+
 bool ra_set(bool on, bool take_over) {
     if (!on && g_st.ra_early && !g_st.ra) {
         g_st.ra_early = false;
@@ -2017,14 +2028,7 @@ bool ra_set(bool on, bool take_over) {
         K2LOG("[EMKRA] off\n");
         return true;
     }
-    emkra::Ctx ctx = ra_ctx_now();
-    if (take_over && pd::plain_5v(sink().status())) ctx.self_hold = true;
-    const emkra::Refuse why = emkra::check(ctx);
-    g_st.ra_refused = why;
-    if (why != emkra::Refuse::None) {
-        K2LOG("[EMKRA] refused: %s\n", emkra::refuse_name(why));
-        return false;
-    }
+    if (!ra_allowed(take_over)) return false;
     if (g_st.active_cc != 0 && g_st.pin_rd == 0) detach_reset(0);
     g_st.ra = true;
     g_st.ra_early = false;

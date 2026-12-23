@@ -1973,6 +1973,13 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     PDO 1 non-EPR contract, held or not; a level above 5 V, EPR, the supply, a trigger or a run still refuse; a refusal puts the spoof back. Validate:
     `pd attach`, page from Link through Charger test and back, OK on the action: VBUS drops once and the toast comes; with 9 V held
     (`pd request`): `Ra refused. Contract live`, the charger stays at 9 V.
+  - ~~**A refused Ask or Reset & re-read lost the armed spoof or its name**~~ (2026-12-23, 1.4.3-332-01457371, 48 V K2, UGREEN 65W, 9 V held, EPR 50V 5A armed
+    over USB; 2 of 2): the refused Ask logged `[SPOOF] armed`, `[EMKRA] refused: contract`, `[SPOOF] off: 0 requests`; the refused Reset & re-read kept the spoof, but
+    `emarker spoof status` went from `built-in EPR 50V 5A (builtin:1)` to `ARMED (identity not named)`. The identity was armed first and the Ra judged after it: the
+    new arm moved the spoof's generation, which names the user's arm, and an identity armed over USB was not known to the way back. **Fixed** on `k2/twin-1224`
+    (`test_ui_connection_page`, `test_ui_charger_test`, `test_fusb302_scan`; **not verified on hardware**): the Ra is judged before the arm
+    (`fusb302::ra_allowed`), so a refusal in Link or the PD Spec touches nothing; the charger test's START still takes another armed identity off first. Validate: `emarker spoof` builtin:1, 9 V held, the
+    Ask, Reset & re-read, the Ask again: the status reads `builtin:1` each time and the log has no `[SPOOF]` line.
   - **Leaving Charger test with no run took off an Rd that `pd attach` or a Link read had put on**, and its hold with it (the contract went 30 s later
     if unused). **Fixed** on `k2/small-1224` (`test_ui_charger_test: test_leaving_without_a_run_keeps_a_foreign_rd`; **not verified on hardware**): the page
     ends only the Rd its own START or run took; a first START press that is refused leaves it too. Validate: `pd attach`, two ring visits to Charger test,

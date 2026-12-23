@@ -182,15 +182,19 @@ static emkra::Ctx ra_ctx() {
     return c;
 }
 static void set_rd(bool on);
-bool ra_set(bool on, bool take_over) {
-    if (on == g_stub.ra_on) return true;
-    if (on && g_stub.model_ra) {
+bool ra_allowed(bool take_over) {
+    if (g_stub.ra_on) return true;
+    if (g_stub.model_ra) {
         emkra::Ctx ctx = ra_ctx();
         if (take_over && pd::plain_5v(g_stub.sink)) ctx.self_hold = true;
         g_stub.ra_why = emkra::check(ctx);
         if (g_stub.ra_why != emkra::Refuse::None) return false;
     }
-    if (on && (g_stub.ra_refuse || g_stub.inl)) return false;
+    return !g_stub.ra_refuse && !g_stub.inl;
+}
+bool ra_set(bool on, bool take_over) {
+    if (on == g_stub.ra_on) return true;
+    if (on && !ra_allowed(take_over)) return false;
     if (on && g_stub.model_ra && g_stub.ra_detach && g_stub.caps.active_cc != 0 && !g_stub.self_powered && g_stub.pin == 0) {
         g_stub.ra_detaches++; g_stub.ra_back = true; g_stub.ra_held_caps = g_stub.caps;
         if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;

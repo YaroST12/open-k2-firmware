@@ -601,7 +601,7 @@ static void test_spoof_refusals_and_shared_busy() {
         if (mode == 2) { g_stub.inl = true; g_stub.link_inline = true; }   // after the page's own ticks, which recompute the link state
         start_run(ui, 1300);
         CHECK_EQ(g_stub.spoof_on, false);
-        CHECK_EQ(g_stub.spoof_arms, mode == 1 || mode == 2 ? 1 : 0);   // two attempts reach the driver, which refuses them; the rest stop before it
+        CHECK_EQ(g_stub.spoof_arms, mode == 1 ? 1 : 0);   // a damaged record reaches the driver, which refuses it; the rest stop before it
         if (mode >= 3) CHECK_EQ(ui.spoof_busy(), true);
         CHECK_EQ(g_stub.scans + g_stub.lib_saves + g_stub.requests + g_stub.fc_starts, 0);
     }
@@ -4381,11 +4381,11 @@ static void test_cable_dialog_refusals() {
         CHECK_EQ(g_stub.spoof_arms, 0);                  // the first OK arms nothing: the refusal comes with the second
         confirm_press(ui, 1500);
         CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(g_stub.ra_on, false);
-        CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.spoof_arms, 1); CHECK_EQ(g_stub.spoof_disarms, 1);
+        CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.spoof_disarms, 0);   // the Ra is judged before the arm
         CHECK_EQ(g_stub.rd_run, false); CHECK_EQ(ui.charger_test_busy(), false);
         CHECK_EQ(ui.charger_test_cable_info().run == kOff, true);
         press(ui, Button::Ok, 1600); CHECK_EQ(ui.charger_test_stage(), 4);   // the confirmation is spent: a first OK again, no dialog
-        CHECK_EQ(g_stub.spoof_arms, 1); CHECK_EQ(g_stub.rd_run_changes, 0);
+        CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.rd_run_changes, 0);
     }
     { // a live sink inline: the spoof refuses, no Ra is attempted
         rd_fixture();

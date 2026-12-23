@@ -245,13 +245,12 @@ __attribute__((noinline)) CableIdentityList::ArmErr CableIdentityList::present(c
                                                                             char (&name)[emlib::kNameMax + 1], bool& already, bool& ra_ok, bool take_over) {
     c = ctcable::canonical(c);
     already = armed_choice() == c;
-    ra_ok = true;
+    // The Ra is judged first: an arm moves the spoof's generation, which is what names it (eekeep, armed_choice), so a refusal after it
+    // would leave the identity nameless or gone.
+    ra_ok = fusb302::ra_allowed(take_over);
+    if (!ra_ok) return ArmErr::Ok;
     const ArmErr r = arm(c, facts, name);
-    if (r != ArmErr::Ok) return r;
-    if (!fusb302::ra_set(true, take_over)) {
-        if (!already) disarm();
-        ra_ok = false;
-    }
+    if (r == ArmErr::Ok) (void)fusb302::ra_set(true, take_over);
     return r;
 }
 

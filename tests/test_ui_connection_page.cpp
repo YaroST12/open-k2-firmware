@@ -1959,7 +1959,9 @@ static void test_refresh_refused_present_says_why() {
     settle(ui, t);
     g_stub.ra_refuse = true;
     const int req = g_stub.rescan_requests, gaps = g_stub.gap_begins;
+    const uint32_t gen = emk_spoof::generation();
     ui.run_action(Action::PdRescan, t);
+    CHECK_EQ(emk_spoof::generation(), gen);              // the armed identity was not touched, so its name stays
     CHECK_EQ(g_stub.gap_begins, gaps);                   // nothing presented
     CHECK_EQ(g_stub.rescan_requests, req + 1);           // the plain Refresh
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Spoof not shown. Contract");
@@ -1995,6 +1997,18 @@ static void test_present_read() {
         CHECK_EQ(g_stub.rescan_presents, 1);
         CHECK_EQ(int(g_stub.rescan_present_cable.seq), 1);
         CHECK_EQ(g_stub.gap_begins, gaps);
+        emk_spoof::disarm();
+        // The marker is not written: the identity armed before (here over USB) comes back, named as the user's arm again.
+        g_stub.rescan_present_ok = false;
+        const ctcable::Choice mine = ctcable::canonical({ctcable::Kind::Builtin, 0});
+        emk_spoof::arm(emrec::builtin_cable(mine.seq), {});
+        g_stub.eekeep_user = mine;
+        CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Refused));
+        CHECK(emk_spoof::matches(emrec::builtin_cable(mine.seq), {}));
+        CHECK(ui.context().cables.armed_choice() == mine);
+        CHECK(g_stub.eekeep_armed == mine);
+        g_stub.rescan_present_ok = true;
+        g_stub.eekeep_user = {};
         emk_spoof::disarm();
     }
 }
@@ -2188,11 +2202,16 @@ static void test_ask_takes_over_a_leftover_contract() {
     }
     struct Owner { const char *what; uint8_t pos; uint32_t mv; bool epr; };
     for (const Owner o : {Owner{"9 V trigger", 2, 9000, false}, Owner{"EPR", 1, 5000, true}}) {
-        for (const bool armed : {false, true}) {   // nothing armed before; the user's own 5 A pick
+        enum class Was { Off, Other, Same, Remote };   // nothing armed; the user's 5 A pick; the asked EPR identity; that one armed over USB
+        for (const Was was : {Was::Off, Was::Other, Was::Same, Was::Remote}) {
+            const bool armed = was != Was::Off;
             uint32_t t = 30000;
             Ui &ui = rig(t);
-            const ctcable::Choice mine = ctcable::canonical({ctcable::Kind::Builtin, 0});
-            if (armed) {
+            const ctcable::Choice mine = ctcable::canonical({ctcable::Kind::Builtin, uint16_t(was == Was::Other ? 0 : 1)});
+            if (was == Was::Remote) {   // the page was not told: only eekeep knows the name
+                emk_spoof::arm(emrec::builtin_cable(mine.seq), {});
+                g_stub.eekeep_user = mine;
+            } else if (armed) {
                 ctcable::Facts f{};
                 char name[emlib::kNameMax + 1] = {};
                 CHECK_EQ(int(ui.context().cables.arm(mine, f, name)), int(CableIdentityList::ArmErr::Ok));
@@ -2201,13 +2220,17 @@ static void test_ask_takes_over_a_leftover_contract() {
             g_stub.sink.mv = o.mv;
             g_stub.sink.epr_mode = o.epr;
             g_stub.sink.held = true;
+            const uint32_t gen = emk_spoof::generation();
             press(ui, t);
             CHECK(!g_stub.ra_on);
             CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Ra refused. Contract live");
+            CHECK_EQ(emk_spoof::generation(), gen);   // eekeep names an arm by its generation: a re-arm would lose the name
             CHECK_EQ(emk_spoof::active(), armed);
+            (void)ui.context().cables.sync();   // as every page with the list does: a remote arm gets its row
             CHECK_EQ(ui.context().cables.armed(), armed);
             if (armed) CHECK(ui.context().cables.armed_choice() == mine);
             emk_spoof::disarm();
+            g_stub.eekeep_user = {};
         }
     }
     {   // the bench supply holds its 5 V: refused, nothing armed

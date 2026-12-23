@@ -2127,23 +2127,22 @@ Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool tak
     present_why_ = emkra::Refuse::None;
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
-    const bool had = ctx_.cables.armed();
-    const ctcable::Choice prev = ctx_.cables.armed_choice();
-    const auto refused = [&] {   // a refusal puts the spoof back as it was
-        if (!had || (!(prev == ctcable::canonical(c)) && ctx_.cables.arm(prev, f, name) != CableIdentityList::ArmErr::Ok)) ctx_.cables.disarm();
-        return PresentResult::Refused;
-    };
     // A K2 the charger powers dies in the gap: the bridged Refresh carries the identity through its comeback boot.
     if (present_reboots()) {
+        ctx_.cables.sync();   // a boot's or a remote arm gets its name here, or the way back would not know it
+        const ctcable::Choice prev = ctx_.cables.armed_choice();
         if (ctx_.cables.arm(c, f, name) != CableIdentityList::ArmErr::Ok) return PresentResult::Refused;
         eekeep::spoof_user_armed(c);
-        return rescan::present(c) ? PresentResult::Comeback : refused();
+        if (rescan::present(c)) return PresentResult::Comeback;
+        if (ctx_.cables.arm(prev, f, name) == CableIdentityList::ArmErr::Ok) eekeep::spoof_user_armed(prev);   // back as it was
+        else ctx_.cables.disarm();   // none was armed (Off is Invalid)
+        return PresentResult::Refused;
     }
     bool already = false, ra_ok = false;
     if (ctx_.cables.present(c, f, name, already, ra_ok, take_over) != CableIdentityList::ArmErr::Ok || !ra_ok) {
         if (!ra_ok) present_why_ = fusb302::ra_refusal();
         K2LOG("[LINK] present refused: %s\n", ra_ok ? K2_P("identity") : emkra::refuse_name(fusb302::ra_refusal()));
-        return refused();
+        return PresentResult::Refused;   // present() changed nothing
     }
     eekeep::spoof_user_armed(c);
     if (take_over) trigger_forget();   // a 5 V pick of the trigger page went with the contract
