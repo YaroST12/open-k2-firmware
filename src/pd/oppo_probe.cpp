@@ -54,9 +54,12 @@ Pick pick_power(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma) {
             default: break;   // a battery supply is not asked by voltage
         }
         if (!fits) continue;
-        // The current the slot offers at that voltage: an AVS one is its PDP over the voltage.
+        // The current the slot offers at that voltage: an SPR AVS slot splits at 15 V, an EPR AVS one is PDP / V.
         std::uint32_t offer = p.max_ma;
-        if (p.type == PdoType::Avs && p.max_mw != 0) offer = p.max_mw * 1000u / mv;
+        if (p.type == PdoType::Avs) {
+            if ((p.raw >> 28) == 0xE) offer = current_limit_ma(p, mv);
+            else if (p.max_mw != 0) offer = p.max_mw * 1000u / mv;
+        }
         if (offer == 0 || ma > offer) continue;
         return {std::uint8_t(i + 1), mv, std::uint16_t(ma != 0 ? ma : offer)};
     }
@@ -146,7 +149,7 @@ Action Probe::next(std::uint32_t now, bool idle) {
     switch (step_) {
         case Step::Swap: a.want = Want::SwapToDfp; deadline_ = now + kSwapBackstopMs; break;
         case Step::Auth: {
-            const std::uint32_t w[5] = {kAuthHeader, cfg_.challenge[0], cfg_.challenge[1], cfg_.challenge[2], cfg_.challenge[3]};
+            const std::uint32_t w[5] = {cfg_.auth_header, cfg_.challenge[0], cfg_.challenge[1], cfg_.challenge[2], cfg_.challenge[3]};
             a.want = Want::Vdm;
             a.vdm = words_of(w);
             break;

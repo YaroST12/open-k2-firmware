@@ -703,6 +703,12 @@ static void test_no_pd_gate() {
 static void test_protocol() {
     CHECK_STR(protocol_name(0x2717), "Xiaomi PD");
     CHECK_STR(protocol_name(0x22D9), "OPPO PD");
+    CHECK_STR(protocol_name(0x22B8), "Moto PD");
+    CHECK_STR(protocol_name(0x29CF), "Richtek DC");
+    CHECK_STR(protocol_name(0x413C), "Dell PD");
+    CHECK_STR(protocol_name(0x17EF), "Lenovo PD");
+    CHECK_STR(protocol_name(0x0B05), "ASUS PD");
+    CHECK_STR(protocol_name(0x05AC), "Apple PD");
     CHECK_EQ(protocol_name(0xFF01) == nullptr, true);                        // DisplayPort is not a protocol line
     CHECK_EQ(protocol_name(0x8087) == nullptr, true);                        // neither is Thunderbolt
     CHECK_EQ(protocol_name(0x1234) == nullptr, true);

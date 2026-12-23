@@ -160,6 +160,19 @@ static void test_spr_avs() {
     Pdo c = decode_pdo(0xE0000000u | (50u << 10) | 200u);
     CHECK_EQ(current_limit_ma(c, 9000), 500);
     CHECK_EQ((int)decode_pdo((3u << 30) | (3u << 28)).type, (int)PdoType::Unknown);  /* reserved */
+    /* has_over5a_pdo: Fixed or PPS > 5000 mA */
+    SourceCaps sc{};
+    sc.valid = true;
+    sc.num_pdos = 2;
+    sc.pdos[0] = decode_pdo((100u << 10) | 300u);  /* 5V 3A */
+    sc.pdos[1] = decode_pdo((400u << 10) | 500u);  /* 20V 5A */
+    CHECK_EQ(has_over5a_pdo(sc), false);
+    sc.pdos[1] = decode_pdo((400u << 10) | 650u);  /* 20V 6.5A */
+    CHECK_EQ(has_over5a_pdo(sc), true);
+    sc.pdos[1] = decode_pdo(0xC1A42178u);           /* PPS 5-21V 6A (120 * 50 mA) */
+    CHECK_EQ(has_over5a_pdo(sc), true);
+    sc.valid = false;
+    CHECK_EQ(has_over5a_pdo(sc), false);
 }
 
 static void test_source_caps_header_fields() {
