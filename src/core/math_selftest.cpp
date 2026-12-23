@@ -171,19 +171,19 @@ M opaque_m(M m) {   // the same for a member function
     return p;
 }
 
-[[gnu::always_inline]] inline void touch_at(Out& o, std::uintptr_t a) {
+[[gnu::noinline]] K2_ST_BODY("00_touch") void touch_at(Out& o, std::uintptr_t a) {   // in the timed part: beside the bodies
     ++o.n;
     if (a < kZeroWaitEnd) ++o.in;
 }
 
 template <class F>
-inline void touch(Out& o, F* fn) {
+[[gnu::always_inline]] inline void touch(Out& o, F* fn) {
     touch_at(o, reinterpret_cast<std::uintptr_t>(fn));
 }
 
 // A non-virtual member function: the Itanium (and ARM) member pointer holds its address first.
 template <class M>
-inline void touch_member(Out& o, M fn) {
+[[gnu::always_inline]] inline void touch_member(Out& o, M fn) {
     struct Pmf {
         std::uintptr_t ptr;
         std::ptrdiff_t adj;
@@ -242,6 +242,25 @@ inline std::uint32_t read_cycles() {
 #else
     return 0;
 #endif
+}
+
+// The cycles of one check, IRQs masked unless it needs them. In the window beside the bodies: with the runner past it every check, the
+// fixed ws_fast loop too, read 0 to 5 steps of about 184 cycles more from image to image (docs/dev/MATH_SELFTEST.md).
+[[gnu::noinline]] K2_ST_BODY("00_timed") std::uint32_t timed(bool (*fn)(Out&), Out& res, bool irq_on, bool& ran) {
+#if defined(__arm__)
+    std::uint32_t primask;
+    __asm volatile("mrs %0, primask" : "=r"(primask)::"memory");
+    if (!irq_on) __asm volatile("cpsid i" ::: "memory");
+#else
+    (void)irq_on;
+#endif
+    const std::uint32_t t0 = read_cycles();
+    ran = fn(res);
+    const std::uint32_t cyc = read_cycles() - t0;
+#if defined(__arm__)
+    __asm volatile("msr primask, %0" ::"r"(primask) : "memory");
+#endif
+    return cyc;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -453,7 +472,7 @@ struct RamTarget {
 };
 RamTarget g_ram{};
 
-K2_ST_BODY("10_text_aa") void ram_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+K2_ST_BODY("10_ram_sink") void ram_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     g_ram.x0 = g_ram.cx = x0;
     g_ram.y0 = g_ram.cy = y0;
     g_ram.x1 = x1;
@@ -467,10 +486,10 @@ K2_ST_BODY("10_text_aa") void ram_begin(std::uint16_t x0, std::uint16_t y0, std:
         if (++t.cy > t.y1) t.cy = t.y0;
     }
 }
-K2_ST_BODY("10_text_aa") void ram_pixels(const std::uint16_t* px, std::uint32_t n) {
+K2_ST_BODY("10_ram_sink") void ram_pixels(const std::uint16_t* px, std::uint32_t n) {
     for (; n; --n) ram_put(*px++);
 }
-K2_ST_BODY("10_text_aa") void ram_fill(std::uint16_t c, std::uint32_t n) {
+K2_ST_BODY("10_ram_sink") void ram_fill(std::uint16_t c, std::uint32_t n) {
     for (; n; --n) ram_put(c);
 }
 constexpr lcd::Sink kRamSink{ram_begin, ram_pixels, ram_fill};
@@ -1646,7 +1665,7 @@ bool check_rd_ram(Out& o) {
 
 }  // namespace
 
-// Not placed: the driver runs outside the timed window (only the blx into a check and the cycle reads are in it).
+// Not placed: the driver runs outside the timed window (timed()).
 bool run_math(WriteFn write, void* ctx, Summary* out) {
     enable_dwt();
 
@@ -1758,17 +1777,8 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
             continue;
         }
         Out res;
-#if defined(__arm__)
-        std::uint32_t primask;
-        __asm volatile("mrs %0, primask" : "=r"(primask)::"memory");
-        if (!c.irq_on) __asm volatile("cpsid i" ::: "memory");
-#endif
-        const std::uint32_t t0 = read_cycles();
-        const bool ran = c.fn(res);
-        const std::uint32_t cyc = read_cycles() - t0;
-#if defined(__arm__)
-        __asm volatile("msr primask, %0" ::"r"(primask) : "memory");
-#endif
+        bool ran = false;
+        const std::uint32_t cyc = timed(c.fn, res, c.irq_on, ran);
         total_cycles += cyc;
         const bool ok = ran && (c.tol || res.crc == c.gold);
         if (ok) ++passed;

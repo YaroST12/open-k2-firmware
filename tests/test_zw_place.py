@@ -128,14 +128,15 @@ class Match(unittest.TestCase):
     NM2 = NM + "080048e0 0000001e t _ZN2k23cpyEv\n"
     EDGES = {"_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE": ["_ZN2k23cpyEv", "small"]}
 
-    def fill(self, syms=None, pinned=(), deadline=(), listed=True):
+    def fill(self, syms=None, pinned=(), deadline=(), listed=True, reached=(".text._ZN2k23foo4pollEv",)):
         funcs, _ = z.parse_nm(self.NM2)
         secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
         # the copy candidate is listed (an H entry): only the profile's code is copied, no K2_HOT mark is read
         entries = z.read_list(LIST) + ([("H", 1.0, 0x1e, "_ZN2k23cpyEv")] if listed else [])
         pins, ranked, _ = z.resolve(entries, secs, funcs)
         items, n, lost, (placed, left), self.bodies, _ = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
-                                                                      self.EDGES, syms, pinned, deadline)
+                                                                      self.EDGES, syms, pinned, deadline,
+                                                                      [i for i, s in enumerate(secs) if s[0] in reached])
         return z.fragment("x", secs, items).splitlines()[1:], n, lost, placed, left
 
     def test_bodies_follow_the_copies_in_rank_order_skipping_what_does_not_fit(self):
@@ -145,6 +146,23 @@ class Match(unittest.TestCase):
         self.assertEqual((placed, left, self.bodies), (1, 0, (1, 1)))
         self.assertEqual(lines[2:6], ["__zw_match_inside_end = .;", "*(.text.hot.b.cpp?2)", ". = ALIGN(32);",
                                       "*(.text.selftest_body.02_b)"])
+
+    def test_code_no_check_reaches_makes_room_for_the_bodies(self):
+        # poll (0x200, not listed, not reached) goes past the window, between the markers; small is listed and stays
+        lines = self.fill(reached=())[0]
+        lo, hi = lines.index("__st_evict_start = .;"), lines.index("__st_evict_end = .;")
+        self.assertEqual(lines[lo + 1:hi], ["*(.text._ZN2k23foo4pollEv)"])
+        self.assertLess(lines.index("*(.text.small)"), lines.index("__zw_match_inside_end = .;"))
+        self.assertGreater(lo, next(i for i, l in enumerate(lines) if "0x08040000" in l))
+        # the choice does not depend on the slack of the link it reads: a relink keeps it
+        for at in (0x08030000, 0x0803ff00 - 0x20):
+            again = self.fill({"__zw_match_inside_end": at}, reached=())[0]
+            self.assertEqual(again[again.index(lines[lo]):again.index(lines[hi]) + 1], lines[lo:hi + 1])
+
+    def test_reached_code_never_leaves_the_window(self):
+        lines = self.fill()[0]
+        self.assertNotIn("__st_evict_start = .;", lines)
+        self.assertLess(lines.index("*(.text._ZN2k23foo4pollEv)"), lines.index("__zw_match_inside_end = .;"))
 
     def test_every_body_in_the_slack_starts_on_a_32_byte_boundary(self):
         lines = self.fill({"__hot_fill_start": 0x0800f000})[0]

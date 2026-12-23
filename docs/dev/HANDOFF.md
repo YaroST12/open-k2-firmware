@@ -75,8 +75,8 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    rather than -Oz) is `tools/speed_files.txt`. `K2_COLD` (include/k2/core/hot.h) marks an error, recovery or setup path
    inside hot code: out of line, in `.text.unlikely`, never placed. Gate step "hot" fails when a P line lies outside the
    hot block, when an H line (profile heat > 0) lies past 0x08040000 (the window is full: trim the hot block, mark a
-   cold path, or drop the coldest H lines), and in the selftest image when a deadline check body or `fnv_step` is past the
-   window (`pd_codec` is exempt: its body is larger than the whole slack). Unlisted k2 functions are info only.
+   cold path, or drop the coldest H lines), and in the selftest image when the body of a deadline or hot check, or a helper it
+   is timed with, is past the window. Unlisted k2 functions are info only.
 10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` also builds `build-selftest/`, which copies
    `build/`'s zero-wait placement. With the K2 free: flash `build-selftest/open_k2.k2`, `make perf-check`, then flash
    `build/open_k2.k2` back.

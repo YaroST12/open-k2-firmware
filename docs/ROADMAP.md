@@ -271,6 +271,22 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**`make perf-check` failed on code that had not changed: `tu_fifo` +139 %, `ufcs_codec` +2.4 %, `buttons` +2.6 %**~~ (2026-12-23,
+  selftest image of 1.4.3-357, 48 V K2, 3 runs; 1.4.3-307 passed). **Fixed** (`k2/size-1224`), **not verified on hardware**. The shipping
+  image was not slower: `tu_fifo_read_n` / `write_n`, `memcpy`, `memset`, the UFCS framing and CRC and `ButtonDetector::update` have the
+  same instructions and sizes in 1.4.3-240, -307, -336 and -357 and lie in the zero-wait window in all of them, in both images. The
+  checks' own code had moved: the `tu_fifo` body lost its place in the window to `fc_classify` (since 1.4.3-308, before the size pass;
+  `fc_classify` read -35 % for it), the `buttons` body started at 12 instead of 8 mod 16 in wait-state flash, and every check read
+  0 to 5 steps of about 184 cycles more, by the addresses of the runner and helpers past the window (inferred: the fixed loop of `ws_fast` +369). The CPU model gives 21666 / 43947 / 21593
+  cycles for `tu_fifo` in 307, 357 and now, and 22492 for `ufcs_codec` in 307 and 357 alike.
+  - Now every deadline and hot body and the timed runner lie in the window of the selftest image, each at a 32 B boundary; the last functions
+    no check reaches make the room. The gate fails when one does not (`body_window_errors`), so this needs no K2 run to show.
+  - The shipping image needs no reserved room for them any more: 787964 -> 786656 B (-1308).
+  - `lfs_read` (+36 %, info only) is flash state and place: the littlefs read path has the same code in 307 and 357, and
+    its readings range from 46818 to 171785 over earlier images. `fc_proto` +6.9 % is four of the 184-cycle steps. `sweep_sum` read +4.2 % on 307 too.
+  - **Validate**: flash the selftest image, `make perf-check`. Expected: `tu_fifo` about 21400, `ufcs_codec` at or below 23122, `fc_classify`
+    26000 to 27500, `buttons` about 210000 (377592 before), `mem_ops`, `power_calc`, `text_aa`, `text_big` and `pd_codec` faster (their bodies no longer
+    wait). Then `make perf-baseline`: against the old numbers a real loss in those checks could hide.
 - ~~**A row under a toast was painted over the pill, and the toast's close repainted the whole page**~~ (2026-12-23,
   1.4.3-292, filmed at 120 FPS: Link > Charger, landscape with the strip at the top, a `pd rescan` running). While
   "Reading charger n/m" was up, the changed "Mfr" row showed for a few frames as a dark patch on the pill; at the close
@@ -2048,6 +2064,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     taken, structure first: `max-hoist-depth=0` on the cold objects (-88 B), with longer `max-cse` paths (-152 B).
   - **Still to verify**: on a K2, the texts and icons of all pages, the page's rail name on a held Back, a toast, a card and a diagnosis
     session after a second start, a PD Spec run after a stopped one, Apple readout after a detach.
+  - 2026-12-23: `make perf-check` failed on 1.4.3-357 with three checks: placement of the checks, no slower function (Current bugs, the first entry).
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:

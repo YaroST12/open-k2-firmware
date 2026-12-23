@@ -766,14 +766,33 @@ class HotBlock(unittest.TestCase):
     def body(self, addr, size, check, digits="14"):
         return f"{addr + 0x08000000:08x} {size:08x} t " + self.BODY.format(digits, check) + "\n"
 
-    def test_deadline_bodies_in_the_window_pass_and_pd_codec_is_exempt(self):
+    def test_bodies_and_helpers_in_the_window_pass(self):
         st = ("08004434 T __hot_start\n08010b4c T __hot_end\n0803fa64 T __zw_match_inside_end\n"
               f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") +
-              self.body(0x3fe15, 0x10c, "ufcs_codec", "16") + self.body(0x43301, 0x494, "pd_codec") + "0803ff20 T __zw_match_end\n")
-        info, errs = g.deadline_body_errors("", st, self.CLASSES, {})
+              self.body(0x3fe15, 0x10c, "ufcs_codec", "16") + self.body(0x43301, 0x494, "adc_calc") + "0803ff20 T __zw_match_end\n")
+        info, errs = g.body_window_errors("", st, self.CLASSES, {})
         self.assertEqual(errs, [])
-        self.assertIn("fnv_step, pd_sink, ufcs_codec", info[0])
-        self.assertIn("exempt: pd_codec", info[0])
+        self.assertIn("fnv_step, pd_sink, ufcs_codec", info[0])      # adc_calc is a cold check: not judged
+
+    def test_a_hot_body_or_a_timed_helper_past_the_window_fails(self):
+        st = self.body(0x643c8, 0x1d8, "systick") + "0806000d 0000002c t _ZN2k28selftest12_GLOBAL__N_15timedEPFbRNS1_3OutEES3_bRb\n"
+        errs = g.body_window_errors("", st, self.CLASSES, {})[1]
+        self.assertEqual(len(errs), 1)
+        self.assertIn("systick 472 B", errs[0])
+        self.assertIn("timed 44 B", errs[0])
+
+    def test_moved_functions_are_left_out_unless_a_check_reaches_them(self):
+        ship, st = "0803f000 00000010 t a\n0803f010 00000010 t b\n", "08043000 00000010 t a\n08043010 00000010 t b\n"
+        self.assertEqual(len(g.check_selftest_placement(ship, st, None)[1]), 2)
+        self.assertEqual(g.check_selftest_placement(ship, st, None, {"a", "b"})[1], [])
+        nm = st + "08043000 T __st_evict_start\n08043020 T __st_evict_end\n"
+        check = "_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE"
+        self.assertEqual(g.selftest_evicted(nm, "", "", {check: []}), ({"a", "b"}, []))
+        moved, errs = g.selftest_evicted(nm, "", "", {check: ["b"]})
+        self.assertEqual(moved, {"a", "b"})
+        self.assertEqual(len(errs), 1)
+        self.assertIn("b: moved past the window", errs[0])
+        self.assertEqual(g.selftest_evicted(st, "", "", {}), (set(), []))
 
     def test_bodies_in_the_window_must_start_32_aligned(self):
         st = (self.body(0x3fa80, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x10c, "ufcs_codec", "16") +
@@ -785,16 +804,16 @@ class HotBlock(unittest.TestCase):
         self.assertIn("systick", errs[0] + errs[1])
         self.assertEqual(g.body_alignment_errors(self.body(0x3fe20, 0x10c, "ufcs_codec", "16"), self.CLASSES, {}), [])
 
-    def test_a_deadline_body_past_the_window_says_how_short_and_what_crowds_it(self):
+    def test_a_body_past_the_window_says_how_short_and_what_crowds_it(self):
         st = ("08004434 T __hot_start\n08010b4c T __hot_end\n08010000 00000100 t kRdHot\n0803fa64 T __zw_match_inside_end\n"
-              f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x7c, "systick") +
+              f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x7c, "old_hot") +
               self.body(0x43781, 0x10c, "ufcs_codec", "16") + "0803ff20 T __zw_match_end\n0803ff85 000006d0 t _ZN2k22Ui9draw_slotEj\n")
-        info, errs = g.deadline_body_errors("", st, self.CLASSES, {})
+        info, errs = g.body_window_errors("", st, self.CLASSES, {})
         self.assertEqual(len(errs), 1)
         self.assertIn("ufcs_codec 268 B", errs[0])
         self.assertIn("100 B of slack free", errs[0])
         self.assertIn("kRdHot 256 B", errs[0])             # only in the selftest image's hot block
-        self.assertIn("systick 124 B", errs[0])            # a hot body holding slack
+        self.assertIn("old_hot 124 B", errs[0])            # another body holding slack
         self.assertNotIn("pd_sink 920", errs[0].split("Crowding")[0])
 
     def test_selftest_slow_checks_names_wait_state_copies_of_inlined_code(self):
