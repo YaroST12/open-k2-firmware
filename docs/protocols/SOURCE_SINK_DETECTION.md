@@ -150,7 +150,7 @@ negotiated PD contract, e-marker identity and the negotiated USB data protocol. 
   Status0/Irq/Link/Sink/Vbus/Poll/Mark records, trigger captures), host-decoded by `tools/pd_trace.py`
   (remote cmd 0x70). `pdtrace::link` records the inline/auto-sink verdict (`pdtrace.hpp:321`).
 - UI: Home/Detail/Charger/PD/Diag/Lines pages (`src/ui/ui_pages.cpp`; bar names :176), PDO list,
-  contract (`pd::Contract`), cable (`emarker_kv`, :703-711), Type-C current (:502), D+/D-/CC mV
+  contract (`pd::Contract`), cable (`pd::Emarker`), Type-C current (:502), D+/D-/CC mV
   Lines page (:1369), Diag (`fusb302::rx_count()`, `device_id()`, `active_cc()` —
   `include/k2/drivers/fusb302.hpp:292-294`).
 - Report cards: `include/k2/chargertest/report_card.hpp`, `Identity` (VID/PID/PDP), per-group verdicts,
@@ -273,7 +273,7 @@ charger-to-charger; sink-only; e-marked cable alone; EPR source) capture:
 2. **K2LOG lines**: `[FUSB302] Active CC detected` / `Detach:` (`src/drivers/fusb302.cpp:520, 1788`),
    `[PD] CC scan ...` (:512), `[EMK]`/`[VCONN]` lines (:1229-1330, 1419-1454), `[PD] Rd/Auto-CRC`
    (:380-384).
-3. **Screens/JSON**: Who's attached page (caps, contract, VDM), Detail page (cable `emarker_kv`), Lines page
+3. **Screens/JSON**: Who's attached page (caps, contract, VDM), Detail page (cable `pd::Emarker`), Lines page
    (CC1/CC2/D+/D- mV, `src/ui/ui_pages.cpp:1369`), Diag page (`rx_count`, `device_id`, `active_cc`),
    and for runs the **report card JSON** (`include/k2/chargertest/report_card.hpp:99-140` incl. the v5 cable
    block and EPR levels).

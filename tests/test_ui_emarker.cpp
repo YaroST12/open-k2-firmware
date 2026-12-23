@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// E-marker result rows and card texts, built from hand-made and parsed cables.
+// E-marker card texts, built from a hand-made cable.
 #include <string>
 #include "test_util.h"
 #include "k2/ui/ui_emarker.hpp"
 
 using namespace k2;
-
-static std::string kv(const pd::Emarker &e, bool tbt, int i) {
-    StrBuf<12> k; StrBuf<20> v;
-    emarker_kv(e, tbt, i, k, v);
-    return std::string(k.view()) + "=" + std::string(v.view());
-}
 
 static pd::Emarker epr_cable() {
     pd::Emarker e;
@@ -47,57 +41,7 @@ static void test_card_texts() {
     CHECK_STR(std::string(p.view()).c_str(), "USB2.0");
 }
 
-static void test_rows() {
-    pd::Emarker e = epr_cable();
-    CHECK_EQ(emarker_kv_count(e, false), 9);
-    CHECK_STR(kv(e, false, 0).c_str(), "Vendor=Apple");
-    CHECK_STR(kv(e, false, 1).c_str(), "VID=05AC");
-    CHECK_STR(kv(e, false, 2).c_str(), "PID=1234");
-    CHECK_STR(kv(e, false, 3).c_str(), "HW/FW=1 / 2");
-    CHECK_STR(kv(e, false, 4).c_str(), "Length=~1 m");
-    CHECK_STR(kv(e, false, 5).c_str(), "Latency=<10 ns");
-    CHECK_STR(kv(e, false, 6).c_str(), "Term=passive");
-    CHECK_STR(kv(e, false, 8).c_str(), "SOP='" " PD3.x");
-    // Active cable with VDO 2, Thunderbolt and two raw VDOs.
-    e.vdo2_valid = true; e.max_temp_c = 60; e.shutdown_temp_c = 80; e.usb_lanes = 2; e.usb4_supported = true;
-    e.termination = 3; e.num_vdos = 2; e.raw_vdos[0] = 0xAABBCCDD; e.raw_vdos[1] = 0x11;
-    CHECK_EQ(emarker_kv_count(e, true), 9 + 2 + 1 + 2);
-    CHECK_STR(kv(e, true, 6).c_str(), "Term=active 2");
-    CHECK_STR(kv(e, true, 9).c_str(), "Temp=60/80C");
-    CHECK_STR(kv(e, true, 10).c_str(), "USB4=yes 2ln");
-    CHECK_STR(kv(e, true, 11).c_str(), "TBT=SVID 8087");
-    CHECK_STR(kv(e, true, 12).c_str(), "VDO0=AABBCCDD");
-    CHECK_STR(kv(e, true, 13).c_str(), "VDO1=00000011");
-    CHECK_STR(kv(e, true, 14).c_str(), "=");
-}
-
-static void test_widths_and_latency_codes() {
-    // Every row of every shape fits the two columns.
-    for (int code = 0; code <= 9; code++) {
-        pd::Emarker e = epr_cable();
-        e.latency_code = static_cast<uint8_t>(code);
-        e.latency_str = code == 8 ? ">70 ns" : code == 0 || code == 9 ? "n/a" : "50-60 ns (~6 m)";
-        e.vdo2_valid = true; e.num_vdos = 6; e.termination = static_cast<uint8_t>(code & 3);
-        e.vendor_str = "Unknown";
-        for (int i = 0; i < emarker_kv_count(e, true); i++) {
-            StrBuf<12> k; StrBuf<20> v;
-            emarker_kv(e, true, i, k, v);
-            CHECK_EQ(k.view().size() <= static_cast<size_t>(kEmKeyChars), 1);
-            CHECK_EQ(v.view().size() <= static_cast<size_t>(kEmValChars), 1);
-            CHECK_EQ(k.view().empty() || v.view().empty() ? 0 : 1, 1);
-        }
-    }
-    pd::Emarker e = epr_cable();
-    e.latency_code = 8;
-    CHECK_STR(kv(e, false, 4).c_str(), "Length=>7 m");
-    e.latency_code = 0;
-    CHECK_STR(kv(e, false, 4).c_str(), "Length=n/a");
-    CHECK_EQ(emarker_kv_count(e, false) <= kEmKvMax, 1);
-}
-
 int main() {
     test_card_texts();
-    test_rows();
-    test_widths_and_latency_codes();
     return test_report("test_ui_emarker");
 }
