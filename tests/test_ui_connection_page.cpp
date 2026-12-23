@@ -1178,6 +1178,32 @@ static void test_reset_link_attaches_after_pd_detach() {
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Waking charger");
 }
 
+static void attach_charger(Ui &ui, uint32_t &t);
+
+// The K2's own contract above 5 V with nothing else connected is no second device (hardware 2026-12-23: "Live draw" at 9 V PPS,
+// 0.00 A, host powered). Another device only on certain evidence: with no contract of the K2's own the same VBUS still reads live.
+static void test_own_contract_is_no_sink_on_the_slice() {
+    for (const bool own : {true, false}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        attach_charger(ui, t);
+        g_stub.self_powered = false;
+        g_stub.sink = {};
+        if (own) { g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 2; g_stub.sink.mv = 9000; g_stub.sink.ma = 1000; }
+        static std::string drawn;
+        drawn.clear();
+        trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+            drawn += text;
+            drawn += '\n';
+        });
+        (void)open_overview(ui, t);
+        trunc::set_text_hook(nullptr);
+        CHECK_COND((drawn.find("Live draw") != std::string::npos) != own);
+        CHECK_COND((drawn.find("No sink") != std::string::npos) == own);
+        g_stub.sink = {};
+    }
+}
+
 static void test_auto_wake_once_on_the_charger_overview() {
     Ui &ui = fresh_ui();
     asleep_port(ui);
@@ -6087,6 +6113,7 @@ int main() {
     test_source_tab_offer_groups_bank();
     test_source_tab_offer_groups_epr();
     test_reset_link_attaches_after_pd_detach();
+    test_own_contract_is_no_sink_on_the_slice();
     test_auto_wake_once_on_the_charger_overview();
     test_auto_wake_settles_then_toasts();
     test_auto_wake_waits_for_the_line_trial();

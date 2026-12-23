@@ -1194,6 +1194,7 @@ struct TabData {
     std::span<const uint32_t> sink;
     usblink::Link ul;
     bool waiting, k2_sink, k2_sink_ok;
+    bool k2_holds = false;  // the voltage on the line is the K2's own asking (its contract, fast charge or run): no second device
     bool in_use = false;    // possibly inline: the line is live and a device behind the K2 may be using it
     bool replug = false;    // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
     fastcharge::Protocol fc;
@@ -2735,7 +2736,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         s.add(lim.view(), Ident::Warn);
     }
 #endif
-    const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink);
+    const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink && !d.k2_holds);
     if (live_inline) {   // the reading is the contract section's
         s.dim = d.live_vbus_mv < 1000;
         t.head.put((verdict == pd::PdVerdict::None && d.live_vbus_mv <= pd::kVSafe5MaxMv) ? K2_R("No PD seen") : K2_R("PD missed"));
@@ -2866,7 +2867,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         }
         return;
     }
-    const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink);
+    const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink && !d.k2_holds);
     if (live_inline) {   // the reading is the contract section's
         t.head.put((verdict == pd::PdVerdict::None && d.live_vbus_mv >= 1000 && d.live_vbus_mv <= pd::kVSafe5MaxMv)
                        ? K2_R("No PD")
@@ -2998,6 +2999,8 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     d.waiting = link.attached() && link.waiting();
     d.k2_sink = k2_is_sink(link, ctx_.inline_mode);
     d.k2_sink_ok = fusb302::pin_rd() == 1;
+    const pd::SinkStatus &own = fusb302::sink_status();
+    d.k2_holds = own.held || own.state == pd::SinkState::Ready || fusb302::rd_for_run_on() || fctrig::status().state != fc::State::Idle;
     d.fc = static_cast<fastcharge::Protocol>(fc_);
     d.in_use = link.inline_mode();
     d.replug = ctx_.ui->replug_hint();
