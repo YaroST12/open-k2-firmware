@@ -421,6 +421,7 @@ void pdspec_fixture() {
 }
 void pdspec_run(Sim &s) {
     pdspec_fixture();
+    s.idle(k2::pd::kInlineQuietMs + 2000);   // the meter was loaded at init: the inline latch lets go
     s.menu(Menu::PdSpec);
     s.press(Button::Ok);
     s.press(Button::Ok);
@@ -428,13 +429,16 @@ void pdspec_run(Sim &s) {
 }
 void pdspec_results(Sim &s) {
     pdspec_fixture();
+    s.idle(k2::pd::kInlineQuietMs + 2000);   // the meter was loaded at init: the inline latch lets go
     s.menu(Menu::PdSpec);
     s.press(Button::Ok);
     s.press(Button::Ok);
+    CHECK_EQ(s.ui->pd_spec().active(), true);
     s.idle(4000);
     s.press(Button::Back);
     for (int i = 0; i < 200 && s.ui->pd_spec().active(); ++i) s.idle(200);
     s.idle(3000);
+    CHECK_EQ(int(s.ui->pd_spec_page()->stage()), int(PdSpecPage::Stage::Results));
     live(s, 3000, 5000, 0);
     browse(s, 6, 0);
 }
@@ -597,56 +601,56 @@ struct Scene {
     uint32_t sent_bps, waste_bps, flash_bps;   // budgets: bytes per second of the timeline, the worst of the four rotations
 };
 const Scene kScenes[] = {
-    {"home.live", home_live, 49500, 36000, 100},
-    {"home.still", home_still, 16500, 12000, 0},
-    {"home.nocharger", home_nocharger, 8500, 8000, 0},
-    {"numbers.live", numbers_live, 23500, 7500, 0},
-    {"lines.live", lines_live, 9000, 5500, 0},
-    {"graphs.live", graphs_live, 8000, 3000, 0},
-    {"ripple.live", ripple_live, 12500, 8000, 0},
-    {"link.overview", link_overview, 61000, 56500, 0},
-    {"link.source", link_source, 7500, 4500, 0},
-    {"link.cable", link_cable, 7500, 4500, 0},
-    {"link.sink", link_sink, 7500, 4500, 0},
-    {"link.browse", link_browse, 58500, 46500, 2700},
-    {"tools.list", tools_list, 78500, 43000, 2400},
-    {"settings.live", settings_live, 8500, 6000, 0},
-    {"settings.browse", settings_browse, 93500, 57000, 1500},
-    {"settings.edit", settings_edit, 35500, 31500, 1300},
-    {"log.live", diagnosis_live, 9000, 5000, 0},
-    {"battery.live", battery_live, 10000, 6500, 0},
-    {"usblink.live", usblink_live, 8000, 5500, 0},
-    {"ctsettings.browse", ctsettings_browse, 61500, 20000, 500},
-    {"spoof", spoof_live, 27500, 8000, 300},
-    {"emarker.lib", emarker_lib, 8000, 5500, 0},
-    {"compat", compat_live, 8000, 5500, 0},
-    {"memory", memory_live, 8000, 5500, 0},
-    {"cards", cards_view, 40500, 23000, 2600},
+    {"home.live", home_live, 24500, 10500, 100},
+    {"home.still", home_still, 8000, 3500, 0},
+    {"home.nocharger", home_nocharger, 2500, 2000, 0},
+    {"numbers.live", numbers_live, 23000, 7000, 0},
+    {"lines.live", lines_live, 5500, 1500, 0},
+    {"graphs.live", graphs_live, 7500, 3000, 0},
+    {"ripple.live", ripple_live, 6000, 1500, 0},
+    {"link.overview", link_overview, 11500, 7000, 0},
+    {"link.source", link_source, 3500, 1000, 0},
+    {"link.cable", link_cable, 3500, 1000, 0},
+    {"link.sink", link_sink, 3500, 1000, 0},
+    {"link.browse", link_browse, 53500, 42000, 2500},
+    {"tools.list", tools_list, 60000, 27000, 100},
+    {"settings.live", settings_live, 5000, 2500, 0},
+    {"settings.browse", settings_browse, 71500, 36500, 100},
+    {"settings.edit", settings_edit, 9000, 6000, 300},
+    {"log.live", diagnosis_live, 5500, 1000, 0},
+    {"battery.live", battery_live, 5500, 2000, 0},
+    {"usblink.live", usblink_live, 4000, 1500, 0},
+    {"ctsettings.browse", ctsettings_browse, 56000, 15000, 500},
+    {"spoof", spoof_live, 23000, 4000, 300},
+    {"emarker.lib", emarker_lib, 4000, 1500, 0},
+    {"compat", compat_live, 4000, 1500, 0},
+    {"memory", memory_live, 4000, 1500, 0},
+    {"cards", cards_view, 35500, 18500, 2400},
     {"share", share_view, 0, 0, 0},
-    {"trigger.list", trigger_list, 39000, 10500, 1000},
-    {"trigger.pd", trigger_live_pd, 8000, 5000, 0},
-    {"trigger.fc", trigger_live_fc, 47000, 35000, 0},
-    {"trigger.scan", trigger_scan, 24500, 19000, 1700},
-    {"supply.live", supply_live, 20500, 11000, 0},
-    {"fuse.live", fuse_live, 20000, 11000, 0},
-    {"limit.live", limit_live, 20000, 11000, 0},
-    {"loopprobe", loopprobe_run, 16500, 11500, 0},
-    {"pdstress", pdstress_run, 2000, 1500, 0},
-    {"pdspec.run", pdspec_run, 5500, 3500, 1700},
-    {"pdspec.results", pdspec_results, 122000, 89500, 1100},
-    {"ct.setup", ct_setup, 36000, 10000, 200},
-    {"ct.review", ct_review, 14000, 11000, 1100},
+    {"trigger.list", trigger_list, 37500, 10000, 800},
+    {"trigger.pd", trigger_live_pd, 4500, 1500, 0},
+    {"trigger.fc", trigger_live_fc, 18000, 7000, 0},
+    {"trigger.scan", trigger_scan, 22500, 17000, 1600},
+    {"supply.live", supply_live, 15500, 6000, 0},
+    {"fuse.live", fuse_live, 15000, 5500, 0},
+    {"limit.live", limit_live, 15000, 5500, 0},
+    {"loopprobe", loopprobe_run, 15500, 10500, 0},
+    {"pdstress", pdstress_run, 1500, 1000, 0},
+    {"pdspec.run", pdspec_run, 14500, 10500, 500},
+    {"pdspec.results", pdspec_results, 18500, 10500, 100},
+    {"ct.setup", ct_setup, 34500, 8500, 100},
+    {"ct.review", ct_review, 13000, 10000, 1100},
     {"ct.waiting", ct_waiting, 6000, 2500, 700},
     {"ct.running", ct_running, 13000, 7000, 600},
-    {"ct.results", ct_results, 2500, 2000, 0},
-    {"twin.list", twin_list, 27000, 8000, 100},
-    {"twin.detail", twin_detail, 48000, 26500, 300},
-    {"twin.details", twin_details_scroll, 46000, 29000, 300},
-    {"twin.drawing", twin_drawing, 11500, 7500, 0},
-    {"prove.armed", prove_armed, 5000, 2000, 1300},
-    {"prove.run", prove_run, 7500, 4500, 500},
-    {"prove.wake", prove_wake, 4000, 3000, 500},
-    {"prove.list", prove_list, 7000, 5000, 0},
+    {"ct.results", ct_results, 1500, 1000, 0},
+    {"twin.list", twin_list, 25500, 6500, 100},
+    {"twin.detail", twin_detail, 45500, 24500, 100},
+    {"twin.details", twin_details_scroll, 44500, 27000, 100},
+    {"twin.drawing", twin_drawing, 7000, 3000, 0},
+    {"prove.armed", prove_armed, 5000, 2000, 1200},
+    {"prove.run", prove_run, 4500, 1500, 500},
+    {"prove.wake", prove_wake, 3000, 2000, 400},
+    {"prove.list", prove_list, 3500, 1000, 0},
 };
 
 }  // namespace

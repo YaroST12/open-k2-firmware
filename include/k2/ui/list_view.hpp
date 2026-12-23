@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // A reusable vertical list: fixed row height, a row-draw callback, a total count and a scroll
-// offset. Scrolling clamps at both ends (no wrap) and redraws only the list's own rows: the row
-// background is repainted only for slots whose highlight changed (plus empty tail slots), the
-// rows themselves repaint only what their fixed-width fields changed. A thin scrollbar shows
+// offset. Scrolling clamps at both ends (no wrap) and redraws only the list's own rows: a row that
+// stays in its place sends only the parts that changed (RowMemo). A thin scrollbar shows
 // only while the list overflows; its thumb eases towards the target position.
 //
 // ListState is the pure part (offset arithmetic, thumb geometry); ListView adds the drawing.
 #pragma once
+#include <array>
+#include <bit>
 #include <cstdint>
 #include "k2/core/bss_zero.hpp"
 #include "k2/ui/gfx.hpp"
@@ -58,56 +59,44 @@ private:
     }
 };
 
+// What a painted row holds, kept per slot for the row painter: its parts (marker, texts, tail) as boxes in the row, each with a
+// hash of its look, so a repaint in place sends the parts that changed and wipes only the old ones.
+struct RowMemo {
+    struct Part {
+        uint8_t x = 0, dy = 0, w = 0, h = 0;   // w 0 = nothing there; dy from the row's top
+        uint32_t sig = 0;
+        bool operator==(const Part &o) const { return std::bit_cast<uint64_t>(*this) == std::bit_cast<uint64_t>(o); }
+    };
+    static constexpr int kParts = 5;
+    bool keep K2_BSS_ZERO;     // the row was painted at this place, height and highlight before: its ground stands
+    uint8_t look K2_BSS_ZERO;  // the painter's own: what else must match for the ground to stand
+    std::array<Part, kParts> part K2_BSS_ZERO;
+};
+
 class ListView {
 public:
 #ifdef __arm__
-    ListView() {}   // K2_BSS_OBJ(Field, row_) deletes the implicit default ctor
+    ListView() {}   // K2_BSS_OBJ deletes the implicit default ctor
 #endif
     static constexpr int kMaxRows = 14;   // the dense lists (16 px, 14 px timeline) show up to 14 rows
     static constexpr int kBarW = 3;   // scrollbar width: the right-most px of the list surface
-    // Draws row `index` into `f`, which sits at `r` (surface coordinates) and is already
-    // initialised for the row. `highlighted` marks the highlight row (-1 = none by default).
-    // The row background is NOT painted here: ListView fills a slot's whole row with kBg only
-    // when its highlight state changed (or the slot is empty), so the callback must fully
-    // repaint any element whose size, colour or presence can change (fixed-width Fields do).
-    using DrawRow = void (*)(void *ctx, int index, const Rect &r, bool highlighted, Field &f);
-
-    // The list occupies (x, y) .. rows * row_h tall inside `s`; text fields are `chars` wide in
-    // `font`. The scrollbar takes the right-most 3 px of the surface.
-    void init(const Surface &s, int16_t x, int16_t y, uint8_t chars, int16_t row_h, int rows,
-              const Font &font, DrawRow fn, void *ctx);
-
-    // Optional content signature of row `index`: when set, draw() asks it for every shown row and
-    // repaints a row whose signature changed while its index and highlight stayed (its base row
-    // is refilled with kBg, then the callback runs once). Rows whose signature is unchanged are
-    // not repainted, so a page can keep a live list (step verdicts, toggles) flicker-free without
-    // wiping the body. Without it a row repaints only when its index or highlight changes.
+    // Paints row `index` into `r` (surface coordinates, as wide as the row spans now). `highlighted` marks the highlight row
+    // (-1 = none by default). The painter owns every pixel of `r`, ground included; with `m.keep` the ground of the last paint
+    // stands and `m` still says what lies on it.
+    using DrawRow = void (*)(void *ctx, int index, const Rect &r, bool highlighted, RowMemo &m);
+    // Content signature of row `index`: draw() asks it for every shown row and repaints a row whose signature changed while its
+    // index and highlight stayed.
     using RowSig = uint32_t (*)(void *ctx, int index);
-    void set_row_sig(RowSig fn, void *ctx) { sig_fn_ = fn; sig_ctx_ = ctx; }
 
-    // Opaque rows (optional): every repaint of a slot, whatever caused it (index, highlight or
-    // signature), first fills the slot's row with `bg` (`hi_bg` when highlighted), so the callback
-    // paints on a clean base and needs no clearing of its own. Without it the base is refilled
-    // with kBg only when the highlight changed (the default every existing list relies on).
-    // `rule` (optional, >= 0) is a one-pixel line the list draws at the top of every opaque row, and the base fill then
-    // starts one pixel lower: the rows no longer write that line twice (once as base, once as the page's hairline).
-    void set_row_bg(uint16_t bg, uint16_t hi_bg, int32_t rule = -1) { opaque_ = true; bg_ = bg; hi_bg_ = hi_bg; rule_ = rule; }
-    void clear_row_bg() { opaque_ = false; rule_ = -1; }   // rows paint their own base again (a page that switches between two looks)
+    // The list occupies y .. y + rows * row_h over the surface's width. The scrollbar takes the right-most 3 px while the list
+    // overflows; otherwise the rows run under that lane (no notch beside a focused row, and the page needs no lane painter).
+    void init(const Surface &s, int16_t y, int16_t row_h, int rows, DrawRow fn, RowSig sig, void *ctx);
 
     // Expanding focus (the kit's RowList): the highlighted row is `px` taller than the others and the rows below it
     // shift down by `px`. The list rect is rows * row_h + px tall, whichever row has the focus, so a focus move only
     // repaints the rows whose position or highlight changed; the part of the rect no row covers (the highlight is outside
     // the window) is wiped once. Reset to 0 by init().
     void set_focus_extra(int16_t px) { extra_ = px; }
-    // Full-width lane: while the list does not overflow the row base runs under the scrollbar lane too (no notch beside
-    // a focused row, and the page needs no lane painter); an overflowing list keeps the lane for its thumb. Reset by init().
-    void set_full_lane(bool on) { full_lane_ = on; }
-    // Self-grounded rows (opaque rows only): the list draws the rule line but not the base under the row; the callback paints
-    // every pixel of the row below the rule, ground included, each once (kit::fill_except around its text and marker boxes).
-    // Reset by init().
-    void set_self_ground(bool on) { self_ground_ = on; }
-    // The width a row spans right now: the surface, less the scrollbar lane while the list overflows (or has no full lane).
-    int16_t row_width() const { return static_cast<int16_t>(surf_.w - (full_lane_ && !st_.overflows() ? 0 : ListView::kBarW)); }
     // Moves the window to `offset` (clamped) without drawing: the caller's next draw() paints it once.
     void set_offset(int offset) { st_.scroll(offset - st_.offset); }
 
@@ -120,7 +109,7 @@ public:
     bool scroll(int delta, uint32_t now_ms = 0, PaintBudget *bg = nullptr);
     void set_highlight(int index) { highlight_ = index; }
     void set_budget(PaintBudget *bg) { budget_ = bg; }
-    // Draws every visible row (unchanged characters are skipped) and the scrollbar.
+    // Draws the visible rows that changed and the scrollbar.
     void draw(uint32_t now_ms = 0, PaintBudget *bg = nullptr);
     // Forget what is on screen (after a capture pass or a repaint of the surrounding page).
     void invalidate();
@@ -137,31 +126,27 @@ private:
     // The one firmware instance is RowList::list_ (UiContext::rows in the .bss global Ui; the host tests build locals,
     // which keep the zeroing), so the zero defaults are elided on ARM. The non-zero defaults (-1 = unknown) stay.
     Surface surf_ K2_BSS_ZERO;
-    int16_t x_ K2_BSS_ZERO, y_ K2_BSS_ZERO, row_h_ K2_BSS_ZERO;
+    int16_t y_ K2_BSS_ZERO, row_h_ K2_BSS_ZERO;
     DrawRow fn_ K2_BSS_ZERO;
+    RowSig sig_fn_ K2_BSS_ZERO;
     void *ctx_ K2_BSS_ZERO;
     int highlight_ = -1;
     ListState st_;
-    K2_BSS_OBJ(Field, row_[kMaxRows]);
-    // Per-slot paint cache: state_ = highlight the slot's background was last painted for
-    // (-1 = never), last_index_ = row index the slot last showed. A slot whose (index, hi)
-    // pair is unchanged is not repainted at all; the base row fill (kBg) happens only when
-    // the highlight state changes.
-    int8_t state_[kMaxRows] K2_BSS_ZERO;
-    int last_index_[kMaxRows] K2_BSS_ZERO;
-    uint32_t sig_[kMaxRows] K2_BSS_ZERO;     // row signature each slot was last painted with
-    RowSig sig_fn_ K2_BSS_ZERO;
-    void *sig_ctx_ K2_BSS_ZERO;
-    bool opaque_ K2_BSS_ZERO;
-    uint16_t bg_ K2_BSS_ZERO, hi_bg_ K2_BSS_ZERO;
-    int32_t rule_ = -1;
+    // What each slot shows: the row (-1 = an empty tail slot), its place and highlight, its signature. A slot that already
+    // shows its row in that state is not repainted.
+    struct Slot {
+        int16_t index, y;    // y -1 = never painted: a shift repaints
+        uint8_t h;
+        bool hi;
+        uint32_t sig;
+        RowMemo memo;
+    };
+    K2_BSS_OBJ(Slot, slot_[kMaxRows]);
     int16_t extra_ K2_BSS_ZERO;               // focus expansion (set_focus_extra)
-    bool full_lane_ K2_BSS_ZERO;
-    bool self_ground_ K2_BSS_ZERO;
-    int16_t slot_y_[kMaxRows] K2_BSS_ZERO;   // y each slot was last painted at (-1 = never): a shift repaints
     int16_t tail_used_ = -1;          // list height the rows covered at the last draw (-1 = unknown)
     // What the scrollbar currently shows, to redraw it only when it changes.
     bool bar_drawn_ K2_BSS_ZERO;
+    int16_t bar_drawn_len_ K2_BSS_ZERO;
     int bar_count_ = -1, bar_offset_ = -1;
     // Thumb easing: displayed position animates towards the target over kThumbAnimMs.
     int bar_pos_ = -1, bar_target_ = -1, bar_drawn_pos_ = -1, bar_anim_from_ K2_BSS_ZERO;

@@ -313,12 +313,7 @@ void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t den
     col2_x_ = col2_x;
     int rows = (kFooterY - y - extra()) / pitch_;
     if (fixed_ && rows > max_rows) rows = max_rows;
-    if (rows > ListView::kMaxRows) rows = ListView::kMaxRows;
-    list_.init(s, 0, y, 1, pitch_, rows, kSmall, draw_row_cb, this);
-    list_.set_row_sig(row_sig_cb, this);
-    list_.set_row_bg(kBg, kFocusFill, kBg);   // Fieldbook: white space between rows, no hairlines
-    list_.set_full_lane(true);
-    list_.set_self_ground(true);   // draw_row_cb paints the row's ground itself, around its text and marker
+    list_.init(s, y, pitch_, rows, draw_row_cb, row_sig_cb, this);
     list_.set_highlight(lit());
     if (rebind) list_.set_offset(0);
     extra_ = -1;
@@ -410,10 +405,11 @@ void kv_ground_row(const Surface &s, const KvLayout &l, const char *label, int i
 }
 
 void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-                 bool ours, std::string_view units K2_TRUNC_DEF) {
+                 bool ours, std::string_view units, std::string_view was K2_TRUNC_DEF) {
     const Font &kf = detail::font_or_small(l.label_font), &vf = detail::font_or_small(l.value_font);
     char buf[kFitBuf];
     const int box = l.value_chars * vf.adv;
+    const bool moved = digits_moved(was, units);   // the row stands: its value's digits only
     const std::string_view v = ours ? fit_text(vf, value, box, buf K2_TRUNC_ARG) : fit_data(vf, value, box, buf K2_TRUNC_ARG);
     const int16_t ky = static_cast<int16_t>(y + row_text_y(l.pitch, kf.height)), vy = static_cast<int16_t>(y + row_text_y(l.pitch, vf.height));
     const int16_t vw = static_cast<int16_t>(text_width(vf, v));
@@ -422,25 +418,22 @@ void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_vie
     const Box holes[3] = {{l.label_x, ky, static_cast<int16_t>(text_width(kf, key)), static_cast<int16_t>(kf.height)},
                           {l.value_x, vy, vw, static_cast<int16_t>(vf.height)},
                           {ux, vy, static_cast<int16_t>(text_width(vf, units)), static_cast<int16_t>(vf.height)}};
-    fill_except(s, {0, y, s.w, static_cast<int16_t>(l.clear ? l.pitch : 1)}, holes, 3, kBg);
-    gfx_text(s, kf, l.label_x, ky, key, kInk2, kBg);
-    gfx_text(s, vf, l.value_x, vy, v, value_color, kBg);
-    draw_units_text(s, vf, ux, vy, units, value_color, kBg);
+    if (!moved) {
+        fill_except(s, {0, y, s.w, static_cast<int16_t>(l.clear ? l.pitch : 1)}, holes, 3, kBg);
+        gfx_text(s, kf, l.label_x, ky, key, kInk2, kBg);
+        gfx_text(s, vf, l.value_x, vy, v, value_color, kBg);
+    }
+    draw_units_text(s, vf, ux, vy, units, value_color, kBg, was);
 }
 
 void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
             bool ours K2_TRUNC_DEF) {
-    kv_row_tail(s, l, y, key, value, value_color, ours, {} K2_TRUNC_ARG);
+    kv_row_tail(s, l, y, key, value, value_color, ours, {}, {} K2_TRUNC_ARG);
 }
 
 void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t ink,
                   std::string_view was) {
-    if (digits_moved(was, value)) {
-        const Font &vf = detail::font_or_small(l.value_font);
-        draw_units_text(s, vf, l.value_x, static_cast<int16_t>(y + row_text_y(l.pitch, vf.height)), value, ink, kBg, was);
-        return;
-    }
-    kv_row_tail(s, l, y, key, {}, ink, true, value);
+    kv_row_tail(s, l, y, key, {}, ink, true, value, was);
 }
 
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
@@ -516,8 +509,7 @@ bool id_line_put(StrBufBase &line, std::string_view seg) {
 namespace {
 int16_t chip_w(const Ident::Chip &ch) { return static_cast<int16_t>(badge_text_bounds(kLabelFont, ch.t.view()).w + 8); }
 // One identity chip by its kind: a fill and ink, Outline a frame, Plain dim text on the ground (no pill).
-// `was`: the word a plain chip shows there now (draw_pill_box).
-void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &ch, uint16_t ground, bool inv, bool dim, std::string_view was = {}) {
+void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &ch, uint16_t ground, bool inv, bool dim) {
     if (ch.k == Ident::Offer) {   // the kind badge's colours in the chip's box; grey on a stale block
         draw_chip(c, x, y, ch.t.view(), dim ? kInk2 : kKindFill[static_cast<unsigned>(kind_of_word(ch.t.view()))], kOnChip, 0, ground);
         return;
@@ -527,7 +519,7 @@ void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &
         {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
     };
     const auto &cc = kChipCols[ch.k];
-    if (ch.k == Ident::Plain) draw_pill_box(c, x, y, chip_w(ch), kChipH, ch.t.view(), inv ? kOnFocusDim : cc.ink, ground, ground, ground, false, was);
+    if (ch.k == Ident::Plain) draw_chip(c, x, y, ch.t.view(), ground, inv ? kOnFocusDim : cc.ink, 0, ground);
     else if (ch.k == Ident::Outline) draw_chip_frame(c, x, y, ch.t.view(), cc.fill, cc.ink, ground);
     else draw_chip(c, x, y, ch.t.view(), cc.fill, cc.ink, 0, ground);
 }
@@ -595,6 +587,7 @@ OfferKind split_kind(std::string_view &text) {
 
 int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text, uint16_t ink, uint16_t bg,
                     std::string_view was) {
+    if (!digits_moved(was, text)) was = {};
     for (std::size_t at = 0; at < text.size();) {
         char u = 0;
         const std::size_t end = unit_run(text, at, u);
@@ -602,8 +595,8 @@ int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::
         const int16_t dx = static_cast<int16_t>(text_width(f, text.substr(0, at)));
         const uint16_t col = u == 'V' ? kVolt : u == 'A' ? kAmp : u == 'W' ? kWatt : ink;
         const std::string_view run = text.substr(at, end - at);
-        if (was.empty()) gfx_text(s, f, x, y, run, col, bg, dx);
-        else gfx_text_change(s, f, x, y, was.substr(at, end - at), run, col, bg, false, TextDir::Ccw, dx);
+        if (!gfx_text_change(s, f, x, y, {was.data() + at, was.empty() ? 0 : run.size()}, run, col, bg, false, TextDir::Ccw, dx))
+            gfx_text(s, f, x, y, run, col, bg, dx);
         at = end;
     }
     return text_width(f, text);
@@ -627,27 +620,24 @@ void SecOut::row(const SecRow &r) {
     const std::string_view v = fit_text(kLabelFont, r.v.view(), kSecRight - tx - (ww ? ww + 6 : 0), fb);
     const int16_t vw = static_cast<int16_t>(text_width(kLabelFont, v));
     const bool units = r.ink == SecRow::Units && !dim;
-    if (hold_) {
-        const bool moved = stands_ && units && digits_moved(hold_->v.view(), v);
-        if (moved) draw_units_text(c, kLabelFont, tx, ty, v, kInk, ground_, hold_->v.view());
-        hold_->v.set<"%s">(v);
-        if (moved) return;
-    }
+    const std::string_view was = stands_ && units ? hold_->v.view() : std::string_view{};
+    const bool moved = digits_moved(was, v);   // the row stands: its value's digits only
     Box holes[4];
     int nh = 0;
     if (r.badge != SecRow::None) holes[nh++] = {kSecBadgeX, static_cast<int16_t>(ty), kBadgeW, kBadgeH};
     if (vw) holes[nh++] = {tx, ty, vw, static_cast<int16_t>(kLabelFont.height)};
     if (ww) holes[nh++] = {static_cast<int16_t>(kSecRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
     if (r.live) holes[nh++] = {kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4)};
-    fill_except(c, {gx_, y, static_cast<int16_t>(c.w - gx_ - rin_), kSecRowH}, holes, nh, ground_);
+    if (!moved) fill_except(c, {gx_, y, static_cast<int16_t>(c.w - gx_ - rin_), kSecRowH}, holes, nh, ground_);
     if (r.live) gfx_fill(c, kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4), dim ? kInk2 : kInk);
-    if (r.badge != SecRow::None) badge_box(c, kSecBadgeX, ty, r.badge, r.key, dim, ground_);
+    if (r.badge != SecRow::None && !moved) badge_box(c, kSecBadgeX, ty, r.badge, r.key, dim, ground_);
     static constexpr uint16_t kRowInk[4] = {kInk, kInk, kInk2, kCaution};
     if (vw) {
-        if (units) draw_units_text(c, kLabelFont, tx, ty, v, kInk, ground_);
+        if (units) draw_units_text(c, kLabelFont, tx, ty, v, kInk, ground_, was);
         else gfx_text(c, kLabelFont, tx, ty, v, dim ? kInk2 : kRowInk[r.ink], ground_);
     }
-    if (ww) gfx_text(c, kLabelFont, static_cast<int16_t>(kSecRight - ww), ty, r.w.view(), kInk2, ground_);
+    if (ww && !moved) gfx_text(c, kLabelFont, static_cast<int16_t>(kSecRight - ww), ty, r.w.view(), kInk2, ground_);
+    if (hold_) hold_->v.set<"%s">(v);
 }
 
 bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
@@ -716,10 +706,10 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
         if (s.focused) draw_drill(c, kSecRight, static_cast<int16_t>(y + kSecHeadH / 2), kFocusBar ? kFocusBar : kOnFocus);
     }
     for (int i = 0; i < shown; i++) {
-        StrBuf<13> *const h = hold && i < 2 ? &hold->chip[i] : nullptr;
-        const std::string_view was = stands && h ? h->view() : std::string_view{};
-        if (was != s.chip[i].t.view()) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false, s.dim, was);
-        if (h) *h = s.chip[i].t;
+        const uint32_t word = mix(s.chip[i].t.view()) | 1u;
+        uint32_t *const h = hold && i < 2 ? &hold->chip[i] : nullptr;
+        if (!stands || !h || *h != word) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false, s.dim);
+        if (h) *h = word;
     }
     if (hold) hold->look = look;
 

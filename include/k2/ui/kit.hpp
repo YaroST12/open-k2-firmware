@@ -339,8 +339,6 @@ public:
     static void clear_body_around(const Surface &s);
     void detach() {
         fn_ = nullptr; ctx_ = nullptr; count_ = 0; extra_ = -1;
-        list_.set_row_sig(nullptr, nullptr);
-        list_.clear_row_bg();
         list_.set_highlight(-1);
         list_.invalidate();
     }
@@ -348,7 +346,7 @@ public:
     const ListView &raw() const { return list_; }
 
 private:
-    static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, Field &f);
+    static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, RowMemo &m);
     static uint32_t row_sig_cb(void *ctx, int index);
     // dense_pitch 0: the default look; max_rows > 0: a fixed one-line window of that many rows (init_rows)
     void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows = 0);
@@ -523,7 +521,7 @@ struct Section {
 struct SecHold {
     uint32_t look = 0;   // the hash of all but the value and the chips' words
     StrBuf<40> v;
-    StrBuf<13> chip[2];
+    uint32_t chip[2] = {};
 };
 class SecOut {
 public:
@@ -566,7 +564,7 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
             bool ours = false K2_TRUNC_DECL);
 // The same with `units` after the value, each run in its unit colour.
 void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-                 bool ours, std::string_view units K2_TRUNC_DECL);
+                 bool ours, std::string_view units, std::string_view was = {} K2_TRUNC_DECL);
 
 // ---- AlertBand -----------------------------------------------------------------------------------------------------------
 // Full-width band, kCaution or kError fill: a 20 px black triangle and the word in S24 (black ink). Short lines below it

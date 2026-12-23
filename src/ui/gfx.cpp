@@ -39,15 +39,34 @@ const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
     return e.lut;
 }
 
-void emit_lcd_row(const uint16_t *row, int n, void *) {
-    lcd::stream_pixels({row, static_cast<std::size_t>(n)});
-}
-
 // Columns [c0, c0 + n) of each rendered row: the damage box of one field cell.
 struct Slice { int c0, n; };
+struct Cut { int x0, y0, x1, y1; };
 void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
     const Slice &sl = *static_cast<const Slice *>(ctx);
     lcd::stream_pixels({row + sl.c0, static_cast<std::size_t>(sl.n)});
+}
+
+// Pixels `b` (inclusive) of a text whose cell starts at panel (x, y) and is `w` px wide; `turn`: a gfx_text_rot cell, f.height wide.
+// False: nothing of it lies in the strip a capture keeps (the screen is rendered once per strip: other rows are skipped).
+[[gnu::noinline]] bool stream_text(const Font &f, std::string_view text, int x, int y, int w, Cut b, uint16_t fg, uint16_t bg,
+                                   const TextDir *turn) {
+    uint16_t band_y = static_cast<uint16_t>(y + b.y0), band_h = static_cast<uint16_t>(b.y1 - b.y0 + 1);
+    if (!lcd::clip_to_band(band_y, band_h)) return false;
+    b.y0 = band_y - y;
+    b.y1 = b.y0 + band_h - 1;
+    ContentViewport::Pause unscaled_glyphs;
+    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
+    Slice sl{b.x0, b.x1 - b.x0 + 1};
+    lcd::stream_begin(static_cast<uint16_t>(x + b.x0), static_cast<uint16_t>(y + b.y0), static_cast<uint16_t>(x + b.x1), static_cast<uint16_t>(y + b.y1));
+    if (!turn) render_rows_fast(f, text, b.y0, b.y1 + 1, w, lut, emit_lcd_slice, &sl);
+    for (int r = b.y0; turn && r <= b.y1; r++) {
+        uint16_t col[kMaxLineH];
+        render_rotated_row(f, text, *turn, r, lut, col);
+        emit_lcd_slice(col, w, &sl);
+    }
+    lcd::stream_end();
+    return true;
 }
 }  // namespace
 
@@ -75,21 +94,12 @@ bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
     return true;
 }
 
-void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px) {
+void gfx_stream_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *px) {
     uint16_t px0 = 0, py0 = 0, ph = 0;
     int r0 = 0;
-    if (!gfx_clip_rect(s, x, y, 1, h, px0, py0, ph, r0)) return;
-    lcd::stream_begin(px0, py0, px0, static_cast<uint16_t>(py0 + ph - 1));
-    lcd::stream_pixels({px + r0, static_cast<std::size_t>(ph)});
-    lcd::stream_end();
-}
-
-void gfx_stream_row(const Surface &s, int16_t x, int16_t y, int16_t w, const uint16_t *px) {
-    uint16_t px0 = 0, py0 = 0, ph = 0;
-    int r0 = 0;
-    if (!gfx_clip_rect(s, x, y, w, 1, px0, py0, ph, r0)) return;
-    lcd::stream_begin(px0, py0, static_cast<uint16_t>(px0 + w - 1), py0);
-    lcd::stream_pixels({px, static_cast<std::size_t>(w)});
+    if (!gfx_clip_rect(s, x, y, w, h, px0, py0, ph, r0)) return;
+    lcd::stream_begin(px0, py0, static_cast<uint16_t>(px0 + w - 1), static_cast<uint16_t>(py0 + ph - 1));
+    lcd::stream_pixels({px + r0 * w, static_cast<std::size_t>(ph * w)});
     lcd::stream_end();
 }
 
@@ -139,21 +149,7 @@ void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string
     px = native.w;
     rows = native.h;
     if (px <= 0 || rows <= 0) return;
-    ContentViewport::Pause unscaled_glyphs;
-    int cr0 = 0, cr1 = rows;
-    {   // a strip capture keeps only a few rows and re-renders the screen per strip: skip rows outside it
-        uint16_t band_y = static_cast<uint16_t>(native.y), band_h = static_cast<uint16_t>(rows);
-        if (!lcd::clip_to_band(band_y, band_h)) return;
-        cr0 = static_cast<int>(band_y) - native.y;
-        cr1 = cr0 + static_cast<int>(band_h);
-    }
-
-    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
-
-    lcd::stream_begin(static_cast<uint16_t>(native.x), static_cast<uint16_t>(native.y + cr0),
-                     static_cast<uint16_t>(native.x + px - 1), static_cast<uint16_t>(native.y + cr1 - 1));
-    render_rows_fast(f, text, cr0, cr1, px, lut, emit_lcd_row, nullptr);
-    lcd::stream_end();
+    if (!stream_text(f, text, native.x, native.y, px, {0, 0, px - 1, rows - 1}, fg, bg, nullptr)) return;
     K2_TEXT_DRAWN(f, text, s.x + x, s.y + y, native.x, native.y, px, rows, -1);
 }
 
@@ -168,23 +164,7 @@ void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::st
         K2_TRUNC_NOTE(trunc::Kind::Clip, text, s.h - y);   // nothing is drawn at all
         return;
     }
-    int sy0 = 0, sy1 = tw;
-    {   // as in gfx_text: skip rotated rows outside the capture strip
-        uint16_t band_y = static_cast<uint16_t>(s.y + y), band_h = static_cast<uint16_t>(tw);
-        if (!lcd::clip_to_band(band_y, band_h)) return;
-        sy0 = static_cast<int>(band_y) - (s.y + y);
-        sy1 = sy0 + static_cast<int>(band_h);
-    }
-    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
-    uint16_t col[kMaxLineH];
-
-    lcd::stream_begin(static_cast<uint16_t>(s.x + x), static_cast<uint16_t>(s.y + y + sy0),
-                     static_cast<uint16_t>(s.x + x + f.height - 1), static_cast<uint16_t>(s.y + y + sy1 - 1));
-    for (int sy = sy0; sy < sy1; sy++) {
-        render_rotated_row(f, text, dir, sy, lut, col);
-        lcd::stream_pixels({col, static_cast<std::size_t>(f.height)});
-    }
-    lcd::stream_end();
+    if (!stream_text(f, text, s.x + x, s.y + y, f.height, {0, 0, f.height - 1, tw - 1}, fg, bg, &dir)) return;
     K2_TEXT_DRAWN(f, text, s.x + x, s.y + y, s.x + x, s.y + y, f.height, tw, static_cast<int>(dir));
 }
 
@@ -196,7 +176,7 @@ void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, in
     CellBox b{};
     if (!glyph_change_box(f, static_cast<unsigned char>(was), static_cast<unsigned char>(now), b)) return;   // two inkless keys
     Rect cell = {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), f.height, f.adv};
-    struct { int x0, y0, x1, y1; } u{b.x0, b.y0, b.x1, b.y1};
+    Cut u{b.x0, b.y0, b.x1, b.y1};
     if (!turn) {
         cell = ContentViewport::native_rect({cell.x, cell.y, static_cast<int16_t>(f.adv), std::min<int16_t>(f.height, static_cast<int16_t>(s.h - y))}, at);
     } else if (*turn == TextDir::Ccw) {
@@ -206,25 +186,14 @@ void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, in
     }
     u.x1 = std::min<int>(u.x1, cell.w - 1); u.y1 = std::min<int>(u.y1, cell.h - 1);
     if (u.x0 > u.x1 || u.y0 > u.y1) return;
-    ContentViewport::Pause unscaled_glyphs;
-    const uint16_t (&lut)[16] = cached_blend_lut(fg, bg);
-    Slice sl{u.x0, u.x1 - u.x0 + 1};
-    lcd::stream_begin(static_cast<uint16_t>(cell.x + u.x0), static_cast<uint16_t>(cell.y + u.y0),
-                      static_cast<uint16_t>(cell.x + u.x1), static_cast<uint16_t>(cell.y + u.y1));
     const std::string_view glyph(&now, 1);
-    if (!turn) render_rows_fast(f, glyph, u.y0, u.y1 + 1, f.adv, lut, emit_lcd_slice, &sl);
-    for (int r = u.y0; turn && r <= u.y1; r++) {
-        uint16_t col[kMaxLineH];
-        render_rotated_row(f, glyph, *turn, r, lut, col);
-        emit_lcd_slice(col, f.height, &sl);
-    }
-    lcd::stream_end();
+    stream_text(f, glyph, cell.x, cell.y, turn ? f.height : f.adv, u, fg, bg, turn);
     K2_TEXT_DRAWN(f, glyph, s.x + x + (turn ? 0 : at), s.y + y, cell.x, cell.y, cell.w, cell.h, turn ? static_cast<int>(*turn) : -1);
 }
 
-// One diff key per cell: ASCII as is, a wider glyph folded into 0x80..0xFF (the fonts' few, the arrows and the degree sign,
-// fold apart).
-char cell_key(uint32_t cp) { return static_cast<char>(cp < 0x80 ? cp : 0x80 | ((cp ^ (cp >> 7)) & 0x7F)); }
+// One diff key per cell: ASCII as is, a wider glyph folded into 0xC0..0xFF, a lead byte to gfx_text_change (the fonts' few fold
+// apart).
+char cell_key(uint32_t cp) { return static_cast<char>(cp < 0x80 ? cp : 0xC0 | ((cp ^ (cp >> 4)) & 0x3F)); }
 constexpr char kBlanks[FieldBase::kMaxChars + 1] = "                                ";   // k2-plain: char array
 static_assert(sizeof kBlanks == FieldBase::kMaxChars + 1);
 }  // namespace
@@ -285,18 +254,13 @@ void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y, uint8
     }
     // A valid ASCII field that fits its surface, drawn to the panel: only the changed cells, each only where its glyphs differ.
     // A capture sink or the erase replay redraws whole (their pass owns every pixel), as does a wider glyph (folded key).
-    bool damage = valid && x >= 0 && y >= 0 && x + chars * f.adv <= s.w && y < s.h && ContentViewport::to_panel() && !lcd::get_erase();
-    for (int i = first; damage && i <= last; i++)
-        damage = static_cast<unsigned char>(cur[i]) < 0x80 && static_cast<unsigned char>(next[i]) < 0x80;
-    char was[FieldBase::kMaxChars];
-    for (int i = 0; i < chars; i++) { was[i] = cur[i]; cur[i] = next[i]; }
-    valid = true;
     K2_FIELD_SCOPE(static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(&f)) * 31u + static_cast<unsigned>((s.x + x) * 257 + s.y + y));
-    if (damage) {
-        for (int i = first; i <= last; i++)
-            if (was[i] != next[i]) paint_cell_damage(s, f, x, y, i * f.adv, was[i], next[i], fg, bg);
-        return;
-    }
+    const std::size_t cells = chars;
+    const bool done = valid && x >= 0 && y >= 0 && x + chars * f.adv <= s.w && y < s.h && ContentViewport::to_panel() && !lcd::get_erase() &&
+                      gfx_text_change(s, f, x, y, {cur, cells}, {next, cells}, fg, bg, false, TextDir::Ccw);
+    for (std::size_t i = 0; i < cells; i++) cur[i] = next[i];
+    valid = true;
+    if (done) return;
     if (ascii) {
         gfx_text(s, f, x, y,
                  std::string_view(next + first, static_cast<size_t>(last - first + 1)), fg, bg,

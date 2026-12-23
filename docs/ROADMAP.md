@@ -1951,7 +1951,16 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   wasted bytes per second, before to after: Link overview 51900 to 1220, Trigger in an FC mode 32400 to 6300, the rail beside a
   still page 4200 to 750. Home composes every cell in panel pixels and keeps a hash per 16 px panel column of the heads, the
   boxes and the info row: only columns that differ go out, in every rotation. Home with a load 33000 to 9900, with a still
-  reading 10700 to 2900, without a charger 7200 to 1600.
+  reading 10700 to 2900, without a charger 7200 to 1600. A list row keeps the boxes and hashes of its parts (mark, tail, second
+  column, text, note): on a scroll or a changed value the ground stays and only the parts that differ are wiped and drawn, and
+  the scroll thumb sends the rows it left and took. Tools list 39400 to 25300, K2 page list 52300 to 34300, a value editor 28800
+  to 5300, Cards 21200 to 17400, twin list 7100 to 5900. The PD Spec Results scene never opened that page (its START was refused, it
+  walked Home and Link): the 83000 B/s of the first pass was theirs. The real page wastes 9800 while its cursor walks, and a run
+  9800 (the stage changes paint whole). Image +650 B, .bss -120 B, the proof and footer fixes of the same branch included. Left, by size: Link's offer list while it
+  scrolls (34700), the K2 page list, twin Details (25400) and detail (22700), Cards (grid cells with a new cursor place). Validate by
+  eye on the K2, portrait and landscape: walk the Tools, K2, Library, Sink library and Trigger lists up and down with fast presses:
+  no old note, tail or mark is left beside a new one, the open row's ground is whole; Setup > Test level, OK, +/-: no line of the
+  old box above or below the new one; Home with a load for a minute, then a toast on it: no stale digit, bar or trend column.
 - **Pages sent most of their LCD bytes for pixels that had not changed** (user, 2026-12-23: extra redrawing, e.g. in Prove
   live; built 2026-12-23 on `k2/redraw`, 043d4f01 and 383b889f; host tests; **not verified on hardware**).
   `tests/test_ui_redraw.cpp` replays about 50 page states over time in four rotations and budgets the bytes each sends,
@@ -1961,8 +1970,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   battery status pill is drawn when its text changes. Worst rotation, wasted bytes per second, before to after: Link
   overview 136000 to 52000, Trigger in an FC mode 101000 to 32000, a list being walked (K2 page) 93000 to 52000, Ripple
   63000 to 7000, a Trigger PD contract 57000 to 4600, Prove live running 19000 to 3900, a still list page's rail 38000
-  to 4700. Image +1 KB, .bss +64 B. Still whole: the Home cells on a change (33000 B/s wasted), PD Spec Results while
-  scrolled (83000), focus moves on lists, Trigger's FC rows. Validate by eye on the K2, in portrait and landscape: Sink
+  to 4700. Image +1 KB, .bss +64 B. What was left went to the second pass (above). Validate by eye on the K2, in portrait and landscape: Sink
   library > a saved sink > Prove live (arm, run, result): no line or box blinks and only the changing numbers move; Home
   to Numbers, Lines, Ripple, Link, Trigger with a contract, Battery with a status pill: no stale digit, rule or text is
   left anywhere after values change, a view switches, or a toast closes.

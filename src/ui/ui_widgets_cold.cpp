@@ -86,8 +86,7 @@ void draw_label_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h
 }
 
 void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, std::string_view text, uint16_t ink,
-                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred, std::string_view was) {
-    const bool moved = digits_moved(was, text);
+                   uint16_t fill, uint16_t frame, uint16_t ground, bool centred) {
     if (ContentViewport::scaled()) {
         const Rect src{static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), w, h};
         const Rect m = ContentViewport::mapped_rect(src), n = ContentViewport::native_box(src, centred);
@@ -98,14 +97,9 @@ void draw_pill_box(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
         const int16_t ph = centred ? h : std::min<int16_t>(h, std::max<int16_t>(m.h, kLabelFont.height));
         // the mapped box's columns either side of the native pill (a stretch widens it), over the rows of both boxes
         const int16_t y0 = std::min(m.y, n.y), y1 = static_cast<int16_t>(std::max(m.y + m.h, n.y + ph) - y0);
-        if (!moved && n.x > m.x) gfx_fill(panel, m.x, y0, static_cast<int16_t>(n.x - m.x), y1, ground);
-        if (!moved && m.x + m.w > n.x + w) gfx_fill(panel, static_cast<int16_t>(n.x + w), y0, static_cast<int16_t>(m.x + m.w - n.x - w), y1, ground);
-        draw_pill_box(panel, n.x, n.y, w, ph, text, ink, fill, frame, ground, false, was);
-        return;
-    }
-    if (moved) {
-        const TextOrigin p = center_in_box({x, y, w, h}, badge_text_bounds(kLabelFont, text));
-        gfx_text_change(s, kLabelFont, p.x, p.y, was, text, ink, fill, false, TextDir::Ccw);
+        gfx_fill(panel, m.x, y0, static_cast<int16_t>(n.x - m.x), y1, ground);   // (no width: nothing)
+        gfx_fill(panel, static_cast<int16_t>(n.x + w), y0, static_cast<int16_t>(m.x + m.w - n.x - w), y1, ground);
+        draw_pill_box(panel, n.x, n.y, w, ph, text, ink, fill, frame, ground);
         return;
     }
     if (frame != fill) {
