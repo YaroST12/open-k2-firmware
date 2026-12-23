@@ -237,6 +237,11 @@ struct State {
     std::uint8_t device_id{}, active_cc{};
     std::uint8_t float_cc{};   // detect_cc_orientation(): lines (bit0 CC1, bit1 CC2) high with no Rd and empty under our Rd probe
     std::uint8_t float_n{};    // scans in a row that read float_cc so: a floating net does every time, a toggling port does not
+    // A run with no line known keeps our Rd on one line (idle_rd), never both: run_line (2 = CC2, else CC1) is the last attach's or
+    // the scan's choice, run_line_ms since when, run_line_sig moved there by an open Rp; scan_high: lines the scan read at VCONN level.
+    std::uint8_t run_line{}, scan_high{};
+    bool run_line_sig{};
+    std::uint32_t run_line_ms{};
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).

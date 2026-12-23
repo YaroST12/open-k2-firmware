@@ -140,19 +140,21 @@ private:
     std::uint32_t last_ms_ K2_BSS_INIT(0);
 };
 
-// Total signed pulses that bring `vbus` into the pass band. QC3.0 steps are coarse (200 mV or more): hold inside the
-// band, otherwise pick the level (pulse count, or one more) closest to target - kAimBelowMv that lands in the band,
-// the lower count on a tie; when no level fits take the closer one, or hold when no pulse gets closer. QC3+ steps
-// are fine (20 mV): the dead-band loop aims at the same point, target - kAimBelowMv, and holds anywhere above it
-// that is still inside the band.
+// Total signed pulses toward `target_mv`. QC3.0 (`Mode::Qc3`) aims at the nearest level its steps reach: the pulse count
+// (or one more) whose level is closest to the target, a level in the pass band before one outside it, and another pulse only
+// when it gets more than kQc3AimSlackMv closer (a level halfway between two is left alone, so meter noise moves nothing).
+// QC3+ keeps its aim at target - kAimBelowMv: coarse steps hold anywhere inside the band, fine ones (20 mV) run the
+// dead-band loop and hold anywhere above the aim that is still inside the band.
+inline constexpr int kQc3AimSlackMv = 30;
 constexpr int plan_pulses(Mode m, int vbus, int target_mv, int step = 0) {
     const int st = step > 0 ? step : step_mv(m);
-    if (st < 100) {
+    const bool nearest = m == Mode::Qc3;
+    if (!nearest && st < 100) {
         if (vbus > target_mv - kAimBelowMv && in_pass_band(vbus, target_mv)) return 0;
         return pulses_for(m, target_mv - kAimBelowMv - vbus, st);
     }
-    if (in_pass_band(vbus, target_mv)) return 0;
-    const int aim = target_mv - kAimBelowMv;
+    if (!nearest && in_pass_band(vbus, target_mv)) return 0;
+    const int aim = nearest ? target_mv : target_mv - kAimBelowMv;
     const int e = aim - vbus;
     const int dir = e < 0 ? -1 : 1;
     const int lo = (e < 0 ? -e : e) / st;
@@ -164,7 +166,7 @@ constexpr int plan_pulses(Mode m, int vbus, int target_mv, int step = 0) {
     int best = 0, best_score = score(vbus);
     for (int c : {lo, lo + 1}) {
         const int s = score(vbus + dir * c * st);
-        if (s < best_score) { best_score = s; best = c; }
+        if (s + (nearest ? kQc3AimSlackMv : 0) < best_score) { best_score = s; best = c; }
     }
     return dir * best;
 }

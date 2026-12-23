@@ -31,7 +31,7 @@ constexpr std::uint8_t rd_lines(std::uint8_t pinned, bool active_op, bool inline
 }
 
 // The Rd lines a run start asks for (`lines`, start_rd_lines) once a boot-mode pin (`pin`, 0 = plain boot) exists: the start's
-// "both while no CC is known" would add a second Rd to the pinned one, which is the Debug Accessory signature. With a pin the
+// "either line while no CC is known" would add a second Rd to the pinned one, which is the Debug Accessory signature. With a pin the
 // pair collapses onto the line the pin follows (the active line `cc`, else the pinned one); a single line and a plain boot's
 // pair pass through.
 constexpr std::uint8_t key_rd_lines(std::uint8_t lines, std::uint8_t pin, std::uint8_t cc) {
@@ -40,8 +40,9 @@ constexpr std::uint8_t key_rd_lines(std::uint8_t lines, std::uint8_t pin, std::u
 }
 
 // A run start (charger test START, PD trigger / request entry) with no sink inline: a charger alone on the
-// bottom port never turns VBUS on without Rd, and plain boot has none. Present Rd on the line that sees Rp,
-// or on both while none is detected yet. Inline: never (the sink's own Rd must be alone on the line).
+// bottom port never turns VBUS on without Rd, and plain boot has none. Present Rd on the line that sees Rp;
+// 3 = either line, none detected yet (the driver puts its Rd on one at a time, never both: fusb302 idle_rd).
+// Inline: never (the sink's own Rd must be alone on the line).
 constexpr std::uint8_t start_rd_lines(bool inline_sink, std::uint8_t cc) {
     if (inline_sink) return 0;
     return cc == 1 ? 1 : cc == 2 ? 2 : 3;

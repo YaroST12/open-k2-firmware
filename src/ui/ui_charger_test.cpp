@@ -2789,14 +2789,14 @@ int plan_top_mv(std::span<const ct::Step> steps) {
     for (const auto &s : steps) top = std::max<int>(top, s.mv);
     return top;
 }
-// What Running's Window row and window bar show: a sweep's set point and its +-kErrOkMv window (none between points), judged at every
+// What Running's Window row and window bar show: a sweep's set point and its +-err_ok_mv window (none between points), judged at every
 // point; a row's band; the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
 // (the identity probe, the run's start), never judged. judge: the reading may be judged against it.
 using Win = RunWindow;
 Win window_of(const ct::Runner &r, const ct::Step *st) {
     const ct::Interlude il = r.interlude();
     if (const ctsweep::Live live = r.sweep_live(); live.active) {
-        const int t = live.set_mv, m = static_cast<int>(ctsweep::kErrOkMv);
+        const int t = live.set_mv, m = static_cast<int>(ctsweep::err_ok_mv(st ? ct::sweep_kind(*st) : ctsweep::Kind::Pps));
         return {t, t ? ct::PassBand{t - m, t + m, true} : ct::PassBand{}, true, true, true};
     }
     if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};

@@ -111,7 +111,7 @@ const char *trigger_fc_state_word(trig::Run run, bool refused) {
 
 // A live QC3 session held at the charger's floor because the target lies below it (the State row names the floor).
 bool trigger_at_floor(trig::Run run, bool refused, int target_mv, int floor_mv) {
-    return !refused && run == trig::Run::Live && floor_mv > 0 && target_mv < floor_mv - qc::kBandBelowMv;
+    return !refused && run == trig::Run::Live && floor_mv > 0 && target_mv < floor_mv - qc::kBandAboveMv;
 }
 
 // ---- state ------------------------------------------------------------------------------------------------------------

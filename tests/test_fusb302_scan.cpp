@@ -1476,7 +1476,7 @@ void test_vconn_level_line_is_not_an_active_cc_and_detach_never_soft_resets() {
     CHECK_EQ(find_from("W 0C=01"), -1);
 }
 
-// A run start presents Rd itself (plain boot has none): on the line that sees Rp, both lines while no partner
+// A run start presents Rd itself (plain boot has none): on the line that sees Rp, one line at a time while no partner
 // is detected, never while a sink is inline; off again when the run ends.
 void test_run_start_presents_rd() {
     attach_on_cc1();
@@ -1495,14 +1495,104 @@ void test_run_start_presents_rd() {
     CHECK_EQ(find_from("W 02="), -1);
     CHECK_EQ(fusb302::rd_for_run_on(), false);
     fusb302::set_inline(false);
-    // nothing attached yet: both lines
+    // nothing attached yet: one line, the one the last attach was on
     g_reg[0x40] = 0x00;
     for (int i = 0; i < 40; i++) { g_ms += 20; fusb302::poll(); }
     g_log.clear();
     CHECK_EQ(fusb302::rd_for_run(true), true);
-    CHECK_EQ(find_from("W 02=03"), 0);
+    CHECK_EQ(find_from("W 02=01"), 0);
     fusb302::rd_for_run(false);
     CHECK_EQ(find_from("W 02=00") >= 0, true);
+}
+
+// A source on one line of the run's scan, modelled per line with and without our Rd (g_rd_model). Returns the ms until the driver
+// attaches, -1 past `limit`; no write may ever present Rd on both lines. `sleep_ms` > 0: a sleeping port, silent under Rd until the Rd
+// has been on its line that long without a break.
+int run_attach_ms(int line, int open_mv, int rd_mv, int limit, int sleep_ms = 0) {
+    reset_world();
+    fusb302::init();
+    g_rd_model = true;
+    g_reg[0x40] = 0x22;                                  // STATUS0: COMP (cleared by the model on a silent line), BC_LVL 2
+    for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+    g_log.clear(); g_usb.clear();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); }   // the run waits with nothing there
+    const int at = line - 1;
+    g_lvl_nord[at] = open_mv;
+    g_lvl_rd[at] = sleep_ms ? 0 : rd_mv;
+    const std::uint32_t from = g_ms;
+    std::uint32_t held = 0;                              // since when our Rd has been on the line (0 = it is not)
+    int ms = -1;
+    while (ms < 0 && int(g_ms - from) <= limit) {
+        g_ms += 20; g_reg[0x40] = 0x22; fusb302::poll();
+        if (!(g_reg[0x02] & (1 << at))) held = 0;
+        else if (!held) held = g_ms;
+        if (sleep_ms && held && int(g_ms - held) >= sleep_ms) g_lvl_rd[at] = rd_mv;
+        if (usb_has("Active CC detected")) ms = int(g_ms - from);
+    }
+    if (ms >= 0) {
+        CHECK_EQ(usb_has(line == 1 ? "Active CC detected: CC1" : "Active CC detected: CC2"), true);
+        CHECK_EQ(int(g_reg[0x02] & 3), line);
+    }
+    for (const std::string& e : g_log)
+        if (e.rfind("W 02=", 0) == 0 && (std::stoi(e.substr(5), nullptr, 16) & 3) == 3) { CHECK_EQ(3, 1); break; }   // never Rd on both
+    fusb302::rd_for_run(false);
+    g_rd_model = false;
+    return ms;
+}
+
+// A run start with no line known presents Rd on one line at a time, never both (quirk rd-rd-debug-accessory-latch), and still asks
+// both: a source's open Rp on the other line moves the Rd there at once, and a silent wire is asked on each line in turn.
+void test_run_rd_is_on_one_line_and_finds_either() {
+    for (const int line : {1, 2}) {
+        const int plain = run_attach_ms(line, 3300, 900, 2000);      // a cable: the source's one wire
+        const int splitter = run_attach_ms(line, 0, 900, 5000);      // no Rp at all until it sees an Rd (rp-after-rd-on-cc1)
+        const int asleep = run_attach_ms(line, 3100, 900, 5000, 1700);   // standby pull-up, wakes under a steady Rd (slow-rp-wake)
+        std::printf("[run rd] CC%d: plain %d ms, rp-after-rd %d ms, sleeping %d ms\n", line, plain, splitter, asleep);
+        CHECK_EQ(plain >= 0 && plain <= 700, true);                  // one scan period, and the pass after the Rd moved
+        CHECK_EQ(splitter >= 0 && splitter <= 2600, true);
+        CHECK_EQ(asleep >= 0 && asleep <= 4500, true);
+    }
+}
+
+// With VBUS up the other line is not probed: a floating or coupled level there is no source (our Rd is not on it), and an open Rp
+// there (an A-to-C cable's 56k to VBUS) reads the VCONN level and moves the Rd.
+void test_run_rd_other_line_with_vbus_up() {
+    for (const bool cable : {false, true}) {
+        reset_world();
+        fusb302::init();
+        g_rd_model = true;
+        g_reg[0x40] = 0x22;
+        for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+        g_usb.clear();
+        CHECK_EQ(fusb302::rd_for_run(true), true);
+        g_lvl_nord[1] = cable ? 3300 : 1700;                 // CC2, with the run's Rd on CC1
+        g_lvl_rd[1] = cable ? 420 : 0;
+        for (int i = 0; i < 150; i++) { g_ms += 20; g_reg[0x40] = 0x22; fusb302::sink_vbus(5000); fusb302::poll(); }
+        CHECK_EQ(usb_has("Active CC detected: CC2"), cable);
+        CHECK_EQ(usb_has("Active CC detected: CC1"), false);
+        fusb302::rd_for_run(false);
+        g_rd_model = false;
+    }
+}
+
+// The line a run already attached on is the line its Rd goes back to after a detach (the NOVOO 2C1A cut loop presented both).
+void test_run_rd_stays_on_the_known_line_after_a_detach() {
+    reset_world();
+    fusb302::init();
+    g_rd_model = true;
+    g_reg[0x40] = 0x22;
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_lvl_nord[1] = 3300; g_lvl_rd[1] = 900;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; g_reg[0x40] = 0x22; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected: CC2"), true);
+    g_lvl_nord[1] = g_lvl_rd[1] = 0;                     // the source is gone
+    g_log.clear(); g_usb.clear();
+    for (int i = 0; i < 70; i++) { g_ms += 20; g_reg[0x40] = 0x22; fusb302::poll(); }   // 500 ms no-Rp detach, then the scan
+    for (const std::string& e : g_log)
+        if (e.rfind("W 02=", 0) == 0 && e != "W 02=00") CHECK_EQ(int(std::stoi(e.substr(5), nullptr, 16) & 3), 2);
+    fusb302::rd_for_run(false);
+    g_rd_model = false;
 }
 
 // Plain boot, nothing attached, the passive scan running at 2 Hz: START presents Rd and no scan write may wipe it.
@@ -1513,11 +1603,14 @@ void test_run_rd_survives_the_passive_scan() {
     for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
     g_log.clear();
     CHECK_EQ(fusb302::rd_for_run(true), true);
-    CHECK_EQ(find_from("W 02=03"), 0);
+    CHECK_EQ(find_from("W 02=01"), 0);
     g_line_mv = 3300;                                    // a lone charger's open Rp: scan rejects it (VCONN filter)
     for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); }
     for (const std::string& e : g_log)
-        if (e.rfind("W 02=", 0) == 0) CHECK_EQ(int(std::stoi(e.substr(5), nullptr, 16) & 3), 3);   // PDWN on every SWITCHES0 write
+        if (e.rfind("W 02=", 0) == 0) {
+            const int rd = std::stoi(e.substr(5), nullptr, 16) & 3;
+            CHECK_EQ(rd == 1 || rd == 2, true);          // our Rd on every SWITCHES0 write, on one line
+        }
     g_line_mv = 1600;                                    // Rp over our Rd: below 2.6 V, the scan finds it
     for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; g_reg[0x40] = 0x20; fusb302::poll(); }
     CHECK_EQ(usb_has("Active CC detected"), true);
@@ -2608,8 +2701,11 @@ void test_dark_source_giveup_restores_the_plain_sink() {
     for (const std::string& e : g_log) if (e.rfind("W 02=", 0) == 0) last_rd = std::stoi(e.substr(5), nullptr, 16) & 3;
     CHECK_EQ(last_rd > 0, true);                             // a plain Rd on, never a floating line
     g_reg[0x40] = 0x20;                                      // the woken source's Rp on CC1: the forced line would have ignored it
+    g_rd_model = true;                                       // open Rp with no Rd on the line, loaded under ours; CC2 bare
+    g_lvl_nord[0] = 3300; g_lvl_rd[0] = 900;
     for (int i = 0; i < 100 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     CHECK_EQ(int(fusb302::active_cc()), 1);
+    g_rd_model = false;
     g_reg[0x40] = 0x00;
     for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     fusb302::rd_for_run(false);
@@ -6339,7 +6435,8 @@ void test_alone_phone_identify_starts_and_presents_rd_only() {
     g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
     CHECK_EQ(fusb302::identify_start(false), true);      // alone: accepts even with no CC on the line
     CHECK_EQ(usb_has("waiting for a Ready contract"), true);   // Row A: the first VDM waits for the contract
-    CHECK_EQ(find_from("W 02=03") >= 0, true);           // Rd on both lines (no CC known) - never Rp: the K2 must not become the phone's power source
+    CHECK_EQ(find_from("W 02=01") >= 0 || find_from("W 02=02") >= 0, true);   // our Rd on a line (no CC known) - never Rp: the K2 must not become the phone's power source
+    CHECK_EQ(find_from("W 02=03"), -1);                  // never on both
     for (int i = 0; i < 60 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // the scan re-attaches on the Rp
     CHECK_EQ(fusb302::active_cc() != 0, true);
     for (int i = 0; i < 30; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
@@ -6415,7 +6512,8 @@ void test_alone_identify_waits_for_ready_before_the_first_vdm() {
     attach_phone_alone_detached();
     g_log.clear(); g_usb.clear();
     CHECK_EQ(fusb302::identify_start(false), true);
-    CHECK_EQ(find_from("W 02=03") >= 0, true);           // Rd on both lines, never an Rp
+    CHECK_EQ(find_from("W 02=01") >= 0 || find_from("W 02=02") >= 0, true);   // our Rd on one line, never an Rp
+    CHECK_EQ(find_from("W 02=03"), -1);
     for (int i = 0; i < 60 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     CHECK_EQ(fusb302::active_cc() != 0, true);           // the scan re-attaches on the phone's Rp
     settle_ms(1500);                                      // no contract yet: no VDM (RED: today it transmits at once)
@@ -9544,6 +9642,9 @@ void test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach() {
 
 int main() {
     test_run_rd_survives_the_passive_scan();
+    test_run_rd_is_on_one_line_and_finds_either();
+    test_run_rd_stays_on_the_known_line_after_a_detach();
+    test_run_rd_other_line_with_vbus_up();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
     test_pd_attach_desk_state_facts();
     test_cable_on_cc1_orientation_a();
@@ -10637,7 +10738,7 @@ void test_listen_attach_hears_every_frame_and_transmits_nothing() {
     CHECK_EQ(fusb302::listen_active(), true);
     CHECK_EQ(auto_crc(), false);                                  // Auto-CRC off in SWITCHES1
     CHECK_EQ(int(g_reg[0x07] & 0x67), 0x67);                      // CONTROL1: SOP' and SOP'' enabled, FIFO flush, debug SOPs; plain SOP has no enable bit and is always received (the first frame below is a plain-SOP Source_Capabilities)
-    CHECK_EQ(int(sw0_rd()), 3);                                   // Rd presented (both lines until the scan names the charger's)
+    CHECK_EQ(sw0_rd() == 1 || sw0_rd() == 2, true);               // Rd presented (on one line until the scan names the charger's)
     CHECK_EQ(usb_has("[LISTEN] Start"), true);
     listen_attach_on_cc1();
     CHECK_EQ(auto_crc(), false);
@@ -10809,7 +10910,7 @@ void test_listen_attach_forces_a_detach_before_rd_comes_on() {
     CHECK_EQ(fusb302::listen_status().dropping(), false);
     CHECK_EQ(fusb302::listen_active(), true);
     CHECK_EQ(int(fusb302::listen_status().drop()), int(pd::ListenDrop::VSafe0));
-    CHECK_EQ(int(sw0_rd()), 3);
+    CHECK_EQ(sw0_rd() == 1 || sw0_rd() == 2, true);
     CHECK_EQ(auto_crc(), false);
     CHECK_EQ(int(g_reg[0x07] & 0x67), 0x67);                      // ENSOP1 ENSOP2 RX_FLUSH ENSOP1DB ENSOP2DB; plain SOP needs no enable bit
     CHECK_EQ(usb_has("vSafe0V reached"), true);
@@ -10845,7 +10946,7 @@ void test_listen_attach_detach_times_out_and_no_detach_skips_it() {
     }
     CHECK_EQ(ticks >= 149 && ticks <= 151, true);                  // 1.5 s at 10 ms a tick
     CHECK_EQ(int(fusb302::listen_status().drop()), int(pd::ListenDrop::Timeout));
-    CHECK_EQ(int(sw0_rd()), 3);                                    // Rd on after the time out, as the brief says
+    CHECK_EQ(sw0_rd() == 1 || sw0_rd() == 2, true);                // Rd on after the time out, as the brief says
     CHECK_EQ(auto_crc(), false);
     CHECK_EQ(usb_has("timeout"), true);
     CHECK_EQ(usb_has("Rd on, VBUS 5270 mV"), true);
@@ -10869,7 +10970,7 @@ void test_listen_attach_detach_times_out_and_no_detach_skips_it() {
     CHECK_EQ(int(fusb302::listen_start(5, pd::kListenPortAuto, {}, false)), int(pd::ListenRefusal::None));
     CHECK_EQ(fusb302::listen_status().dropping(), false);
     CHECK_EQ(int(fusb302::listen_status().drop()), int(pd::ListenDrop::Skipped));
-    CHECK_EQ(int(sw0_rd()), 3);
+    CHECK_EQ(sw0_rd() == 1 || sw0_rd() == 2, true);
     CHECK_EQ(auto_crc(), false);
     CHECK_EQ(usb_has("no detach"), true);
     CHECK_EQ(fifo_loads(from2), 0);

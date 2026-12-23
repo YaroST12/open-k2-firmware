@@ -170,8 +170,8 @@ void handback_silence();
 bool handback_silent();
 
 // A run start (charger test START, PD trigger / request) presents Rd itself while no sink is inline: on the
-// line that sees Rp, both lines while none is detected, so a charger alone on the bottom port turns VBUS on
-// (plain boot has no Rd). on=false drops back to passive. Refused (false) while inline.
+// line that sees Rp, or on one line at a time while none is detected (never both), so a charger alone on the
+// bottom port turns VBUS on (plain boot has no Rd). on=false drops back to passive. Refused (false) while inline.
 bool rd_for_run(bool on);
 // True when an awake source's Rp is on the wire right now: the active line is known, or a quick comparator look at
 // CC1 and CC2 (210 mV, measure switch and threshold restored) sees a driven line. Passive, never touches VCONN or TX.

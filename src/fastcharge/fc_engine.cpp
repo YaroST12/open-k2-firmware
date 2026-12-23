@@ -38,7 +38,8 @@ constexpr int kQc3FloorPulses = 3;
 constexpr int kQc3MoveMv = 15, kQc3ProbePulses = 10;   // movement worth counting; size of the step-learning batch  // 50 x 90 us = 4.5 ms
 constexpr int kMinQc3Mv = 3600;
 // A Class A charger asked for more than its 12 V top (QC3 Class B ramp): it climbs to 12 V and then ignores every pulse. Two settled up
-// batches that left VBUS in the 12 V band unmoved end the session as NoBand (what the 12 s band timeout ends it as, ~10 s sooner).
+// batches that left VBUS in the 12 V band unmoved end the session as NoBand (what the 12 s band timeout ends it as, ~10 s sooner). A QC3
+// charger whose top is under a 12 V target's pass band ends the same way.
 constexpr int kQc3ClassAMaxMv = 12000, kQc3ClassABandMv = 11400, kQc3DeadBatches = 2;
 constexpr bool vooc_family(Proto p) { return p == Proto::Vooc || p == Proto::SuperVooc || p == Proto::SuperVooc65; }
 constexpr std::uint32_t kVoocRxTimeoutUs = 15000;  // one listen slice per poll: long, a frame that falls between slices is lost
@@ -1494,7 +1495,9 @@ void Engine::qc3_name_floor(int vbus) {
         const int dv = at - qc3_base_mv_;
         const int adv = dv < 0 ? -dv : dv;
         const int n = qc3_cmd_n_ < 0 ? -qc3_cmd_n_ : qc3_cmd_n_;
-        const bool shown = (dv > 0) == (qc3_cmd_n_ > 0) && adv >= n * qc3_step_mv_ / 2;
+        // QC3 takes three quarters of the step as the pulse showing: half of one is a 100 mV toggle (8.0 <-> 8.1 V), and the level is
+        // now aimed at closely enough that a pulse judged early sends one too many.
+        const bool shown = (dv > 0) == (qc3_cmd_n_ > 0) && adv >= n * qc3_step_mv_ * (m == qc::Mode::Qc3 ? 3 : 2) / 4;
         const bool quiet = now - qc3_sent_ms_ >= kQc3StillMs;
         const bool stable = shown && qc3_settle_.stable() && now - qc3_sent_ms_ >= kQc3StableQuietMs;
         if (quiet || stable) {
@@ -1526,15 +1529,20 @@ void Engine::qc3_name_floor(int vbus) {
             }
             qc3_nomove_ = adv < 2 * kQc3MoveMv ? qc3_nomove_ + n : 0;
             if (m == qc::Mode::Qc3 && qc3_cmd_n_ < 0 && !qc3_floor_mv_ && qc3_nomove_ >= kQc3FloorPulses &&
-                target_mv_ < at - qc::kBandBelowMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
+                target_mv_ < at - qc::kBandAboveMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
                 qc3_name_floor(at);
+            } else if (m == qc::Mode::Qc3 && qc3_nomove_ >= kQc3FloorPulses && qc3_nomove_ - n < kQc3FloorPulses &&
+                       qc::in_pass_band(at, target_mv_) && qc::plan_pulses(m, at, target_mv_, qc3_step_mv_)) {
+                env_.log_qc3_rest(at, target_mv_);
             }
             if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= kQc3NoResponsePulses && vbus - entry_mv_ < 150) {
                 abort(Fail::NoResponse);
                 return true;
             }
             qc3_dead_ = qc3_cmd_n_ > 0 && adv < 2 * kQc3MoveMv && at >= kQc3ClassABandMv ? qc3_dead_ + 1 : 0;
-            if (target_mv_ > kQc3ClassAMaxMv && qc3_dead_ >= kQc3DeadBatches) {
+            // The top: up pulses move nothing and the level is no level of the target's.
+            if (qc3_dead_ >= kQc3DeadBatches &&
+                (target_mv_ > kQc3ClassAMaxMv || (m == qc::Mode::Qc3 && !qc::in_pass_band(at, target_mv_)))) {
                 abort(Fail::NoBand);
                 return true;
             }
@@ -1545,7 +1553,9 @@ void Engine::qc3_name_floor(int vbus) {
     }
     rests_at_5v = target_mv_ == 5000 && qc3_cmd_n_ == 0 && qc3_nomove_ > 0 && pd::is_vsafe5(vbus);
     const int cap = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3PlusBatchPulses;
-    int total = rests_at_5v || below_floor() ? 0 : qc::plan_pulses(m, at + qc3_pending_mv_, target_mv_, qc3_step_mv_);
+    // QC3 pulses that move nothing at a level inside the band (a floor or a top short of the nearest level): the level is it.
+    const bool stuck = m == qc::Mode::Qc3 && qc3_nomove_ >= kQc3FloorPulses && qc::in_pass_band(at, target_mv_);
+    int total = rests_at_5v || stuck || below_floor() ? 0 : qc::plan_pulses(m, at + qc3_pending_mv_, target_mv_, qc3_step_mv_);
     const int mag_total = total < 0 ? -total : total;
     if (total != 0 && !qc3_learned_) {
         if (qc3_cmd_n_ != 0) total = 0;
