@@ -1,6 +1,6 @@
 # Main-loop architecture rework
 
-Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after.
+Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after; black over black measured on a K2.
 
 > **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
 > `src/core/main_loop.cpp`. Steps 5 to 7 are open.
@@ -409,9 +409,10 @@ Loop survey, 10 s per page (worst paint pass ms / loop max ms / PD service max m
   within 8 %, at one to three samples each.
 - Pixels sent by a switch (host count, not timed on the K2): Trigger, Tools, USB link and Battery 1.8 to 1.0 screens, Ripple 1.82 to 1.13.
 - The busy share is up by half: the same work on half the clock. The K2 is still idle 83 % of the time on Home.
-- Lines and Settings are over the 10 ms PD service ceiling before and after, probably the detached CC scan (ROADMAP "Current bugs").
+- Lines and Settings are over the 10 ms PD service ceiling before and after because the K2 had detached by then: `pd attach` let go 80 to
+  120 s after the command, during Lines. With the contract held they read 4 ms (next section).
 
-#### Black over black, 2026-12-23 (host counts, not timed on a K2)
+#### Black over black, 2026-12-23: the host counts
 
 The pages above send each pixel once, so what is left is the wire: 57600 px at 0.533 us are 31 ms. On most pages about a third of that is
 black sent over black. The driver now leaves it out: one bit per 16 px of a panel row says "known to be black" (480 B), a black rectangle shrinks to the
@@ -436,6 +437,56 @@ switches into a page, rotation 0, in screens of 57600 px, and the wire time that
 - A paint pass is bounded by its 8 ms clock; the pixel cap beside it went from 4500 to 9000 units.
 - No clock boost for a full repaint of Home outside a page switch: `painting()` is also true for the live digits, so it would hold the core at
   240 MHz whenever Home shows a load.
+
+#### Black over black, 2026-12-23: measured
+
+Same K2 and dock, 1.4.3-181-656b0bbb (black map, the Home and graph paint work and the second size pass together), automatic clock, contract
+held. Whole-page paint in ms, 7 switches per page (Home 19, Diag 3) from different pages before, so the range is wide:
+
+| Page | 1.4.3-73, 240 MHz | 1.4.3-160, automatic | Now: median (range) | Against -160 | Expected |
+|---|---|---|---|---|---|
+| Home | 56.7 | 59.0 | 55.3 (42.8 to 79.5) | -6 % | under 55 |
+| Link | 84.7 | 57.9, 63.0 | 58.5 (56.1 to 62.3) | -3 % | |
+| Graphs | 53.1 | 53.1, 54.7 | 49.6 (47.0 to 52.3) | -8 % | about 41 |
+| Charger test | 42.7 | 44.9 | 45.0 (36.0 to 49.5) | 0 % | about 33 |
+| Detail | 45.1 | 41.7 | 32.2 (29.2 to 39.2) | -23 % | about 30 |
+| Settings | 45 to 46.5 | 42.7, 43.1 | 36.9 (36.1 to 40.7) | -14 % | about 31 |
+| Lines | 47.8 | 47.4 | 36.1 (31.7 to 39.0) | -24 % | about 32 |
+| Diag | | | 44.5 (44.4 to 44.6) | | |
+| Trigger | | | 37.0 (30.9 to 42.8) | | |
+| Tools | | | 32.4 (25.5 to 39.8) | | |
+| USB link | | | 36.9 (31.8 to 37.7) | | |
+| Battery | | | 38.7 (28.6 to 43.7) | | |
+| Ripple | | | 40.3 (36.8 to 74.4) | | |
+
+Loop survey, three rounds of 10 s per page, the worst of each (worst paint pass ms / loop max ms / PD service max ms / busy %):
+
+| Page | 1.4.3-160 | Now |
+|---|---|---|
+| Home | 14.2 / 14 / 3 / 16.7 | 16.8 / 17 / 3 / 16.0 |
+| Link | 14.4 / 16 / 4 / 15.6 | 15.9 / 17 / 5 / 15.9 |
+| Graphs | 12.4 / 12 / 4 / 15.0 | 15.8 / 17 / 5 / 15.2 |
+| Charger test | 11.5 / 11 / 4 / 14.5 | 16.6 / 17 / 4 / 14.6 |
+| Detail | 6.5 / 6 / 3 / 13.7 | 6.2 / 7 / 3 / 13.9 |
+| Diag | 0 / 7 / 3 / 14.6 | 0 / 16 / 4 / 15.5 |
+| Lines | 14.9 / 15 / 15 / 13.0 (detached) | 13.7 / 13 / 4 / 13.7 |
+| Settings | 20.1 / 21 / 21 / 15.0 (detached) | 14.7 / 16 / 4 / 15.3 |
+| Trigger | | 14.9 / 16 / 3 / 14.2 |
+| Tools | | 16.9 / 18 / 3 / 13.6 |
+| USB link | | 17.7 / 19 / 3 / 13.4 |
+| Battery | | 21.1 / 23 / 3 / 14.1 |
+| Ripple | | 17.7 / 19 / 11 / 19.1 |
+
+- 30 % is not reached. Against the fixed 240 MHz of 1.4.3-73 Link is 31 % faster, Detail 29 %, Lines 24 %, Settings about 19 %, Graphs 7 %,
+  Home 2 %; the charger test is 5 % slower. The clock is half.
+- The estimate was too good for every page with a number: worst on the charger test (45 against 33) and Graphs (50 against 41). Not diagnosed.
+- The page before matters: into the charger test 36.0 and 37.4 ms from Detail, 44.6 to 49.5 from Graphs. The older columns have one to
+  three samples, so a few per cent either way is noise.
+- The worst pass grew by 1.5 to 5 ms on Home, Link, Graphs and the charger test, probably the pixel cap of a pass going from 4500 to 9000 units.
+  The PD service gap did not follow (5 ms at most there); Battery and Ripple are over a ceiling (ROADMAP "Current bugs").
+- The busy share did not move: 13 to 16 %, Ripple 19 %.
+- Stack over the whole session (40 attaches, the surveys, one protocol scan): 3888 B free of 7744 at the deepest, interrupt stack 1096 of 1344.
+  The scan: 1 pass, 0 fail, 28 skip.
 
 Two differences from the host:
 

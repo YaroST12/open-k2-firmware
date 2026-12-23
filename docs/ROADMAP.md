@@ -65,18 +65,25 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   GoodCRC: answered`. Still open: Baseus 140W and OnePlus 120W: `pd attach` and Link Reset & re-read x3 (CHARGER_QUIRKS conflict table).
 - **The first Request waited up to 20 ms, and by the code 50 ms, for the source's Rp** (found 2026-12-23, 48 V K2, Thunderbolt 3 dock,
   1.4.3-160: 5 of 80 attaches, 14.3 to 20.0 ms; a like one on 1.4.3-121). `Sink::answer_5v` answered the source's caps through
-  `trigger()`, so the SinkTxOK gate held it like a message of our own. Fixed in a69989ba, **not verified** on a K2: an answer to caps
+  `trigger()`, so the SinkTxOK gate held it like a message of our own. Fixed in a69989ba: an answer to caps
   (`Sink::answer_caps`: the attach, the run start, the trigger right after a CC re-attach) goes out at once; voltage changes, the PPS
   keep-alive, Get_* and the VDMs still wait for 3 A. Guard: `tests/test_pd_txok.cpp`, `tests/test_fusb302_scan.cpp:
-  test_first_request_does_not_wait_for_the_sources_rp`. Validate: 20 attaches on the dock at each clock, every Request under 5 ms after the
-  caps, no Hard Reset; then one `pd attach` on the Baseus 140W and the OnePlus 120W.
-- **Black over black stays off the LCD wire, and a wrong map would leave old ink on the panel** (new code, 2026-12-23, 50d4c751; **not verified**
-  on a K2). The driver keeps one bit per 16 px of a row it knows to be black (`include/k2/drivers/black_map.hpp`). Host tests hold every
-  stream against what was asked for, but a glitch on the real wire is now repaired only when that spot is drawn in a colour, or by a rotation or
-  a screen wake. Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
-  screenshot renders again and cannot show them); `[UI] full=` per page against docs/research/ARCH_REWORK.md.
+  test_first_request_does_not_wait_for_the_sources_rp`. **Verified on hardware on the dock** 2026-12-23 (1.4.3-181-656b0bbb, 48 V K2): 40 of 40
+  attaches got their Request, no Hard Reset either way; automatic clock median 1.4 ms, worst 2.4; forced to 120 MHz 1.6, worst 2.6.
+  Still open: one `pd attach` on the Baseus 140W and the OnePlus 120W.
+- **Black over black stays off the LCD wire, and a wrong map would leave old ink on the panel** (new code, 2026-12-23, 50d4c751; page times
+  measured, leftovers **not verified** on a K2). The driver keeps one bit per 16 px of a row it knows to be black (`include/k2/drivers/black_map.hpp`). Host tests hold every
+  stream against what was asked for, but a glitch on the real wire is now repaired only when that spot is drawn in a colour, by a rotation or
+  a screen wake, or by the map's ageing (one row forgotten per 1.25 s) and the next paint there. Measured 2026-12-23 (1.4.3-181-656b0bbb):
+  Lines and Detail switch 23 to 24 % faster than on 1.4.3-160, Settings 14 %, Graphs 8 %, Home 6 %, Link 3 %, the charger test no faster
+  (docs/research/ARCH_REWORK.md). Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
+  screenshot renders again and cannot show them).
 - **A pass of 15 to 21 ms while nothing is attached** (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike).
-  Probably the detached CC scan's waits; not proven by a stage name. Not fixed.
+  Not the page: on 1.4.3-181 (2026-12-23) the PD service gap was 16 to 23 ms on each of the 10 pages surveyed while detached, about two
+  passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms
+  (Ripple 11). So it is the driver's detached work, by the code the CC scan. Not fixed.
+- **Battery: one paint pass over 20 ms** (2026-12-23, 48 V K2, 1.4.3-181, contract held: worst 19.6, 19.7 and 21.1 ms in three 10 s surveys;
+  PD service gap 3 ms). **Ripple: PD service gap 11 ms** in the same surveys, 1 ms over the ceiling. Not diagnosed; no older numbers.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** (2026-12-22, host test only: up to 11196 px in a Cards
   list, 1113 px in Spoof). Not diagnosed, not seen on a K2.
 - **The Trigger scan ends when the charger cuts VBUS after an SCP step** (open, found 2026-12-22, 36 V K2, fw 1.4.2-1305-30580717, charger with VID 0x2717, 65 W, 7 PDOs, K2 powered over USB). Log: `scan SCP ACCEPTED 5169mV`, `ACCP exit: reset, VBUS 5169 mV after 1 ms`, `AFC negotiating` at 191198 ms, VBUS 2225 mV 35 ms later, `stop: reset to 5V`; VBUS stayed at 0 V for the next 60 s. AFC, QC2, QC3, VOOC and QC3+ never ran. The charger test waits for a source to come back; `fc::Scanner::poll` stops on `SourceLost`.
