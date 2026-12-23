@@ -15,7 +15,7 @@ namespace k2 {
 
 class SpoofPage final : public PageBase {
 public:
-    explicit SpoofPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpoof, Icon::Ghost) {}
+    explicit SpoofPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpoof) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;

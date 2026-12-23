@@ -91,7 +91,7 @@ struct Text {
     constexpr const char* c_str() const { return s.data(); }
     constexpr void add(std::string_view t) {
         if !consteval {
-            strpack::for_chars(t, [this](char c) { if (n + 1u < s.size()) s[n++] = c; });
+            n = std::uint8_t(strpack::append(s.data(), n, s.size() - 1, t));
             return;
         }
         for (const char c : t) if (n + 1u < s.size()) s[n++] = c;

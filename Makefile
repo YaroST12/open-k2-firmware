@@ -487,6 +487,7 @@ $(GIT_STAMP): | $(BUILD_DIR)
 	@rm -f $(BUILD_DIR)/.git-*
 	@touch $@
 
+$(TUSB_OBJS): $(INC_DIR)/tusb_config.h   # -MMD leaves it out: TinyUSB's headers are -isystem, and they include it
 $(BUILD_DIR)/tusb/%.o: $(TUSB_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 	@echo "  CC    $<"
 	@$(call RUN,TP_CC_CMD)

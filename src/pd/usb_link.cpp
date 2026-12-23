@@ -48,7 +48,7 @@ class Out {
 public:
     explicit Out(std::span<char> b) : b_(b) {}
     void put(const char* s) {
-        strpack::for_chars(s, [this](char c) { if (n_ + 1 < b_.size()) b_[n_++] = c; });   // packed or plain
+        n_ = strpack::append(b_.data(), n_, strpack::text_room(b_.size()), s);   // packed or plain
     }
     void put(strpack::detail::Ref s) { put(s.get()); }
     std::size_t finish() {

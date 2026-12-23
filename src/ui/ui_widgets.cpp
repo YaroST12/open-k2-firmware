@@ -309,16 +309,7 @@ void draw_toast_at(const Surface &s, FooterTone tone, std::string_view text, boo
     lcd::pill_hold.pill_end(top);
 }
 
-void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
-    lcd::pill_hold.pill_begin();
-    if (s.x && ContentViewport::stretched()) {
-        ContentViewport::Pause panel_space;
-        toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
-    } else {
-        toast_pill(s, tone, text, false, false K2_TRUNC_ARG);
-    }
-    lcd::pill_hold.pill_end(false);
-}
+void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) { draw_toast_at(s, tone, text, false K2_TRUNC_ARG); }
 
 // Fieldbook masthead: no fill (the band is the ground), the 12 px icon at x8, the title in font 16 at x8 (x26 behind
 // the icon) or, when that would not fit before the badge or the readout, in font 12; an exception badge (a held Rd pin)

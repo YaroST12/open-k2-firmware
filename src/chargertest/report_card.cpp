@@ -12,7 +12,14 @@
 
 namespace k2::report_card {
 
-Card::Card() = default;
+Card::Card() {
+    zero_all(this);
+    format = kFormat;
+    level = ct::Level::Medium;
+    state = ct::State::Done;
+    times = 1;
+    std::memset(&spread, kSpreadNone, sizeof spread);
+}
 
 namespace {
 

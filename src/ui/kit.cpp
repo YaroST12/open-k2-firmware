@@ -71,7 +71,7 @@ LabelLayout label_layout(int16_t x, int16_t y, int16_t w, int16_t h, std::string
 
 Box strike_line(const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, int16_t cw) {
     const Glyph *gx = find_glyph(f, 'x');
-    const int xh = gx ? gx->top : f.ascent * 2 / 3;
+    const int xh = gx ? gx->top() : f.ascent * 2 / 3;
     int16_t x0 = static_cast<int16_t>(tx - 1), x1 = static_cast<int16_t>(tx + tw + 1);
     if (x0 < cx) x0 = cx;
     if (x1 > cx + cw) x1 = static_cast<int16_t>(cx + cw);
@@ -119,7 +119,7 @@ void draw_struck_text(const Surface &s, const Font &f, int16_t x, int16_t y, std
 }
 
 // ---- VerdictCell --------------------------------------------------------------------------------------------------------
-void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under) {
+[[gnu::noinline]] void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t under) {
     draw_frame(s, cell.x, cell.y, cell.w, cell.h, kRunFrame, on ? verdict_style(Verdict::Running).mark : under);
 }
 
@@ -227,7 +227,7 @@ void draw_top_bar(const Surface &s, std::string_view title, int step, std::strin
         buf[n++] = static_cast<char>('0' + segs);
         buf[n++] = ' ';
     }
-    strpack::for_chars(title, [&](char c) { if (n < sizeof(buf)) buf[n++] = c; });
+    n = strpack::append(buf, n, sizeof buf, title);
     draw_status_left(s, false, Icon{}, std::string_view(buf, n), 132, badge, readout_follows);
     if (step > 0) draw_progress_rule(s, step, segs);
     else gfx_fill(s, 0, kProgY + 1, s.w, kProgH - 1, kBg);
@@ -1151,7 +1151,7 @@ bool mark_hits_label(const CellRect &cr, std::string_view label) {
     for (const char c : lay.text) {
         const Glyph *g = find_glyph(f, static_cast<uint8_t>(c));
         if (g && g->w > 0 && g->h > 0) {
-            const int gx = pen + g->left, gy = lay.hole.y + f.ascent - g->top;
+            const int gx = pen + g->left, gy = lay.hole.y + f.ascent - g->top();
             if (gx < x0 || gx + g->w > x1 || gy < y0 || gy + g->h > y1) return true;
         }
         pen += f.adv;
@@ -1161,7 +1161,7 @@ bool mark_hits_label(const CellRect &cr, std::string_view label) {
 
 // The grid's dot bookkeeping after a paint: the cell was painted (so a dot that was on it is gone), and a Running one has its
 // dot again (draw_verdict paints it).
-void ResultGrid::note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k) {
+[[gnu::noinline]] void ResultGrid::note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k) {
     if (dot_on_ && dot_cell_.x == cell.x && dot_cell_.y == cell.y) dot_on_ = false;
     if (!running || c.label.empty()) return;
     dot_on_ = true; dot_cell_ = cell; dot_slot_ = slot; dot_k_ = k;
@@ -1365,7 +1365,7 @@ void WindowBar::bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t 
     x_ = x; y_ = y; w_ = w; h_ = h;
     shown_ = 0;
 }
-void WindowBar::set(const BarModel &m) {
+[[gnu::noinline]] void WindowBar::set(const BarModel &m) {
     if (scaled_ && (m.lo_mv != m_.lo_mv || m.hi_mv != m_.hi_mv)) ++rescales_;
     scaled_ = true;
     m_ = m;

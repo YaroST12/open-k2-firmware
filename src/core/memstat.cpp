@@ -17,7 +17,7 @@ struct Out {
     std::span<char> buf;
     std::size_t n = 0;
     Out& put(const char* s) {
-        strpack::for_chars(s, [this](char c) { if (n < buf.size()) buf[n++] = c; });
+        n = strpack::append(buf.data(), n, buf.size(), s);
         return *this;
     }
     Out& u32(std::uint32_t v) {

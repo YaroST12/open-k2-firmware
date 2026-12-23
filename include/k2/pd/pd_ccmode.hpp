@@ -101,7 +101,7 @@ constexpr bool self_hold_wanted(std::uint8_t pin, bool inline_sink, bool legacy_
 
 // Rd is needed for the start when no sink is inline and VBUS is not up yet (unknown, -1, counts as down), or when VBUS
 // pulses with no sink (k2/pd/vbus_pulse.hpp): its tops are not a source that is up, and only an Rd holds it.
-constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv, bool vbus_pulsing) {
+[[gnu::noinline]] constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv, bool vbus_pulsing) {
     return !inline_sink && (vbus_mv < kStartVbusMv || vbus_pulsing);
 }
 
@@ -136,7 +136,7 @@ constexpr std::uint32_t start_vbus_wait_ms(bool attached) { return attached ? kS
 // line or the attach is no longer wanted. arm() is begin() for a caller with no clock at hand: the gap counts from the next over() call.
 class RdGap {
 public:
-    void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; mid_ = false; }
+    [[gnu::noinline]] void begin(std::uint32_t now) { until_ = now + kRdOffGapMs; st_ = St::Run; mid_ = false; }
     void arm() { st_ = St::Lazy; }
     void cancel() { st_ = St::Idle; }
     bool active() const { return st_ != St::Idle; }

@@ -121,7 +121,7 @@ Best best_of(std::span<const std::uint32_t> pdos) {
     return total == 0 || mul_div_u32(part, 100u, total) >= pct;
 }
 
-[[gnu::noinline]] void reset_session(Session& s) { s = Session(); }
+[[gnu::noinline]] void reset_session(Session& s) { std::construct_at(&s); }
 
 }  // namespace
 
@@ -1701,13 +1701,9 @@ namespace detail {
 
 [[gnu::noinline]] void Out::c(char ch) { if (n + 1 < b.size()) { b[n++] = ch; b[n] = 0; } }
 [[gnu::noinline]] void Out::s(const char* t) {
-    if (!t) return;
-    if (k2::strpack::is_packed(t)) {
-        k2::strpack::Reader r(t);
-        for (int ch; (ch = r.next()) >= 0;) c(static_cast<char>(ch));
-        return;
-    }
-    while (*t) c(*t++);
+    if (!t || b.empty()) return;
+    n = k2::strpack::append(b.data(), n, b.size() - 1, t);
+    b[n] = 0;
 }
 [[gnu::noinline]] void Out::cap(const char* t) {
     if (!t || !*t) return;

@@ -64,7 +64,7 @@ constexpr HsClass classify(const Handshake& h) {
     return instant ? HsClass::Mirror : HsClass::Delayed;
 }
 
-constexpr const char* name(HsClass c) {
+[[gnu::noinline]] constexpr const char* name(HsClass c) {
     switch (c) {
     case HsClass::Mirror: return K2_P("mirror");
     case HsClass::Delayed: return K2_P("delayed");

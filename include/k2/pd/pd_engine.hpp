@@ -14,6 +14,7 @@
 #include <span>
 
 #include "k2/chargertest/le_bytes.hpp"
+#include "k2/core/bss_zero.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_ext.hpp"
 #include "k2/pd/pd_vdm.hpp"
@@ -83,6 +84,7 @@ struct SinkCapsSeen {
 
 class Engine {
 public:
+    constexpr Engine() { zero_all(this); }
     Contract contract;
     SinkCapsSeen sink;
     // Any control message seen on SOP from a sink (header bit 8 clear: its GoodCRC, its Get_Source_Cap,

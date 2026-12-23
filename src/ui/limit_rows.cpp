@@ -25,7 +25,7 @@ struct Out {   // a writer that never runs past its span
         if (n < d.size()) d[n++] = c;
     }
     void str(const char *s) {   // plain or K2_P
-        strpack::for_chars(s, [this](char c) { ch(c); });
+        n = strpack::append(d.data(), n, d.size(), s);
     }
     void u(std::uint32_t v) {
         char t[10];

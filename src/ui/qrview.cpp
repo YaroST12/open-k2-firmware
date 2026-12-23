@@ -65,8 +65,7 @@ int draw_code(const qr::Workspace& w, int n, int text_h, std::uint16_t* line, bo
 void draw_line_in(const Area& a, int y, const char* text) {
     char pad[kCells + 1];
     const int cells = std::min(kCells, a.w / 6);
-    int n = 0;
-    strpack::for_chars(text, [&](char c) { if (n < cells) pad[n++] = c; });   // packed or plain
+    int n = static_cast<int>(strpack::append(pad, 0, static_cast<std::size_t>(cells), text));   // packed or plain
     while (n < cells) pad[n++] = ' ';
     pad[n] = '\0';
     gfx_text(Surface{static_cast<int16_t>(a.x), 0, static_cast<int16_t>(a.w), kPanelPx}, font_12, 0, static_cast<int16_t>(y),

@@ -165,7 +165,7 @@ constexpr std::uint32_t word_us(std::uint32_t word, std::uint32_t arm_cycles, st
 
 // Encode words[from..] into one record payload. Returns the number of words consumed; `out_len`
 // gets the payload length. At least one word is consumed when any remain.
-inline std::size_t encode_chunk(std::span<const std::uint32_t> words, std::size_t from, std::uint8_t idx,
+[[gnu::noinline]] inline std::size_t encode_chunk(std::span<const std::uint32_t> words, std::size_t from, std::uint8_t idx,
                                 std::span<std::uint8_t> out, std::size_t& out_len) {
     out_len = 0;
     if (from >= words.size() || out.size() < 5 + 5) return 0;

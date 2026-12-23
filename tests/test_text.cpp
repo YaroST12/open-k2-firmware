@@ -189,7 +189,7 @@ static void test_rotated_orientation_of_a_glyph() {
         render_rotated_row(f, "A", TextDir::Ccw, sy, lut, row);
         for (int sx = 0; sx < f.height; sx++) if (row[sx] != lut[0] && sx < first_ink) first_ink = sx;
     }
-    CHECK_EQ(first_ink, f.ascent - g->top);
+    CHECK_EQ(first_ink, f.ascent - g->top());
 }
 
 // A glyph the font lacks fails the host gate (trunc::Kind::Glyph): the trimmed 24 px font relies on it.
@@ -261,7 +261,7 @@ static void test_font_tables() {
             if (k) CHECK_EQ(glyph_cp(*f, k) > glyph_cp(*f, k - 1), 1);              // sorted: binary search
             CHECK_COND(find_glyph(*f, glyph_cp(*f, k)) == &g);                      // every glyph is found
             CHECK_EQ(g.left >= 0 && g.left + g.w <= f->adv, 1);                     // ink inside its cell
-            CHECK_EQ(g.top <= f->ascent && g.h - g.top <= f->descent, 1);          // ink inside the line box
+            CHECK_EQ(g.top() <= f->ascent && g.h - g.top() <= f->descent, 1);          // ink inside the line box
         }
     }
 }

@@ -297,7 +297,7 @@ inline const char* tb_class(const usblink::Link& l) {
 inline void dp_caps_text(const DpCaps& c, std::span<char> out) {
     char b[40];
     std::size_t n = 0;
-    auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof b) b[n++] = ch; }); };
+    auto put = [&](const char* s) { n = strpack::append(b, n, sizeof b - 1, s); };
     put(c.port == 3 ? K2_P("DP source+sink") : c.port == 2 ? K2_P("DP source") : c.port == 1 ? K2_P("DP sink") : "DP");
     if (c.pins() != 0) {
         put(K2_P(", pins"));

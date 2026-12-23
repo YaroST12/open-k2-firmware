@@ -432,7 +432,7 @@ static uint32_t source_claim_w() {
 void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos) {
     report_card::ident_encode(out, vdos, ident_);
 }
-bool ChargerTestSession::probe_identity(bool on) {
+[[gnu::noinline]] bool ChargerTestSession::probe_identity(bool on) {
     if (on) {
         if (fusb302::probe_start()) return true;
         K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");
@@ -2318,7 +2318,6 @@ kit::OppRailSpec ChargerTestPage::opp_rail() const {
 }
 
 void ChargerTestPage::bar() {
-    bar_valid_ = true;
     bar_key_ = static_cast<uint8_t>(static_cast<unsigned>(s_.stage_) + 1u);
 }
 
@@ -3813,7 +3812,6 @@ void ChargerTestPage::invalidate() {
     foot_sig_ = 0;
     hero_sig_ = 0;
     bar_key_ = 0;
-    bar_valid_ = false;
     hero_color_ = 0;
     clear_y_ = kFooterY;
 }

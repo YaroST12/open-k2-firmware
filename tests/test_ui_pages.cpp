@@ -3646,7 +3646,7 @@ static void test_pd_limit_landscape_strike_and_confirm_cut() {
             if (d.text != "3.3-21V") continue;
             pps_found = true;
             const Glyph *gx = find_glyph(kSmall, 'x');
-            const int xh = gx ? gx->top : kSmall.ascent * 2 / 3;
+            const int xh = gx ? gx->top() : kSmall.ascent * 2 / 3;
             const int sy = d.ny + kSmall.ascent - 1 - xh / 2;
             const uint16_t left_px = g_panel[sy * 240 + (d.nx - 1)];
             const uint16_t right_px = g_panel[sy * 240 + (d.nx + d.w)];

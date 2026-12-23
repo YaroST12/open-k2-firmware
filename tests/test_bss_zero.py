@@ -114,6 +114,16 @@ class BssZero(unittest.TestCase):
         missing = [f"{p}: {name} ({t})" for t, uses in used.items() if t not in checked for p, name in uses if name not in UNREAD]
         self.assertEqual(missing, [], "add ZERO(type) to tests/test_bss_obj_zero.cpp")
 
+    def test_every_type_cleared_by_its_constructor_is_checked(self):
+        checked = {t.split("::")[-1] for t in re.findall(r"\bCLEARED\(([\w:]+)\);", (ROOT / "tests/test_bss_obj_zero.cpp").read_text())}
+        used = {}
+        for path, text in self.texts.items():
+            for m in re.finditer(r"(\w+)\(\)[^;{}]*\{\s*zero_all\(this\)", text):
+                used[m.group(1)] = str(path.relative_to(ROOT))
+        self.assertEqual(sum(t.count("zero_all(this)") for t in self.texts.values()), len(used))
+        self.assertGreater(len(used), 4)
+        self.assertEqual({k: v for k, v in used.items() if k not in checked}, {}, "add CLEARED(type) to tests/test_bss_obj_zero.cpp")
+
     def test_the_arena_memset_keeps_its_flag(self):
         push = (ROOT / "include/k2/ui/page_arena.hpp").read_text()
         self.assertIn("memset", push)

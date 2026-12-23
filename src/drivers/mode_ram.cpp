@@ -15,7 +15,7 @@ bool yield_for(Tenant t) {
 }
 }  // namespace
 
-bool claim(Tenant t) { return g_lease.claim(t) || (yield_for(t) && g_lease.claim(t)); }
+[[gnu::noinline]] bool claim(Tenant t) { return g_lease.claim(t) || (yield_for(t) && g_lease.claim(t)); }
 
 bool release(Tenant t) {
     // The caller zeroes its own object first: the next tenant expects the zeroed region Reset_Handler left.

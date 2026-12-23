@@ -100,7 +100,7 @@ std::int32_t Supply::bound(std::int32_t mv, bool no_load) const {
     return mv < lv_.lo ? mv + lv_.step : mv;
 }
 
-Act Supply::request(std::int32_t mv, const Facts& f) {
+[[gnu::noinline]] Act Supply::request(std::int32_t mv, const Facts& f) {
     req_ = std::uint16_t(mv);
     requests_++;
     sent_ = in_flight_ = true;

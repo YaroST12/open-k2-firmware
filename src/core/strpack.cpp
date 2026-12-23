@@ -15,6 +15,23 @@ std::size_t decode(const char *s, char *out, std::size_t cap) {
     return n;
 }
 
+[[gnu::noinline]] std::size_t append(char *buf, std::size_t n, std::size_t limit, const char *s) {
+    const bool packed = is_packed(s);
+    Reader r(s);
+    while (n < limit) {
+        const int c = packed ? r.next() : static_cast<unsigned char>(*s++);
+        if (packed ? c < 0 : c == 0) break;
+        buf[n++] = static_cast<char>(c);
+    }
+    return n;
+}
+
+[[gnu::noinline]] std::size_t append(char *buf, std::size_t n, std::size_t limit, std::string_view s) {
+    if (is_packed(s)) return append(buf, n, limit, s.data());
+    for (const char *p = s.data(), *end = p + s.size(); p < end && n < limit; ++p) buf[n++] = *p;
+    return n;
+}
+
 namespace detail {
 const char *nth_ref(Ref s, unsigned i, unsigned n) { return nth(s.get(), i, n); }
 }

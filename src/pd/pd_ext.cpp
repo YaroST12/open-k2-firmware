@@ -81,7 +81,7 @@ bool parse_battery_caps(std::span<const std::uint8_t> d, BatteryCaps& o) {
     return true;
 }
 
-bool parse_battery_status(std::span<const std::uint8_t> d, BatteryStatus& o) {
+[[gnu::noinline]] bool parse_battery_status(std::span<const std::uint8_t> d, BatteryStatus& o) {
     if (d.size() < 4) return false;
     o = {};
     o.valid = true;

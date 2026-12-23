@@ -802,7 +802,7 @@ static void test_skip_strike_in_landscape() {
         const int16_t hy = static_cast<int16_t>(y + (24 - kSmall.height) / 2);
         const Rect n = ContentViewport::native_rect({hx, hy, tw, kSmall.height});
         const Glyph *gx = find_glyph(kSmall, 'x');
-        const int xh = gx ? gx->top : kSmall.ascent * 2 / 3;
+        const int xh = gx ? gx->top() : kSmall.ascent * 2 / 3;
         const int sy = n.y + kSmall.ascent - 1 - xh / 2;
         CHECK_EQ(px(n.x - 1, sy), kDim);
         CHECK_EQ(px(n.x + n.w, sy), kDim);
@@ -811,7 +811,7 @@ static void test_skip_strike_in_landscape() {
         kit::draw_struck_text(s, kLabelFont, 20, y, "PD fixed", kDim, kBg);
         const Rect sn = ContentViewport::native_rect({20, y, static_cast<int16_t>(text_width(kLabelFont, "PD fixed")), kLabelFont.height});
         const Glyph *sgx = find_glyph(kLabelFont, 'x');
-        const int sxh = sgx ? sgx->top : kLabelFont.ascent * 2 / 3;
+        const int sxh = sgx ? sgx->top() : kLabelFont.ascent * 2 / 3;
         const int ssy = sn.y + kLabelFont.ascent - 1 - sxh / 2;
         CHECK_EQ(px(sn.x - 1, ssy), kDim);
         CHECK_EQ(px(sn.x + sn.w, ssy), kDim);

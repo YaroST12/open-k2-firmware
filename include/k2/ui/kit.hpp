@@ -12,6 +12,7 @@
 #pragma once
 #include <cstdint>
 #include <string_view>
+#include "k2/core/bss_zero.hpp"
 #include "k2/core/pc_link.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/gfx.hpp"
@@ -215,7 +216,7 @@ enum class Marker : uint8_t { None, Radio, Box3, Check, Verdict, Icon, Level };
 enum class OfferKind : uint8_t { None, Pd, Pps, Avs, Epr, Fc };
 constexpr int16_t kBadgeW = 22, kBadgeH = 12;
 // A badge's width for a word of `chars` font-12 cells: kBadgeW up to 3, then one 6 px advance more per cell (UFCS 28, SVOOC65 46).
-constexpr int16_t kind_badge_w(std::size_t chars) { return static_cast<int16_t>(kBadgeW + (chars > 3 ? (chars - 3) * 6 : 0)); }
+[[gnu::noinline]] constexpr int16_t kind_badge_w(std::size_t chars) { return static_cast<int16_t>(kBadgeW + (chars > 3 ? (chars - 3) * 6 : 0)); }
 constexpr uint16_t rgb565(uint32_t rgb) {
     return static_cast<uint16_t>(((rgb >> 19) & 0x1F) << 11 | ((rgb >> 10) & 0x3F) << 5 | ((rgb >> 3) & 0x1F));
 }
@@ -573,7 +574,7 @@ constexpr int16_t kTicketInset = 8;
 class ActionCell {
 public:
     static constexpr int16_t kBarH = 4;
-    void init(const Surface &s, int16_t y, int16_t h) { surf_ = s; y_ = y; h_ = h; invalidate(); }
+    [[gnu::noinline]] void init(const Surface &s, int16_t y, int16_t h) { surf_ = s; y_ = y; h_ = h; invalidate(); }
     // `focused` false: the cell is not under the cursor (another row of the page is): plain ground, a 2 px kRule outline and
     // the verb and hint in kInk2, so the focus is never on two things at once.
     bool draw_idle(std::string_view verb, std::string_view hint, PaintBudget *bg = nullptr, bool focused = true);
@@ -595,7 +596,7 @@ private:
 class ProgressBar {
 public:
     static constexpr int16_t kH = 3;
-    void init(const Surface &s, int16_t x, int16_t y, int16_t w) { surf_ = s; x_ = x; y_ = y; w_ = w; px_ = -1; }
+    [[gnu::noinline]] void init(const Surface &s, int16_t x, int16_t y, int16_t w) { surf_ = s; x_ = x; y_ = y; w_ = w; px_ = -1; }
     void set(int done, int total);
     // The pixels set(done, total) would write now: 0 when the bar is already there (a budget asks before it paints).
     int cost(int done, int total) const;
@@ -684,6 +685,7 @@ class ResultGrid {
 public:
     using RowFn = void (*)(void *ctx, int index, ResultRowSpec &out);
     static constexpr int kMaxSlots = 8;
+    ResultGrid() { zero_all(this); end_y_ = -1; }
     // The grid fills y .. bottom of the surface. A different ctx than the last bind restarts at the top.
     void init(const Surface &s, int16_t y, int16_t bottom, RowFn fn, void *ctx);
     // A pinned heading: a kResultHeadH band at y names the group of the top row (ResultRowSpec::heading); rows start below it.
@@ -723,7 +725,7 @@ private:
     RowFn fn_ = nullptr;
     void *ctx_ = nullptr;
     int count_ = 0, first_ = 0, vis_ = 0;
-    int16_t end_y_ = -1;        // where the last drawn row ended
+    int16_t end_y_ = 0;         // where the last drawn row ended (-1: none, set by ResultGrid())
     uint32_t sig_[kMaxSlots] = {};      // the shape of the row painted in each slot (everything but the verdicts)
     uint16_t vd_[kMaxSlots] = {};       // ... and its cells' verdicts, base-9 digits (kit.cpp row_verdicts)
     uint32_t core_[kMaxSlots] = {};     // the place and cells of the row (sig_ without its height and currents): where a dot goes

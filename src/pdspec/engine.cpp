@@ -19,7 +19,10 @@ bool back_at_5v(const Snapshot& s) {
 constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 }  // namespace
 
-Engine::Engine(EnvT& env) : env_(&env), pool_(env.record_pool()) {}
+Engine::Engine(EnvT& env) : EngineState{} {
+    env_ = &env;
+    pool_ = env.record_pool();
+}
 const pd::SourceCaps& Engine::caps() const { return env_->caps(); }
 const pd::SourceCaps* Engine::epr_list() const { return env_->epr_list(); }
 
@@ -1228,7 +1231,7 @@ std::int32_t Engine::snap(const Prog& p, std::int32_t mv) const {
 
 std::int32_t Engine::spr_mid(const Prog& p) const { return snap(p, ((split5(p) ? kSubFiveMv : p.lo) + p.hi) / 2); }
 
-void Engine::probe_stage(Pr p, std::uint32_t now) {
+[[gnu::noinline]] void Engine::probe_stage(Pr p, std::uint32_t now) {
     pr_ = p;
     pb_->v.i = pb_->v.n = 0;
     pr_t_ = nullptr;

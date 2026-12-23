@@ -6,6 +6,7 @@
 // 16 reads per run. Pure logic: the Sink routes VDMs in/out (pd_sink.cpp), host tests replay the
 // sniffed register file (tests/test_apple_readout.cpp).
 #include <cstring>
+#include <memory>
 
 #include "k2/core/log.hpp"
 #include "k2/pd/apple_readout.hpp"
@@ -27,23 +28,7 @@ const char* apple_refusal_name(AppleRefusal r) {
         strpack::Of<AppleRefusal::Busy, "busy">>(r);
 }
 
-void AppleReadout::reset() {
-    state_ = State::Idle;
-    phase_ = Phase::Dir;
-    info_ = {};
-    dir_i_ = 0;
-    plan_ = {};
-    plan_n_ = 0;
-    str_i_ = 0;
-    str_addr_ = 0;
-    str_got_ = 0;
-    awaiting_ = false;
-    retries_ = 0;
-    deadline_ = 0;
-    next_at_ = 0;
-    cur_nn_ = 0;
-    cur_addr_ = 0;
-}
+void AppleReadout::reset() { std::construct_at(this); }
 
 void AppleReadout::arm(std::uint32_t now) {
     reset();

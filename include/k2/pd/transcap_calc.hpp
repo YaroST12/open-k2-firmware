@@ -288,7 +288,7 @@ inline std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_m
 template <class Rec>
 class Encoder {
 public:
-    explicit Encoder(const Rec& r) : r_(r), n_(r.sample_count()), m_(r.marker_count()) {}
+    [[gnu::noinline]] explicit Encoder(const Rec& r) : r_(r), n_(r.sample_count()), m_(r.marker_count()) {}
     bool done() const { return stage_ == Stage::Done && pos_ == len_; }
     // Returns the bytes written to `out` (0 once done).
     std::size_t read(std::span<std::uint8_t> out) {
@@ -321,7 +321,7 @@ private:
     }
     void put32(std::uint32_t v) { for (int i = 0; i < 4; i++) put(std::uint8_t(v >> (8 * i))); }
     struct Delta { std::int32_t dt, ddt, dv, d1, d2; std::uint8_t flags; };
-    Delta delta(const Sample& s) const {
+    [[gnu::noinline]] Delta delta(const Sample& s) const {
         Delta d;
         d.dt = std::int32_t(s.t_us - prev_.t_us);
         d.ddt = d.dt - pdt_;

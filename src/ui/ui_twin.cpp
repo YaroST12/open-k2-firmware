@@ -181,7 +181,7 @@ void TwinPage::arm(Arm a) {
 }
 
 void TwinPage::draw_static() {
-    title_ = detail_ ? rail::kTwin : rail::kTwins;
+    title_ = detail_ ? &rail::kTwin : &rail::kTwins;
     title_bar();
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
@@ -224,7 +224,7 @@ void TwinPage::enter() {
     detail_ = false;
     details_ = false;
     wake_ok_ = false;
-    title_ = rail::kTwins;
+    title_ = &rail::kTwins;
     reload();
     invalidate();
     ctx_.rows.restart();
@@ -245,7 +245,7 @@ void TwinPage::leave() {
     started_ = false;
     detail_ = false;
     details_ = false;
-    title_ = rail::kTwins;
+    title_ = &rail::kTwins;
 }
 
 // The library and the prediction per twin against the charger's list now. One flash read per twin, only when the library or the

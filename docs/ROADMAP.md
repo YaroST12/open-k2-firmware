@@ -2015,6 +2015,39 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     SCP line, then on a skipped level: the toast gives the claimed watts. The saved card and k2.html's Results read the same.
     One Medium or Deep run: the VOOC watts that were not tested stand in Skipped lines.
 
+- **Firmware size: the growth of 2026-12-23 back** (2026-12-23, `k2/size-1224`; ARM build and host tests only). Base b2a0bef7,
+  image 793408 B. Host renders are identical (3922). Bytes per step, image before -> after:
+  - 793408 -> 792604 (-804): the black map of the panel (768 B) starts all zero. It sat in `.data`, and in flash, for one counter
+    that began at 1. RAM is the same: 768 B less `.data`, 768 B more `.bss`.
+  - 792604 -> 792356 (-248): TinyUSB's halt under a debugger is one function, not a register test at each of 24 failed asserts.
+  - 792356 -> 792224 (-132): `PillHold` starts all zero and finds a run's end in one loop; `lcd::stream_begin` (hot) 292 -> 260 B.
+  - 792224 -> 792088 (-136): `draw_toast` is `draw_toast_at` at the bottom edge, not a second copy.
+  - 792088 -> 791376 (-712): 29 cold bodies that the compiler had put into two or more callers are one function each.
+  - 791376 -> 791024 (-352): the same for 12 more.
+  - 791024 -> 790384 (-640): a glyph's entry is one 4-byte word (6 bytes before) and the coded glyphs of a font share bytes where
+    one ends as another starts. `gen_font.py` picks the field widths and checks that every value fits.
+  - 790384 -> 790056 (-328): the PD Spec engine's run variables are an aggregate (`EngineState`), so a fresh engine is one clear and the few
+    values that are not zero; as members of `Engine` each was set by itself.
+  - 790056 -> 789336 (-720): a page holds a pointer to its rail name instead of a copy of the 9 bytes, and always the name it shows:
+    the table of base page names, the bar flags and the unread page icon go. The place and ring name tables are pointers too.
+  - 789336 -> 788992 (-344): `cleared()` (`bss_zero.hpp`) clears a large struct once, before its members' defaults: the PD diagnosis
+    session (204 B of zero stores), the report card and the result grid. Not for `pd::VdmInfo`: -72 B there, +24 B in pinned PD code.
+  - 788992 -> 788520 (-472): the clear moves into the constructor's body (`zero_all()`), where it makes every zero store before it dead;
+    also for the PD engine and the Apple readout. `tests/test_bss_obj_zero.cpp` fails on a default that the clear would lose (it found
+    `drops_quiet`). The Link page's readings are written by `fill_tab_data()` alone, not first cleared at three places (-80).
+  - 788520 -> 787744 (-776): `strpack::append()` is the one loop that copies a plain or packed text into a bounded buffer; 18 small
+    writers each had their own. Both copies of it are on the zero-wait list, beside the writers that call them.
+  - Together 793408 -> 787744 B (-5664). RAM: `.data` 1696 -> 860 B, `.bss` 60448 -> 61268 B, sum -16 B (the black map and the pill hold
+    moved from one to the other). Main-loop stack 6000 -> 5976 B, nested interrupts 540 -> 548 B. No function left the zero-wait window.
+    Of the hot list 39 functions are shorter and 8 longer: six text drawing helpers by 4 to 28 B (the one-word glyph entry; the
+    page emulator shows the paint times of the base within its noise), `GraphsPage::paint_head` by 4 B, and `PdSpecSession::poll` by 98 B
+    (its path per pass is the same code).
+  - Dropped: a clearing constructor for `pd::VdmInfo` (+24 B in pinned code) and for `TxMsg` (+150 B); `noinline` on nine more bodies;
+    one `get_driver` for TinyUSB's nine copies (about 255 B, but the callers are hot); 16-bit references for every `K2_P` text (about 1.4 KB,
+    raw readers would take a packed text for a plain one); `dse-max-object-size=4096` on the cold objects (+40 B). Measured and not
+    taken, structure first: `max-hoist-depth=0` on the cold objects (-88 B), with longer `max-cse` paths (-152 B).
+  - **Still to verify**: on a K2, the texts and icons of all pages, the page's rail name on a held Back, a toast, a card and a diagnosis
+    session after a second start, a PD Spec run after a stopped one, Apple readout after a detach.
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those
   of the base. 3846 host renders are identical. Bytes per step:
@@ -3352,6 +3385,6 @@ Open work that is not only a hardware check:
 
 G. **Open bugs without a fix** (Current bugs): the Ripple page's 60 MHz panel clock (a decision); a flash entry that lost the K2 from USB; QC3 9 V missed once on the NOVOO 100W; both Rd lines for ~520 ms after a detach; the VOOC family's attach acking the caps; the 169 ms repaint on opening PD Spec; FH22 EPR entry varying; Home pass length; TOPADRE UFCS silence; the software reset on 1.2.0-438; "no PD after re-attach" after a lab re-read; the self-powered source loss at the legacy to PD boundary; the splitter's PPS collapse (cause unproven).
 H. **Charger reading**: Xiaomi 6 A on the CUKTECH 10 / 120 W (the unit is built; verify it with the 6 A and a 3 A cable); Discover Identity / SVIDs for more partners and a USB4 partner; Apple battery and serial readers and the "PD Compat." toggle.
-I. **Flash compaction levers** still open (2026-12-22, none measured): the rest of `_sub_I_65535_0.0` (1088 B after 23bdd14d: zero stores of members beside a non-zero default, in `Evidence`, the sweep `Refiner`, `Summary`, the cable list and the row list); cold factoring in the largest -Oz UI and charger-test files; the guard pages' `value`/`put` switches as one offset table (`ui_guard.cpp`); other `sra-max-scalarization-size-Osize` values on the cold objects alone (64 was the best of 32..256 on all objects). After the pass of 2026-12-23, also unmeasured: `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` / `build_base`. Pass of 2026-12-23: `gfx_fill` takes its rect as two words (image -308 B, the body stays in the hot block at 96 B). Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B), `gfx_text` with x,y and fg,bg packed (+312 B). Read and left, estimated under 200 B: the `_sub_I` zero stores (about 288 B in 62 stores; the members' types are also reset or copied, so only a part can stay unconstructed) and the guard pages' switches (`value` + `put` are 316 B together). Still unmeasured: the cold factoring, `paint_verdict`, the lambdas, `build_menu` / `build_base`.
+I. **Flash compaction levers** still open (2026-12-22, none measured): the rest of `_sub_I_65535_0.0` (1088 B after 23bdd14d: zero stores of members beside a non-zero default, in `Evidence`, the sweep `Refiner`, `Summary`, the cable list and the row list); cold factoring in the largest -Oz UI and charger-test files; the guard pages' `value`/`put` switches as one offset table (`ui_guard.cpp`); other `sra-max-scalarization-size-Osize` values on the cold objects alone (64 was the best of 32..256 on all objects). After the pass of 2026-12-23, also unmeasured: `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` / `build_base`. Pass of 2026-12-23: `gfx_fill` takes its rect as two words (image -308 B, the body stays in the hot block at 96 B). Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B), `gfx_text` with x,y and fg,bg packed (+312 B). Read and left, estimated under 200 B: the `_sub_I` zero stores (about 288 B in 62 stores; the members' types are also reset or copied, so only a part can stay unconstructed) and the guard pages' switches (`value` + `put` are 316 B together). Still unmeasured: `paint_verdict`, the lambdas, `build_menu` / `build_base`. Second pass of 2026-12-23 (`k2/size-1224`, -5664 B, the entry under "Not verified on hardware" lists what was dropped): the zero stores of large members go through `zero_all()`. Left, estimated: four decimal digit loops and two hex ones (32 to 52 B each), `Recorder`, `Fuse` and `Frozen` constructors copied into callers (about 200 B), the remaining clears in `EngineState` (70 B), the `begin` calls of the Fact rows in `result_layout` (40 B); an assembly outliner over the cold objects (about 11 KB, a new build step).
 J. Shorten `make gate`: the test suite is the long part. **Lanes and side-by-side tests** (02b9b411, 2026-12-23). `make gate K2_J=14`, each run started at load < 2.5: before (f0b1714d) 1527 s cold and 261 s warm, with other work joining during the cold run. After: not measured; the cold run failed at 413 s, load 30 from other work, on the two `test_k2_usb` tests below. At `K2_J=4` under load 16 to 18 the new gate passed warm in 327 s. Left alone: the serial LTO link, the second link of a cold build, the slowest browser files.
 K. After 1.5.0: **SCP high power under load** (20 V 5 A, 11 V 6 A) with the user's cable and load kit. The K2 caps SCP 20 V at 2.25 A while the cable is unread. Idea, undecided: a "charger's own cable, 5 A" cable choice.

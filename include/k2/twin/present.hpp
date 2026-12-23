@@ -38,7 +38,10 @@ struct Out {
     void ch(char c) {
         if (n + 1 < b.size()) { b[n++] = c; b[n] = '\0'; }
     }
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }
+    void str(const char* s) {
+        n = strpack::append(b.data(), n, strpack::text_room(b.size()), s);
+        if (!b.empty()) b[n] = '\0';
+    }
     void num(std::uint32_t v) {
         char t[10];
         int k = static_cast<int>(k2::dec_digits(t, v));

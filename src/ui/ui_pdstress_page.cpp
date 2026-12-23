@@ -183,7 +183,7 @@ void live_fill(void *ctx, std::size_t off, std::span<std::uint8_t> out) {
 
 }  // namespace
 
-PdStressPage::PdStressPage(UiContext &c) : PageBase(c, Page::Count, rail::kStress, Icon::Wave) {}
+PdStressPage::PdStressPage(UiContext &c) : PageBase(c, Page::Count, rail::kStress) {}
 
 void PdStressPage::put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent,
                           int cap K2_TRUNC_DEF) {
@@ -256,8 +256,6 @@ void PdStressPage::bar() {
     case Stage::Detail: t.put(kRowLabels[static_cast<std::size_t>(detail_seq_)]); break;
     }
     (void)step;
-    bar_valid_ = true;
-    bar_valid_ = false;
     bar_drawn_ = true;
 }
 

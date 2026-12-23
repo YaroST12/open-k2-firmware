@@ -63,6 +63,9 @@ extern "C" {
 #define CFG_TUD_NCM_IN_NTB_N            1
 #define CFG_TUD_NCM_OUT_NTB_N           1
 
+/* TU_ASSERT's halt under a debugger: one copy (src/drivers/usb.cpp) instead of the DHCSR test at each of the 20 asserts. */
+#define CFG_TUSB_DEBUG_BREAKPOINT       k2_tusb_break
+
 #ifdef __cplusplus
 }
 #endif

@@ -1273,7 +1273,7 @@ void PdSpecSession::poll(std::uint32_t now_ms) {
 
 // ---- result --------------------------------------------------------------------------------------------------------------------------
 
-specsec::ToolMeta PdSpecSession::meta() const {
+[[gnu::noinline]] specsec::ToolMeta PdSpecSession::meta() const {
     return {engine_->fam_mask(), cable_id_, cable_ma50_, cable_v_, engine_->heard_rev(), 0, 2};
 }
 
@@ -1301,7 +1301,7 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCellsV5, engine_cell, &*engine_, out, engine_fails);
 }
 
-std::uint16_t PdSpecSession::blob_len() const {
+[[gnu::noinline]] std::uint16_t PdSpecSession::blob_len() const {
     return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true,
                                                                engine_->probe_lists().size(), group_run()))
                      : 0;

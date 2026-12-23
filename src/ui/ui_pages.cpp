@@ -49,9 +49,7 @@
 
 namespace k2 {
 
-[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title) : ctx_(c), id_(id), title_(title) {}
-[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title, Icon)
-    : ctx_(c), id_(id), title_(title) {}
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title) : ctx_(c), id_(id), title_(&title) {}
 
 namespace pg {
 bool put_field_buf(FieldBase &f, char *cur, PaintBudget *bg, std::string_view s, uint16_t fg, uint16_t bg_col) {
@@ -184,12 +182,8 @@ void rx_row_text(uint32_t rx_count, uint8_t cc, StrBuf<24> &s) {
 // Shared page helpers
 // ---------------------------------------------------------------------------------------
 
-// Short bar names of the base pages, in Page order (a place page names itself: bar_icon_ + title_).
-static constexpr rail::Title kBarNames[] = {rail::kHome, rail::kNum, rail::kTest, rail::kLine, rail::kK2, rail::kGraph, rail::kRipple};
-static_assert(sizeof kBarNames / sizeof *kBarNames == static_cast<size_t>(Page::Count), "one bar name per rotation page");
-
 kit::OppRailSpec PageBase::opp_rail() const {
-    return {(is_menu() || bar_icon_) ? title_ : kBarNames[static_cast<int>(id_)], 0, 0, kit::OppTelemetry::Vaw};
+    return {*title_, 0, 0, kit::OppTelemetry::Vaw};
 }
 
 
@@ -647,10 +641,10 @@ namespace {
 // in 12 cells after a dot leader; the verdict row (the last) takes 18 cells and no leader (kLnKvWide).
 constexpr int kLnRows = 6, kLnPairRows = 2, kLnVolts = 4;
 constexpr int16_t kLnHalfW = 104;
-constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
+[[gnu::noinline]] constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
     return {static_cast<int16_t>(4 + row * 26), 26, 6, nullptr, nullptr, static_cast<int16_t>(98 - 5 * 8), 5, Align::Right};
 }
-constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
+[[gnu::noinline]] constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
 constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
 constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
 constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
@@ -1274,7 +1268,7 @@ int ToolsPage::rows() const { return items() + 2; }             // +2 non-select
 void ToolsPage::enter() {
     view_ = View::List;
     edit_ = Edit::None;
-    title_ = rail::kTools;
+    title_ = &rail::kTools;
     sel_ = std::clamp(sel_, 0, items() - 1);
 #if K2_PDLIMIT
     seen_ = fusb302::limit_status().state;   // a give-up while elsewhere shows on the Charger slice, not as a late result
@@ -1294,7 +1288,7 @@ void ToolsPage::show(View v) {
     view_ = v;
     edit_ = Edit::None;
     drop_confirm();
-    title_ = v == View::List ? rail::kTools : rail::kLimit;
+    title_ = v == View::List ? &rail::kTools : &rail::kLimit;
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
     title_bar();
     if (v == View::List) {

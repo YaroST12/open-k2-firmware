@@ -19,6 +19,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include "k2/core/bss_zero.hpp"
 
 namespace k2::pd {
 
@@ -92,6 +93,7 @@ class AppleReadout {
 public:
     void reset();                 // detach / reset: forget the run, answer nothing, SVIDs ACK back to [0x2717]
     bool armed() const { return state_ != State::Idle; }
+    constexpr AppleReadout() { zero_all(this); }
     void arm(std::uint32_t now);  // start waiting for the source's 0x05AC discovery
     // The SVID word of our Discover SVIDs ACK: unarmed exactly [0x2717]; armed [0x2717, 0x05AC] packed in one word.
     std::uint32_t svid_ack_word() const { return armed() ? 0x271705ACu : 0x27170000u; }

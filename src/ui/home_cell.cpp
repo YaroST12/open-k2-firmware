@@ -40,7 +40,7 @@ void put_text_row(const Item &it, int y, int x0, int x1, uint16_t *out, unsigned
         size_t at = 0;
         const Glyph *g = find_glyph(f, next_codepoint(it.text.substr(k, 1), at));
         if (!g) continue;
-        const int gy = ty - (f.ascent - g->top), gx = cx + g->left;
+        const int gy = ty - (f.ascent - g->top()), gx = cx + g->left;
         if (gy < 0 || gy >= g->h || g->w > sizeof cov) continue;
         g_reader[slot++ % kReaders].row(f, *g, gy, cov);
         for (int i = std::max(0, x0 - gx), e = std::min<int>(g->w, x1 - gx + 1); i < e; i++) {

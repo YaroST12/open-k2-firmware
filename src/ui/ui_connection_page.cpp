@@ -180,8 +180,7 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(focus);
-    title_ = rail::place(static_cast<unsigned>(p));
-    bar_icon_ = true;
+    title_ = &rail::place(static_cast<unsigned>(p));
     slice_sig_.fill(0);
 }
 
@@ -199,8 +198,7 @@ void ConnectionPage::lock(conn::Tab t) {
     reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(t);
-    title_ = rail::place(static_cast<unsigned>(p));
-    bar_icon_ = true;
+    title_ = &rail::place(static_cast<unsigned>(p));
 }
 
 void ConnectionPage::set_actions_mode(bool on) {
@@ -239,7 +237,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     em_read_pending_ = false;
     reboot_ask_ = false;
     const bench::Place p = conn::place_of(t);
-    title_ = rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(p));
     invalidate();
 }
 
@@ -251,7 +249,7 @@ void ConnectionPage::enter_actions() {
     ts_disarm();
     actions_gap_cleared_ = false;
     const bench::Place p = conn::place_of(tab_);
-    title_ = rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(p));
     build_items();
     act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(p)], 0, std::max(0, act_count() - 1));
     ctx_.rows.detach();
@@ -272,7 +270,7 @@ void ConnectionPage::enter_spec(bool log) {
     em_read_pending_ = false;
     reboot_ask_ = false;
     const bench::Place p = conn::place_of(tab_);
-    title_ = log ? rail::place(static_cast<unsigned>(bench::Place::Log)) : rail::place(static_cast<unsigned>(p));
+    title_ = &rail::place(static_cast<unsigned>(log ? bench::Place::Log : p));
     invalidate();
 }
 
@@ -426,13 +424,13 @@ bool ConnectionPage::on_event(Event e) {
             case Button::Plus:
                 if (tab_ == conn::Tab::Source) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Sink;
-                title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
+                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
                 update(ctx_.now);
                 return true;
             case Button::Minus:
                 if (tab_ == conn::Tab::Sink) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Source;
-                title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
+                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
                 update(ctx_.now);
                 return true;
             case Button::Ok:
@@ -1197,27 +1195,28 @@ struct Rows {
     void colour(uint16_t c) { open->c = c; }                                       // recolours the open row
 };
 
+// No member defaults: the three painters that hold one only make room for it, fill_tab_data() writes all of it.
 struct TabData {
     const MatchResult *r;
     const pd::SourceCaps *caps;
     std::span<const uint32_t> sink;
     usblink::Link ul;
     bool waiting, k2_sink, k2_sink_ok;
-    bool k2_holds = false;  // the voltage on the line is the K2's own asking (its contract, fast charge or run): no second device
-    bool in_use = false;    // possibly inline: the line is live and a device behind the K2 may be using it
-    bool replug = false;    // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
+    bool k2_holds;         // the voltage on the line is the K2's own asking (its contract, fast charge or run): no second device
+    bool in_use;           // possibly inline: the line is live and a device behind the K2 may be using it
+    bool replug;           // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
     fastcharge::Protocol fc;
-    int32_t vbus_mv = -1;       // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
-    int32_t live_vbus_mv = -1;  // Settings-smoothed display VBUS (ctx_.pm, >= 1000 mV), -1 unknown
-    int32_t ibus_ma = -1;       // Settings-smoothed |IBUS| magnitude (ctx_.pm), -1 unknown
-    uint32_t live_mw = 0;       // Settings-smoothed display power (ctx_.pm) when VBUS >= 1000 mV
-    uint32_t vooc = 0;      // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
-    bool iq_ok = false;     // fusb302::interrogate_status() belongs to the current session
+    int32_t vbus_mv;       // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
+    int32_t live_vbus_mv;  // Settings-smoothed display VBUS (ctx_.pm, >= 1000 mV), -1 unknown
+    int32_t ibus_ma;       // Settings-smoothed |IBUS| magnitude (ctx_.pm), -1 unknown
+    uint32_t live_mw;      // Settings-smoothed display power (ctx_.pm) when VBUS >= 1000 mV
+    uint32_t vooc;         // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
+    bool iq_ok;            // fusb302::interrogate_status() belongs to the current session
     // The shown data belongs to a session that ended: the charger detached, the cable was read before the last CC detach, the
     // sink that sent the Request left. The slices show it grey with a LAST pill.
-    bool stale_charger = false, stale_cable = false, stale_sink = false;
-    bool req_ready = false;   // contract.ready or within the post-Ready PPS/AVS transition grace window
-    bool kept_3a = false;     // Ui::cable_kept_3a
+    bool stale_charger, stale_cable, stale_sink;
+    bool req_ready;        // contract.ready or within the post-Ready PPS/AVS transition grace window
+    bool kept_3a;          // Ui::cable_kept_3a
 };
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the

@@ -206,9 +206,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out);
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &out);   // MCU die temp: "MCU37C" / "MCU --"
 // The live setup the tool readiness reads (the link and the power monitor; ui_tools.hpp).
 SetupState setup_state(const UiContext &c);
-// The Bench's places (ui_bench.cpp): the masthead icon of each, and what an action of a place does when OK opens it (a tool's
-// menu, a page; the place page and the Bench share it).
-Icon place_icon(bench::Place p);
+// What an action of a place does when OK opens it: a tool's menu or a page.
 void open_bench_act(Ui &ui, const bench::Act &a, uint32_t now_ms);
 
 // FC protocol pill on the Home totals card: the verdict's short name cut to 4 characters
@@ -292,7 +290,6 @@ public:
     kit::OppRailSpec opp_rail() const override;
 protected:
     [[gnu::noinline]] PageBase(UiContext &c, Page id, const rail::Title &title);
-    [[gnu::noinline]] PageBase(UiContext &c, Page id, const rail::Title &title, Icon icon);
     bool is_menu() const { return id_ == Page::Count; }
     // Option B (Pure 2-Side-Bar): title, pager dots and telemetry live on the Opposite Telemetry Rail; the legacy TopBar
     // helpers are no-ops.
@@ -310,10 +307,7 @@ protected:
 
     UiContext &ctx_;
     Page id_;
-    rail::Title title_;   // the rail name (at most 4 characters, include/k2/ui/rail_title.hpp)
-    Icon icon_;   // read by nothing (the bar icon went with the TopBar); the Log place still writes it
-    bool bar_icon_ = false;    // a rotation page that shows its icon and title_ in the bar (a Bench place)
-    bool bar_valid_ = false;   // read by nothing (the TopBar is gone); PD Stress still writes it
+    const rail::Title *title_;   // the rail name (one of include/k2/ui/rail_title.hpp)
 };
 
 class ChargerTestPage;
@@ -885,7 +879,7 @@ ProtoInfo live_proto(const UiContext &ctx, const power::Metrics &pm);
 // cycler), Back long = the next hero.
 class HomePage final : public PageBase {
 public:
-    explicit HomePage(UiContext &c) : PageBase(c, Page::Home, rail::kNone) {}
+    explicit HomePage(UiContext &c) : PageBase(c, Page::Home, rail::kHome) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
@@ -969,7 +963,7 @@ private:
 // temperature, energy, timer, flow); the line volts are the Lines view's. Pure rows are home_*/detail_* above.
 class DetailPage final : public PageBase {
 public:
-    explicit DetailPage(UiContext &c) : PageBase(c, Page::Detail, rail::kNum, Icon::Meter) {}
+    explicit DetailPage(UiContext &c) : PageBase(c, Page::Detail, rail::kNum) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event) override { return false; }   // entered: BACK leaves to the ring, + the Lines view (Ui::view_switch)
@@ -1015,7 +1009,7 @@ void sense_passive(Facts &f, const UiContext &ctx, const pd::Link &link, const r
 // averages (raguard::classify) and never start an active CC operation.
 class ConnectionPage final : public PageBase {
 public:
-    explicit ConnectionPage(UiContext &c) : PageBase(c, Page::Count, rail::kCharger, Icon::Plug) {}
+    explicit ConnectionPage(UiContext &c) : PageBase(c, Page::Count, rail::kCharger) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
@@ -1052,7 +1046,7 @@ public:
     static constexpr int kPlaceRows = 9;   // 9 x 21 px fact rows under identity block (y 46..235, no footer)
     kit::OppRailSpec opp_rail() const override {
         if (view_ == View::Overview) return {rail::kLink, 0, 0, kit::OppTelemetry::Vaw};
-        return {title_, 0, 0, kit::OppTelemetry::Vaw};
+        return {*title_, 0, 0, kit::OppTelemetry::Vaw};
     }
     int window_first() const { return first_; }   // the first list row on screen
     int result_rows() const { return res_n_; }    // the fact rows of the last paint (the actions follow)
@@ -1209,7 +1203,7 @@ public:
     // The saved-cables browser opened from Connection's Cable tab: it starts in the list view and BACK leaves it from there.
     // The list is the kit RowList (names read from flash on demand), one cable's table is a kit KvTable and the delete
     // question a kit AlertBand. The remote's e-marker state reads the driver, not this page.
-    explicit EmarkerPage(UiContext &c) : PageBase(c, Page::Count, rail::kEmarker, Icon::Emark) {}
+    explicit EmarkerPage(UiContext &c) : PageBase(c, Page::Count, rail::kEmarker) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
@@ -1248,7 +1242,7 @@ private:
 // temperature and the decoded verdict.
 class LinesPage final : public PageBase {
 public:
-    explicit LinesPage(UiContext &c) : PageBase(c, Page::Lines, rail::kLine, Icon::Meter) {}
+    explicit LinesPage(UiContext &c) : PageBase(c, Page::Lines, rail::kLine) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
@@ -1279,7 +1273,7 @@ const char *tool_name(int i);
 class TriggerPage final : public PageBase {
 public:
     enum class Stage : uint8_t { List, Value, Confirm, Live };
-    explicit TriggerPage(UiContext &c) : PageBase(c, Page::Count, rail::kFcTrig, Icon::Brick) {}
+    explicit TriggerPage(UiContext &c) : PageBase(c, Page::Count, rail::kFcTrig) {}
     void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
@@ -1365,7 +1359,7 @@ public:
     // settings, then the Display, Home boxes, Memory and System sections (dim heading rows the cursor skips), then Boot info.
     // Rows with more than two values are kit value-editor rows (k2/ui/value_edit.hpp); the retired sub-pages and Diag open
     // here on their section (alias_row).
-    explicit SettingsPage(UiContext &c) : PageBase(c, Page::Settings, rail::kK2, Icon::Chip) { bar_icon_ = true; }
+    explicit SettingsPage(UiContext &c) : PageBase(c, Page::Settings, rail::kK2) {}
     void enter() override;
     void leave() override;
     void draw_static() override;
@@ -1476,7 +1470,7 @@ private:
 // next boot (the descriptor is built once), so the footer says "Reboot to apply" until they match.
 class UsbLinkPage final : public PageBase {
 public:
-    explicit UsbLinkPage(UiContext &c) : PageBase(c, Page::Count, rail::kUsb, Icon::Usb) {}
+    explicit UsbLinkPage(UiContext &c) : PageBase(c, Page::Count, rail::kUsb) {}
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;

@@ -22,13 +22,17 @@ namespace k2 {
 // Row r of a glyph is therefore reached by adding the lengths of the r / 8 groups before it and
 // scanning at most 7 rows of tokens: any glyph and row is addressable with no buffer. A glyph
 // without ink (w = 0, h = 0) has no data.
-// `left` = box x offset from the pen, `top` = box height above the baseline (the box covers rows
-// top-1 .. top-h of the baseline).
+// `left` = box x offset from the pen, `top()` = box height above the baseline (the box covers rows
+// top-1 .. top-h of the baseline). Glyphs whose data is alike share it: offsets are not in order.
 struct Glyph {
-    uint16_t offset;
-    uint8_t  w, h;
-    int8_t   left, top;
+    uint32_t offset : 13, w : 5, h : 6, left : 4;
+    uint32_t low : 4;   // the box's last row, counted up from 3 rows below the baseline
+    constexpr Glyph(int offset_, int w_, int h_, int left_, int top_)   // gen_font.py checks that each value fits
+        : offset(static_cast<uint32_t>(offset_)), w(static_cast<uint32_t>(w_)), h(static_cast<uint32_t>(h_)),
+          left(static_cast<uint32_t>(left_)), low(static_cast<uint32_t>(top_ - h_ + 3)) {}
+    constexpr int top() const { return static_cast<int>(h + low) - 3; }
 };
+static_assert(sizeof(Glyph) == 4);
 
 // Glyph lookup: glyphs[0 .. dense-1] are the code points 0x20 .. 0x20+dense-1 in order, found by
 // index with no table; glyphs[dense .. count-1] carry the sorted code points in `codepoints`

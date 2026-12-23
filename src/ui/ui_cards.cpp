@@ -809,7 +809,7 @@ void CardsPage::share_cur() {
 }
 
 // Another page asked for this card (0 = none): open it in view `m`.
-bool CardsPage::select(uint16_t no, Mode m) {
+[[gnu::noinline]] bool CardsPage::select(uint16_t no, Mode m) {
     for (int i = 0; no != 0 && i < n_; ++i) {
         if (nums_[i] != no) continue;
         idx_ = i;

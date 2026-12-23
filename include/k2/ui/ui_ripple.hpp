@@ -19,7 +19,7 @@ public:
     // every look would land on the same phase of it. The slowest rate blocks the loop for 8.6 ms and takes every second one.
     static constexpr uint32_t kRefreshMs = 43;
 
-    explicit RipplePage(UiContext &c) : PageBase(c, Page::Ripple, rail::kRipple, Icon::Meter) {}
+    explicit RipplePage(UiContext &c) : PageBase(c, Page::Ripple, rail::kRipple) {}
     ~RipplePage();
 
     void draw_static() override;

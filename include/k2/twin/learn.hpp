@@ -35,7 +35,7 @@ inline std::array<char, kNameMax + 1> auto_name(std::uint16_t vid, std::uint32_t
     std::array<char, kNameMax + 1> out{};
     std::size_t n = 0;
     auto put = [&](const char* s, std::size_t cap) {
-        strpack::for_chars(s, [&](char ch) { if (n < cap) out[n++] = ch; });
+        n = strpack::append(out.data(), n, cap, s);
     };
     if (!pd::real_vid(vid)) {
         put(K2_P("Device"), kAutoVendorMax);

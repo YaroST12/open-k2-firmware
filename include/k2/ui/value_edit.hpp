@@ -36,7 +36,7 @@ constexpr int edit_step(int idx, int count, int dir) {
 constexpr bool edit_can_step(int idx, int count, int dir) { return idx < 0 || idx >= count || edit_step(idx, count, dir) != idx; }
 
 // The strip while a value is open: - / + (dim at an end), OK Done, Back as the page has it.
-constexpr Strip edit_strip(Strip base, bool can_dec, bool can_inc) {
+[[gnu::noinline]] constexpr Strip edit_strip(Strip base, bool can_dec, bool can_inc) {
     base[Button::Ok] = sl::Done;
     base[Button::Minus] = can_dec ? sl::Dec : sl::DecDim;
     base[Button::Plus] = can_inc ? sl::Inc : sl::IncDim;

@@ -51,8 +51,8 @@ constexpr bool can_enter(Pos) { return true; }
 constexpr const rail::Title &mast_name(Pos p, Page base) {
     if (p == Pos::Numbers && base == Page::Lines) return rail::kLine;
     if (p == Pos::Graph && base == Page::Ripple) return rail::kRipple;
-    static constexpr rail::Title kNames[kCount] = {rail::kHome, rail::kNum, rail::kGraph, rail::kLink, rail::kTools, rail::kLog, rail::kK2};
-    return kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
+    static constexpr const rail::Title *kNames[kCount] = {&rail::kHome, &rail::kNum, &rail::kGraph, &rail::kLink, &rail::kTools, &rail::kLog, &rail::kK2};
+    return *kNames[static_cast<int>(p) < kCount ? static_cast<int>(p) : 0];
 }
 
 // The plain name for the Settings row's tail (at most 7 characters: the row's tail room).

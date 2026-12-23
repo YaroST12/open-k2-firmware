@@ -10,8 +10,8 @@ namespace ct = charger_test;
 using A = ct::Algorithm;
 
 void TextOut::put(char c) { if (t.len + 1 < kMax) t.s[t.len++] = c; t.s[t.len] = 0; }
-void TextOut::put(const char* s) { put(std::string_view(s)); }
-void TextOut::put(std::string_view s) { strpack::for_chars(s, [this](char c) { put(c); }); }
+void TextOut::put(const char* s) { t.len = strpack::append(t.s, t.len, kMax - 1, s); t.s[t.len] = 0; }
+void TextOut::put(std::string_view s) { t.len = strpack::append(t.s, t.len, kMax - 1, s); t.s[t.len] = 0; }
 void TextOut::num(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.u(v); t.len = o.n; }   // the card's digits
 void TextOut::milli(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.frac(v, 1000); t.len = o.n; }   // "1.5", "20.25"
 
@@ -108,7 +108,7 @@ Text params(const ct::Step& s, const ct::Step* prev) {
     return t;
 }
 
-Text interlude_label(ct::Interlude i) {
+[[gnu::noinline]] Text interlude_label(ct::Interlude i) {
     Text t;
     Out o{t};
     o.put(i == ct::Interlude::Probe ? K2_P("Charger ID") : i == ct::Interlude::Ceiling ? K2_P("OPPO test") : "");

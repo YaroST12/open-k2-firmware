@@ -22,7 +22,7 @@ struct Cursor {
     std::span<char> out;
     std::size_t n = 0;
     void put(char c) { if (n < out.size()) out[n++] = c; }
-    void put(const char* s) { strpack::for_chars(s, [this](char ch) { put(ch); }); }   // packed or plain
+    void put(const char* s) { n = strpack::append(out.data(), n, out.size(), s); }   // packed or plain
     void put(strpack::detail::Ref s) { put(s.get()); }
     void num(unsigned v) {
         char t[10];

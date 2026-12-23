@@ -380,8 +380,7 @@ void Ui::draw_toast_overlay(uint32_t now_ms) {
     uint16_t first = 0, last = 0;
     if (ctx_.toast.drawn && !ContentViewport::panel_band(first, last)) return;
     const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Toast);
-    if (ctx_.toast.top) draw_toast_at(ctx_.content, ctx_.toast.tone, ctx_.toast.view(), true);
-    else draw_toast(ctx_.content, ctx_.toast.tone, ctx_.toast.view());
+    draw_toast_at(ctx_.content, ctx_.toast.tone, ctx_.toast.view(), ctx_.toast.top);
     ctx_.toast.drawn = true;
     ctx_.toast.ink_top = ctx_.toast.top;
 }
@@ -940,7 +939,7 @@ bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view ti
     return show_share(len, now_ms);
 }
 
-void Ui::stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
+[[gnu::noinline]] void Ui::stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
                      std::span<const std::uint8_t> steps_blk) {
     share_rec_.stage(type, schema, title, len, ext, steps_blk);
 }

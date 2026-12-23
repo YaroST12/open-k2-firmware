@@ -28,7 +28,7 @@ enum class Tenant : std::uint8_t { None, Net, Sniff, Trans };
 class Lease {
 public:
     // True when the region was free or already held by `t`; it then belongs to `t` for the session.
-    constexpr bool claim(Tenant t) {
+    [[gnu::noinline]] constexpr bool claim(Tenant t) {
         if (t == Tenant::None) return false;
         if (owner_ == Tenant::None) owner_ = t;
         return owner_ == t;

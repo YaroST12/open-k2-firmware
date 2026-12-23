@@ -88,7 +88,7 @@ public:
         pending_set_ = true;
     }
     // The host (or the operator) released the output itself: stop, pd release, pd reset, fc reset.
-    void clear(End why = End::Released) {
+    [[gnu::noinline]] void clear(End why = End::Released) {
         if (armed_) { armed_ = false; ended_ = why; }
         pending_set_ = false;
     }

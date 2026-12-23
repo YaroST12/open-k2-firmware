@@ -31,7 +31,7 @@ void cable_of(Prov& p, const pd::Emarker& e) {
     p.speed = speed_code(e);
 }
 std::size_t put(char* out, std::size_t at, std::size_t cap, std::string_view s) {   // a packed K2_PSV literal too
-    strpack::for_chars(s, [&](char ch) { if (at + 1 < cap) out[at++] = ch; });
+    at = strpack::append(out, at, strpack::text_room(cap), s);
     out[at < cap ? at : cap - 1] = 0;
     return at;
 }
