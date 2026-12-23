@@ -915,6 +915,55 @@ void test_ct_settings_moves() {
     g_stub = old;
 }
 
+// A key move on the Cards list and on Spoof leaves the panel as a clean paint of the same state, in every rotation: the
+// scroll thumb finishes its glide although no further key comes.
+void test_list_moves() {
+    const auto old = g_stub;
+    g_stub = {};
+    stub_cards_reset();
+    for (unsigned n = 1; n <= 9; ++n) {   // more than a window of rows: the list overflows and has a thumb
+        report_card::Card c = cardfx::fh22_full();
+        c.id.fp = 0x1000 + n;
+        report_card::hw::put(c);
+    }
+    const uint32_t vdos[] = {0xFF00A041, 0x1800203C, 123, 0x10000, 0x00182052};
+    for (unsigned n = 1; n <= 6; ++n) {
+        emlib::Entry e; e.seq = n; e.rec = emrec::make(vdos, 2);
+        std::snprintf(e.name.data(), e.name.size(), "Cable %u", n);
+        g_stub.lib.push_back(e);
+    }
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    int bad = 0;
+    for (uint8_t r = 0; r < 4; ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        for (const Menu m : {Menu::Cards, Menu::Spoof}) {
+            ui.goto_page(static_cast<uint8_t>(Page::Lines), g_walk_t += 100);
+            ui.push_menu(m, g_walk_t += 100);
+            walk_settle(ui);
+            for (int n = 0; n < 20; ++n) {   // to the end and back
+                ui.on_button(n < 10 ? Button::Plus : Button::Minus, ButtonEvent::Short, g_walk_t += 10);
+                walk_settle(ui);
+                const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
+                k2::lcd::fill(kBg);
+                ui.repaint(g_walk_t);
+                while (ui.painting()) ui.tick(g_walk_t);
+                int d = 0;
+                for (size_t i = 0; i < got.size(); ++i) d += got[i] != g_panel[i];
+                if (d) {
+                    std::printf("  %s move %d: %d px differ from a clean paint (rotation %u)\n",
+                                m == Menu::Cards ? "cards" : "spoof", n, d, unsigned(r));
+                    ++bad;
+                }
+            }
+        }
+    }
+    CHECK_EQ(bad, 0);
+    stub_cards_reset();
+    g_stub = old;
+}
+
 void test_repaint_opaque() {
     const auto old = g_stub;
     auto holder = std::make_unique<Ui>();
@@ -1770,6 +1819,7 @@ int main() {
     CHECK_EQ(k2::g_missing_glyphs, 0u);
     test_switch_exact();
     test_ct_settings_moves();
+    test_list_moves();
     test_repaint_opaque();
     test_pc_link_icon();
     test_rail_reading_order();

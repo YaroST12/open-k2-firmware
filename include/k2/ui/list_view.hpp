@@ -128,6 +128,8 @@ public:
     void invalidate_bar() { bar_drawn_ = false; bar_count_ = bar_offset_ = -1; tail_used_ = -1; }
 
     const ListState &state() const { return st_; }
+    // The thumb is between two places: draw() again, or it stays there.
+    bool gliding() const { return bar_anim_start_ != 0; }
 
 private:
     void draw_bar(uint32_t now_ms, PaintBudget *bg);

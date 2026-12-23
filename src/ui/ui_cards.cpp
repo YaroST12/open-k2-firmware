@@ -1012,7 +1012,7 @@ void CardsPage::update(uint32_t now_ms) {
         return;
     }
     if (mode_ == Mode::Delete) { paint_delete(now_ms, false); return; }   // the armed bar drains every tick
-    if (painted_ && msig == sig_) return;
+    if (painted_ && msig == sig_ && !(mode_ == Mode::List && ctx_.rows.gliding())) return;   // the thumb glides past the key
     sig_ = msig;
     // Navigation-only change (or continuing a sliced list draw): no body wipe; the list writes only the rows that changed,
     // the card's grid repaints the rows whose focus or place changed.

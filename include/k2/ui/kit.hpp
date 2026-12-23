@@ -320,6 +320,7 @@ public:
     int count() const { return count_; }
     int visible() const { return list_.state().visible; }
     const ListState &state() const { return list_.state(); }
+    bool gliding() const { return list_.gliding(); }
     void set_budget(PaintBudget *bg) { list_.set_budget(bg); }
     // Applies count and selection (the window follows the selection), repaints what changed. An idle call writes nothing.
     void draw(uint32_t now_ms, PaintBudget *bg = nullptr);
