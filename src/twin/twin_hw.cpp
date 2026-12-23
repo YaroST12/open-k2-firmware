@@ -181,6 +181,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.now = c.now;
     in.vbus_mv = c.vbus_fast_mv;
     in.caps = &fusb302::caps();   // the real list, never the debug fake one
+    in.before_chain = twin::live::before_chain(fusb302::xiaomi_trace());
     in.epr = &fusb302::epr_info_list();   // the EPR list read beside it (invalid until asked: the run asks after each attach)
     in.caps_seq = fusb302::caps_count();
     in.sink = fusb302::sink_status();
@@ -232,10 +233,15 @@ bool source_is_device() {
 }
 
 bool predict(const twin::Twin& t, twin::Outcome& out) {
-    const pd::SourceCaps& caps = pd::active_caps();   // the debug fake list too: `twin predict` is a calculation
-    if (!caps.valid || source_is_device()) return false;
-    out = twin::predict(t, caps, facts_now(), &fusb302::epr_info_list());   // the EPR list read beside an SPR one (invalid: none)
+    if (!pd::active_caps().valid || source_is_device()) return false;   // the debug fake list too: `twin predict` is a calculation
+    out = twin::predict(t, offered(t), facts_now(), &fusb302::epr_info_list());   // the EPR list read beside an SPR one (invalid: none)
     return true;
+}
+
+pd::SourceCaps offered(const twin::Twin& t) {
+    std::span<const std::uint32_t> before;
+    if (!pd::is_fake()) before = twin::live::before_chain(fusb302::xiaomi_trace());
+    return twin::live::offered_caps(t, pd::active_caps(), before);
 }
 
 std::uint32_t predict_stamp() {

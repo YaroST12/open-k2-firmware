@@ -116,6 +116,48 @@ void open_twin(Ui &ui, int index) {
     while (ui.painting()) step(ui, 2);
 }
 
+// The source's list once the K2's own vendor chain ran (no AVS), and the list from before it, still in the sink's record.
+void charger_after_chain() {
+    static const uint32_t after[] = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC940323Cu, 0xC9902D37u};
+    static const uint32_t before[] = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xE004B12Cu, 0xC8DC323Cu, 0xC1A42D3Cu};
+    g_stub.caps = {};
+    g_stub.caps.valid = true;
+    g_stub.caps.spec_rev = 2;
+    for (uint32_t w : after) g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
+    g_stub.xm = {};
+    g_stub.xm.authed = g_stub.xm.reannounced = true;
+    for (uint32_t w : before) g_stub.xm.pre[g_stub.xm.n_pre++] = w;
+}
+
+// A device that never speaks the vendor's SVID is offered the list from before the chain: the prediction and the proof
+// read it, not what the chain got the K2.
+void test_prediction_reads_the_list_before_the_vendor_chain() {
+    const auto setup = [](bool declares) {
+        reset();
+        stub_twin_add("Phone", {0x3601912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC0DC213Cu, 0xE004B12Cu});
+        twin::Twin &tw = g_stub.twins.back().second;
+        tw.pref = twin::KindPref::Avs;
+        tw.rdo = 0x2004B028u;                    // it asked AVS 15 V 2 A
+        tw.rdo_pdo = 0xE004B12Cu;
+        if (declares) { tw.decl.n_svids = 1; tw.decl.svids[0] = 0x2717; }
+        charger_after_chain();
+    };
+    setup(false);
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "asked 30W, device max");
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    CHECK_STR(footer_of(ui).c_str(), "Asks for AVS up to 15V");
+    press(ui, Button::Ok);
+    run_out(ui);
+    CHECK_STR(note_of(ui, 1).c_str(), "proved 30W");
+    // A twin that does declare it runs the chain itself: it is offered the list in hand.
+    setup(true);
+    Ui &ui2 = open_page();
+    CHECK_STR(note_of(ui2, 0).c_str(), "PPS up to 33 of 60W, charger");
+    g_stub.xm = {};
+}
+
 void test_rows_and_footer() {
     reset();
     add_three();
@@ -1406,6 +1448,7 @@ void test_avs_epr_twins() {
 
 int main() {
     test_avs_epr_twins();
+    test_prediction_reads_the_list_before_the_vendor_chain();
     test_rows_and_footer();
     test_request_only_twin_says_asked();
     test_no_charger_and_empty();

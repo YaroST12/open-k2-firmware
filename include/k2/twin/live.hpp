@@ -28,6 +28,7 @@
 //  6. Release.  sink_release(): back to 5 V before the next twin.
 //  Vendor chain. A twin that does not declare SVID 0x2717 is proven with the K2's own vendor chain off (Env::vendor_chain: the sink's
 //               proactive Discover SVIDs, which opens the Xiaomi chain on a source listing 0x2717); on again on every exit (clear_impersonation).
+//               Its prediction reads the list from before that chain too (before_chain, offered_caps).
 //  0. Wake.     (only when the charger has not offered a list yet) A charger waiting on the plug, or one that holds VBUS but sent
 //               no list, is woken first: Env::wake() presents Rd, the charger raises 5 V and lists, the K2 takes the 5 V contract
 //               (kWakeMs for all of it). Nothing above 5 V is asked before the list is in hand; no list: the run ends as
@@ -141,10 +142,29 @@ struct Slot {
     std::uint16_t measured_mv = 0;   // the VBUS level the verdict rests on (0 = none measured)
 };
 
+// The words of the list in force before the K2's own vendor chain got the source to send another one; empty when it did not.
+inline std::span<const std::uint32_t> before_chain(const pd::XiaomiTrace& xm) {
+    if (!xm.authed || !xm.reannounced) return {};
+    return std::span(xm.pre).first(std::min<std::size_t>(xm.n_pre, xm.pre.size()));
+}
+
+// The list the charger offers the device itself. A device that does not declare 0x2717 never runs that chain, and its proof
+// holds the K2's off (Env::vendor_chain), so what only the chain got is not for it.
+inline pd::SourceCaps offered_caps(const Twin& t, const pd::SourceCaps& caps, std::span<const std::uint32_t> before) {
+    pd::SourceCaps c = caps;
+    if (!c.valid || before.empty() || declares_svid(t, kXiaomiSvid)) return c;
+    c.epr = c.epr_partial = false;   // the chain's list was an SPR one: an EPR list in hand is read beside it
+    c.pdos = {};
+    c.num_pdos = static_cast<std::uint8_t>(std::min<std::size_t>(before.size(), c.pdos.size()));
+    for (std::size_t i = 0; i < c.num_pdos; ++i) c.pdos[i] = pd::decode_pdo(before[i]);
+    return c;
+}
+
 struct Input {
     std::uint32_t now = 0;
     int vbus_mv = -1;                         // power::vbus_fast_mv(), -1 unknown
     const pd::SourceCaps* caps = nullptr;     // the charger's list as it is now
+    std::span<const std::uint32_t> before_chain{};   // before_chain(): the list a device without that SVID is offered
     const pd::SourceCaps* epr = nullptr;      // the EPR list read beside it (EPR_Get_Source_Cap), nullptr = none: no EPR level is planned
     std::uint32_t caps_seq = 0;               // fusb302::caps_count(): moves with every Source_Capabilities
     pd::SinkStatus sink{};
@@ -387,7 +407,7 @@ private:
     bool plan(const Twin& tw, const Input& in, Outcome& o, Skip& why) const {
         why = Skip::None;
         if (in.caps == nullptr) { why = Skip::NoPrediction; return false; }
-        o = predict(tw, *in.caps, in.facts, in.epr);
+        o = predict(tw, offered_caps(tw, *in.caps, in.before_chain), in.facts, in.epr);
         if (o.kind == Kind::None) { why = Skip::NoPrediction; return false; }
         if (!pd::fits_monitor(o.mv, in.cap_mv)) { why = Skip::AboveCeiling; return false; }
         return true;

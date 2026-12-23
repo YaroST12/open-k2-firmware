@@ -66,6 +66,7 @@ struct Sim : Env {
     // A charger that has not offered yet: it lists `offer` once the K2 presents Rd (wake), unless wake_answers is false.
     bool wakeable = false, wake_refused = false, wake_answers = true;
     pd::SourceCaps offer = kC1;
+    std::vector<std::uint32_t> before;   // the list from before the K2's own vendor chain (Input::before_chain)
     pd::Err req_err = pd::Err::Ok;
     Mode mode = Mode::Grant;
     std::uint32_t now = 1000, seq = 1, cap_mv = 36000;
@@ -205,6 +206,7 @@ struct Sim : Env {
         in.inline_link = inline_link;
         in.wakeable = wakeable;
         in.chain_busy = now < chain_until;
+        in.before_chain = before;
         return in;
     }
     // A charger waiting on the plug that has not offered: no list, VBUS dark.
@@ -1136,7 +1138,26 @@ static void test_claim_comes_back_after_the_proof() {
     }
 }
 
+// The list in hand is the chain's (no AVS): a twin known by its Request alone, which asked AVS, is planned on the list from
+// before it and proven on the attach that shows that list again.
+static void test_a_twin_is_planned_on_the_list_from_before_the_chain() {
+    Sim s;
+    Twin t = twin_of({}, "Asked");
+    t.rdo = 0x2004B028u;   // AVS 15 V 2 A
+    t.rdo_pdo = 0xE004B12Cu;
+    s.twins[4] = t;
+    s.before = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xE004B12Cu};
+    s.caps_after = caps_of({0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xE004B12Cu});
+    s.swap_caps = true;
+    CHECK_EQ(int(s.start({4})), int(Refusal::None));
+    s.run();
+    CHECK_EQ(int(s.r.slot(4).verdict), int(Verdict::Granted));
+    CHECK_EQ(s.last.pos, 5u);
+    CHECK_EQ(s.last.mv, 15000u);
+}
+
 int main() {
+    test_a_twin_is_planned_on_the_list_from_before_the_chain();
     test_claim_comes_back_after_the_proof();
     test_epr_list_comes_back_after_the_proof();
     test_the_chain_is_off_for_a_twin_without_the_svid();

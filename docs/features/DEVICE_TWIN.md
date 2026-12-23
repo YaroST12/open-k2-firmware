@@ -255,7 +255,7 @@ With no list yet, the runner **wakes the charger itself** (UI_SYSTEM.md 9.9).
 - A started run arms the host lease (it holds the output above 5 V). The lease settles by itself once the run has released and VBUS is back at 5 V.
 
 Then per twin, in six steps (`live.hpp` header):
-1. Plan: predict on the list the charger shows now. Nothing usable, or a level above the monitor ceiling, ends the twin as Skipped before anything is touched.
+1. Plan: predict on the list the charger offers the twin. Nothing usable, or a level above the monitor ceiling, ends the twin as Skipped before anything is touched. On a source where the K2's own 0x2717 chain got another list, a twin that does not declare that SVID is predicted on the list from before the chain (`live::offered_caps`), on the Device twins pages and in the shell and remote too: the proof holds the chain off, so that is the list it sees.
 2. **Attach afresh** with the Get_Sink_Cap answer pointed at the twin's PDOs. Rd goes off until VBUS is dark, then on. A self-powered K2 does a Soft_Reset instead and keeps its Rd.
 3. Wait for the charger's list and predict again on **that** list. A charger may list other levels for another sink, so the second prediction is the one requested.
 4. Send the Request (built by `pd::plan_request`, never more current than advertised).

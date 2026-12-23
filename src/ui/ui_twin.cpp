@@ -843,8 +843,8 @@ void TwinPage::build_info(const twin::Twin &det) {
         }
     }
     if (wr.type != pd::PdoType::Unknown) twin_rows::put_range(wpps, wr, kTwKv.value_chars);
-    // Left column, offer: the charger's list now.
-    const pd::SourceCaps &caps = pd::active_caps();
+    // Left column, offer: the charger's list now, as this device is offered it.
+    const pd::SourceCaps caps = twin_hw::offered(det);
     uint32_t lo = 0, hi = 0, ma = 0, mw = 0, plo = 0, phi = 0, pma = 0, nfixed = 0;
     StrBuf<40> levels;                                       // the fixed voltages, "5 9 15 20V" (V once, on the last)
     for (std::size_t i = 0; caps.valid && !dev_src_ && i < caps.num_pdos && i < caps.pdos.size(); i++) {
