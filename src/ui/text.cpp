@@ -222,8 +222,9 @@ void render_rows_fast(const Font &f, std::string_view s, int row0, int row1, int
         pen += f.adv;
     }
     const int render_px = pen < px ? pen : px;
+    const uint16_t bg = lut[0];   // a local: read once, not once per pixel (the line may alias lut)
     for (int r = row0; r < row1; r++) {
-        for (int x = 0; x < render_px; x++) g_fast_line[x] = lut[0];
+        std::fill_n(g_fast_line, render_px, bg);
         for (int c = 0; c < n_chars; c++) {
             const Glyph *g = g_fast_glyphs[c];
             if (!g) continue;

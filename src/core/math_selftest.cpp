@@ -496,7 +496,7 @@ constexpr lcd::Sink kRamSink{ram_begin, ram_pixels, ram_fill};
 
 struct SinkGuard {
     const lcd::Sink* prev;
-    SinkGuard(std::uint16_t* buf, unsigned w, unsigned h) : prev(lcd::get_sink()) {
+    [[gnu::always_inline]] SinkGuard(std::uint16_t* buf, unsigned w, unsigned h) : prev(lcd::get_sink()) {
         g_ram = RamTarget{buf, w, h, 0, 0, 0, 0, 0, 0};
         lcd::set_sink(&kRamSink);
     }
@@ -541,7 +541,9 @@ constexpr void (*kGfxTextView)(const Surface &, const Font &, std::int16_t, std:
 
 // One text run drawn at (0,0) of an exactly sized surface, fg white on bg black: every pixel must be one of the 16 blend levels
 // (nothing left of the sentinel, so every cell was written), both ends of the ramp must occur, and no glyph may be missing.
-bool run_text(std::uint32_t& acc, const Font& f, std::string_view text, unsigned cps, Px& buf) {
+// In the window like the other timed helpers: its loop over the pixels is most of the check, and past the window its time
+// followed its address (+16k cycles of text_aa from 12 to 8 mod 16, same code).
+[[gnu::noinline]] K2_ST_BODY("10_run_text") bool run_text(std::uint32_t& acc, const Font& f, std::string_view text, unsigned cps, Px& buf) {
     const unsigned w = cps * f.adv;
     const unsigned h = f.height;
     const unsigned n = w * h;
