@@ -1042,7 +1042,8 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     if (phase_ == Phase::RedetectHold || phase_ == Phase::HsDischarge || phase_ == Phase::HsFloatDp || phase_ == Phase::HsBias ||
         phase_ == Phase::HsSample || phase_ == Phase::HsWaitDrop || phase_ == Phase::UfcsOpen ||
         phase_ == Phase::UfcsPing || phase_ == Phase::UfcsCaps || phase_ == Phase::UfcsRequest ||
-        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin) {
+        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin ||
+        phase_ == Phase::Qc35) {
         return Fail::Busy;
     }
     const int new_ma = proto_ == Proto::Scp && scp_ma >= 0 ? scp_ma : scp_ma_;

@@ -169,6 +169,26 @@ void test_when_it_is_refused() {
     CHECK_EQ(int(g.state()), int(State::Active));
 }
 
+// A new level asked while the query runs is refused as busy, not taken and dropped: the query ends as it would, at 5 V.
+void test_a_level_asked_meanwhile_is_busy() {
+    for (const int target : {5000, 9000, 12000})
+        for (const int at : {5, 700, 1500}) {
+            Charger c;
+            c.tier_mv = 9000;
+            Engine e(c);
+            CHECK_EQ(int(e.start(Proto::Qc3, 6000, true)), int(Fail::None));
+            run(c, e, 8000);
+            c.armed = true;
+            CHECK_EQ(int(e.probe_qc35()), int(Fail::None));
+            run(c, e, at);
+            CHECK_EQ(int(e.set_target(target, true)), int(Fail::Busy));
+            run(c, e, 9000);
+            CHECK_EQ(c.logged, 1);
+            CHECK_EQ(c.ok, true);
+            check_left_at_5v(c, e);
+        }
+}
+
 // Nothing but probe_qc35() starts it: a QC3 and a QC3+ session that rest at 6 V never send the query's down pulses.
 void test_no_session_runs_it_unasked() {
     for (const Proto p : {Proto::Qc3, Proto::Qc3Plus}) {
@@ -191,6 +211,7 @@ int main() {
     test_a_qc35_charger();
     test_plain_qc3_is_never_qc35();
     test_when_it_is_refused();
+    test_a_level_asked_meanwhile_is_busy();
     test_no_session_runs_it_unasked();
     return test_report("test_qc35");
 }
