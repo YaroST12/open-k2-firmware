@@ -2214,6 +2214,25 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   - `make perf-check` 2026-12-23 (selftest image of 1.4.3-240, 48 V K2, 3 runs against 1.4.2-910): `lcd_paint` -40 %, `tu_fifo` -59 %; over the limit `systick` +31 % (readings scale with
     the clock divider), `result_rows` +11 % (+36 us, more rows and helpers out of line), `pd_sink` +1.1 % (+2 us): accepted, baseline re-taken.
   - **Still to verify**: a new saved twin and a new battery run survive a reboot.
+- **Room for more protocols: 640 B of RAM, 416 B of main-loop stack, 4.2 KB of image** (2026-12-24, `k2/room-1224`, 06e0bf85..ddbcbb04; ARM
+  build and host tests, **not HW verified**). Against 00923eca: .bss 61204 -> 60544 B (-660; PSP stack 7488 -> 8128 B), worst main-loop
+  path 6344 -> 5928 B (-416; free after it 1040 -> 2096 B), image 789440 -> 785212 B (-4228). No feature, text, log line or limit changed.
+  - 06e0bf85, .bss -304, image -332, path -48: `Pdo` is 16 B, not 20 (positional order is now type, min, max, max_ma, raw, max_mw).
+  - 440729a2, .bss -296, image +96: the Rp trace keeps a bit per sample beside its times, the edge trace a byte; a queued key is 8 B. The
+    old and the new traces gave the same verdicts over the same random samples.
+  - cbbe04dd, path -16: the Xiaomi login's SHA-256 keeps 16 schedule words, not 64: 412 B of stack instead of 816, 17382 instructions a
+    digest instead of 19032.
+  - 2b2affd3, path -352, image +48: the UI's part of the 20 ms round, the link part of `Ui::tick`, the screenshot and the charger tab's
+    row builders are functions of their own, so their locals are not under every paint.
+  - 8d21f4c5 -880, 321875ee -2172, 6c872c18 -968 B: member order by use. A byte past offset 31 of its object, a half-word past 62 or a word
+    past 124 costs a 4-byte load or store. The accesses of the linked image were counted per struct member, and the most used members of about
+    35 structs moved to the front, the FUSB302 driver's `State` first.
+  - 371dc672, ddbcbb04: the stack report resolves the PD trace's event sink; the hot list names the functions that now hold inlined hot code.
+    No function of the base image left the zero-wait window.
+  - Tried and dropped: an optimiser's full order for the big structs (no smaller than the readable one); the held offers' order (0 to
+    +40 B); 35 more cold flags (the best is `-fno-lra-remat`, -104 B, not taken; the Makefile lists them).
+  - **Left**: `fc::Engine` and `pd::Sink` have the same gap (about 390 and 180 B by count) and were not touched, another branch edits them.
+  - **Still to verify**: a charger test and a PD Spec run, a Xiaomi charger's login, a screenshot over USB, `make perf-check`.
 - **Firmware size: 4.7 KB back** (2026-12-22, `k2/size-1222`, 4d75fa8d..415120e9; ARM build, host tests and boot emulator only).
   Image 792980 -> 788252 B (-4728) against the same base (30536350), .bss +0, main-loop stack 6216 -> 6192 B. No feature, text or
   test dropped. The per-commit bytes below were measured on the older base c1768f57.

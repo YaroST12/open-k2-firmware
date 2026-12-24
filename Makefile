@@ -402,6 +402,10 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # -fno-tree-forwprop, -fno-tree-fre, -fno-tree-switch-conversion, -fno-store-merging, -fno-tree-coalesce-vars,
 # -fno-code-hoisting, -fira-algorithm=priority, -fno-cse-follow-jumps, -fno-if-conversion2, -fno-expensive-optimizations,
 # -fno-tree-bit-ccp, -fno-ipa-icf-functions, -fno-ipa-bit-cp, -flive-range-shrinkage.
+# On 785212 B: -fno-lra-remat -104 B, not taken. 0 to -8 B: -mtune=cortex-m7, -fno-tree-scev-cprop, -fno-ree, -fno-compare-elim,
+# --param=max-combine-insns=4, ira-loop-reserved-regs=0, logical-op-non-short-circuit=0, ipa-sra-ptr-growth-factor=1. Bigger:
+# -fno-tree-reassoc, -fno-ipa-modref, -fno-ipa-vrp, -fno-cprop-registers, -fno-forward-propagate, -fno-early-inlining, -fno-dse,
+# -frename-registers, --param=gcse-unrestricted-cost=0, jump-table-max-growth-ratio-for-size=400, a 128-byte split of aggregates.
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
                   -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen \
                   --param=sra-max-scalarization-size-Osize=64 --param=uninlined-function-insns=0
