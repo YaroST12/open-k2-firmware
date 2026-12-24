@@ -2147,12 +2147,25 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   The shapes are the Spleen 12x24 glyphs as 12x12 icons; `Icon::Bolt` is gone. The web showed no bolt. Validate by eye:
   Tools > Sink library: each proved or predicted sink wears a dot, diamond or ring in its colour with clean edges, also
   on the focused row; Tools > Trigger with a contract: the offer in use wears a green dot.
-- **Additional charging protocol detection & auth modules (`k2/more-protocols`)** (2026-12-23; host tests only, **not verified on hardware**):
-  - **Motorola TurboPower (`SVID 0x22B8`)**: `include/k2/pd/moto_keys.hpp`, `moto_auth.{hpp,cpp}` — read-only `CMD_CHARGER_CAPACITY` (`0x22B80101` -> `"MOTO"` + 4-byte ASCII rating), plus active HMAC-SHA256 challenge (`0x22B80102`, reusing `mi::hmac_sha256` with the key in gitignored `priv/moto_keys_priv.h`), `CMD_CHARGER_VERIFY` (`0x22B80204`), and `Get_Source_Cap`. Zero-stub builds run read-only capacity detection cleanly. Wired into `Sink` with `[[gnu::noinline]]` cold helpers and chain deferral. Validate on a Motorola 68 W / 125 W TurboPower brick: confirm `"MOTO"` rating decoded, auth completes, and >5 A / unlocked PPS PDOs appear after `Get_Source_Cap`.
-  - **Richtek Direct Charge (`SVID 0x29CF`)**: `include/k2/pd/rtdc_auth.{hpp,cpp}` — `Discover_Modes` (mode `0x01`), `Enter_Mode`, and mutual CRC-32 (`0x04C11DB6`, no secret key) auth in PD 3.0 SVDM (`0x29CFA010`) with fallback to PD 2.0 UVDM (`0x29CF2024` / `0x29CF4024`) on NAK / `Not_Supported`. Validate on an RTDC-capable charger.
-  - **Qualcomm QC3+ / QC3.5 (`HVDCP 3.5`)**: `include/k2/fastcharge/qc35.{hpp,cpp}` and `fc::Engine::probe_qc35()` — `5.5-6.4 V` window check, `+-+-+-` power-tier query (18 / 27 / 40 W), `++--` 20 mV entry, `++` `< +45 mV` verify, abort to 5 V on failure. Validate on a QC3+ / QC3.5 charger (verify whether an initial entry pulse train is required before Stage 2 on real hardware).
-  - **OPPO / OnePlus (`SVID 0x22D9`)**: `pd_vdm` decodes `0x22D90001` (`imax`/`vmax`), `0x22D90002` (`extra_pps`), and `0x22D9801F`/`0x22D9A11F`; `oppo_probe` adds `kAuthHeaderMtk` (`0x22D9801F`), configurable `Config::auth_header`, and SPR AVS current-limit lookup in `pick_power()`. Validate on a OnePlus/OPPO PPS brick whether skipping phone-side TEA check still unlocks extended APDOs.
-  - **PD 3.2 SPR AVS & passive vendor SVID tagging**: `pd::has_over5a_pdo()` flags >5 A Fixed/PPS offers; `pd_vdm`, `pd_sink`, and `conn::protocol_name()` passively tag Dell (`0x413C`), Lenovo (`0x17EF`), ASUS (`0x0B05`), and Apple (`0x05AC`) with zero unsolicited VDMs (`0x05AC` stays strictly read-only). Validate on Dell 130 W / Lenovo C135–C170 / ASUS / Apple adapters.
+- **More vendor protocols: Motorola, Richtek, QC3.5, vendor names** (merged as dde92467, then 743f5e40, aa3b7a15, f44fa731, 2026-12-24;
+  host tests; **not verified on hardware**: no charger that lists 0x22B8 or 0x29CF, and no QC3.5 charger, has been on the bench).
+  - **When a charger is asked**: only one that lists the SVID in its own Discover SVIDs answer, only by a K2 that is the line's only sink on its own
+    contract, after the attach's auto read, once per attach, and never beside a charger test, PD Spec, a tool, an asked level, a re-read, or a charger
+    that is reading an armed cable identity (`survey::poll`, `vauth::Chain`). No answer in 500 ms, a refusal, a wrong answer or a Hard Reset ends it
+    with one line, `[PD] SVID 22B8: ...`; an attach that follows within 5 s is not asked either. A Request waits for an answer that is out, 500 ms at most.
+  - **Motorola (0x22B8)**: the rating query, then a login, then the list again. A build without the private key reads the rating only and says so.
+  - **Richtek Direct Charge (0x29CF)**: Discover Modes, Enter Mode, two login rounds, then the list again. It needs no key. The contract's PD revision
+    picks the message form; the other form is not tried after a refusal.
+  - **Where it shows**: the Link page's Proto row ("Motorola PD 068A"), `k2_remote identity` and the web Identity panel (rating, vendor login). The
+    charger test's Results and the cards do not show it. OPPO's power answer (0x22D90001) reads the same way when it is heard.
+  - **Names only, nothing sent**: Dell (0x413C), Lenovo (0x17EF), ASUS (0x0B05) and Apple (0x05AC) in the Proto row.
+  - **QC3.5 tier query**: lab command `qc3+ tier confirm` on the session `qc3 set 6000 confirm` left (docs/dev/PROTOCOL_LAB.md). No test unit runs it.
+  - **OPPO probe** (lab build): the 0x22D9801F form of the login header is in `oppo::Config` but no command selects it yet; SPR AVS slots use their
+    15 V current split in `pick_power()`.
+  - Validate: any charger that lists none of these SVIDs (a UGREEN 65W): attach, wait 10 s, no `[PD] SVID` line and no VDM after the auto read. A
+    Motorola 68 W or 125 W charger: one `[PD] SVID 22B8` line, the rating on the Link page, 5 V held throughout; with the key, `login ok` and the new
+    list. A Richtek charger: `[PD] SVID 29CF: login ok` and the new list. A QC3.5 charger: the lab command names its power, VBUS back at 5 V. A plain
+    QC3 charger: `no QC3.5`, VBUS back at 5 V.
 
 - **Link > Charger: "Ask for 5A/EPR offers" and the CABLE 3A tag on a charger held at 3 A** (user decision 2026-12-23; built 2026-12-23 on `k2/link-5a`;
   host tests; **not verified on hardware**). Seen 2026-12-23, Anker Nano Neo 65W on a direct plug: 20 V 3 A (hero 60W) with a rating of 65 W and no EPR
