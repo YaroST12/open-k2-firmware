@@ -273,19 +273,19 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
-  "Huawei, Samsung, OPPO, vivo" with Settings > Huawei/Samsung off, where the preset runs OPPO, OnePlus and vivo only. Fixed on k2/qafix-1224: the shell and the web list
+  "Huawei, Samsung, OPPO, vivo" with Settings > Huawei/Samsung off, where the preset runs OPPO, OnePlus and vivo only. Fixed on k2/qafix-1224 (75c5cbed): the shell and the web list
   no Screenshot row (the shell still shows it on an older firmware that has it; `settings get` or `set screenshot` says when it was retired), and the note follows the switch. The web's
   `Vendor modes` option keeps its text: it sends the units by name, Huawei and Samsung included. **not verified on hardware**. Validate: `settings` has no Screenshot line;
   Charger test > Vendor modes focused reads "OPPO, OnePlus, vivo", with `settings set legacy_units on` "Huawei, Samsung, OPPO, vivo".
 - ~~**`pd request 9` on a charger without EPR costs the contract**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, 7 PDOs, no EPR bit): the K2 sent
   EPR_Mode Enter, the charger never answered, the request ended "timeout" and the port fell back to 5 V. `Sink::trigger` treated every position from 8
-  up, and 0 (the EPR list alone), as "enter EPR first" without looking at the EPR bit of PDO 1. Fixed on k2/qafix-1224: such a request is refused at
+  up, and 0 (the EPR list alone), as "enter EPR first" without looking at the EPR bit of PDO 1. Fixed on k2/qafix-1224 (dcc82b62): such a request is refused at
   once with "bad PDO position", nothing is sent and the contract stands. A source with the bit is asked as before.
   **not verified on hardware**. Validate: `pd request 3 --confirm`, then `pd request 9` on a charger without EPR: refused with "bad PDO position",
   VBUS stays at the level, no EPR_Mode in `pd trace`; on an EPR charger with an EPR cable a 28 V request still works.
 - ~~**The skip count of a run differs between the K2 and the shell**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, Deep run, 49 steps): the Results
   header says "3 skip", `k2_remote charger-test` says "9 skip". The header counted the entries of the Skipped lines (VOOC, VIVO, Xiaomi), the shell
-  the steps (three VOOC versions, VIVO, the Xiaomi chain, four QC3+ levels). The web counted as the header. Fixed on k2/qafix-1224: every place counts steps, because the
+  the steps (three VOOC versions, VIVO, the Xiaomi chain, four QC3+ levels). The web counted as the header. Fixed on k2/qafix-1224 (73a4bde6): every place counts steps, because the
   numbers beside it do: "34/34" is steps run of steps to run, and 34 pass + 9 skip + 6 never offered are the run's 49 steps. A PD offer a Light
   run listed and a kind never offered stay no skips. The web card golden holds the K2's count against the web's. **not verified on hardware**.
   Validate: a Deep run on a charger that is not OPPO, OnePlus or vivo: the header's skip count, the summary of `k2_remote charger-test` and the web
@@ -293,7 +293,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 - ~~**Results: the focused note of a skipped step is cut**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, no load): "Skip: VID not OPPO/OnePlus/vi"
   for "vivo". The Steps row cut the verdict and its reason at the 29 cells of the note box itself, so the truncation guard of the host tests never
   saw it. 81 more notes were over by one or two cells: every "Caution: steps 40mV, not 100mV" and a floor caution with two volts of two digits.
-  Fixed on k2/qafix-1224 (`step_note`): a note wider than the box shows the reason alone, as the step's toast does (the row's marker already says
+  Fixed on k2/qafix-1224 (a57e6970) (`step_note`): a note wider than the box shows the reason alone, as the step's toast does (the row's marker already says
   skip, caution or fail), and nothing cuts it on the way. `test_every_step_note_is_shown_whole` walks every reason, engine code, protocol and
   verdict against the box and paints the PD ones on the Steps page in all four rotations. **not verified on hardware**. Validate: All tests on a
   charger that is not OPPO, OnePlus or vivo; Results, the Skipped row, OK: the VOOC row's note reads "VID not OPPO/OnePlus/vivo".
@@ -302,12 +302,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   count as a detach, so the attach session stayed. The Link view follows the session: it kept its old answers (this charger does refuse Discover Identity,
   its VID comes from Get_Source_Cap_Extended) with the data gone, and the session's one auto read was spent. A run that ends normally is spared: it leaves
   the port detached. A stop has the same fault, and so has a read the charger never answered: its "no answer" outlived the run. **Fixed** on
-  `k2/qafix-1224` (`test_fusb302_scan`; **not verified on hardware**): the view goes with the source data it was read from, and the 5 V contract a run
+  `k2/qafix-1224` (9442838c) (`test_fusb302_scan`; **not verified on hardware**): the view goes with the source data it was read from, and the 5 V contract a run
   leaves is read once more when the K2 is the sink and the link is free, never inline. A read cut by START reads "protocol scan", not "no answer".
   Validate: `pd detach`, `pd attach`, wait 5 s, `charger-test start --units pd --cable off`, wait 3 s, `charger-test cancel`, wait 8 s: a second
   `[SURVEY] auto read` in the log, Link > Charger shows the same ID and Ext as before the run; the same with Back on Running.
 - **`pd attach 24000` on a charger that ends at 20 V takes 20 V** (2026-12-24, 1.4.3-406 and 1.4.3-419, 48 V K2, UGREEN 65W; open, a decision for the user): from a dark port the nearest offer below is taken after 0.5 s; `pd request` refuses a level that is not offered. Keep "nearest" or refuse?
-  The silence about it is fixed on k2/qafix-1224: the tool ends its text with `WARNING: asked 24000 mV, the port is at 20000 mV` and the JSON has `asked_mv` and `level_met` (true, false, or null while a 5 V attach has no contract yet); the exit code stays 0. **not verified on hardware**.
+  The silence about it is fixed on k2/qafix-1224 (1f048d4a): the tool ends its text with `WARNING: asked 24000 mV, the port is at 20000 mV` and the JSON has `asked_mv` and `level_met` (true, false, or null while a 5 V attach has no contract yet); the exit code stays 0. **not verified on hardware**.
   Validate: `pd attach 24000 --confirm` on a charger that ends at 20 V: the warning line, `level_met` false with `--json`, exit code 0; `pd attach 20000 --confirm`: no warning, `level_met` true.
 - ~~**`fc trigger` on a dark charger negotiates into nothing**~~ (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV): `fc trigger scp --volts 5` answered "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason was wrong: the charger was asleep. With a live contract the same trigger worked 13 of 13.
   **Fixed** on `k2/fcdark-1224` (`test_fc_pd_exit`, `test_ui_pages`, `test_fusb302_scan`; **verified on hardware** 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W: from 3 to 22 mV SCP 5 V, QC2, AFC and FCP 9 V go active and `fc scan` accepts FCP, SCP, AFC, QC2, QC3): with VBUS under 0.8 V a trigger or a
