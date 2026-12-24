@@ -605,11 +605,18 @@ private:
     bool confirm_reattach_ K2_BSS_INIT(false);
     bool reattach_plan_ K2_BSS_INIT(false);
     bool remote_confirm_ K2_BSS_INIT(false);         // a remote START's confirm window: poll() confirms it once the Ra guard's window is full
+    bool claim_asked_ K2_BSS_INIT(false);            // the claim wait started its probe (Get_Source_Cap_Extended and the rest of the quick probe)
+    K2_BSS_OBJ(ctcable::Choice, run_cable_);          // the identity of the current / last run
+    uint16_t oppo_seen_ K2_BSS_INIT(0);              // unanswered OPPO cable challenges of the closed OPPO windows (this run)
 
     // --- Hot 32-bit pointers/scalars in offset 32..124 (16-bit Thumb ldr/str) ---
     UiContext& ctx_;
     ChargerTestPage* view_ K2_BSS_INIT(nullptr);     // the painted half while it exists
     const char* fc_words_ K2_BSS_INIT(nullptr);      // the footer words of the handshake the last start() opened (null: that protocol has none)
+    ctcable::Facts run_facts_ K2_BSS_ZERO;           // its VID / PID / limits, for the report card
+    // --- Remaining compact scalars & flags ---
+    uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
+    uint32_t att_req0_ K2_BSS_INIT(0);               // emk_spoof::requests() at the last unit attach (0 at START: since the arm)
     int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1;
     uint32_t run_t0_ K2_BSS_INIT(0);                 // when the run entered Running (the m:ss on screen)
     uint32_t wait_t0_ K2_BSS_INIT(0);                // when the press began the wait (the elapsed time on screen and in the log)
@@ -622,16 +629,12 @@ private:
     uint32_t guard_t_ K2_BSS_INIT(0);                // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
     uint32_t vid_t0_ K2_BSS_ZERO;
-    uint32_t att_req0_ K2_BSS_INIT(0);               // emk_spoof::requests() at the last unit attach (0 at START: since the arm)
     uint32_t resume_judged_ K2_BSS_INIT(0);          // when the guard last judged (and logged) for the resume
     uint32_t prep_note_until_ K2_BSS_INIT(0);
 
-    // --- Remaining compact scalars & flags ---
-    uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
     uint16_t card_retry_blk_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
-    uint16_t oppo_seen_ K2_BSS_INIT(0);              // unanswered OPPO cable challenges of the closed OPPO windows (this run)
     uint16_t oppo_base_ K2_BSS_INIT(0);              // emk_spoof::oppo_auth() when the open window began
     bool entering_ K2_BSS_INIT(false);               // enter() is switching the stage: nothing of this page is on screen yet
     bool epr_differs_ K2_BSS_INIT(false);            // this run's EPR list did not match its start list (logged once, list_ kept SPR)
@@ -647,7 +650,6 @@ private:
     bool one_wire_warned_ K2_BSS_INIT(false);        // one_wire_step's self-powered warning is logged (once per run)
     bool capture_kept_ K2_BSS_INIT(false);           // the frozen transition capture already belongs to a failed row
     bool reattach_ask_ K2_BSS_INIT(false);           // the run's static conditions hold: the source's claim decides the blink (arm_ 4)
-    bool claim_asked_ K2_BSS_INIT(false);            // the claim wait started its probe (Get_Source_Cap_Extended and the rest of the quick probe)
     std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;
 
     // --- Medium session structs & buffers (all < 2400 B) ---
@@ -662,8 +664,6 @@ private:
     charger_journal::ResumeGate gate_;
     K2_BSS_OBJ(charger_journal::RunMeta, arm_meta_);
     K2_BSS_OBJ(ctcable::Choice, resume_cable_);       // the journaled identity of that run, re-armed by reapply_cable()
-    K2_BSS_OBJ(ctcable::Choice, run_cable_);          // the identity of the current / last run
-    ctcable::Facts run_facts_ K2_BSS_ZERO;           // its VID / PID / limits, for the report card
     result_layout::CompactRow result_row_ K2_BSS_ZERO;
     K2_BSS_OBJ(result_layout::LinePick, result_line_);
     char result_label_[10] K2_BSS_ZERO;
@@ -836,6 +836,7 @@ private:
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
     bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
+    uint32_t cell_sig_[12] K2_BSS_ZERO;    // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     StrBuf<32> best_;
     kit::ActionCell action_;               // Review: START / CONFIRM
     // Review's "Last result" row (user 2026-12-15, as PD Spec's); its state is file-scope in ui_charger_test.cpp, outside the
@@ -849,7 +850,6 @@ private:
     K2_BSS_OBJ(kit::HeroTail, hero_tail_); // Running: the hero's mV tail on screen (sweep rows)
     K2_BSS_OBJ(Elem, foot_);               // footer cache (draw_footer_cached)
     K2_BSS_OBJ(Elem, body_);               // the static part of a dense stage (laid_)
-    uint32_t cell_sig_[12] K2_BSS_ZERO;    // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;
@@ -932,19 +932,18 @@ private:
     int8_t painted_cursor_[3] = {-1, -1, -1};
     uint16_t sweep_epoch_ K2_BSS_INIT(0);             // bumped on a reload: the cells repaint whole
     uint16_t painted_steps_[3] K2_BSS_ZERO;           // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
-    int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
     int32_t v_mv_ K2_BSS_INIT(0), a_ma_ K2_BSS_INIT(0), w_mw_ K2_BSS_INIT(0); // |values| as shown
     uint32_t sweep_t_ K2_BSS_INIT(0);
-    uint32_t sweep_seen_ K2_BSS_INIT(0);              // the `now` of the last update: a replay of one frame never steps
-    uint32_t sweep_scale_ K2_BSS_INIT(0);
-    trend::Window &window_ = ctx_.keep.home_window;   // remembered across page switches
-    Throttle thr_{250};
     struct CardData {                                 // the box & peak values as shown (snapshot with the digits)
         uint32_t peak_mw K2_BSS_INIT(0), peak_mv K2_BSS_INIT(0), peak_ma K2_BSS_INIT(0), sag_bp K2_BSS_INIT(0), sag_level_mv K2_BSS_INIT(0);
         bool has_sag K2_BSS_INIT(false);
         home::Drop drop K2_BSS_ZERO;
         int32_t lines[4] = {-1, -1, -1, -1};          // CC1, CC2, D+, D- in mV (-1 = no reading)
     } card_;
+    uint32_t sweep_seen_ K2_BSS_INIT(0);              // the `now` of the last update: a replay of one frame never steps
+    uint32_t sweep_scale_ K2_BSS_INIT(0);
+    Throttle thr_{250};
+    trend::Window &window_ = ctx_.keep.home_window;   // remembered across page switches
     uint32_t info_sig_[3] K2_BSS_ZERO;                // per zone: info row 1, elapsed, info row 2
     uint32_t box_base_[3] K2_BSS_ZERO;                // per box cell: kind, mode, glow, rotation
     uint32_t slice_sig_[7] K2_BSS_ZERO;
@@ -959,6 +958,7 @@ private:
     uint32_t box_seen_[3][3][home::zone_tiles(home::kBoxW + 1)] K2_BSS_ZERO;
     home::DigitField hd_[3];                          // per slot
     home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)
+    int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
 };
 
 // Detail page (the Numbers stop's Readings view): the measured values as small text (contract, cable, protocol, R,
@@ -1110,44 +1110,44 @@ private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     conn::Tab tab_ K2_BSS_INIT(conn::Tab::Source);
-    conn::Facts facts_;
     pd::PdVerdict verdict_ K2_BSS_INIT(pd::PdVerdict::Pending);
     pd::PdNoneWhy none_why_ K2_BSS_INIT(pd::PdNoneWhy::None);
     View view_ K2_BSS_INIT(View::Overview);
     bool direct_spec_ K2_BSS_INIT(false);  // entered directly into Spec via open_connection() / remote alias
     bool spec_log_ K2_BSS_INIT(false);     // View::Spec is showing Charger -> Log (survey summary + per-command replies)
+    bool reboot_ask_ K2_BSS_INIT(false);   // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
+    bool em_retry_ K2_BSS_INIT(false);              // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
+    bool iq_asked_ K2_BSS_INIT(false);     // inline interrogation started from the Device place
+    bool em_read_pending_ K2_BSS_INIT(false);       // Read e-marker started a passive listen window from Actions
+    bool id_asked_ K2_BSS_INIT(false);     // Identify started from this page: its progress shows in the status bar
+    bool em_retry_attached_ K2_BSS_INIT(false);     // true when the active retry loop started while attached to a source
+    conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
     int act_sel_ = -1;                     // focused action row on Actions page, -1 when not in Actions
+    conn::Facts facts_;
     int first_ K2_BSS_INIT(0);             // first fact row on Spec page (Up / Dn scroll it)
     uint8_t res_n_ K2_BSS_INIT(0), tot_n_ K2_BSS_INIT(0); // fact rows and total rows of the last Spec paint
     uint32_t id_sig_ K2_BSS_INIT(0);       // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ K2_BSS_INIT(0);    // scroll thumb's (first, total) as painted
     std::array<uint32_t, 5> slice_sig_ K2_BSS_ZERO; // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
+    uint32_t reset_armed_until_ K2_BSS_INIT(0);     // 2-press confirm window for inline Reset & re-read
+    uint32_t iq_armed_until_ K2_BSS_INIT(0);        // 2-press confirm window for inline interrogation
+    uint32_t iq_session_ K2_BSS_INIT(0);            // fusb302::session() of the last inline interrogation started here
+    K2_BSS_OBJ(Elem, ask_);                // the alert's one paint (invalidate() repaints it)
+    uint32_t asleep_since_ K2_BSS_INIT(0);
     kit::SecHold contract_;                         // the contract box on the panel: its reading moves several times a second
     std::array<int16_t, 5> sec_y_ K2_BSS_ZERO;      // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
-    uint32_t reset_armed_until_ K2_BSS_INIT(0);     // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ K2_BSS_INIT(false);   // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
     conn::DebouncedSense wake_sense_;      // the same over the port alone (no held offers): the wake's replug edge
     bool trial_was_live_ K2_BSS_INIT(false);        // the direct-plug line trial held our Rd on the last tick
-    conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
     cablepres::Watch presence_;            // the bare-cable unplug check's schedule and misses
     bool pulse_live_ K2_BSS_INIT(false);   // its pull-down pulse steps in the driver: the verdict lands on a later tick
     bool port_quiet_ K2_BSS_INIT(false);   // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours
     bool wake_asleep_ K2_BSS_INIT(false);  // wake_candidate held 600 ms on the facts of this tick
     bool asleep_run_ K2_BSS_INIT(false);   // the wake_candidate run is going since asleep_since_
-    uint32_t asleep_since_ K2_BSS_INIT(0);
     StrBuf<40> status_txt_;                // last status string (for tests / toast mirror)
-    bool em_read_pending_ K2_BSS_INIT(false);       // Read e-marker started a passive listen window from Actions
-    bool em_retry_ K2_BSS_INIT(false);              // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
-    bool em_retry_attached_ K2_BSS_INIT(false);     // true when the active retry loop started while attached to a source
     bool em_wait_ K2_BSS_INIT(false);      // Read e-marker started the stepped read: read_cable_done() when ctx.em_scanning drops
-    bool reboot_ask_ K2_BSS_INIT(false);   // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
-    K2_BSS_OBJ(Elem, ask_);                // the alert's one paint (invalidate() repaints it)
-    bool id_asked_ K2_BSS_INIT(false);     // Identify started from this page: its progress shows in the status bar
-    bool iq_asked_ K2_BSS_INIT(false);     // inline interrogation started from the Device place
     bool iq_have_ K2_BSS_INIT(false);      // an inline interrogation was started during iq_session_
-    uint32_t iq_armed_until_ K2_BSS_INIT(0);        // 2-press confirm window for inline interrogation
-    uint32_t iq_session_ K2_BSS_INIT(0);            // fusb302::session() of the last inline interrogation started here
 #if K2_TWIN
     uint32_t ts_armed_until_ K2_BSS_INIT(0);        // "Save as twin": its own 2-press confirm window (the run resets the link)
     bool ts_wait_ K2_BSS_INIT(false);               // "Save as twin" started an inline run: its result is said when it ends
@@ -1229,8 +1229,8 @@ private:
     uint16_t cur_seq_ K2_BSS_INIT(0);        // seq of cur_, 0 = none loaded
     int n_seqs_ K2_BSS_INIT(0);
     uint32_t note_until_ K2_BSS_INIT(0);     // 0 = none
-    uint32_t view_sig_ = ~0u;                // the view painted: a change wipes the body once
     EmMenu menu_;
+    uint32_t view_sig_ = ~0u;                // the view painted: a change wipes the body once
     std::array<uint8_t, kNameSlots> name_idx_{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     StrBuf<12> note_;                        // what a delete answered, shown in the footer until note_until_
     K2_BSS_OBJ(Elem, body_);
@@ -1335,24 +1335,24 @@ private:
     bool show_scan_ K2_BSS_INIT(false);   // the grid shows the scan results
     pd::Err send_err_ K2_BSS_INIT(pd::Err::Ok); // why the last PD send was refused (toast on Confirm)
     fc::Fail refused_ K2_BSS_INIT(fc::Fail::None);
+    Wizard wiz_;
     uint32_t armed_at_ K2_BSS_INIT(0);    // PD: when the second-OK window opened (drains the CONFIRM bar)
     uint32_t bsig_ K2_BSS_INIT(0), ysig_ K2_BSS_INIT(0); // the stage's static part; the scan summary
     uint32_t session_ K2_BSS_INIT(0);
     uint32_t wake_at_ K2_BSS_INIT(0);     // when waking_ was set
+    trig::Pick pick_ K2_BSS_ZERO;
     std::size_t scan_step_ K2_BSS_INIT(0);
     std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
-    trig::Pick pick_ K2_BSS_ZERO;
     uint32_t rsig_[5] K2_BSS_ZERO;        // the key/value rows last painted: the key and the ink, ...
+    fctrig::Status st_ K2_BSS_ZERO;
     StrBuf<24> rval_[5];                  // ... and the value (its digits move with the reading)
     K2_BSS_OBJ(SmallField<8>, hero_);
     K2_BSS_OBJ(SmallField<8>, vbus_v_);
     StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
-    Wizard wiz_;
     PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
     kit::ProgressBar range_;              // Value: where the value sits in its range
     kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
-    fctrig::Status st_ K2_BSS_ZERO;
     std::array<fc::ScanResult, fc::kScanSteps> res_ K2_BSS_ZERO;
 };
 

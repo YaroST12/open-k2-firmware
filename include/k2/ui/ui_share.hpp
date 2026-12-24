@@ -210,19 +210,19 @@ private:
     bool cycling_ K2_BSS_INIT(false);
     bool link_ K2_BSS_INIT(false);          // showing the link form (qrshare_link.hpp); OK switches it with the K2 data frame
     bool info_ K2_BSS_INIT(false);          // the text view is on (Long OK), not the code
+    bool painted_ K2_BSS_INIT(false);       // the code on the panel is the part and title now selected
+    std::uint8_t code_n_ K2_BSS_INIT(0);
+    bool caption_shown_ K2_BSS_INIT(false), busy_shown_ K2_BSS_INIT(false);
     uint32_t shown_ms_ K2_BSS_INIT(0);
     int n_ K2_BSS_INIT(0);
-    bool painted_ K2_BSS_INIT(false);       // the code on the panel is the part and title now selected
     int drawn_n_ K2_BSS_INIT(0);            // modules per side of the box the panel holds (a smaller one leaves the old edge behind)
-    bool caption_shown_ K2_BSS_INIT(false), busy_shown_ K2_BSS_INIT(false);
     K2_BSS_OBJ(qrview::Plan, plan_);
+    std::uint16_t code_key_ K2_BSS_INIT(0);
     K2_BSS_OBJ(qrview::Look, look_);
     unsigned encodes_ K2_BSS_INIT(0), paints_ K2_BSS_INIT(0);
     // The symbol the last paint left in the scratch arena: reused while no other lease came in between (scratch::epoch), so
     // a screenshot's 240 one-row strips encode once. code_n_ 0: none.
     std::uint32_t code_epoch_ K2_BSS_INIT(0);
-    std::uint16_t code_key_ K2_BSS_INIT(0);
-    std::uint8_t code_n_ K2_BSS_INIT(0);
 };
 
 static_assert(SharePage::left_caption(true, true).size() <= 37 && SharePage::left_caption(true, false).size() <= 37 &&

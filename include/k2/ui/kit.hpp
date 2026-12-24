@@ -353,19 +353,19 @@ private:
     int16_t extra() const { return fixed_ ? 0 : dense_ ? kDenseNoteH : kFocusExtra; }
     int lit() const { return browsing() ? -1 : sel_; }   // the row that shows focus (-1: none, browse)
 
-    // The one firmware instance is UiContext::rows in the .bss global Ui (host tests build locals: zeroing kept there).
-    ListView list_;
     Surface surf_ K2_BSS_ZERO;
     int16_t y_ = kBodyY;
     RowFn fn_ K2_BSS_ZERO;
     void *ctx_ K2_BSS_ZERO;
-    int count_ K2_BSS_ZERO, sel_ K2_BSS_ZERO;
     int16_t extra_ = -1;          // the focus expansion last applied (-1 = unknown)
     int16_t text_x_ = kTextX;     // text_x(any row has a marker), re-read on every draw
     int16_t pitch_ = kRowH;
     int16_t col2_x_ K2_BSS_ZERO;
     bool dense_ K2_BSS_ZERO;
     bool fixed_ K2_BSS_ZERO;      // init_rows: no note expansion, the window is exactly its rows
+    int count_ K2_BSS_ZERO, sel_ K2_BSS_ZERO;
+    // The one firmware instance is UiContext::rows in the .bss global Ui (host tests build locals: zeroing kept there).
+    ListView list_;
 };
 
 // ---- HelpBox ---------------------------------------------------------------------------------------------------------------
@@ -735,6 +735,9 @@ private:
     Surface surf_{};
     int16_t y_ = 0, bottom_ = 0;
     bool pinned_ = false;
+    bool dot_on_ = false;               // the Running dot is on screen,
+    bool dot_hit_ = false;              // ... its box touches the label's ink (a cell too short for the cheap erase),
+    bool pending_ = false;
     uint32_t head_sig_ = 0;             // the pinned heading on screen (0: none)
     int16_t top() const { return static_cast<int16_t>(y_ + (pinned_ ? kResultHeadH : 0)); }
     RowFn fn_ = nullptr;
@@ -743,13 +746,10 @@ private:
     int16_t end_y_ = 0;         // where the last drawn row ended (-1: none, set by ResultGrid())
     uint32_t sig_[kMaxSlots] = {};      // the shape of the row painted in each slot (everything but the verdicts)
     uint16_t vd_[kMaxSlots] = {};       // ... and its cells' verdicts, base-9 digits (kit.cpp row_verdicts)
+    int dot_slot_ = 0, dot_k_ = 0;      // ... of this slot's row, cell k
     uint32_t core_[kMaxSlots] = {};     // the place and cells of the row (sig_ without its height and currents): where a dot goes
     bool valid_[kMaxSlots] = {};
-    bool pending_ = false;
-    bool dot_on_ = false;               // the Running dot is on screen,
-    bool dot_hit_ = false;              // ... its box touches the label's ink (a cell too short for the cheap erase),
     CellRect dot_cell_{};               // ... on this cell,
-    int dot_slot_ = 0, dot_k_ = 0;      // ... of this slot's row, cell k
     void note_dot(const CellRect &cell, bool running, const ResultCell &c, int slot, int k);
 };
 

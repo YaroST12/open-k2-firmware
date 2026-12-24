@@ -137,16 +137,16 @@ private:
     bool build(std::span<const std::uint16_t> svids);
     bool epr_plausible() const;
 
-    IdStatus st_{};
     std::uint8_t rev_ = 2;
     std::uint8_t mode_idx_ = 0;
     std::uint8_t attempts_ = 0;
     std::uint16_t cur_svid_ = 0;
+    bool epr_chunk0_ = false;      // chunk 0 of this question arrived
     std::uint32_t deadline_ = 0, next_at_ = 0;
     bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, chunk_req_ = false;
-    TxMsg tx_{};
     std::uint16_t epr_size_ = 0;   // EPR_Sink_Capabilities: the data size chunk 0 announced (chunk 1 must say the same)
-    bool epr_chunk0_ = false;      // chunk 0 of this question arrived
+    IdStatus st_{};
+    TxMsg tx_{};
 };
 
 }  // namespace k2::pd

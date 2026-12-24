@@ -161,6 +161,7 @@ private:
     bool rows_ok_ K2_BSS_INIT(false);          // the row records are current (store generation cache_gen_)
     bool from_ct_ K2_BSS_INIT(false);          // opened on one card's charger test results (the charger test's "Last result"): BACK leaves the page
     bool from_spec_ K2_BSS_INIT(false);        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
+    K2_BSS_OBJ(CardNotes, notes_);  // the open card's NOTES rows
     uint16_t spec_no_ K2_BSS_INIT(0);          // the card spec_w() belongs to (0: none)
     uint16_t spec_n_ K2_BSS_INIT(0);           // the bytes of its section (the long fail counts ride in the tail)
     uint16_t cur_no_ K2_BSS_INIT(0);           // the card cur_ holds (0: none or unknown)
@@ -180,6 +181,7 @@ private:
     void cur_title(StrBuf<32> &out) const;   // the open card's title as the list names it
     void share_cur();
     kit::ActionCell action_;
+    std::uint64_t multi_ K2_BSS_INIT(0);
     StrBuf<24> note_;
     K2_BSS_OBJ(Elem, foot_);        // the footer band
     K2_BSS_OBJ(CardGrid, grid_data_);// the open card's summary grid lines (cards_grid), when no steps are stored
@@ -192,13 +194,11 @@ private:
     StrBuf<12> spec_text_[2];       // a spec row's value texts (valid until the next row callback)
     kit::ResultGrid grid_;
     K2_BSS_OBJ(report_card::deep::MiSection, mi_);  // the open card's Xiaomi section (chain 0: none)
-    K2_BSS_OBJ(CardNotes, notes_);  // the open card's NOTES rows
     K2_BSS_OBJ(charger_test::DeepChecks, deep_);  // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     report_card::Card cur_ K2_BSS_ZERO;           // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
     // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
     std::array<std::uint16_t, report_card::kMaxCards> nums_ K2_BSS_ZERO;
-    std::uint64_t multi_ K2_BSS_INIT(0);
     K2_BSS_OBJ(result_layout::CompactGrid, compact_);
     using CompactLines = std::array<result_layout::CompactLine, result_layout::kMaxLines>;
     K2_BSS_OBJ(CompactLines, compact_lines_);

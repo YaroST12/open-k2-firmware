@@ -141,7 +141,6 @@ private:
         uint32_t sig;
         RowMemo memo;
     };
-    K2_BSS_OBJ(Slot, slot_[kMaxRows]);
     int16_t extra_ K2_BSS_ZERO;               // focus expansion (set_focus_extra)
     int16_t tail_used_ = -1;          // list height the rows covered at the last draw (-1 = unknown)
     // What the scrollbar currently shows, to redraw it only when it changes.
@@ -155,6 +154,7 @@ private:
     PaintBudget *budget_ K2_BSS_ZERO;
     uint8_t chars_ K2_BSS_ZERO;
     int16_t text_dy_ K2_BSS_ZERO;
+    K2_BSS_OBJ(Slot, slot_[kMaxRows]);
 };
 
 }  // namespace k2

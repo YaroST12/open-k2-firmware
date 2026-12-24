@@ -227,14 +227,14 @@ private:
     Trip judge(std::uint32_t now, std::int32_t mv, std::int32_t ma);
     bool pending_ = false, retry_wait_ = false, raise_ = false, reboot_fuse_ = false, host_ = false, live_ = false, own_trip_ = false, out_ = false;
     std::uint8_t retries_ = 0, n_ = 0, head_ = 0, post_ = 0, trip_n_ = 0;
-    std::uint16_t r_mv_ = 0, held_mv_ = 0, held_ma_ = 0, goal_ = 0;
+    Supply supply_;
     std::uint32_t retry_at_ = 0, seen_at_ = 0, meter_at_ = 0;
+    Facts f_{};
     Fuse fuse_, sfuse_;
     Limiter lim_;
     Cut cut_;
-    Supply supply_;
-    Facts f_{};
     std::array<TracePoint, kTracePre + kTracePost> ring_{};
+    std::uint16_t r_mv_ = 0, held_mv_ = 0, held_ma_ = 0, goal_ = 0;
 };
 
 }  // namespace k2::guard

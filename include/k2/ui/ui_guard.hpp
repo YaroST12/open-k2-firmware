@@ -51,20 +51,20 @@ private:
     Id cur() const { return static_cast<Id>(ids_[sel_]); }
 
     Kind kind_;
-    uint8_t ids_[16] K2_BSS_ZERO;
-    int n_ K2_BSS_INIT(0), sel_ K2_BSS_INIT(0);
+    uint16_t ink_ K2_BSS_INIT(0);
     bool edit_ K2_BSS_INIT(false), fine_ K2_BSS_INIT(false), full_ = true;
-    uint32_t armed_until_ K2_BSS_INIT(0), drawn_at_ K2_BSS_INIT(0), sig_ K2_BSS_INIT(0), seen_ K2_BSS_INIT(0);
     uint16_t mv_ K2_BSS_INIT(0), ma_ K2_BSS_INIT(0);
     guard::FuseCfg f_;
+    StrBuf<36> line_;
     guard::LimitCfg l_;
+    uint32_t armed_until_ K2_BSS_INIT(0), drawn_at_ K2_BSS_INIT(0), sig_ K2_BSS_INIT(0), seen_ K2_BSS_INIT(0);
+    int n_ K2_BSS_INIT(0), sel_ K2_BSS_INIT(0);
     Field hero_[2];
     StrBuf<8> top_, low_, word_;
-    StrBuf<36> line_;
-    uint16_t ink_ K2_BSS_INIT(0);
     StrBuf<24> text_;
     StrBuf<12> tail_;
     StrBuf<32> note_;
+    uint8_t ids_[16] K2_BSS_ZERO;
 };
 
 }  // namespace k2

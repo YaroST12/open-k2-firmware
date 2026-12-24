@@ -135,11 +135,12 @@ private:
     uint32_t hero_sig_ K2_BSS_INIT(0);
     uint32_t res_secs_ K2_BSS_INIT(0);              // Results: elapsed seconds
     uint32_t lad_key_ K2_BSS_INIT(0);               // Running: the window bar's scale key
+    std::array<uint16_t, 4> tally_ K2_BSS_ZERO;    // pass, noted (unverified + caps notes), fail, skip: the strip's order
     uint32_t res_sig_ K2_BSS_INIT(0);               // Results: summary line signature
     uint32_t note_until_ K2_BSS_INIT(0);
     uint32_t last_gen_ K2_BSS_INIT(0);              // the card generation last_no_ was read at
-    std::array<uint16_t, 4> tally_ K2_BSS_ZERO;    // pass, noted (unverified + caps notes), fail, skip: the strip's order
     specsec::ClaimSum claim_ K2_BSS_ZERO;          // count(): the claim over the Caps cells
+    kit::ResultGrid grid_;
 
     StrBuf<28> note_;                    // a refusal for a moment
     StrBuf<28> foot_text_;
@@ -157,7 +158,6 @@ private:
     std::array<uint32_t, 10> sig_ K2_BSS_ZERO;     // Review 0..2, Waiting 0..9 (runbody::kWaitSigs), Running 0..7
     kit::ActionCell action_;
     kit::ProgressBar prog_;
-    kit::ResultGrid grid_;
     kit::WindowBar bar_;
 };
 

@@ -123,13 +123,13 @@ private:
     RereadStep step_at(unsigned order_pos) const;
     void no_answer();      // silence, or a transmit nobody acknowledged: the question is over, not a refusal
     RereadStatus st_{};
-    RereadOpts opts_{};
     std::uint8_t rev_ = 2;
     std::uint8_t pos_ = 0;                                   // index of the current step in the run's order
     std::uint8_t modes_n_ = 0, modes_i_ = 0, modes_got_ = 0, modes_refused_ = 0;   // the Modes step: SVIDs, the one asked now, outcomes
+    bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, settling_ = false, modes_loaded_ = false;
+    RereadOpts opts_{};
     std::uint16_t modes_svid_[kRereadModeSvids] = {};
     std::uint32_t started_ = 0, deadline_ = 0, settle_until_ = 0, pace_until_ = 0, now_ = 0;
-    bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, settling_ = false, modes_loaded_ = false;
     TxMsg tx_{};
 };
 

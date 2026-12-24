@@ -268,7 +268,12 @@ private:
 
     enum class Hs : std::uint8_t { First, Open, Done };
 
-    Summary s_;
+    // the session
+    bool sess_ = false, answered_ = false, steady_prev_ = false, hs_t_ok_ = false;
+    // the previous frame (any length), for the reply role
+    bool prev_ = false, prev_cmd_ = false;
+    std::uint8_t steady_cmd_ = 0;
+    Hs hs_ = Hs::First;
     // edge level
     bool have_ = false;
     std::uint8_t st_ = 0;
@@ -276,24 +281,19 @@ private:
     bool low_ = false, long_ = false, fall_dm_ = false;
     std::uint32_t fall_t_ = 0;
     bool dm_chg_ = false, dm_prev_ = false;   // the last D- change while D+ is low, for a long pulse's idle
+    // the command waiting for its reply
+    bool pend_ = false;
+    std::uint8_t pend_cmd_ = 0;
     std::uint32_t dm_chg_t_ = 0;
     // the frame in progress
     int n_ = 0;
     std::uint16_t bits_ = 0;
     bool g_idle_ = false, last_dm_ = false;
     std::uint32_t g_fall_ = 0, last_rise_ = 0;
-    // the previous frame (any length), for the reply role
-    bool prev_ = false, prev_cmd_ = false;
     std::uint32_t prev_t_ = 0;
-    // the command waiting for its reply
-    bool pend_ = false;
-    std::uint8_t pend_cmd_ = 0;
     std::uint32_t pend_t_ = 0;
-    // the session
-    bool sess_ = false, answered_ = false, steady_prev_ = false, hs_t_ok_ = false;
-    Hs hs_ = Hs::First;
-    std::uint8_t steady_cmd_ = 0;
     std::uint32_t last_t_ = 0, pair_t_ = 0, steady_t_ = 0;
+    Summary s_;
 };
 
 }  // namespace k2::vooc

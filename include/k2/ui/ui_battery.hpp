@@ -60,19 +60,21 @@ private:
 
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     View view_ K2_BSS_INIT(View::Main);
+    battery::view::Act armed_act_ K2_BSS_INIT(battery::view::Act::In);
+    battery::view::Act cur_ K2_BSS_INIT(battery::view::Act::In);   // the row the cursor is on (follow)
+    bool full_ = true;                 // the next paint lays the identity block whole
     int sel_ K2_BSS_INIT(0);
     battery::view::Shown shown_ K2_BSS_ZERO;
+    uint32_t armed_until_ K2_BSS_INIT(0);         // a hand end waits for its second OK until then (0 = none armed)
+    int n_runs_ K2_BSS_INIT(0);
+    uint32_t pill_sig_ = 0;            // the status pill on screen: 0 none, 1 up but to draw again, else its text's hash
     K2_BSS_OBJ(battery::view::Rows, rows_);
     // The record on show: the Stored view's run, or (Main) the run in RAM copied at every build. A member, not a local: the
     // page's paths (an update under the remote's command, the share opener) keep no 250 B record on the stack.
     battery::Record rec_ K2_BSS_ZERO;
     battery::view::Shown runs_[battery::store::kKeep] K2_BSS_ZERO;
-    int n_runs_ K2_BSS_INIT(0);
     battery::view::Pair pair_ K2_BSS_ZERO;       // the efficiency of the runs_ recorded apart (view::pair), shown atop Saved runs
     int runs_sel_ K2_BSS_INIT(0);                 // the Runs view's selection, kept while a stored run is open
-    battery::view::Act cur_ K2_BSS_INIT(battery::view::Act::In);   // the row the cursor is on (follow)
-    battery::view::Act armed_act_ K2_BSS_INIT(battery::view::Act::In);
-    uint32_t armed_until_ K2_BSS_INIT(0);         // a hand end waits for its second OK until then (0 = none armed)
     StrBuf<28> note_;                  // a refusal in the footer until note_until_
     FooterTone note_tone_ K2_BSS_INIT(FooterTone::Info);
     uint32_t note_until_ K2_BSS_INIT(0);
@@ -80,9 +82,7 @@ private:
     StrBuf<32> note_row_;
     StrBuf<20> text_;
     uint32_t id_sig_ K2_BSS_INIT(0);              // the identity block as painted (kit::paint_ident)
-    bool full_ = true;                 // the next paint lays the identity block whole
     K2_BSS_OBJ(Elem, foot_);           // footer element cache (draw_footer_cached)
-    uint32_t pill_sig_ = 0;            // the status pill on screen: 0 none, 1 up but to draw again, else its text's hash
 };
 
 }  // namespace k2

@@ -1297,6 +1297,7 @@ private:
     uint16_t plat_mv_ K2_BSS_INIT(0);        // the level a Requesting programmable row's samples have stayed within 1 % of (0 = none yet)
     EnvT& env_;
     size_t count_ K2_BSS_INIT(0), index_ K2_BSS_INIT(0), pd_retry_ K2_BSS_INIT(SIZE_MAX);
+    uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
     size_t cut_index_ K2_BSS_INIT(SIZE_MAX);   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
     uint32_t phase_ms_ K2_BSS_INIT(0), stable_ms_ K2_BSS_INIT(0), session_ K2_BSS_INIT(0), resets_ K2_BSS_INIT(0), revision_ K2_BSS_INIT(0);
     uint32_t att_ms_ K2_BSS_INIT(0);         // this attach phase began
@@ -1305,6 +1306,13 @@ private:
     uint32_t caps_gone_ms_ K2_BSS_INIT(0);   // when the source caps went invalid (a hard reset re-announces them); 0 = valid
     uint32_t jwait_ms_ K2_BSS_INIT(0);       // request() parked since this time (now | 1) because the journal was not ready; 0 = not waiting
     int attach_max_mv_ K2_BSS_INIT(0);       // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)
+    // Restart rules for a mid-run re-announce (2026-11-09): every new list opens a settle window (list_ms_ = when the
+    // list in hand first arrived, list_sig_ = its caps_sig; an invalid->valid transition is a new list too). No Request
+    // is sent while the window is open (list_settled()). The window is tracked only in the run states - Attach/Detach
+    // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
+    uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
+    uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     Options opts_{};
     svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
     bool ceiling_pending_ K2_BSS_INIT(false), ceiling_done_ K2_BSS_INIT(false), ceil_stopping_ K2_BSS_INIT(false);
@@ -1355,7 +1363,6 @@ private:
     // (sweep_scan_); a finding is stepped back from once (sweep_ref_; again after the scan withdraws it), the located fold goes into
     // the row's summary.
     ctsweep::Plan sweep_plan_ K2_BSS_ZERO;
-    uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
     uint16_t sweep_untaken_ K2_BSS_INIT(0);   // SCP sweep points the adapter did not take (Summary::untaken)
     bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
@@ -1399,7 +1406,6 @@ private:
     // own_rel_ = the last fc release of a silent Legacy attach is watched (kOwnReleaseCapsMs), own_rel_ms_ = its time; reann_ = what this
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
     uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
-    uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
     uint32_t lx_hr_ K2_BSS_INIT(0), lx_hr_ms_ K2_BSS_INIT(0), lx_dark_ms_ K2_BSS_INIT(0);   // link_resets() at the start, the last Hard Reset's time (0 = none), VBUS dark since
     uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)
@@ -1423,7 +1429,6 @@ private:
     // race_seen_ = the unit's first request was made, race_idx_ its row, race_tried_ = the one retry is used, race_wait_ = the retry's
     // Releasing wait (for kLegacyQuietMs of quiet, at most kRestartSettleMs from race_ms_).
     bool race_seen_ K2_BSS_INIT(false), race_fast_ K2_BSS_INIT(false), race_tried_ K2_BSS_INIT(false);
-    size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
     bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
@@ -1442,11 +1447,6 @@ private:
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from
-    // Restart rules for a mid-run re-announce (2026-11-09): every new list opens a settle window (list_ms_ = when the
-    // list in hand first arrived, list_sig_ = its caps_sig; an invalid->valid transition is a new list too). No Request
-    // is sent while the window is open (list_settled()). The window is tracked only in the run states - Attach/Detach
-    // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
-    uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
     bool list_valid_ K2_BSS_INIT(false), list_tracking_ K2_BSS_INIT(false);
 #ifdef __arm__
     union { pd::SourceCaps caps_now_; };   // all-zero default state (.bss already zeroed)

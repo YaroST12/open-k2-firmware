@@ -323,6 +323,7 @@ private:
     // The rows live in ui_pdspec.cpp's own state (one resident session): the Ui object keeps its member offsets, which the selftest
     // image's inlining of Ui::repaint depends on (gate step 12).
     std::uint8_t n_rows_ K2_BSS_ZERO;
+    std::uint8_t foot_fam_ K2_BSS_INIT(0), foot_item_ K2_BSS_INIT(0), foot_items_ K2_BSS_INIT(0), foot_kind_ K2_BSS_INIT(0);
 
     // --- Hot 32-bit/16-bit fields in offset 32..124 (16-bit Thumb ldr/str) ---
     UiContext& ctx_;
@@ -354,8 +355,8 @@ private:
     bool v6_said_ K2_BSS_ZERO;             // the version 6 fallback was logged once this save
     std::uint8_t cable_cls_ K2_BSS_INIT(0);   // the cable class of the run (report_card::kCls*)
     std::uint8_t num_pdos_ K2_BSS_INIT(0);    // the length of its source list
-    std::uint8_t foot_fam_ K2_BSS_INIT(0), foot_item_ K2_BSS_INIT(0), foot_items_ K2_BSS_INIT(0), foot_kind_ K2_BSS_INIT(0);
     char mfr_[13] K2_BSS_ZERO;             // the charger's manufacturer text
+    K2_BSS_OBJ(report_card::Identity, id_);                                 // the charger of the run (note_identity)
 
     // --- Medium structs & buffers ---
     K2_BSS_OBJ(report_card::ListWarn, warn_);   // what differs (12 B)
@@ -365,7 +366,6 @@ private:
     // Latched when the run ends: a stepped write is made again each pass from the same inputs (report_card::hw::Scope).
     K2_BSS_OBJ(report_card::Context, save_cx_);                             // a new card's fw, boots, uptime
     std::array<std::uint8_t, provenance::kBytes> save_prov_ K2_BSS_ZERO;   // the section's provenance (prov_now)
-    K2_BSS_OBJ(report_card::Identity, id_);                                 // the charger of the run (note_identity)
     StrBuf<28> foot_;
     // fresh_: the wait's Get_Source_Cap once the source read the presented cable (fresh_poll). list_: the list the run saw (id_.list
     // points at it), cls filled from cable_cls_ at the save. judged_: what the runs of this START have judged (list_epoch.hpp).

@@ -84,7 +84,6 @@ private:
     bool src_has_caps_ K2_BSS_INIT(false);
 
     std::uint16_t src_no_ K2_BSS_INIT(0);
-    std::uint16_t cab_seq_ K2_BSS_INIT(0);
     std::uint8_t cab_builtin_ K2_BSS_INIT(0); // 0 = Plain 3A, 1 = 5A 20V, 2 = 5A 50V EPR
     std::uint8_t sink_seq_ K2_BSS_INIT(0);
 
@@ -92,12 +91,11 @@ private:
     std::uint16_t cab_mv_ = 20000;
     std::uint16_t cab_ma_ = 3000;
     std::uint16_t sink_w_ K2_BSS_INIT(0);
+    std::uint16_t cab_seq_ K2_BSS_INIT(0);
 
-    char src_name_[kTitleBytes] K2_BSS_ZERO;
     char cab_name_[kNameBytes] K2_BSS_ZERO;
     char sink_name_[kNameBytes] K2_BSS_ZERO;
 
-    std::uint32_t slice_sig_[3] K2_BSS_ZERO;
     std::uint32_t end_sig_ K2_BSS_INIT(0);    // the ground under the sections: their end + 1
     K2_BSS_OBJ(Elem, head_elem_);
     std::uint32_t view_sig_ K2_BSS_INIT(0);
@@ -124,6 +122,8 @@ private:
         ResData res;
         Payload() : pick{} {}
     } u_{};
+    char src_name_[kTitleBytes] K2_BSS_ZERO;
+    std::uint32_t slice_sig_[3] K2_BSS_ZERO;
 };
 
 static_assert(sizeof(CompatPage) <= 496, "CompatPage fits the Connection + Cards + Compat arena budget (ui.hpp checks the chain)");

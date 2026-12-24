@@ -174,32 +174,32 @@ private:
     bool inline_ K2_BSS_INIT(false);
     bool sink_left_ K2_BSS_INIT(false);
     InlineCause cause_ K2_BSS_INIT(InlineCause::None);
-    std::uint32_t requests_at_attach_ K2_BSS_INIT(0), requests_seen_ K2_BSS_INIT(0), quiet_since_ K2_BSS_INIT(0);
     std::uint32_t paused_at_ K2_BSS_INIT(0);   // the last tick the quiet window was paused (a cut or a detach, see vbus_cut())
     bool paused_seen_ K2_BSS_INIT(false);     // paused_at_ holds a real pause this inline session
     bool open_rp_timing_ K2_BSS_INIT(false);
+    bool cable_old_ K2_BSS_INIT(false), scan_inline_ K2_BSS_INIT(false);   // see cable_stale(); the read was taken inline
     std::uint32_t open_rp_since_ K2_BSS_INIT(0);
     bool up_seen_ K2_BSS_INIT(false);          // vbus_up_ms_ holds a real sample
     bool vbus_low_ K2_BSS_INIT(false), cc_gone_ K2_BSS_INIT(false);
+    bool vbus_known_ K2_BSS_INIT(false);
     std::uint32_t vbus_up_ms_ K2_BSS_INIT(0);   // the last sample at/above vSafe5V (see kDarkSinkMs)
     bool low_timing_ K2_BSS_INIT(false), gone_timing_ K2_BSS_INIT(false);
+    bool scanned_ K2_BSS_INIT(false), cable_dirty_ K2_BSS_INIT(false);
     std::uint32_t low_since_ K2_BSS_INIT(0), gone_since_ K2_BSS_INIT(0);
     std::uint32_t detach_at_ K2_BSS_INIT(0), attach_at_ K2_BSS_INIT(0);
     std::uint32_t rx_at_detach_ K2_BSS_INIT(0), last_rx_ K2_BSS_INIT(0);
     std::uint32_t rx_attach_ K2_BSS_INIT(0);   // the attach's count baseline: the counter at the last detach (caps since then are this attach's)
     PdVerdict verdict_ K2_BSS_INIT(PdVerdict::Pending);
     PdNoneWhy none_why_ K2_BSS_INIT(PdNoneWhy::None);
-    bool scanned_ K2_BSS_INIT(false), cable_dirty_ K2_BSS_INIT(false);
-    bool cable_old_ K2_BSS_INIT(false), scan_inline_ K2_BSS_INIT(false);   // see cable_stale(); the read was taken inline
     std::uint32_t scan_at_ K2_BSS_INIT(0);
+    std::uint32_t requests_at_attach_ K2_BSS_INIT(0), requests_seen_ K2_BSS_INIT(0), quiet_since_ K2_BSS_INIT(0);
+    std::int32_t vbus_mv_ K2_BSS_INIT(0);
+    std::uint32_t last_now_ K2_BSS_INIT(0);
     // The waiting classifier's input: the Rp presence trace over the CC lines (fed only while passive), and the
     // last VBUS reading for its gate.
     raguard::RpTrace wait_trace_;
     raguard::DrpTrace drp_trace_;        // the slow dual-role toggle on the raw levels (same gate; under kRpMinMv)
     raguard::CrossTrace cross_trace_;   // the crossed-CC detector's input (same gate, plus VBUS dark and no inline / contract)
-    std::uint32_t last_now_ K2_BSS_INIT(0);
-    bool vbus_known_ K2_BSS_INIT(false);
-    std::int32_t vbus_mv_ K2_BSS_INIT(0);
 
     void set_attached(bool on, std::uint32_t at_ms);
 };

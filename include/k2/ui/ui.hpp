@@ -798,6 +798,7 @@ private:
     uint32_t last_update_ms_ K2_BSS_INIT(0);
     const char *notice_ K2_BSS_INIT(nullptr);   // a literal shown on the notice strip instead of the rotation text (refuse_menu)
     uint32_t (*paint_clock_)() K2_BSS_INIT(nullptr);
+    attach_wait::Wait asked_;   // the level a request or `pd attach` is after
     uint32_t rotation_notice_until_ K2_BSS_INIT(0);
     uint32_t full_us_ K2_BSS_INIT(0), field_max_us_ K2_BSS_INIT(0), page_since_ms_ K2_BSS_INIT(0);
     uint32_t full_px_ K2_BSS_INIT(0);           // pixels the current page's last full paint sent: what replaying it to erase it would cost
@@ -808,10 +809,10 @@ private:
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);    // fusb302::cable_seq() last folded into the link state
     uint32_t trig_until_ K2_BSS_INIT(0);
     [[gnu::cold, gnu::noinline]] void follow_request();
-    attach_wait::Wait asked_;   // the level a request or `pd attach` is after
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
+    uint32_t opp_sig_[4] K2_BSS_ZERO;           // what each slot of the strip and the rail shows on the panel now; 0 = not known
     int hold_px_ K2_BSS_INIT(-1);               // progress fill drawn so far
     int hold_left_ K2_BSS_INIT(-1);             // countdown drawn so far
     int16_t clear_y_ K2_BSS_INIT(0);
@@ -851,7 +852,6 @@ private:
 #endif
     uint64_t paint_px0_ K2_BSS_INIT(0);
     uint32_t slot_sig_[4] K2_BSS_ZERO;
-    uint32_t opp_sig_[4] K2_BSS_ZERO;           // what each slot of the strip and the rail shows on the panel now; 0 = not known
     struct RailText { uint32_t sig, layout; char value[8]; };
     RailText opp_text_[3] K2_BSS_ZERO;          // slots 1..3 as last painted: their opp_sig_, the look but the reading, the reading
     static constexpr uint32_t kChromeKeepMs = 60'000;
