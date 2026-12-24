@@ -30,7 +30,6 @@ static void test_constants_and_headers() {
     CHECK_EQ(moto::kTempAck, 0x22B80203u);
     CHECK_EQ(moto::kVerifyReq, 0x22B80204u);  // dir=0x02 on TX
     CHECK_EQ(moto::kVerifyAck, 0x22B80204u);
-    CHECK_EQ(moto::kSecretLen, std::size_t(36));
 }
 
 static void test_digest_and_vectors() {

@@ -2148,11 +2148,16 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   Tools > Sink library: each proved or predicted sink wears a dot, diamond or ring in its colour with clean edges, also
   on the focused row; Tools > Trigger with a contract: the offer in use wears a green dot.
 - **More vendor protocols: Motorola, Richtek, QC3.5, vendor names** (merged as dde92467, then 743f5e40, aa3b7a15, f44fa731, 2026-12-24;
+  review faults fixed in 76fc8f4a, e3035a2e, 19e2a9ea, f7f9041f and ca621440;
   host tests; **not verified on hardware**: no charger that lists 0x22B8 or 0x29CF, and no QC3.5 charger, has been on the bench).
   - **When a charger is asked**: only one that lists the SVID in its own Discover SVIDs answer, only by a K2 that is the line's only sink on its own
     contract, after the attach's auto read, once per attach, and never beside a charger test, PD Spec, a tool, an asked level, a re-read, or a charger
     that is reading an armed cable identity (`survey::poll`, `vauth::Chain`). No answer in 500 ms, a refusal, a wrong answer or a Hard Reset ends it
-    with one line, `[PD] SVID 22B8: ...`; an attach that follows within 5 s is not asked either. A Request waits for an answer that is out, 500 ms at most.
+    with one line, `[PD] SVID 22B8: ...`. A Request waits for an answer that is out, 500 ms at most; a control answer that comes while it waits is the
+    question's. The SVID list counts only from the source itself (its power role) and only on the K2's own contract.
+  - **Never asked again**: a charger that loses its contract within 5 s of the question (`pd::VendorOnce`), until another charger is seen (both
+    VID:PIDs known and different) or the port had no source for 30 s on end. RAM only, so a K2 that runs on the charger (a pinned or inherited Rd, or
+    no USB host) never asks. The log and `k2_remote identity` say "not asked" and why.
   - **Motorola (0x22B8)**: the rating query, then a login, then the list again. A build without the private key reads the rating only and says so.
   - **Richtek Direct Charge (0x29CF)**: Discover Modes, Enter Mode, two login rounds, then the list again. It needs no key. The contract's PD revision
     picks the message form; the other form is not tried after a refusal.
