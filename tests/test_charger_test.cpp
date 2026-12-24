@@ -1035,6 +1035,26 @@ static void test_preview_counts_the_chain_row_with_the_svid() {
     CHECK_EQ(pvx.runnable, pv.runnable + 1);
     CHECK_EQ(pvx.skipped + 1, pv.skipped);
 }
+// Review's "M skip" follows Results' rule (QA 2026-12-24): a kind the charger never offered is no skip, nor is an offer a Light run only
+// lists. What the preview cannot know is a unit that will not answer and what the Xiaomi chain finds.
+static void test_preview_counts_skips_as_results_does() {
+    Fake f; f.caps.num_pdos = 4; f.caps.epr = false;   // 5 / 9 / 20 V and an SPR AVS: no PPS, no EPR, no EPR AVS
+    constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x00064145, 0xE004B145};
+    for (unsigned i = 0; i < 4; ++i) f.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+    for (const ct::Level level : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        const auto o = ct::with_level({.selected = kPd.selected | ct::bit(A::Epr) | ct::bit(A::SprAvs) | ct::bit(A::EprAvs)}, level);
+        const auto pv = ct::Runner::preview(f.caps, o, f.in);
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        unsigned skips = 0, none = 0, chain = 0;
+        for (const auto& s : r.steps()) { skips += ct::counts_as_skip(s); none += ct::never_offered(s); chain += ct::is_mi_chain(s); }
+        CHECK_EQ(none, 3u);
+        CHECK_EQ(skips, 0u);
+        CHECK_EQ(chain, 1u);   // no SVID 0x2717: its turn ends in a skip on Results too
+        CHECK_EQ(unsigned(pv.skipped), 1u);
+        CHECK_EQ(unsigned(pv.runnable) + pv.skipped + none <= unsigned(pv.total), true);
+    }
+}
 // The Tests step's counter: the tests a run would make at the chosen depth, from the real list or, before any charger has answered,
 // the nominal one. PD was a flat "2" (the two unit entries) at every depth.
 static void test_planned_tests_scale_with_depth() {
@@ -1341,13 +1361,13 @@ static void test_worst_deep_plan_fits_the_table() {
     CHECK_EQ(unsigned(pv.total), want);
     CHECK_EQ(unsigned(r.evidence().plan_dropped), 0u);
     CHECK_EQ(unsigned(pv.dropped), 0u);
-    unsigned skips = 0, sweeps = 0;
-    for (const auto& s : r.steps()) { skips += s.verdict == ct::Verdict::Skip; sweeps += ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s); }
+    unsigned skips = 0, sweeps = 0, none = 0;
+    for (const auto& s : r.steps()) { skips += s.verdict == ct::Verdict::Skip; none += ct::never_offered(s); sweeps += ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s); }
     CHECK_EQ(skips, 14u);   // every planned skip stays
     CHECK_EQ(sweeps, unsigned(ct::kQc3Sweep) + unsigned(ct::kUfcsSweep));
     unsigned chain = 0;   // the Xiaomi chain row runs nothing on a source without SVID 0x2717: the preview counts it with the skips
     for (const auto& s : r.steps()) chain += ct::is_mi_chain(s);
-    CHECK_EQ(unsigned(pv.runnable) + unsigned(pv.skipped), want);   // the preview's counts cover every row
+    CHECK_EQ(unsigned(pv.runnable) + unsigned(pv.skipped) + none, want);   // the preview's counts and the kinds never offered cover every row
     CHECK_EQ(chain <= 1u, true);
     std::array<uint8_t, 600> blob{};
     const size_t n = k2::report_card::steps::encode(r.steps(), blob, r.evidence().plan_dropped);
@@ -10578,6 +10598,7 @@ int main() {
     test_pd_bundles();
     test_source_probe_costs_at_most_a_second(); test_source_probe_only_in_a_pd_contract_and_once(); test_source_probe_skipped_without_a_contract(); test_source_probe_not_ended_in_the_tick_it_starts();
     test_mi_chain_row_is_planned_once_last_of_the_pd_unit(); test_preview_counts_the_chain_row_with_the_svid();
+    test_preview_counts_skips_as_results_does();
     test_planned_tests_scale_with_depth(); test_planned_tests_of_the_widest_list_fit_a_byte();
     test_pps_full_current_row_with_a_5a_cable(); test_pps_full_current_row_clamps_to_an_unread_cable();
     test_pps_over_5a_apdo_with_a_5a_cable_is_a_cable_limit_skip(); test_pps_over_5a_apdo_with_an_unread_cable_is_a_cable_limit_skip();

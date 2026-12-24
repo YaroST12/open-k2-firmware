@@ -70,9 +70,10 @@ def _is_avs(s):
 
 
 def protocol(s):
-    """The protocol word: PD, PPS, EPR, AVS, Mi (a Xiaomi mode), Xiaomi (the chain row), QC3+, SVOOC, 'PD3.1 rev'; 'PD3.x' /
+    """The protocol word: PD, PPS, EPR, AVS ('EPR AVS' for a skipped EPR AVS step), Mi (a Xiaomi mode), Xiaomi (the chain row), QC3+, SVOOC, 'PD3.1 rev'; 'PD3.x' /
     'PD2.0' for a plan row with no offer."""
     p, has_v = s["protocol"], bool(s.get("target_mv"))
+    epr_avs = "EPR AVS" if s.get("result") == "skip" else "AVS"   # the SPR AVS beside it may have passed
     if is_hunt(s):
         return "Mi" if has_v else "Xiaomi"
     if p == "pd2-fixed":
@@ -80,8 +81,10 @@ def protocol(s):
     if p == "pd3x-fixed":
         return "PD" if has_v else "PD3.x"
     if p == "epr-fixed":
-        return "AVS" if s.get("avs") else "EPR"
-    if p in ("spr-avs", "epr-avs"):
+        return epr_avs if s.get("avs") else "EPR"
+    if p == "epr-avs":
+        return epr_avs
+    if p == "spr-avs":
         return "AVS"
     if p == "pps":
         return "PPS"

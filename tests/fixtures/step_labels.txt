@@ -2,7 +2,8 @@
 # tests/test_step_label.py (tools/step_label.py), so the device, the host tools and the screenshots word a step the same.
 # Fields, separated by '|': algorithm | pos | target mV | requested mA | PDO (hex, 0 = none) | flags | previous row's mV | label
 #   algorithm: the wire name of the protocol (tools/k2_remote.py TEST_ALGORITHMS, with the PD rows as pd2 / pd3 / epr / epr-avs)
-#   flags: h = hunt (the Xiaomi unit: its chain row, or a mode the chain unlocked), a = AVS offer, c = continuous (a ramp step), - = none
+#   flags: h = hunt (the Xiaomi unit: its chain row, or a mode the chain unlocked), a = AVS offer, c = continuous (a ramp step),
+#     s = skipped (it did not run; an EPR AVS step then names its kind, beside an SPR AVS that may have passed), - = none
 #   previous row's mV: the preceding row of the same protocol and PDO position (0 = none), what a ramp row reads "from"
 # Amps are shown only where the step has a meaningful current: a PD fixed / PPS row shows the PDO's advertised current (the
 # row itself requests at most 1 A), a Xiaomi mode row the current it requests, SCP its limit; AVS and the D+/D- modes show volts only.
@@ -34,6 +35,11 @@ spr-avs | 4 | 15000 | 1000 | 0xe004b000 | a |     0 | AVS 15V
 spr-avs | 4 |  9000 | 1000 | 0xe004b000 | ac | 15000 | AVS 15→9V
 epr-avs | 9 | 28000 | 1000 | 0xd230968c | a |     0 | AVS 28V
 spr-avs | 0 |     0 |    0 |          0 | - |     0 | AVS
+spr-avs | 0 |     0 |    0 |          0 | s |     0 | AVS
+epr-avs | 0 |     0 |    0 |          0 | s |     0 | EPR AVS
+epr-avs | 9 | 28000 | 1000 | 0xd230968c | as |     0 | EPR AVS 28V
+epr-avs | 9 | 15000 | 1000 | 0xd230968c | asc | 28000 | EPR AVS 28→15V
+epr     | 0 |     0 |    0 |          0 | s |     0 | EPR
 # EPR fixed
 epr     | 8 | 28000 | 1000 | 0x8c1f4 | - |     0 | EPR 28V 5A
 epr     | 0 |     0 |    0 |       0 | - |     0 | EPR

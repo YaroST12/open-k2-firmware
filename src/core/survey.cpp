@@ -18,7 +18,7 @@ using pd::SvAct;
 using pd::SvField;
 using pd::SvOutcome;
 
-constexpr std::uint32_t kEprGateMs = 500;   // how long the sink's gate may refuse EPR_Get_Source_Cap before the field is NoAnswer
+constexpr std::uint32_t kEprGateMs = 500;   // how long the sink's gate may refuse EPR_Get_Source_Cap before the field stays NotAsked
 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
@@ -67,6 +67,12 @@ bool owns_contract() {
            (!fusb302::vdm_chain_active() || fusb302::vendor_login().awaiting());
 }
 
+// Every Wire field as the driver's run ended it: a question it never sent is NotAsked (no SVIDs: Blocked), not NoAnswer.
+void take_wire() {
+    for (SvField f : kWireFields) g_st.s.set(f, pd::wire_outcome(fusb302::reread_status(), f));
+    g_st.wire_started = false;
+}
+
 void begin(SvAct a, std::uint32_t now) {
     g_st.act_at = now;
     switch (a) {
@@ -76,6 +82,7 @@ void begin(SvAct a, std::uint32_t now) {
         g_st.wire_started = fusb302::survey_wire_start(mask, g_st.auto_run);
         if (!g_st.wire_started) {
             K2LOG("[SURVEY] wire refused\n");
+            for (SvField f : kWireFields) g_st.s.set(f, SvOutcome::NotAsked);
             g_st.s.finish(now);
         }
         break;
@@ -85,8 +92,8 @@ void begin(SvAct a, std::uint32_t now) {
         if (ss.epr_info == pd::EprInfo::None && !ss.epr_mode) (void)fusb302::epr_info_request(false);   // retried in service() while the gate is busy
         break;
     }
-    case SvAct::Cable:
-        g_st.s.set(SvField::Cable, fusb302::emarker().valid ? SvOutcome::Answered : SvOutcome::Silent);
+    case SvAct::Cable:   // what was sniffed: the survey asks the chip nothing itself
+        g_st.s.set(SvField::Cable, fusb302::emarker().valid ? SvOutcome::Answered : SvOutcome::NotAsked);
         g_st.s.finish(now);
         break;
     default: break;
@@ -108,8 +115,7 @@ void service(std::uint32_t now) {
         break;
     case SvAct::Wire:
         if (!g_st.wire_started || fusb302::reread_status().state == pd::RereadState::Running) break;
-        for (SvField f : kWireFields) g_st.s.set(f, pd::wire_outcome(fusb302::reread_status(), f));
-        g_st.wire_started = false;
+        take_wire();
         g_st.s.finish(now);
         break;
     case SvAct::Epr: {
@@ -119,7 +125,7 @@ void service(std::uint32_t now) {
         else if (ss.epr_info == pd::EprInfo::Timeout) g_st.s.set(SvField::EprList, SvOutcome::Silent);
         else if (ss.epr_info == pd::EprInfo::None) {   // the gate was busy: ask again for a moment
             if (fusb302::epr_info_request(false) != pd::Err::Ok && std::int32_t(now - g_st.act_at) >= std::int32_t(kEprGateMs))
-                g_st.s.set(SvField::EprList, SvOutcome::Silent);
+                g_st.s.set(SvField::EprList, SvOutcome::NotAsked);
         }
         if (g_st.s.entry(SvField::EprList).state != pd::SvState::Pending) g_st.s.finish(now);
         break;
@@ -232,6 +238,7 @@ static void read_poll(bool charger_test, pd::SvWhy block) {
         } else {
             const pd::SinkStatus& ss = fusb302::sink_status();
             const bool quiet = ss.state == pd::SinkState::Ready && !fusb302::vdm_chain_active();
+            if (g_st.wire_started && g_st.s.overdue(now)) take_wire();   // the bound: what the run has heard, what it never sent
             const SvAct a = g_st.s.poll(now, quiet, sop_quiet());   // the wire's own idle-line gate is the Reread's; this one is the spoof's
             if (a == SvAct::Abort) g_st.wire_started = false;   // the bound ended the run; the Reread has its own bound
             else if (a != SvAct::None) begin(a, now);

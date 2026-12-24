@@ -29,8 +29,11 @@ Text protocol(const ct::Step& s) {
     switch (s.algorithm) {
     case A::Pd2Fixed: o.put(s.mv ? "PD" : K2_P("PD2.0")); break;
     case A::Pd3Fixed: o.put(s.mv ? "PD" : K2_P("PD3.x")); break;
-    case A::Epr: o.put(s.avs ? "AVS" : "EPR"); break;
-    case A::SprAvs: case A::EprAvs: o.put("AVS"); break;
+    case A::Epr: case A::EprAvs:   // a skipped one says which AVS it was: the SPR AVS beside it may have passed
+        if (s.algorithm == A::EprAvs || s.avs) o.put(s.verdict == ct::Verdict::Skip ? K2_P("EPR AVS") : "AVS");
+        else o.put("EPR");
+        break;
+    case A::SprAvs: o.put("AVS"); break;
     case A::Pps: o.put("PPS"); break;
     case A::Pd30Revision: o.put(K2_P("PD3.0 rev")); break;
     case A::Pd31Revision: o.put(K2_P("PD3.1 rev")); break;

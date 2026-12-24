@@ -148,6 +148,16 @@ void test_status_mapping() {
     CHECK_EQ(int(st(s, SvField::Svids)), int(SvState::NotSupported));
     CHECK_EQ(int(st(s, SvField::Modes)), int(SvState::NoAnswer));
     CHECK_EQ(int(st(s, SvField::MfrInfo)), int(SvState::Pending));
+    // a question that never went out is not "no answer": no SVID to ask Discover Modes about, or simply not asked
+    Survey u;
+    u.start(kOpen, 0);
+    u.set(SvField::Modes, SvOutcome::NoSvids);
+    u.set(SvField::MfrInfo, SvOutcome::NotAsked);
+    CHECK_EQ(int(st(u, SvField::Modes)), int(SvState::Blocked));
+    CHECK_EQ(int(why(u, SvField::Modes)), int(SvWhy::NoSvids));
+    CHECK_EQ(int(st(u, SvField::MfrInfo)), int(SvState::NotAsked));
+    CHECK_EQ(int(u.silent()), 0);
+    CHECK_EQ(int(u.blocked()), 1);
     // a second answer does not rewrite a resolved field
     s.set(SvField::Identity, SvOutcome::Silent);
     CHECK_EQ(int(st(s, SvField::Identity)), int(SvState::Got));
@@ -242,14 +252,15 @@ void test_the_whole_survey_is_bounded() {
     CHECK_EQ(int(s.poll(kSurveyTotalMs - 1, true, true)), int(SvAct::None));
     CHECK_EQ(int(s.poll(kSurveyTotalMs, true, true)), int(SvAct::Abort));   // the glue stops the sub-run
     CHECK_EQ(s.running() ? 1 : 0, 0);
-    for (unsigned f = 0; f < kSvFields; f++) CHECK_EQ(int(st(s, SvField(f))), int(SvState::NoAnswer));
+    CHECK_EQ(int(st(s, SvField::Caps)), int(SvState::NoAnswer));
+    for (unsigned f = 1; f < kSvFields; f++) CHECK_EQ(int(st(s, SvField(f))), int(SvState::NotAsked));   // their turn never came
     CHECK_EQ(int(s.poll(kSurveyTotalMs + 10, true, true)), int(SvAct::None));
-    // a sink that never gets Ready ends the run too, with the fields named, never as a stuck "Reading"
+    // a sink that never gets Ready ends the run too, never as a stuck "Reading": nothing was asked
     Survey t;
     t.start(kOpen, 100);
     for (std::uint32_t x = 100; x < 100 + kSurveyTotalMs + 50; x += 25) t.poll(x, false, true);
     CHECK_EQ(t.running() ? 1 : 0, 0);
-    CHECK_EQ(int(st(t, SvField::Caps)), int(SvState::NoAnswer));
+    CHECK_EQ(int(st(t, SvField::Caps)), int(SvState::NotAsked));
 }
 
 void test_counts_and_progress() {
@@ -295,8 +306,8 @@ void test_abandon_ends_the_run_and_keeps_the_answers() {
     CHECK_EQ(int(s.running()), 0);
     CHECK_EQ(int(s.in_flight()), 0);
     CHECK_EQ(int(st(s, SvField::Caps)), int(SvState::Got));
-    CHECK_EQ(int(st(s, SvField::Identity)), int(SvState::NoAnswer));
-    CHECK_EQ(int(st(s, SvField::Cable)), int(SvState::NoAnswer));
+    CHECK_EQ(int(st(s, SvField::Identity)), int(SvState::NotAsked));
+    CHECK_EQ(int(st(s, SvField::Cable)), int(SvState::NotAsked));
     CHECK_EQ(int(s.resolved()), int(s.planned()));
     CHECK_EQ(int(s.ran()), 1);
     CHECK_EQ(int(s.poll(now + 5000, true, true)), int(SvAct::None));
@@ -308,21 +319,27 @@ void test_abandon_ends_the_run_and_keeps_the_answers() {
     CHECK_EQ(int(why(b, SvField::CapsExt)), int(SvWhy::Pd20));
 }
 
-// What the finished Reread run says about one Wire field: answered, refused (Not_Supported / Reject / NAK) or silent.
+// What the Reread run says about one Wire field: answered, refused (Not_Supported / Reject / NAK), silent, or never sent.
 void test_wire_outcome_maps_the_reread_masks() {
     RereadStatus rs;
     rs.ok_mask = kRereadIdentity | kRereadSvids;
     rs.skipped_mask = kRereadModes | kRereadCapsExt | kRereadMfrInfo;
     rs.notsup_mask = kRereadCapsExt;
+    rs.sent_mask = kRereadIdentity | kRereadSvids | kRereadModes | kRereadCapsExt | kRereadMfrInfo;
     CHECK_EQ(int(wire_outcome(rs, SvField::Identity)), int(SvOutcome::Answered));
     CHECK_EQ(int(wire_outcome(rs, SvField::Svids)), int(SvOutcome::Answered));
     CHECK_EQ(int(wire_outcome(rs, SvField::Modes)), int(SvOutcome::Silent));
     CHECK_EQ(int(wire_outcome(rs, SvField::CapsExt)), int(SvOutcome::Refused));
     CHECK_EQ(int(wire_outcome(rs, SvField::MfrInfo)), int(SvOutcome::Silent));
-    // A step that never ran (aborted run) is silence, not a refusal.
-    CHECK_EQ(int(wire_outcome(RereadStatus{}, SvField::Identity)), int(SvOutcome::Silent));
+    // A step that never went out (aborted run, the budget over) was not asked; Discover Modes with no SVID to name says so.
+    CHECK_EQ(int(wire_outcome(RereadStatus{}, SvField::Identity)), int(SvOutcome::NotAsked));
+    CHECK_EQ(int(wire_outcome(RereadStatus{}, SvField::Modes)), int(SvOutcome::NotAsked));
+    rs.sent_mask = kRereadIdentity | kRereadSvids;
+    rs.no_svids = true;
+    CHECK_EQ(int(wire_outcome(rs, SvField::Modes)), int(SvOutcome::NoSvids));
+    CHECK_EQ(int(wire_outcome(rs, SvField::MfrInfo)), int(SvOutcome::NotAsked));
     // Only the five Wire fields have a step.
-    CHECK_EQ(int(wire_outcome(rs, SvField::Cable)), int(SvOutcome::Silent));
+    CHECK_EQ(int(wire_outcome(rs, SvField::Cable)), int(SvOutcome::NotAsked));
 }
 
 

@@ -9232,6 +9232,14 @@ void test_cmd_detach_ends_the_auto_read_between_epr_chunks() {
     cmd_end_case();
 }
 
+// The source answers nothing, so there is no SVID to ask Discover Modes about: never sent, so never "no answer" (QA 2026-12-24).
+void test_the_survey_counts_no_answer_only_for_what_it_sent() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);
+    CHECK_EQ(usb_has("[SURVEY] done: 1 got, 0 not supported, 5 no answer, 1 blocked"), true);   // the caps held; ID, SVIDs, Ext, Mfr, EPR; Modes
+    cmd_end_case();
+}
+
 void test_cmd_detach_still_refuses_what_the_user_or_host_started() {
     svy_world();
     CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);   // the auto read has been and gone
@@ -10435,6 +10443,7 @@ int main() {
     test_a_charger_test_forgets_the_read_and_a_cancel_reads_it_again();
     test_the_read_after_a_charger_test_waits_for_a_free_link();
     test_a_read_cut_by_start_does_not_say_no_answer();
+    test_the_survey_counts_no_answer_only_for_what_it_sent();
     test_cmd_detach_still_refuses_what_the_user_or_host_started();
     test_cmd_detach_refuses_a_read_cable_in_steps();
     test_port_cable_on_an_attached_port_detaches_waits_and_attaches_with_the_ra_first();

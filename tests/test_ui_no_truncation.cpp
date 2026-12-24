@@ -583,6 +583,8 @@ void walk_survey(Ui &ui, int rot, const Scenario &sc) {
         {"sv-got", live, pd::SvOutcome::Answered, true, true},
         {"sv-refused", live, pd::SvOutcome::Refused, true, false},
         {"sv-silent", live, pd::SvOutcome::Silent, true, false},
+        {"sv-unasked", live, pd::SvOutcome::NotAsked, true, false},
+        {"sv-nosvids", live, pd::SvOutcome::NoSvids, true, false},
         {"sv-inline", inl, pd::SvOutcome::Answered, true, false},
         {"sv-ctest", ctest, pd::SvOutcome::Answered, true, false},
         {"sv-xiaomi", xia, pd::SvOutcome::Answered, true, false},

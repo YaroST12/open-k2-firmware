@@ -70,6 +70,8 @@ struct RereadStatus {
     std::uint8_t mask = 0;          // the steps asked for
     std::uint8_t ok_mask = 0;       // bit per RereadStep that was answered
     std::uint8_t skipped_mask = 0;  // bit per asked RereadStep that was refused, ignored or never sent
+    std::uint8_t sent_mask = 0;     // bit per RereadStep a message went out for: a skipped step without it was never asked
+    bool no_svids = false;          // the Modes step found no SVID to ask about
     std::uint8_t notsup_mask = 0;   // the part of skipped_mask the source refused (Not_Supported, Reject, NAK), not silence or BUSY
     std::uint8_t pdos_before = 0;   // PDOs the engine held when the steps started (after the attach and the settle)
     std::uint8_t pdos_last = 0;     // PDOs in the latest Source_Capabilities received during the run (0 = none)

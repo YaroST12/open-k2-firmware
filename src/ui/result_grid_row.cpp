@@ -99,7 +99,11 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
                 volts = volts.substr(0, sp);
             }
         }
-        if (tk.kind && !line_kind) {
+        if (unrun && tk.kind == result_layout::kKindEprAvs) {   // SPR AVS may have passed: a bare AVS badge would deny it
+            StrBuf<14> w;   // the line holds two cells: the range is 6 cells wide at least, a third would not fit
+            w.fmt<"EAVS %s">(volts);
+            put_clip(buf.txt[n][0], w.view());
+        } else if (tk.kind && !line_kind) {
             StrBuf<14> w;   // no label strip (Running's cells, the Step row): the cell wears the badge on its leading cells
             w.fmt<"    %s">(volts);
             static_assert(kit::kKindCells == 4);

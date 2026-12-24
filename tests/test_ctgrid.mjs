@@ -72,7 +72,8 @@ test("step labels match tests/fixtures/step_labels.txt", () => {
     if (!line.trim() || line.trim().startsWith("#")) continue;
     const [alg, pos, mv, ma, pdo, flags, prevMv, want] = line.split("|").map((f) => f.trim());
     const row = { protocol: WIRE[alg] || alg, pos: +pos, target_mv: +mv, request_ma: +ma, raw_pdo: parseInt(pdo, 16),
-                  continuous: flags.includes("c"), avs: flags.includes("a"), mi: flags.includes("h") };
+                  continuous: flags.includes("c"), avs: flags.includes("a"), mi: flags.includes("h"),
+                  result: flags.includes("s") ? "skip" : "pass" };
     const prev = +prevMv ? { protocol: row.protocol, pos: row.pos, target_mv: +prevMv, request_ma: 1000, raw_pdo: row.raw_pdo, continuous: false } : null;
     assert.equal(CtGrid.stepLabel(row, prev), want, line);
     n++;
@@ -95,8 +96,20 @@ test("the finished grid folds the silent and the skipped units into word rows", 
     "PD: PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                        // one line per kind word, each with the block's label
     "No reply: UFCS:none FCP:none",                                        // display order (UFCS before the vendor modes); no "None" row
     "Skipped: QC2:none QC3:none",
-    "None: EPR:none AVS:none",                                         // the PD kinds never offered (result_layout collapsed_words)
+    "None: EPR:none AVS:none", "None: EPR AVS:none",                                      // the PD kinds never offered (result_layout collapsed_words)
   ]);
+});
+
+// SPR AVS passed, EPR AVS did not run (user 2026-12-24): the row of what did not run says which AVS, as the K2 (test_result_layout).
+test("the None and Skipped rows name EPR AVS apart from an SPR AVS that passed", () => {
+  const steps = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }), S("spr-avs", 9000, "pass", { pos: 6, pdo: 0xe004b145 }),
+                 S("epr", 0, "skip", { reason: NOOFFER }), S("epr-avs", 0, "skip", { reason: NOOFFER })];
+  const row = (xs, label) => lines(xs, { fold: true }).filter((l) => l.startsWith(label + ":"));
+  assert.deepEqual(row(steps, "None"), ["None: EPR:none EPR AVS:none"]);
+  steps[2].reason = steps[3].reason = "physical cable limit";
+  assert.deepEqual(row(steps, "Skipped"), ["Skipped: EPR:none EPR AVS:none"]);
+  steps[3] = S("epr-avs", 15000, "skip", { pos: 9, pdo: 0xd230968c, reason: "physical cable limit" });
+  assert.deepEqual(row(steps, "Skipped"), ["Skipped: PD:none EAVS 15-28V/5A:skip", "Skipped: EPR:none"]);
 });
 
 // A voltage fold is a caution: a pass with the reason "output folds back" tallies with the capped rows, so its cell is partial.
@@ -348,7 +361,7 @@ test("an EPR source: EPR levels are a line of their own under the EPR badge, a s
   assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass 36V/5A:skip", "PD: AVS 15-28V/5A:pass"]);
   // an EPR AVS range that was only skipped is listed on the PD block's "Skipped" line with its range
   const refused = s.slice(0, 4).concat([S("epr-avs", 15000, "skip", { pos: 8, pdo: apdo, reason: "EPR entry refused" })]);
-  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "Skipped: PD:none 36V/5A:skip", "Skipped: PD:none AVS 15-28V/5A:skip"]);
+  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "Skipped: PD:none 36V/5A:skip", "Skipped: PD:none EAVS 15-28V/5A:skip"]);
   // the tooltip names the kind
   assert.match(CtGrid.layout(s, { fold: true })[2].cells[0].title, /^AVS 15-28V 5A: pass/);
   // the offer-kind badges: PD, EPR, and the range chip's kind word (an EPR AVS reads AVS)

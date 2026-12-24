@@ -21,7 +21,8 @@ def _vectors():
             continue
         alg, pos, mv, ma, pdo, flags, prev_mv, want = (f.strip() for f in line.split("|"))
         row = {"protocol": WIRE.get(alg, alg), "pos": int(pos), "target_mv": int(mv), "request_ma": int(ma),
-               "raw_pdo": int(pdo, 16), "continuous": "c" in flags, "avs": "a" in flags, "mi": "h" in flags}
+               "raw_pdo": int(pdo, 16), "continuous": "c" in flags, "avs": "a" in flags, "mi": "h" in flags,
+               "result": "skip" if "s" in flags else "pass", "reason": "not advertised" if "s" in flags else "none"}
         prev = None if not int(prev_mv) else {"protocol": row["protocol"], "pos": row["pos"], "target_mv": int(prev_mv),
                                               "request_ma": 1000, "raw_pdo": row["raw_pdo"], "continuous": False}
         yield line, row, prev, want

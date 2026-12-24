@@ -112,6 +112,7 @@ void Reread::build(const RereadLink& link) {
                 }
             }
             if (!modes_n_) {   // nothing to ask about: no claim either way, and no pause for a message that is not sent
+                st_.no_svids = true;
                 st_.skipped_mask |= reread_bit(st_.step);
                 advance();
                 return;
@@ -181,6 +182,7 @@ bool Reread::take_tx(TxMsg& out) {
     out = tx_;
     tx_pending_ = false;
     tx_sent_ = true;
+    st_.sent_mask |= reread_bit(st_.step);
     return true;
 }
 

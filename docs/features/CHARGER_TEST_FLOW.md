@@ -971,7 +971,8 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
 - **Resume.** The EPR proof and the late PD plan (a list first heard after START) are rebuilt from the journal on a resume, so
   a run that reboots between the cable read and the EPR rows plans and runs as the uninterrupted one would.
 - **The Xiaomi unit and the preview.** The chain row is planned whenever fixed or PPS is selected; its mode rows only exist
-  once the chain has run (they are inserted behind it from the diff), so `Runner::preview` counts the chain row alone.
+  once the chain has run (they are inserted behind it from the diff), so `Runner::preview` counts the chain row alone. Review's skip count follows Results' (`counts_as_skip`): a kind never offered and
+  a listed offer are no skips. Units that will not answer are not known before the run, so Results can show more skips.
 - **Overvoltage abort and the over-spec finding.** What the run may REQUEST stays the nominal monitor ceiling (`fits_monitor`,
   `request_cap_mv`: 36 V INA226, 48 V INA228/237; a 48 V level on a 36 V monitor is still a skip). The abort that ends the run
   with `OverCap` (the runner's per-sample check and `Sink::on_vbus`) sits at `pd::overcap_abort_mv`: ceiling + 5 % = 37.8 V on an

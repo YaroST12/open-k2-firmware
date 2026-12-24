@@ -2354,7 +2354,7 @@ static void test_survey_status_line() {
     settle(ui, t);
     std::snprintf(want, sizeof want, "Reading charger %u/%u", g_stub.survey.resolved(), g_stub.survey.planned());
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), want);
-    g_stub.survey.abandon();
+    for (unsigned f = 1; f < pd::kSvFields; f++) g_stub.survey.set(pd::SvField(f), pd::SvOutcome::Silent);
     settle(ui, t);
     CHECK(g_stub.survey.ran());
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Read: 1 got, 7 no answer");
@@ -2412,7 +2412,7 @@ static void test_survey_details_rows_follow_the_survey() {
     settle(ui, t);
     const auto unasked = frame();
     g_stub.survey.start(kSurveyCtx, t);
-    g_stub.survey.abandon();                                        // everything planned is now "no answer"
+    for (unsigned f = 0; f < pd::kSvFields; f++) g_stub.survey.set(pd::SvField(f), pd::SvOutcome::Silent);   // "no answer"
     settle(ui, t);
     const auto silent = frame();
     CHECK(silent != unasked);
@@ -6615,6 +6615,19 @@ int main() {
         };
         // Source ID row skips FFFF:FFFF and falls back to SCEDB 2717:4321 + vendor.
         CHECK(has_row("2717:4321 XIAOMI"));
+        // The header line names the same maker as the row, wherever the VID came from.
+        const uint64_t from_scedb = hero_hash();
+        const pd::VdmInfo was = g_stub.vdm;
+        const auto ext_was = g_stub.ext;
+        g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x4321; g_stub.vdm.identity.vendor = "XIAOMI";
+        g_stub.ext = {};
+        settle(ui, t += 100);
+        CHECK(from_scedb == hero_hash());
+        g_stub.vdm.identity.vid = 0x291A;
+        settle(ui, t += 100);
+        CHECK(from_scedb != hero_hash());
+        g_stub.vdm = was;
+        g_stub.ext = ext_was;
 
         // Mfr with real VID:PID overrides SCEDB on Source ID row.
         g_stub.ext.mfr.valid = true;
@@ -6928,7 +6941,7 @@ int main() {
         g_stub.survey.poll(t, true, true);
         g_stub.survey.set(pd::SvField::Identity, pd::SvOutcome::Refused);
         g_stub.survey.set(pd::SvField::Svids, pd::SvOutcome::Refused);
-        g_stub.survey.set(pd::SvField::Modes, pd::SvOutcome::Refused);
+        g_stub.survey.set(pd::SvField::Modes, pd::SvOutcome::NoSvids);   // no SVID came back: Discover Modes was never sent
         g_stub.survey.set(pd::SvField::CapsExt, pd::SvOutcome::Refused);
         g_stub.survey.set(pd::SvField::MfrInfo, pd::SvOutcome::Refused);
         g_stub.survey.finish(t + 100);
@@ -6950,9 +6963,10 @@ int main() {
         settle(ui, t);
         CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Spec));
         CHECK_STR(std::string(cp(ui).opp_rail().title).c_str(), "LOG");
-        CHECK_EQ(place_row_value_is(0, "1 ok, 5 unsup", kText), true);
+        CHECK_EQ(place_row_value_is(0, "1 ok, 4 unsup", kText), true);
         CHECK_EQ(place_row_value_is(1, "2 PDOs, 100W", kOk), true);
         CHECK_EQ(place_row_value_is(2, "not supported", kFaint), true);
+        CHECK_EQ(place_row_value_is(4, "no SVIDs", kFaint), true);
         ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
         settle(ui, t);
         CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Actions));
