@@ -395,8 +395,6 @@ private:
     bool scp_unmoved(int vbus) const;
     bool scp_floored(int vbus, std::uint32_t now);
     bool scp_clamped(int vbus, std::uint32_t now);
-    int rb_mv_ = 0;               // scp_clamped: the readback last seen and since when
-    std::uint32_t rb_ms_ = 0;
     void ufcs_poll(std::uint32_t now);
     void ufcs_track(std::size_t n, UKind kind, std::uint32_t now);
     void ufcs_send_ctl(std::uint8_t cmd, UKind kind);
@@ -433,7 +431,6 @@ private:
     Fail admit(Proto p, int& target_mv, bool confirmed) const;   // start()'s first refusals: busy, then validate()
     int guard_mv() const;
 
-    EnvT& env_;
     // Scalars grouped by access width (u8/bool < 32 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; arrays/structs last.
     bool busy_ K2_BSS_INIT(false);           // poll() or service_hs() is running: the other one (reached through a draw) does nothing
     State state_ K2_BSS_INIT(State::Idle);
@@ -463,7 +460,6 @@ private:
     bool usrst_ K2_BSS_INIT(false);                         // the source's Soft_Reset was already answered with a new opening since the last Power_Ready
     UPend upend_ K2_BSS_INIT(UPend::None);
     bool uref_ K2_BSS_INIT(false);                          // a Refuse is owed to the source (unsupported request)
-    std::uint8_t uref_id_ K2_BSS_INIT(0), uref_type_ K2_BSS_INIT(0), uref_cmd_ K2_BSS_INIT(0), uref_reason_ K2_BSS_INIT(0);
     bool usrc_valid_ K2_BSS_INIT(false), usrc_data_ K2_BSS_INIT(false);   // the last source message handled, to tell a retransmission from a new message
     std::uint8_t usrc_id_ K2_BSS_INIT(0), usrc_cmd_ K2_BSS_INIT(0);
     bool vheard_ K2_BSS_INIT(false);
@@ -475,10 +471,12 @@ private:
     bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
     bool reset_seen_ K2_BSS_INIT(false);
     std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
+    int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     std::size_t script_n_ K2_BSS_INIT(0), script_i_ K2_BSS_INIT(0);
     int afc_n_ K2_BSS_INIT(0);               // AFC exchanges of this session (the log's n)
-    int sends_ K2_BSS_INIT(0), ok_sends_ K2_BSS_INIT(0), wake_i_ K2_BSS_INIT(0), keep_fail_ K2_BSS_INIT(0), adapter_mv_ K2_BSS_INIT(0), adapter_ma_ K2_BSS_INIT(0);
+    int utries_ K2_BSS_INIT(0);
     int scp_ma_ = accp::kScpInitMa;
+    int sends_ K2_BSS_INIT(0), ok_sends_ K2_BSS_INIT(0), wake_i_ K2_BSS_INIT(0), keep_fail_ K2_BSS_INIT(0), adapter_mv_ K2_BSS_INIT(0), adapter_ma_ K2_BSS_INIT(0);
     int ufcs_ma_ K2_BSS_INIT(0);   // UFCS Request current, 0 = ufcs::kNoCableMa
     int keep_i_ K2_BSS_INIT(0), vooc_tries_ K2_BSS_INIT(0), vooc_frames_ K2_BSS_INIT(0);
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
@@ -490,9 +488,11 @@ private:
     std::uint32_t uref_ms_ K2_BSS_INIT(0);
     std::size_t vi_ K2_BSS_INIT(0);                       // VIVO: next sequence frame
     int vreq_ K2_BSS_INIT(0);                               // VIVO: voltage in the last command-3 frame
-    int utries_ K2_BSS_INIT(0);
+    EnvT& env_;
+    int rb_mv_ = 0;               // scp_clamped: the readback last seen and since when
+    std::uint32_t rb_ms_ = 0;
+    std::uint8_t uref_id_ K2_BSS_INIT(0), uref_type_ K2_BSS_INIT(0), uref_cmd_ K2_BSS_INIT(0), uref_reason_ K2_BSS_INIT(0);
     std::uint32_t ulast_rx_ K2_BSS_INIT(0);
-    int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     int qc3_down_mv_ K2_BSS_INIT(0);                        // QC3+: the step learnt from down batches (0 = none yet)
     int plus_coarse_mv_ K2_BSS_INIT(0);                     // QC3+: the smallest QC3-sized move seen this session (0 = 20 mV steps)
     int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn

@@ -651,65 +651,68 @@ private:
 #endif
     void on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> payload);
 
-    // Scalars grouped by access width (u8/bool < 32 B, u32/ptr < 128 B) for Thumb-1 offsets; big structs last.
+    // By use, for Thumb-1 offsets: the flags most code reads below 32 B, then st_, the other flags, u32 / pointers; big structs last.
     bool never_hard_reset_ = false;
     bool hv_lock_ = false;
     std::uint8_t rev_ = 2;
-    std::uint8_t wait_retries_ = 0, tx_retries_ = 0;
     bool retry_pending_ = false;
-    bool epr_get_sent_ = false;
     bool resume_ = false;       // a source hard reset dropped a contract; re-request on the next caps
     bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
-    bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
     bool contract_ = false;     // a PS_RDY was seen for plan_
     bool sr_wait_ = false;      // a Soft_Reset is out (or a Request that came before the chain's question): ask for the caps at sr_at_ if none came
     SinkResult abort_result_ = SinkResult::Ok;
     bool accepted_ = false;      // Accept seen for the abort request
     bool release_pending_ = false;
     bool verify_ = false;                  // a release's PS_RDY is in and VBUS is still to be confirmed (status().verifying)
-    std::uint8_t verify_tries_ = 0;        // 5 V Requests repeated so far because VBUS stayed up
-    bool vref_set_ = false;
     bool vbus_seen_ = false;
     bool tracking_ = false;
-    bool vbus_external_ = false;   // set_vbus_external()
-    bool down_set_ = false;
     bool fresh_ = false;         // a new target: the settle timer restarts at PS_RDY
-    bool epr_caps_seen_ = false;
     KaSilence ka_silence_ = KaSilence::Off;   // silence_keepalive()
     bool retx_pending_ = false;
     bool tx_pending_ = false;
     bool gives_sink_cap_ = true;
     bool answers_sop_ = true;
+    bool source_has_xiaomi_svid_ = false;  // the SOURCE is Xiaomi-family: its SVIDs ACK listed 0x2717 or it sent a 0x2717 VDM
+    enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
+    bool early_list_ = false;             // the SVID list was heard without a contract of ours: the next contract drops it
+    vauth::Kind vendor_listed_ = vauth::Kind::None;   // the vendor protocol of ours the charger's SVID list names
+    bool ans_pending_ = false;
+    bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
+    SinkStatus st_;
+    bool discover_svids_sent_ = false;    // we have sent Discover SVIDs REQ in this session
+    bool xiaomi_authed_ = false;      // auth completed, 20V+ PPS should be available
     bool sink_cap_pending_ = false;   // a Get_Sink_Cap answer waits; it has its own slot so it never displaces a Request
     std::uint8_t override_n_ = 0;               // words in override_pdos_ (set_sink_cap_override)
     std::uint8_t epr_n_ = 0;
     SinkCapExtMode sink_cap_ext_mode_ = SinkCapExtMode::Skedb;
     bool skedb_sent_ = false, caps_after_skedb_ = false;
     bool sink_cap_ext_pending_ = false;   // a Get_Sink_Cap_Extended answer waits (own slot, as above)
-    bool ans_pending_ = false;
-    bool xiaomi_authed_ = false;      // auth completed, 20V+ PPS should be available
-    bool source_has_xiaomi_svid_ = false;  // the SOURCE is Xiaomi-family: its SVIDs ACK listed 0x2717 or it sent a 0x2717 VDM
     std::uint8_t xiaomi_cmd_ = 0;     // current Xiaomi command being processed
     std::uint8_t mi_key_ = mi::kActiveKeyIndex;   // active usbpd_secret index (preserved across detach/resets)
     bool source_asked_identity_ = false;   // the source sent a Discover Identity REQ
-    bool discover_svids_sent_ = false;    // we have sent Discover SVIDs REQ in this session
     bool proactive_discover_ = true;
     bool xiaomi_opener_pending_ = false;  // waiting for the pacing delay
     bool xiaomi_opener_sent_ = false;     // the opener went out this contract
-    enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
-    vauth::Kind vendor_listed_ = vauth::Kind::None;   // the vendor protocol of ours the charger's SVID list names
     bool vendor_free_ = false;            // set_vendor_free()
     vauth::End vendor_never_ = vauth::End::None;
     std::uint8_t vendor_asks_ = 0, tool_resets_ = 0;
-    bool early_list_ = false;             // the SVID list was heard without a contract of ours: the next contract drops it
-    bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
     std::array<std::uint8_t, 3> swaps_rx_{};
+    bool epr_caps_seen_ = false;
+    bool down_set_ = false;
+    bool vbus_external_ = false;   // set_vbus_external()
+    bool vref_set_ = false;
+    std::uint8_t verify_tries_ = 0;        // 5 V Requests repeated so far because VBUS stayed up
+    bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
+    bool epr_get_sent_ = false;
+    std::uint8_t wait_retries_ = 0, tx_retries_ = 0;
     const SourceCaps* caps_ = nullptr;
     const SourceCaps* info_ = nullptr;      // informational EPR list target (never the live caps)
     const std::uint32_t* override_pdos_ = nullptr;
     const std::uint32_t* epr_pdos_ = nullptr;   // the twin's EPR objects (set_sink_epr_override)
     std::uint32_t info_deadline_ = 0;
+    std::uint32_t xiaomi_opener_at_ = 0;
+    std::uint32_t chain_at_ = 0;      // the last 0x2717-session VDM exchange (either direction)
     std::uint32_t pps_deadline_ = 0;        // request_pps_status(): the answer window's end
     std::uint32_t cap_mv_ = kVsafe5vMv;
     std::uint32_t deadline_ = 0, next_keepalive_ = 0, ready_at_ = 0, retry_at_ = 0, abort_at_ = 0;
@@ -728,9 +731,7 @@ private:
     std::uint32_t next_epr_ka_ = 0, get_cap_at_ = 0, retx_at_ = 0;
     std::uint32_t ka_silence_until_ = 0;
     std::uint32_t xiaomi_adapter_id_ = 0;  // adapter_id picked from the charger's 0x27170205 answer
-    std::uint32_t xiaomi_opener_at_ = 0;
     std::uint32_t chain_start_ = 0;   // when the source listed 0x2717 (the bound counts from here)
-    std::uint32_t chain_at_ = 0;      // the last 0x2717-session VDM exchange (either direction)
     std::uint32_t stamp_us_ = 0;           // set_stamp_us(), consumed by the next on_message / on_tx_result
     std::uint32_t discover_svids_at_ = 0;
     Choice want_;               // the held choice
@@ -742,7 +743,6 @@ private:
     TxMsg tx_;
     TxMsg ans_;
     XiaomiTrace xm_;                  // what happened, for others to read: no decision of the sink rests on it
-    SinkStatus st_;
     AppleReadout ap_;
     vauth::Chain vc_;                     // the vendor question of this attach
 #if K2_OPPO_PROBE
