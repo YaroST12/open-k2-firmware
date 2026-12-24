@@ -92,8 +92,8 @@ static void test_offer_text() {
     detail_offer_text(caps, s);
     CHECK_STR(s.view().data(), "");
     caps.valid = true; caps.num_pdos = 2;
-    caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     StrBuf<28> t;
     detail_offer_text(caps, t);
     CHECK_STR(t.view().data(), "100W max, 2 PDO");
@@ -141,9 +141,9 @@ static void live_pd(bool reverse, int mv, int ma) {
     static uint32_t rx = 0;
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 3; g_stub.caps.spec_rev = 2;
     g_stub.caps.rx_count = ++rx;   // a new Source_Capabilities: the link leaves "waiting"
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     g_stub.contract = {};
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 3;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = 3000; g_stub.contract.max_ma = 3000;
@@ -378,7 +378,7 @@ static void test_protocol_states() {
     {
         Ui &ui = home_ui();
         live_pd(false, 9100, 2000);
-        g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, 11000, 3000, 33000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Pps, 3300, 11000, 3000, 0, 33000};
         g_stub.contract.pos = 2; g_stub.contract.mv = 9100; g_stub.contract.op_ma = 2000; g_stub.contract.max_ma = 3000;
         run(ui, 40);
         dump("2c", "pps");
@@ -680,7 +680,7 @@ static void test_alarms() {
 static void test_pps_current_never_alarms() {
     Ui &ui = home_ui();
     live_pd(false, 9100, 2950);                                         // 98 % of the APDO's 3 A, 27 W of 33 W
-    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, 11000, 3000, 33000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 3300, 11000, 3000, 0, 33000};
     g_stub.contract.pos = 2; g_stub.contract.mv = 9100; g_stub.contract.op_ma = 2950; g_stub.contract.max_ma = 3000;
     run(ui, 20);
     CHECK_EQ(ink_logical(ui, kSubX[1], kSubTop, kSubW, kSubH, kCaution), 0);

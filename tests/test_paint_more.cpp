@@ -37,8 +37,8 @@ void live_fixture() {   // the survey's 20 W PD source on CC1, 20 V 1.5 A flowin
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;
     const pd::Pdo mix[4] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},     {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},   {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},     {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},   {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000}};
     for (int i = 0; i < 4; i++) g_stub.caps.pdos[i] = mix[i];
 }
 

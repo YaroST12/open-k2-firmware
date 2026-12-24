@@ -15,9 +15,9 @@ using namespace k2::guard;
 
 namespace {
 
-pd::Pdo fixed(int mv, int ma, std::uint32_t flags = 0) { return {pd::PdoType::Fixed, flags | std::uint32_t(mv / 50) << 10 | std::uint32_t(ma / 10), std::uint16_t(mv), std::uint16_t(mv), std::uint16_t(ma), std::uint32_t(mv / 1000 * ma)}; }
-pd::Pdo pps(int lo, int hi, int ma) { return {pd::PdoType::Pps, 0xC0000000u | std::uint32_t(hi / 100) << 17 | std::uint32_t(lo / 100) << 8 | std::uint32_t(ma / 50), std::uint16_t(lo), std::uint16_t(hi), std::uint16_t(ma), 0}; }
-pd::Pdo avs(int lo, int hi, int w) { return {pd::PdoType::Avs, 0xD0000000u | std::uint32_t(hi / 100) << 17 | std::uint32_t(lo / 100) << 8 | std::uint32_t(w), std::uint16_t(lo), std::uint16_t(hi), 5000, std::uint32_t(w) * 1000}; }
+pd::Pdo fixed(int mv, int ma, std::uint32_t flags = 0) { return {pd::PdoType::Fixed, std::uint16_t(mv), std::uint16_t(mv), std::uint16_t(ma), flags | std::uint32_t(mv / 50) << 10 | std::uint32_t(ma / 10), std::uint32_t(mv / 1000 * ma)}; }
+pd::Pdo pps(int lo, int hi, int ma) { return {pd::PdoType::Pps, std::uint16_t(lo), std::uint16_t(hi), std::uint16_t(ma), 0xC0000000u | std::uint32_t(hi / 100) << 17 | std::uint32_t(lo / 100) << 8 | std::uint32_t(ma / 50), 0}; }
+pd::Pdo avs(int lo, int hi, int w) { return {pd::PdoType::Avs, std::uint16_t(lo), std::uint16_t(hi), 5000, 0xD0000000u | std::uint32_t(hi / 100) << 17 | std::uint32_t(lo / 100) << 8 | std::uint32_t(w), std::uint32_t(w) * 1000}; }
 
 // A source behind a cable: tracks a Request 60 ms later, its own offset, a series resistance, an optional PPS current limit; a
 // resistive load (0 = open).

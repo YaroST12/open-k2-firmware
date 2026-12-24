@@ -35,8 +35,8 @@ void world() {
     caps = {};
     caps.valid = true;
     caps.num_pdos = 2;
-    caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
-    caps.pdos[1] = {pd::PdoType::Pps, 0xC9A4323C, 5000, 21000, 3000, 63000};
+    caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0801912C, 15000};
+    caps.pdos[1] = {pd::PdoType::Pps, 5000, 21000, 3000, 0xC9A4323C, 63000};
     g_f = {};
     g_f.now = 1000;
     g_f.meter = g_f.host = g_f.ready = true;
@@ -343,9 +343,9 @@ void test_supply_fixed_line() {
             caps = {};
             caps.valid = true;
             caps.num_pdos = 3;
-            caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
-            caps.pdos[1] = {pd::PdoType::Fixed, 0x0008C1F4, 28000, 28000, 5000, 140000};
-            caps.pdos[2] = {pd::PdoType::Fixed, 0x000F01F4, 48000, 48000, 5000, 240000};
+            caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0801912C, 15000};
+            caps.pdos[1] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0x0008C1F4, 140000};
+            caps.pdos[2] = {pd::PdoType::Fixed, 48000, 48000, 5000, 0x000F01F4, 240000};
             g_f.caps = &caps;
             g_f.cap_mv = 48000;
             sv().poll(g_f);

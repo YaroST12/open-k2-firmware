@@ -93,9 +93,9 @@ static void test_steady_link_zero_body_passes() {
     g_stub.pm.vbus_mv = 20030;
     g_stub.pm_fast_set = true; g_stub.pm_fast_mv = 20030;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -241,9 +241,9 @@ static void test_overview_zero_repaints_on_flap_and_reneg_storm() {
     g_stub.pm.vbus_mv = 20030;
     g_stub.pm_fast_set = true; g_stub.pm_fast_mv = 20030;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;

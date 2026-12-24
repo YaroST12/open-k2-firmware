@@ -44,9 +44,9 @@ static void live_pd(int ma) {
     static uint32_t rx = 0;
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 3; g_stub.caps.spec_rev = 2;
     g_stub.caps.rx_count = ++rx;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     g_stub.contract = {};
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 3;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = 3000; g_stub.contract.max_ma = 3000;

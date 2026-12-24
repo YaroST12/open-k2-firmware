@@ -41,8 +41,8 @@ enum class Where { ChargerOverview, ChargerAttached, CableOverview, DeviceOvervi
 static void attach_charger(Ui &ui, uint32_t &t) {
     g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm.current_ma = 0; g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     for (int i = 0; i < 3; i++) ui.tick(t += 100);

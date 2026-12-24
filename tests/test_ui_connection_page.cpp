@@ -288,9 +288,9 @@ static void test_each_tab_shows_its_own_side() {
     make_inline(ui, 20000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;   // a Source_Capabilities arrived: the page is no longer waiting
     g_stub.pd_seen_attach = true;                  // caps are PD messages (the driver sets this on any decode)
     g_stub.ol_facts.far_pd_message = true;         // the phone answered the charger's own Discover Identity
@@ -552,11 +552,11 @@ static void test_proto_row_survives_the_row_cap() {
     Ui &ui = fresh_ui();
     ui.debug_link(true, 20000);            // attached, not waiting
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 5;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    g_stub.caps.pdos[3] = {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000};
-    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 3300, 21000, 3250, 68250};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000};
+    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 3300, 21000, 3250, 0, 68250};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
     g_stub.contract.pos = 5; g_stub.contract.mv = 21000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
@@ -577,7 +577,7 @@ static void test_thunderbolt_and_dp_rows() {
     Ui &ui = fresh_ui();
     ui.debug_link(true, 20000);
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     pd::Emarker &em = g_stub.em;
     em.valid = true; em.vid = 0; em.speed_str = "USB4 Gen4 (80G)"; em.max_current_a = 5; em.max_voltage_v = 50; em.max_power_w = 240;
@@ -617,7 +617,7 @@ static void test_data_row_only_when_it_adds_something() {
     make_inline(ui, 30000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.ul.family = usblink::Family::Usb32; g_stub.ul.mbps = 5000; g_stub.ul.conf = usblink::Confidence::Negotiated;
     uint32_t t = 31000;
@@ -639,9 +639,9 @@ static void test_non_displayed_inputs_do_not_run_match_live() {
     make_inline(ui, 50000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
     g_stub.contract.pos = 3; g_stub.contract.mv = 8880; g_stub.contract.op_ma = g_stub.contract.max_ma = 2050;
@@ -715,7 +715,7 @@ static void test_sink_tab_pwr_row_is_a_budget_without_pd() {
         Ui &ui = fresh_ui();
         g_stub.pm.vbus_mv = 5000; g_stub.cc = 1;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;   // a Source_Capabilities arrived
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
         g_stub.contract.pos = 1; g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 2000;
@@ -740,8 +740,8 @@ static void test_worst_case_rows_fit() {
     g_stub.pm_online = true;
     // A charger with the full 11 PDOs, a PPS last, and a sink that asked for it at its most digits.
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 11;
-    for (int i = 0; i < 10; i++) g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, uint16_t(5000 + 1000 * i), uint16_t(5000 + 1000 * i), 3000, uint32_t(15000 + 3000 * i)};
-    g_stub.caps.pdos[10] = {pd::PdoType::Pps, 0, 3300, 21120, 3250, 68640};
+    for (int i = 0; i < 10; i++) g_stub.caps.pdos[i] = {pd::PdoType::Fixed, uint16_t(5000 + 1000 * i), uint16_t(5000 + 1000 * i), 3000, 0, uint32_t(15000 + 3000 * i)};
+    g_stub.caps.pdos[10] = {pd::PdoType::Pps, 3300, 21120, 3250, 0, 68640};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // without these the Source and Sink tabs read "No PD"
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
@@ -891,8 +891,8 @@ static void test_held_epr_list_outlives_the_live_one() {
     make_inline(ui, 56000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A81912Cu, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x000641F4u, 20000, 20000, 5000, 100000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0A81912Cu, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0x000641F4u, 100000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     std::array<uint32_t, 11> out{};
@@ -903,7 +903,7 @@ static void test_held_epr_list_outlives_the_live_one() {
     g_stub.epr_info_caps = g_stub.caps;                // the SPR-mode answer: 2 SPR words, padding, EPR 28 V at 8
     g_stub.epr_info_caps.num_pdos = 8; g_stub.epr_info_caps.epr = true;
     for (int k = 2; k < 7; k++) g_stub.epr_info_caps.pdos[k] = {};
-    g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, 0x0008C1F4u, 28000, 28000, 5000, 140000};
+    g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0x0008C1F4u, 140000};
     show(ui, 0, t);
     g_stub.epr_info_caps = {};                         // the run's re-attach clears it
     show(ui, 0, t);
@@ -922,9 +922,9 @@ static void test_charger_tab_keeps_the_offers() {
     make_inline(ui, 56000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     uint32_t t = 57000;
@@ -952,7 +952,7 @@ static void test_charger_tab_keeps_the_offers() {
     CHECK_EQ(held::live_offer_mw(), 27000u);
     g_stub.caps = three;                               // upgrade to higher power (100 W > 55 W): replaces held after 800 ms
     g_stub.caps.num_pdos = 4;
-    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     g_stub.caps.raw_header = 0x1781; g_stub.caps.rx_count++;
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().num_pdos, 4);
@@ -1082,9 +1082,9 @@ static void test_live_request_repaints_only_its_rows() {
     g_stub.pm_online = true;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // caps + a sink Request: the verdict is Present
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
     g_stub.contract.pos = 3; g_stub.contract.mv = 8880; g_stub.contract.op_ma = 2050; g_stub.contract.max_ma = 2050;
@@ -1877,8 +1877,8 @@ static const pd::SvCtx kSurveyCtx{.contract = true, .inline_sink = false, .charg
 static void attach_charger(Ui &ui, uint32_t &t) {
     g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm.current_ma = 0; g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;   // the caps themselves are PD messages
     for (int i = 0; i < 3; i++) ui.tick(t += 100);
@@ -2029,7 +2029,7 @@ static bool ask_drew(const char *s) { return g_ask_drawn.find(s) != std::string:
 static void held_charger(Ui &ui, uint32_t &t, uint16_t top_mv, uint16_t top_ma, uint8_t claim) {
     attach_charger(ui, t);
     g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, top_mv, top_mv, top_ma, uint32_t(top_mv) * top_ma / 1000u};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, top_mv, top_mv, top_ma, 0, uint32_t(top_mv) * top_ma / 1000u};
     g_stub.caps.rx_count++;
     g_stub.ext.caps_ext = {};
     g_stub.ext.caps_ext.valid = claim != 0;
@@ -2423,7 +2423,7 @@ static void test_sink_id_row_marks_a_sniffed_identity() {
     g_stub.pm_online = true;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // caps + the phone's VDM answer: Present
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     uint32_t t = 21000;
     ui.tick(t);
@@ -2640,8 +2640,8 @@ static void test_widest_vendor_all_rotations() {
     make_inline(ui, 30000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 11;
-    for (int i = 0; i < 10; i++) g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, uint16_t(5000 + 1000 * i), uint16_t(5000 + 1000 * i), 3000, uint32_t(15000 + 3000 * i)};
-    g_stub.caps.pdos[10] = {pd::PdoType::Pps, 0, 3300, 21120, 3250, 68640};
+    for (int i = 0; i < 10; i++) g_stub.caps.pdos[i] = {pd::PdoType::Fixed, uint16_t(5000 + 1000 * i), uint16_t(5000 + 1000 * i), 3000, 0, uint32_t(15000 + 3000 * i)};
+    g_stub.caps.pdos[10] = {pd::PdoType::Pps, 3300, 21120, 3250, 0, 68640};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
     g_stub.contract.pos = 11; g_stub.contract.mv = 21120; g_stub.contract.op_ma = 3250; g_stub.contract.max_ma = 3250;
@@ -3008,7 +3008,7 @@ static void test_device_place_inline_interrogate_and_readout() {
     g_stub.pd_seen_attach = true;
     g_stub.ol_facts.far_pd_message = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     uint32_t t = 21000;
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
@@ -3087,7 +3087,7 @@ static void test_device_place_inline_interrogate_with_sink_pdos() {
     g_stub.pd_seen_attach = true;
     g_stub.ol_facts.far_pd_message = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     uint32_t t = 21000;
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
@@ -3232,7 +3232,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         g_stub.self_powered = true;
         g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 0;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         uint32_t t = 20000;
         for (int i = 0; i < 5; i++) ui.tick(t += 100);
@@ -3526,7 +3526,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     g_stub.pd_seen_attach = true;
     g_stub.ol_facts.far_pd_message = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     uint32_t t = 21000;
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
@@ -4209,7 +4209,7 @@ static void setup_scrollable_device(Ui &ui, uint32_t &t) {
     g_stub.pd_seen_attach = true;
     g_stub.ol_facts.far_pd_message = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
     ui.goto_page(kConnTabAlias + 2, t += 100);
@@ -4424,7 +4424,7 @@ static void test_reset_link_actions_standalone_inline_selfpowered() {
         Ui &ui = fresh_ui();
         g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000; g_stub.cc = 1; g_stub.self_powered = false;
         g_stub.caps.valid = true; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         uint32_t t = 20000;
         for (int i = 0; i < 4; i++) ui.tick(t += 100);
         ui.open_place_actions(bench::Place::Charger, t += 100);
@@ -4503,9 +4503,9 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     g_stub.pm_online = true;
     g_stub.pd_seen_attach = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = true; g_stub.caps.num_pdos = 3;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -4531,7 +4531,7 @@ static void test_overview_provenance_throttled_and_bottleneck() {
 
     // Throttle charger from 140W down to 60W and settle > 800 ms -> PEAK / offer_throttled().
     g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
     settle(ui, t);
     CHECK_EQ(held::offer_throttled(), true);
@@ -4562,12 +4562,12 @@ static void test_cable_limit_in_contract_kind() {
         g_stub.pd_seen_attach = true;
         g_stub.caps = {};
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 6;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
-        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 5000, 21000, 5000, 0, 105000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 4;
         g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
@@ -4611,8 +4611,8 @@ static void test_charger_slice_lim_chip_while_armed() {
     g_stub.pd_seen_attach = true;
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -4644,8 +4644,8 @@ static void inline_pd_scene(Ui &ui, uint32_t &t) {
     g_stub.pm_online = true;
     g_stub.pd_seen_attach = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -4723,8 +4723,8 @@ static void test_inline_overview_power_fields_and_w_hero_slices() {
         make_inline(ui, 70000);
         g_stub.pm_online = true; g_stub.pd_seen_attach = true;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 4800, 96000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 4800, 0, 96000};
         g_stub.caps.rx_count++;
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
         g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 4800;
@@ -5014,7 +5014,7 @@ static void test_overview_slices_go_stale_on_detach() {
     // The same charger comes back: the slices are live again once caps arrive (nothing grey is left behind).
     g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     g_stub.session++;
@@ -5061,7 +5061,7 @@ static void test_charger_place_goes_stale_on_detach() {
     dump_cable_place_rotations(ui, t, "k2_charger_last");
     g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     g_stub.session++;
@@ -5456,9 +5456,9 @@ static void test_charger_header_hero_matches_slice() {
         if (epr_list) {
             g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
             g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
-            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, (560u << 10) | 500u, 140000};
         } else {   // the reference: a 140 W offer in the list itself
-            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 28000, 28000, 5000, (560u << 10) | 500u, 140000};
             g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++;
             for (int i = 0; i < 3; i++) ui.tick(t += 100);
         }
@@ -5489,9 +5489,9 @@ static void test_charger_header_pd_label_matches_slice() {
         if (scene == 1) {   // the EPR list was seen: 28 V 5 A at position 8
             g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 8;
             g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
-            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, (560u << 10) | 500u, 140000};
         } else {   // the same 140W hero as the EPR list's 28 V 5 A, so the label sits at the same x
-            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, (560u << 10) | 500u, 28000, 28000, 5000, 140000};
+            g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 28000, 28000, 5000, (560u << 10) | 500u, 140000};
             g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++;
             for (int i = 0; i < 3; i++) ui.tick(t += 100);
             if (scene == 2) g_stub.ext.revision = {true, 3, 1, 0, 0};   // a Revision message: 3.1 by another proof
@@ -5557,7 +5557,7 @@ static void test_charger_slice_revision_chip_names_the_wire_revision() {
     CHECK(chip_m != moment(100, 120, 0, LCD_WIDTH));
 
     // Adding an SPR AVS APDO derives PD3.2.
-    g_stub.caps.pdos[g_stub.caps.num_pdos++] = {pd::PdoType::Avs, 0xE00190C8u, 9000, 20000, 2000, 40000};
+    g_stub.caps.pdos[g_stub.caps.num_pdos++] = {pd::PdoType::Avs, 9000, 20000, 2000, 0xE00190C8u, 40000};
     g_stub.caps.rx_count++;
     settle(ui, t += 100);
     CHECK_EQ(chip_ink(), ref_ink("PD3.2"));
@@ -5578,12 +5578,12 @@ static void test_source_tab_offer_groups_bank() {
     make_inline(ui, 20000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 6;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000};
-    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-    g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
-    g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 5000, 21000, 3000, 63000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+    g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
+    g_stub.caps.pdos[5] = {pd::PdoType::Pps, 5000, 21000, 3000, 0, 63000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     uint32_t t = 21000;
@@ -5603,13 +5603,13 @@ static void test_source_tab_offer_groups_epr() {
     make_inline(ui, 20000);
     g_stub.pm_online = true;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 10; g_stub.caps.epr = true;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 3300, 21000, 5000, 105000};
-    g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
-    g_stub.caps.pdos[8] = {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 3300, 21000, 5000, 0, 105000};
+    g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
+    g_stub.caps.pdos[8] = {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     uint32_t t = 21000;
@@ -5640,13 +5640,13 @@ static void test_source_tab_hero_follows_the_pdp() {   // name kept for the run 
         make_inline(ui, 20000);
         g_stub.pm_online = true;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 7;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000};
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 0, 20000, 20000, 2000, 40000};
-        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 5000, 11000, pps_ma, uint32_t(11u * pps_ma)};
-        g_stub.caps.pdos[6] = {pd::PdoType::Pps, 0, 5000, 20000, 2000, 40000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 20000, 20000, 2000, 0, 40000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 5000, 11000, pps_ma, 0, uint32_t(11u * pps_ma)};
+        g_stub.caps.pdos[6] = {pd::PdoType::Pps, 5000, 20000, 2000, 0, 40000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.ext.caps_ext.valid = pdp_w != 0; g_stub.ext.caps_ext.pdp_w = pdp_w; g_stub.ext.caps_ext.epr_pdp_w = epr_pdp_w;
         g_stub.pd_seen_attach = true;
@@ -5864,9 +5864,9 @@ static void test_overview_slices_facts_only() {
         make_inline(ui, 50000);
         g_stub.pm_online = true; g_stub.pd_seen_attach = true;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = true; g_stub.caps.num_pdos = 3;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
         g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -5877,7 +5877,7 @@ static void test_overview_slices_facts_only() {
         t = open_overview(ui, t);
         slice_dump(ui, t, "bottleneck");
         g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
         t = run_ticks(ui, t, 12);
         slice_dump(ui, t, "throttled");
         g_stub.em = {};
@@ -5888,8 +5888,8 @@ static void test_overview_slices_facts_only() {
         g_stub.pm_online = true; g_stub.pd_seen_attach = true;
         g_stub.pull_down = raclass::PullDown::None;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         uint32_t t = run_ticks(ui, 51000, 12);
         t = open_overview(ui, t);
@@ -5923,7 +5923,7 @@ static void test_overview_slices_facts_only() {
         g_stub.self_powered = true;
         g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 120;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         uint32_t t = run_ticks(ui, 20000, 5);
         t = open_overview(ui, t);
@@ -5949,7 +5949,7 @@ static Ui &sink_actions_at_twin_save(bool inl, uint32_t &t) {
         g_stub.pd_seen_attach = true;
         g_stub.ol_facts.far_pd_message = true;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     }
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
@@ -6094,10 +6094,10 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 11;
     const uint16_t fx[5][2] = {{5000, 3000}, {9000, 3000}, {12000, 2250}, {15000, 1800}, {20000, 1350}};
     for (int i = 0; i < 5; i++)
-        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, fx[i][0], fx[i][0], fx[i][1], uint32_t(fx[i][0]) * fx[i][1] / 1000u};
+        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, fx[i][0], fx[i][0], fx[i][1], 0, uint32_t(fx[i][0]) * fx[i][1] / 1000u};
     const uint16_t pp[6][2] = {{5900, 3000}, {11000, 6100}, {16000, 4100}, {21000, 3000}, {6000, 2000}, {9000, 1500}};
     for (int i = 0; i < 6; i++)
-        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 0, 3300, pp[i][0], pp[i][1], uint32_t(pp[i][0]) * pp[i][1] / 1000u};
+        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 3300, pp[i][0], pp[i][1], 0, uint32_t(pp[i][0]) * pp[i][1] / 1000u};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 5;   // the lowest-watt fixed offer
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 1350;
@@ -6158,8 +6158,8 @@ static void test_contract_row_worst_case_fits() {
     g_stub.pd_seen_attach = true;
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, 21000, 3250, 68250};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 3300, 21000, 3250, 0, 68250};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
     g_stub.contract.mv = 20040; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
@@ -6200,8 +6200,8 @@ static void test_contract_section_k2_sink_and_inline() {
         g_stub.pd_seen_attach = true;
         g_stub.caps = {};
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.sink = {};
         g_stub.contract = {};
@@ -6271,7 +6271,7 @@ static void test_pd_verdict_counts_the_k2s_own_sink() {
         if (own) { g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ma = 3000; }
         g_stub.caps = {};
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         uint32_t t = 30000;
         ui.tick(t);
         g_stub.caps.rx_count += 3;   // three Source_Capabilities this attach
@@ -6296,10 +6296,10 @@ static void pin_scene(Ui &ui, int scene, uint32_t &t) {
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 11;
     const uint16_t fx[5][2] = {{5000, 3000}, {9000, 3000}, {12000, 2250}, {15000, 1800}, {20000, 1350}};
     for (int i = 0; i < 5; i++)
-        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, fx[i][0], fx[i][0], fx[i][1], uint32_t(fx[i][0]) * fx[i][1] / 1000u};
+        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, fx[i][0], fx[i][0], fx[i][1], 0, uint32_t(fx[i][0]) * fx[i][1] / 1000u};
     const uint16_t pp[6][2] = {{5900, 3000}, {11000, 6100}, {16000, 4100}, {21000, 3250}, {6000, 2000}, {9000, 1500}};
     for (int i = 0; i < 6; i++)
-        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 0, 3300, pp[i][0], pp[i][1], uint32_t(pp[i][0]) * pp[i][1] / 1000u};
+        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 3300, pp[i][0], pp[i][1], 0, uint32_t(pp[i][0]) * pp[i][1] / 1000u};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.contract = {};
     if (scene == 1) {
@@ -6632,11 +6632,11 @@ int main() {
         g_stub.pm_online = true;
         g_stub.pm.vbus_mv = 20000; g_stub.pm.current_ma = 3350;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = false; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 5;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000};
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 0, 20000, 20000, 3350, 67000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 20000, 20000, 3350, 0, 67000};
         g_stub.caps.raw_header = 0x5181; g_stub.caps.rx_count++;
         g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
@@ -6653,7 +6653,7 @@ int main() {
         CHECK(!row_value_is(2, "Ready, EPR", kDim));
         // Actual EPR contract (EPR Source_Capabilities) keeps "Ready, EPR".
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.epr = true; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 8;
-        g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
+        g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.contract.pos = 8; g_stub.contract.mv = 28000; g_stub.contract.op_ma = 5000; g_stub.contract.max_ma = 5000;
         show(ui, 2, t);
@@ -6695,8 +6695,8 @@ int main() {
             make_inline(ui, 11000);
             g_stub.pm_online = true;
             g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, static_cast<uint16_t>(mv), static_cast<uint16_t>(ma), mw};
+            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 3300, static_cast<uint16_t>(mv), static_cast<uint16_t>(ma), 0, mw};
             g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
             g_stub.pd_seen_attach = true;
             uint32_t t = 21000;
@@ -6723,8 +6723,8 @@ int main() {
             make_inline(ui, 5000);
             g_stub.pm_online = true;
             g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+            g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+            g_stub.caps.pdos[1] = {pd::PdoType::Pps, 5000, 21000, 5000, 0, 105000};
             g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
             g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = pdp_w; g_stub.ext.caps_ext.epr_pdp_w = epr_pdp_w;
             g_stub.pd_seen_attach = true;
@@ -6909,8 +6909,8 @@ int main() {
         g_stub.caps.valid = true;
         g_stub.caps.spec_rev = 2;
         g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A01912Cu, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x000641F4u, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0A01912Cu, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0x000641F4u, 100000};
         const pd::SvCtx novoo{.contract = true, .inline_sink = false, .charger_test = false, .xiaomi_chain = false, .pd20 = false, .epr_capable = false};
         g_stub.survey.start_auto(novoo, t);
         g_stub.survey.poll(t, true, true);
@@ -6957,8 +6957,8 @@ int main() {
         g_stub.caps.valid = true;
         g_stub.caps.spec_rev = 2;
         g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A01912Cu, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x0002D12Cu, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0A01912Cu, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0x0002D12Cu, 27000};
         g_stub.caps.raw_header = 0x1181;
         g_stub.caps.rx_count++;
         g_stub.contract = {};
@@ -7078,7 +7078,7 @@ int main() {
         g_stub.cc = 1;
         g_stub.pm.vbus_mv = 5000;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 1500, 7500};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 1500, 0, 7500};
         g_stub.caps.pdos[0].raw = 0x24019096u;
         g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
         g_stub.caps_this_attach = true;
@@ -7116,9 +7116,9 @@ int main() {
         g_stub.ident_current = false; g_stub.ident_num_svids = 0; g_stub.ident = {}; g_stub.ident_identity = {};
         g_stub.cc = 1; g_stub.pm.vbus_mv = 5000;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         g_stub.caps.pdos[0].raw = 0x2001912Cu;   // bit 29 DRP set
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
         g_stub.caps.pdos[1].raw = 0x000641F4u;
         g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
         g_stub.caps_this_attach = true;

@@ -17,11 +17,13 @@ namespace k2::pd {
 enum class PdoType : std::uint8_t { Unknown, Fixed, Battery, Variable, Pps, Avs };
 
 struct Pdo {
+    // The members in this order pack into 16 bytes (every list in RAM holds 11). Name them when you fill one.
     PdoType type = PdoType::Unknown;
-    std::uint32_t raw = 0;
     std::uint16_t min_mv = 0, max_mv = 0, max_ma = 0;
+    std::uint32_t raw = 0;
     std::uint32_t max_mw = 0;
 };
+static_assert(sizeof(Pdo) == 16);
 
 // A PDO's power: what it states (AVS, battery), else its volts times amps.
 constexpr std::uint32_t power_mw(const Pdo &p) {

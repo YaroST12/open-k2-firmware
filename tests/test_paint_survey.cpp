@@ -98,10 +98,10 @@ void live_fixture() {
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 7; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;
     const pd::Pdo mix[7] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},     {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},   {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},
-        {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000}, {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000},
-        {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},     {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},   {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},
+        {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000}, {pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000},
+        {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = mix[i];
 }
 

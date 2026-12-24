@@ -37,9 +37,9 @@ static void setup_stubs() {
     g_stub.pm_online = true;
     g_stub.pm.vbus_mv = 20030; g_stub.pm.current_ma = 1520; g_stub.pm.power_mw = 30456;
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 3; g_stub.caps.spec_rev = 3; g_stub.caps.active_cc = 1;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000};
     g_stub.em.valid = 1; g_stub.em.max_voltage_v = 50; g_stub.em.max_current_a = 5; g_stub.em.max_power_w = 240;
     g_stub.em.speed_str = "USB4 (40G)"; g_stub.em.vendor_str = "Apple"; g_stub.em.vid = 0x05AC;
 }
@@ -247,13 +247,13 @@ static void test_screen(Ui &ui, const char *name, uint32_t now_ms) {
 
 static void fill_seven() {
     g_stub.caps.num_pdos = 7;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000};
-    g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000};
-    g_stub.caps.pdos[6] = {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    g_stub.caps.pdos[4] = {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000};
+    g_stub.caps.pdos[5] = {pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000};
+    g_stub.caps.pdos[6] = {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000};
 }
 
 // 11 positions: the seven above plus EPR fixed 28/36/48 V and EPR AVS 15-48 V.
@@ -261,10 +261,10 @@ static void fill_epr() {
     fill_seven();
     g_stub.caps.num_pdos = 11;
     g_stub.caps.epr = true;
-    g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
-    g_stub.caps.pdos[8] = {pd::PdoType::Fixed, 0, 36000, 36000, 5000, 180000};
-    g_stub.caps.pdos[9] = {pd::PdoType::Fixed, 0, 48000, 48000, 5000, 240000};
-    g_stub.caps.pdos[10] = {pd::PdoType::Avs, 0, 15000, 48000, 5000, 240000};
+    g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
+    g_stub.caps.pdos[8] = {pd::PdoType::Fixed, 36000, 36000, 5000, 0, 180000};
+    g_stub.caps.pdos[9] = {pd::PdoType::Fixed, 48000, 48000, 5000, 0, 240000};
+    g_stub.caps.pdos[10] = {pd::PdoType::Avs, 15000, 48000, 5000, 0, 240000};
 }
 
 static void test_charger_wizard_scenes() {
@@ -1275,11 +1275,11 @@ int main() {
         const auto saved_caps = g_stub.caps;
         g_stub.session++;                                            // a new charger: the offers book starts over
         g_stub.caps.num_pdos = 5;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 3350, 67000};
-        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 3300, 11000, 5500, 60500};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 3350, 0, 67000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 3300, 11000, 5500, 0, 60500};
         g_stub.contract = pd_request(2, 9000, 3000);
         g_stub.sink_seen.valid = true;
         g_stub.sink_seen.n = 3;

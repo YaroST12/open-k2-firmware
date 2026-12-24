@@ -25,10 +25,10 @@ static void fill_pdos(int n) {
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = static_cast<uint8_t>(n); g_stub.caps.spec_rev = 2;
     const pd::Pdo mix[7] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},     {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},   {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},
-        {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000}, {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000},
-        {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},     {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},   {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},
+        {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000}, {pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000},
+        {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000}};
     for (int i = 0; i < n && i < 7; i++) g_stub.caps.pdos[i] = mix[i];
 }
 
@@ -3177,8 +3177,8 @@ static void set_caps_65w() {
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.spec_rev = 2;
     g_stub.caps.active_cc = 1;   // attached: a tick's detach edge would clear the list
-    const pd::Pdo p[4] = {{pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000}, {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-                          {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000}, {pd::PdoType::Fixed, 0, 20000, 20000, 3250, 65000}};
+    const pd::Pdo p[4] = {{pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000}, {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+                          {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000}, {pd::PdoType::Fixed, 20000, 20000, 3250, 0, 65000}};
     for (int i = 0; i < 4; i++) {
         g_stub.caps.pdos[i] = p[i];
         g_stub.caps.pdos[i].raw = (uint32_t(p[i].max_mv / 50) << 10) | (p[i].max_ma / 10);   // forge_caps reads the words
@@ -3439,10 +3439,10 @@ static void test_pd_limit_100w_levels() {
     // 100W + PPS + SPR AVS: configure PPS to 11.5V (0.5V step!) / 3.0A and Fixed off
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 4; g_stub.caps.spec_rev = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
-    g_stub.caps.pdos[3] = {pd::PdoType::Avs, 0xE0000000u | (300u << 10) | 500u, 9000, 20000, 5000, 100000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Pps, 5000, 21000, 5000, 0, 105000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Avs, 9000, 20000, 5000, 0xE0000000u | (300u << 10) | 500u, 100000};
     uint32_t t = open_limit_row(ui, 20000);
     const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
     key(Button::Ok);                                          // overview (Fixed)
@@ -3484,10 +3484,10 @@ static void test_pd_limit_va_lists() {
     Ui &ui = fresh_ui();
     g_stub.caps = {};
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 7; g_stub.caps.spec_rev = 2;
-    const pd::Pdo p[7] = {{pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},   {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-                          {pd::PdoType::Fixed, 0, 15000, 15000, 3250, 48750}, {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},
-                          {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000},    {pd::PdoType::Pps, 0, 3300, 21000, 3000, 63000},
-                          {pd::PdoType::Avs, 0xE0000000u | (300u << 10) | 225u, 9000, 20000, 2250, 45000}};
+    const pd::Pdo p[7] = {{pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},   {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+                          {pd::PdoType::Fixed, 15000, 15000, 3250, 0, 48750}, {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},
+                          {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000},    {pd::PdoType::Pps, 3300, 21000, 3000, 0, 63000},
+                          {pd::PdoType::Avs, 9000, 20000, 2250, 0xE0000000u | (300u << 10) | 225u, 45000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = p[i];
     uint32_t t = open_limit_row(ui, 20000);
     const auto key = [&](Button b, int n = 1) { for (int i = 0; i < n; i++) press(ui, b, ButtonEvent::Short, t += 10); };
@@ -3651,7 +3651,7 @@ static void test_pd_limit_no_offers() {
     press(ui, Button::Back, ButtonEvent::Short, t += 10);
     ui.context().toast.clear();
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 1;      // offers known (5V Fixed only, no PPS/AVS): no Link row
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     for (int i = 0; i < 6; i++) press(ui, Button::Plus, ButtonEvent::Short, t += 10);
     CHECK_STR(label(ui, Button::Ok), "Next");                // Apply is the last row
@@ -3803,13 +3803,13 @@ static void test_pd_limit_landscape_strike_and_confirm_cut() {
     const auto fx = [](uint32_t mv, uint32_t ma) { return (mv / 50) << 10 | ma / 10; };
     const auto apdo = [](uint32_t lo, uint32_t hi, uint32_t ma) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; };
     const pd::Pdo p7[7] = {
-        {pd::PdoType::Fixed, fx(5000, 3000), 5000, 5000, 3000, 15000},
-        {pd::PdoType::Fixed, fx(9000, 3000), 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, fx(12000, 3000), 12000, 12000, 3000, 36000},
-        {pd::PdoType::Fixed, fx(15000, 3000), 15000, 15000, 3000, 45000},
-        {pd::PdoType::Fixed, fx(18000, 3000), 18000, 18000, 3000, 54000},
-        {pd::PdoType::Fixed, fx(20000, 3250), 20000, 20000, 3250, 65000},
-        {pd::PdoType::Pps, apdo(3300, 21000, 3250), 3300, 21000, 3250, 65000},
+        {pd::PdoType::Fixed, 5000, 5000, 3000, fx(5000, 3000), 15000},
+        {pd::PdoType::Fixed, 9000, 9000, 3000, fx(9000, 3000), 27000},
+        {pd::PdoType::Fixed, 12000, 12000, 3000, fx(12000, 3000), 36000},
+        {pd::PdoType::Fixed, 15000, 15000, 3000, fx(15000, 3000), 45000},
+        {pd::PdoType::Fixed, 18000, 18000, 3000, fx(18000, 3000), 54000},
+        {pd::PdoType::Fixed, 20000, 20000, 3250, fx(20000, 3250), 65000},
+        {pd::PdoType::Pps, 3300, 21000, 3250, apdo(3300, 21000, 3250), 65000},
     };
     for (int rot = 0; rot < 4; rot++) {
         Ui &ui = fresh_ui();
@@ -4433,13 +4433,13 @@ static void test_pd_limit_renders() {
         g_stub.caps.valid = true; g_stub.caps.num_pdos = 7; g_stub.caps.spec_rev = 2;
         const auto fx = [](uint32_t mv, uint32_t ma) { return (mv / 50) << 10 | ma / 10; };
         const auto apdo = [](uint32_t lo, uint32_t hi, uint32_t ma) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; };
-        const pd::Pdo p7[7] = {{pd::PdoType::Fixed, fx(5000, 3000), 5000, 5000, 3000, 15000},
-                               {pd::PdoType::Fixed, fx(9000, 3000), 9000, 9000, 3000, 27000},
-                               {pd::PdoType::Fixed, fx(12000, 3000), 12000, 12000, 3000, 36000},
-                               {pd::PdoType::Fixed, fx(15000, 3000), 15000, 15000, 3000, 45000},
-                               {pd::PdoType::Fixed, fx(20000, 3250), 20000, 20000, 3250, 65000},
-                               {pd::PdoType::Pps, apdo(3300, 11000, 5000), 3300, 11000, 5000, 55000},
-                               {pd::PdoType::Pps, apdo(3300, 21000, 3250), 3300, 21000, 3250, 65000}};
+        const pd::Pdo p7[7] = {{pd::PdoType::Fixed, 5000, 5000, 3000, fx(5000, 3000), 15000},
+                               {pd::PdoType::Fixed, 9000, 9000, 3000, fx(9000, 3000), 27000},
+                               {pd::PdoType::Fixed, 12000, 12000, 3000, fx(12000, 3000), 36000},
+                               {pd::PdoType::Fixed, 15000, 15000, 3000, fx(15000, 3000), 45000},
+                               {pd::PdoType::Fixed, 20000, 20000, 3250, fx(20000, 3250), 65000},
+                               {pd::PdoType::Pps, 3300, 11000, 5000, apdo(3300, 11000, 5000), 55000},
+                               {pd::PdoType::Pps, 3300, 21000, 3250, apdo(3300, 21000, 3250), 65000}};
         for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = p7[i];
         t = open_limit_row(u4, 30000);
         for (Button b : {Button::Ok, Button::Ok, Button::Minus, Button::Ok, Button::Ok, Button::Plus})
@@ -4456,8 +4456,8 @@ static void test_pd_limit_renders() {
         // The tallest grid: six Fixed (two 40 px rows) and a PPS, on Confirm.
         Ui &u5 = fresh_ui();
         u5.set_rotation(uint8_t(rot), 19000);
-        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, fx(18000, 3000), 18000, 18000, 3000, 54000};
-        g_stub.caps.pdos[5] = {pd::PdoType::Fixed, fx(20000, 3250), 20000, 20000, 3250, 65000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 18000, 18000, 3000, fx(18000, 3000), 54000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Fixed, 20000, 20000, 3250, fx(20000, 3250), 65000};
         g_stub.caps.pdos[6] = p7[6];
         t = open_limit_row(u5, 40000);
         u5.debug_link(true, t);

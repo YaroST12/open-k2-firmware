@@ -76,12 +76,12 @@ void apply(const Scenario &sc) {
         g_stub.caps.num_pdos = static_cast<uint8_t>(sc.pdos);
         g_stub.caps.spec_rev = sc.epr ? 3 : 2;
         const pd::Pdo mix[pd::kMaxPdos] = {
-            {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},      {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-            {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},    {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},
-            {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000},       {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000},
-            {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000},     {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000},
-            {pd::PdoType::Fixed, 0, 36000, 36000, 5000, 180000},   {pd::PdoType::Fixed, 0, 48000, 48000, 5000, 240000},
-            {pd::PdoType::Avs, 0, 15000, 48000, 5000, 240000}};
+            {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},      {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+            {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},    {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},
+            {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000},       {pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000},
+            {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000},     {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000},
+            {pd::PdoType::Fixed, 36000, 36000, 5000, 0, 180000},   {pd::PdoType::Fixed, 48000, 48000, 5000, 0, 240000},
+            {pd::PdoType::Avs, 15000, 48000, 5000, 0, 240000}};
         for (int i = 0; i < sc.pdos; ++i) g_stub.caps.pdos[i] = mix[i];
     }
     g_stub.em = {};
@@ -564,8 +564,8 @@ void fill_survey_answers() {
     g_stub.vdm.modes_svid = 0xFF01; g_stub.vdm.num_modes = 6;
     g_stub.epr_info_caps = {};
     g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.num_pdos = 11; g_stub.epr_info_caps.epr = true;
-    const pd::Pdo e[4] = {{pd::PdoType::Fixed, 0x0002D12C, 28000, 28000, 5000, 140000}, {pd::PdoType::Fixed, 0x0003C12C, 36000, 36000, 5000, 180000},
-                          {pd::PdoType::Fixed, 0x0004B12C, 48000, 48000, 5000, 240000}, {pd::PdoType::Avs, 0xC0000000u, 15000, 48000, 5000, 240000}};
+    const pd::Pdo e[4] = {{pd::PdoType::Fixed, 28000, 28000, 5000, 0x0002D12C, 140000}, {pd::PdoType::Fixed, 36000, 36000, 5000, 0x0003C12C, 180000},
+                          {pd::PdoType::Fixed, 48000, 48000, 5000, 0x0004B12C, 240000}, {pd::PdoType::Avs, 15000, 48000, 5000, 0xC0000000u, 240000}};
     for (int i = 0; i < 11; i++) g_stub.epr_info_caps.pdos[static_cast<std::size_t>(i)] = e[i % 4];
 }
 
@@ -1341,8 +1341,8 @@ void test_emarker_reboot_alert() {
     ui.init(g_t);
     g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm.current_ma = 0; g_stub.pm_online = true; g_stub.pin = 2; g_stub.usb_configured = false;
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;   // a charger, no sink
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
     g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
     g_stub.pd_seen_attach = true;
     g_stub.em = {}; g_stub.scan_result = false; g_stub.emk_cycle_ok = false;

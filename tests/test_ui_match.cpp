@@ -433,10 +433,10 @@ void test_agreement_badge() {
 static void test_kind_best() {
     pd::SourceCaps caps;
     caps.valid = true; caps.num_pdos = 4;
-    caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-    caps.pdos[2] = {pd::PdoType::Pps, 0, 5000, 11000, 5000, 55000};
-    caps.pdos[3] = {pd::PdoType::Pps, 0, 5000, 21000, 5000, 105000};
+    caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+    caps.pdos[2] = {pd::PdoType::Pps, 5000, 11000, 5000, 0, 55000};
+    caps.pdos[3] = {pd::PdoType::Pps, 5000, 21000, 5000, 0, 105000};
     pd::Contract c{};
     MatchResult r = match_compute({caps, c, Tri::Unknown, {}, ~0u});
     CHECK_EQ(r.src_max_mw, 105000u);   // the headline stays the best of all
@@ -454,9 +454,9 @@ static void test_kind_best() {
     CHECK_EQ(r.kind_mw, 100000u);
     // A tie in power goes to the fixed offer, then to the higher voltage (user 2026-12-23).
     caps.num_pdos = 3;
-    caps.pdos[0] = {pd::PdoType::Fixed, 0, 15000, 15000, 4000, 60000};
-    caps.pdos[1] = {pd::PdoType::Battery, 0, 5000, 20000, 0, 60000};
-    caps.pdos[2] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
+    caps.pdos[0] = {pd::PdoType::Fixed, 15000, 15000, 4000, 0, 60000};
+    caps.pdos[1] = {pd::PdoType::Battery, 5000, 20000, 0, 0, 60000};
+    caps.pdos[2] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
     r = match_compute({caps, pd::Contract{}, Tri::Unknown, {}, ~0u});
     CHECK_EQ(r.kind_mv, 20000u);
     CHECK_EQ(r.kind_ma, 3000u);

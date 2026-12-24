@@ -120,10 +120,10 @@ void render_home_page(uint8_t rotation) {
     g_stub.caps.valid = true; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2; g_stub.caps.raw_header = 0x1181;
     g_stub.caps.num_pdos = 7;
     const pd::Pdo mix[7] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},   {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000}, {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},
-        {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},{pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000},
-        {pd::PdoType::Pps, 0, 3300, 20000, 5000, 100000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},   {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000}, {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},
+        {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},{pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000},
+        {pd::PdoType::Pps, 3300, 20000, 5000, 0, 100000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = mix[i];
     g_stub.cc = 1;
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 5;

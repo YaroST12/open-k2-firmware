@@ -170,8 +170,8 @@ void test_the_offer_below_the_claim_is_a_cable_limit() {
     {
         pd::SourceCaps c;
         c.valid = true; c.num_pdos = 2;
-        c.pdos[0] = {pd::PdoType::Pps, 0, 3300, 11000, 4500, 49500};
-        c.pdos[1] = {pd::PdoType::Battery, 0, 5000, 20000, 0, 49500};
+        c.pdos[0] = {pd::PdoType::Pps, 3300, 11000, 4500, 0, 49500};
+        c.pdos[1] = {pd::PdoType::Battery, 5000, 20000, 0, 0, 49500};
         CHECK_EQ(best_power_w(c), 50u);
     }
     // The evidence: 60 W of 120, and 63 W of 100, fire; 33 W of 30 does not.

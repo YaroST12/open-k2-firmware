@@ -36,10 +36,10 @@ static void fixture() {
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 7; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1;
     g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;   // caps + a sink answer: the verdict is Present
     const pd::Pdo mix[7] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},     {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},   {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},
-        {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000}, {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000},
-        {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},     {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},   {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},
+        {pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000}, {pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000},
+        {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = mix[i];
 }
 
@@ -243,9 +243,9 @@ static void test_scroll_budgets() {
     // the window; only the shifted rows' content (not their base fills) may be repainted.
     g_stub.caps.num_pdos = 10;
     const pd::Pdo more[3] = {
-        {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000},
-        {pd::PdoType::Pps, 0, 3300, 20000, 3000, 60000},
-        {pd::PdoType::Avs, 0, 15000, 21000, 4000, 84000}};
+        {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000},
+        {pd::PdoType::Pps, 3300, 20000, 3000, 0, 60000},
+        {pd::PdoType::Avs, 15000, 21000, 4000, 0, 84000}};
     for (int i = 0; i < 3; i++) g_stub.caps.pdos[7 + i] = more[i];
     ui.goto_page(4, 6400);
     CHECK_EQ(ui.push_menu(Menu::PdTrigger, 6500), true);

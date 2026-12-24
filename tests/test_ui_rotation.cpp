@@ -811,8 +811,8 @@ static void test_trigger_bolt_after_entry() {
         g_stub = {};
         g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
         g_stub.cc = 1;
         Ui ui; ui.init(0);
         uint32_t now = 6000;
@@ -858,8 +858,8 @@ static void test_trigger_offers_after_wake() {
         CHECK_EQ(int(ui.trigger_page()->pick().kind), int(trig::Pick::NoPd));
         g_stub.pm.vbus_mv = 5000;   // awake: the offers and the held 5 V contract
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
         g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
         for (int i = 0; i < 4; i++) ui.tick(now += 100);
         while (ui.painting()) ui.tick(now);
@@ -891,8 +891,8 @@ static void test_trigger_bolt_held_at_entry() {
         g_stub = {};
         g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
         g_stub.cc = 1;
         g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
         Ui ui; ui.init(0);

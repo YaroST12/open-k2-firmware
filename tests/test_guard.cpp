@@ -367,7 +367,7 @@ void test_say_of_a_finished_cut() {
     static pd::SourceCaps caps;
     caps = {};
     caps.valid = true; caps.num_pdos = 1;
-    caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
+    caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0x0801912C, 15000};
     static pd::SourceCaps no_epr;
     Bench u; u.f.caps = &caps; u.f.info = &no_epr; u.f.mv = u.f.c_mv = u.f.r_mv = 5000; u.f.pos = 1; u.go(20);
     CHECK_EQ(int(u.s.supply_set(5000, 1000, false)), int(Res::Ok)); u.go(200);

@@ -473,7 +473,7 @@ void test_renders() {
     fixture();
     g_stub.caps.num_pdos = 5;
     g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 500);                      // 20 V 5 A
-    g_stub.caps.pdos[4] = pd::Pdo{pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000};
+    g_stub.caps.pdos[4] = pd::Pdo{pd::PdoType::Pps, 3300, 21000, 5000, 0, 100000};
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     ui.set_rotation(3, g_now);
     run(ui, 50);

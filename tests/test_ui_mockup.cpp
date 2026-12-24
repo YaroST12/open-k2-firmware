@@ -49,10 +49,10 @@ static void fixture() {
     g_stub.caps.valid = true; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2; g_stub.caps.raw_header = 0x1181;
     g_stub.caps.num_pdos = 7;
     const pd::Pdo mix[7] = {
-        {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000},   {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000},
-        {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000}, {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000},
-        {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000},{pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000},
-        {pd::PdoType::Pps, 0, 3300, 20000, 5000, 100000}};
+        {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000},   {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000},
+        {pd::PdoType::Fixed, 12000, 12000, 3000, 0, 36000}, {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000},
+        {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000},{pd::PdoType::Pps, 3300, 11000, 5000, 0, 55000},
+        {pd::PdoType::Pps, 3300, 20000, 5000, 0, 100000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = mix[i];
     g_stub.cc = 1;
     g_stub.pd_seen_attach = true;   // the attach's PD verdict: present
@@ -668,13 +668,13 @@ int main() {
         g_stub.caps = {};
         g_stub.caps.valid = true; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2; g_stub.caps.raw_header = 0x1181; g_stub.caps.epr = true;
         g_stub.caps.num_pdos = 9;
-        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
-        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
-        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 0, 3300, 21000, 5000, 105000};
-        g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 0, 28000, 28000, 5000, 140000};
-        g_stub.caps.pdos[8] = {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000};
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Pps, 3300, 21000, 5000, 0, 105000};
+        g_stub.caps.pdos[7] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000};
+        g_stub.caps.pdos[8] = {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000};
         g_stub.caps.rx_count++;
         g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = 140; g_stub.ext.caps_ext.epr_pdp_w = 140;
         for (int i = 0; i < 60; i++) { ui.tick(t); t += 100; }   // the shown caps settle before the rows follow them
@@ -743,8 +743,8 @@ int main() {
     // 240 W cable and a laptop asking EPR 28 V; a Xiaomi 120 W with four PPS ranges on a low live 20 V 1.35 A, a request alone;
     // a 45 W port with a phone on PPS and a plain cable. Frames: link_stack_140w, link_stack_mi120, link_stack_pps.
     {
-        const auto fx = [](uint16_t mv, uint16_t ma) { return pd::Pdo{pd::PdoType::Fixed, 0, mv, mv, ma, uint32_t(mv) * ma / 1000u}; };
-        const auto pps = [](uint16_t lo, uint16_t hi, uint16_t ma) { return pd::Pdo{pd::PdoType::Pps, 0, lo, hi, ma, uint32_t(hi) * ma / 1000u}; };
+        const auto fx = [](uint16_t mv, uint16_t ma) { return pd::Pdo{pd::PdoType::Fixed, mv, mv, ma, 0, uint32_t(mv) * ma / 1000u}; };
+        const auto pps = [](uint16_t lo, uint16_t hi, uint16_t ma) { return pd::Pdo{pd::PdoType::Pps, lo, hi, ma, 0, uint32_t(hi) * ma / 1000u}; };
         const auto fxw = [](uint32_t mv, uint32_t ma) { return (mv / 50) << 10 | ma / 10; };
         const auto ppsw = [](uint32_t lo, uint32_t hi, uint32_t ma) { return 3u << 30 | (hi / 100) << 17 | (lo / 100) << 8 | ma / 50; };
         uint32_t sess = 100;
@@ -765,7 +765,7 @@ int main() {
         fixture();
         const pd::Pdo c140[9] = {fx(5000, 3000), fx(9000, 3000), fx(12000, 3000), fx(15000, 3000), fx(20000, 5000),
                                  pps(3300, 21000, 3250), pps(3300, 11000, 5000), fx(28000, 5000),
-                                 {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
+                                 {pd::PdoType::Avs, 15000, 28000, 5000, 0, 140000}};
         for (int i = 0; i < 9; i++) g_stub.caps.pdos[i] = c140[i];
         g_stub.caps.num_pdos = 9; g_stub.caps.epr = true;
         g_stub.contract.pos = 8; g_stub.contract.mv = 28000; g_stub.contract.op_ma = g_stub.contract.max_ma = 5000; g_stub.contract.epr = true;
@@ -791,8 +791,8 @@ int main() {
         // ends in "+N more". Frames: link_stack_11, link_stack_11_ring.
         fixture();
         const pd::Pdo c11[11] = {fx(5000, 3000), fx(9000, 2220), fx(12000, 2500), fx(15000, 1800), fx(20000, 5000),
-                                 pps(3300, 21000, 5000), {pd::PdoType::Avs, 0, 9000, 20000, 5000, 100000}, fx(28000, 5000),
-                                 fx(36000, 4000), fx(48000, 3000), {pd::PdoType::Avs, 0, 15000, 48000, 5000, 240000}};
+                                 pps(3300, 21000, 5000), {pd::PdoType::Avs, 9000, 20000, 5000, 0, 100000}, fx(28000, 5000),
+                                 fx(36000, 4000), fx(48000, 3000), {pd::PdoType::Avs, 15000, 48000, 5000, 0, 240000}};
         for (int i = 0; i < 11; i++) g_stub.caps.pdos[i] = c11[i];
         g_stub.caps.num_pdos = 11; g_stub.caps.epr = true;
         g_stub.contract.pos = 6; g_stub.contract.mv = 9020; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
@@ -950,7 +950,7 @@ int main() {
         key(Button::Ok); render(pl, tp, "pdlimit_picker_100w");
         key(Button::Back);
         g_stub.caps.num_pdos = 4;
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 20000, 20000, 3250, 65000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 3250, 0, 65000};
         pl.goto_page(uint8_t(Page::Lines), tp + 100);
         pl.context().keep.tools_sel = 0;
         pl.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), tp + 100);
@@ -966,7 +966,7 @@ int main() {
         render(pl, tp, "pdlimit_va_fixed_a_end");
         for (int i = 0; i < 3; i++) key(Button::Back);
         g_stub.caps.num_pdos = 7;
-        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 15000, 15000, 3000, 0, 45000};
         pl.goto_page(uint8_t(Page::Lines), tp + 100);
         pl.context().keep.tools_sel = 0;
         pl.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), tp + 100);

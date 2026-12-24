@@ -17,16 +17,16 @@ static pd::SourceCaps caps_of(std::initializer_list<pd::Pdo> l, std::uint8_t rev
     return c;
 }
 static pd::Pdo fixed(unsigned mv, unsigned ma) {
-    return {pd::PdoType::Fixed, 0, static_cast<std::uint16_t>(mv), static_cast<std::uint16_t>(mv),
-            static_cast<std::uint16_t>(ma), mv * ma / 1000};
+    return {pd::PdoType::Fixed, static_cast<std::uint16_t>(mv), static_cast<std::uint16_t>(mv),
+            static_cast<std::uint16_t>(ma), 0, mv * ma / 1000};
 }
 static pd::Pdo pps(unsigned min_mv, unsigned max_mv, unsigned ma) {
-    return {pd::PdoType::Pps, 0, static_cast<std::uint16_t>(min_mv), static_cast<std::uint16_t>(max_mv),
-            static_cast<std::uint16_t>(ma), max_mv * ma / 1000};
+    return {pd::PdoType::Pps, static_cast<std::uint16_t>(min_mv), static_cast<std::uint16_t>(max_mv),
+            static_cast<std::uint16_t>(ma), 0, max_mv * ma / 1000};
 }
 static pd::Pdo avs(unsigned max_mv, unsigned ma, bool spr = false) {
-    return {pd::PdoType::Avs, spr ? 0xE0000000u : 0xD0000000u, std::uint16_t(spr ? 9000 : 15000),
-            static_cast<std::uint16_t>(max_mv), static_cast<std::uint16_t>(ma), max_mv * ma / 1000};
+    return {pd::PdoType::Avs, std::uint16_t(spr ? 9000 : 15000),
+            static_cast<std::uint16_t>(max_mv), static_cast<std::uint16_t>(ma), spr ? 0xE0000000u : 0xD0000000u, max_mv * ma / 1000};
 }
 
 static void test_searching() {
