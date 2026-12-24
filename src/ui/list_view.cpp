@@ -46,9 +46,11 @@ void ListView::draw(uint32_t now_ms, PaintBudget *bg) {
     PaintBudget *const b = bg ? bg : budget_;
     // The rows run under the lane while the list does not overflow; a list that just started to overflow
     // paints its thumb over them (draw_bar), one that stopped must give the lane back to every row.
-    if (bar_drawn_ && !st_.overflows()) {
+    // (Its last place says so: a focus that opened or closed in the same pass has reset bar_drawn_.)
+    if (bar_drawn_pos_ >= 0 && !st_.overflows()) {
         for (Slot &s : slot_) s.y = -1;
         bar_drawn_ = false;
+        bar_drawn_pos_ = -1;
     }
     // The focus expansion shifts the rows below it.
     const int16_t rw = static_cast<int16_t>(surf_.w - (st_.overflows() ? ListView::kBarW : 0));

@@ -496,7 +496,7 @@ Level-2 close-up pages use it, and only when a page names it on purpose.
 |---|---|
 | Row | `kit::kDenseRowH` 16 px (a log of one-line rows may pass a tighter pitch: the timeline 14 px); up to `ListView::kMaxRows` 14 on screen |
 | Marker | `kDenseMark` 10 x 10 at `kDenseMarkX` x6, y+4. Verdict, Radio, Box3, Check; no Icon markers |
-| Text | font 12 at `kDenseTextX` x20 (x6 when no row has a marker) |
+| Text | font 12 at `kDenseTextX` x20 (x6 when no row has a marker), 1 px higher in the landscape rows whose last glyph line would lie on the next row |
 | Second column | font 12 in the list's own column (`init_dense` `col2_x`), `kDim`; on a row without a marker `marker_color` inks it |
 | Tail | font 12, right-aligned to `kDenseTailX` x202, or the chevron |
 | Heading | `section_before`: dim text at x6, dim tail, 1 px `kRule` under the row, no marker |

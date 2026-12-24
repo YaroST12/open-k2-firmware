@@ -277,7 +277,7 @@ constexpr int16_t kEditArrowW = 4, kEditPadW = 18;
 // Worst case: a 16-cell name from x8 (the old "Sweep resolution"; the K2 page's longest value row is shorter now) beside a boxed
 // 5-cell value ("100mV") stays clear of it by kTailGap.
 static_assert(kMarkX + 16 * 8 <= kTailX - (5 * 8 + kEditPadW) - kTailGap, "the longest K2 value row fits its open value");
-// Dense rows (RowList::init_dense) read a RowSpec so: marker Verdict, Icon or None; text, col2 (at the list's col2 column), tail or chevron, note. Two fields change meaning there: section_before marks a group heading (dim
+// Dense rows (RowList::init_dense) read a RowSpec so: marker Verdict or None; text, col2 (at the list's col2 column), tail or chevron, note. Two fields change meaning there: section_before marks a group heading (dim
 // text at the marker column, the tail dim, a 1 px rule under it), and marker_color on a row without a marker is col2's ink
 // (0 = dim). Dense rows carry no Icon markers (a 12 px icon would touch the next row).
 constexpr int16_t kCol2X = 104;

@@ -438,7 +438,10 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         if (sp.tail_color == kInk3) sp.tail_color = kOnFocusDim;
     }
 
-    const int16_t ty = static_cast<int16_t>(y + row_text_y(pitch, f.height)), ny = static_cast<int16_t>(y + g.note_dy);
+    int16_t ty = static_cast<int16_t>(y + row_text_y(pitch, f.height));
+    const int16_t ny = static_cast<int16_t>(y + g.note_dy);
+    // The landscape map squeezes the row, not its glyphs: a dense text whose last line would lie on the next row starts higher.
+    while (dense && ContentViewport::mapped_rect({s.x, static_cast<int16_t>(s.y + ty), 1, static_cast<int16_t>(y + pitch - head - ty)}).h < f.height) ty--;
     const int16_t nx = head ? mark_x : self->text_x_;   // the text's and the note's edge
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
@@ -524,7 +527,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
     // right-aligned one, moved right, ends at the lane), less what the new parts paint.
     const auto wipe = [&](const RowMemo::Part &was) {
         const int reach = ContentViewport::scaled() ? 2 : 0;   // (an edit box, centred on its squeezed row, stands out the most)
-        const int y0 = std::max<int>(top, y + was.dy - reach), y1 = std::min<int>(end, y + was.dy + was.h + reach);
+        const int y0 = std::max<int>(top, y + was.dy - reach), y1 = std::min<int>(end, y + was.dy + was.h + 2 * reach);
         fill_except(s, {was.x, static_cast<int16_t>(y0), std::min<int16_t>(was.w, static_cast<int16_t>(r.w - was.x)), static_cast<int16_t>(y1 - y0)},
                     holes, nh, bg);
     };
