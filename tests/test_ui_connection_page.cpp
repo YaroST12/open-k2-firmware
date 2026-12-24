@@ -6603,6 +6603,19 @@ int main() {
         };
         // Source ID row skips FFFF:FFFF and falls back to SCEDB 2717:4321 + vendor.
         CHECK(has_row("2717:4321 XIAOMI"));
+        // The header line names the same maker as the row, wherever the VID came from.
+        const uint64_t from_scedb = hero_hash();
+        const pd::VdmInfo was = g_stub.vdm;
+        const auto ext_was = g_stub.ext;
+        g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x4321; g_stub.vdm.identity.vendor = "XIAOMI";
+        g_stub.ext = {};
+        settle(ui, t += 100);
+        CHECK(from_scedb == hero_hash());
+        g_stub.vdm.identity.vid = 0x291A;
+        settle(ui, t += 100);
+        CHECK(from_scedb != hero_hash());
+        g_stub.vdm = was;
+        g_stub.ext = ext_was;
 
         // Mfr with real VID:PID overrides SCEDB on Source ID row.
         g_stub.ext.mfr.valid = true;

@@ -2277,7 +2277,11 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         id.line.fmt<"%u%s">(uint32_t(n_offers), n_offers == 1 ? K2_R(" offer, ID ") : K2_R(" offers, ID "));
         const pd::Identity &vid = fusb302::vdm().identity;
-        if (vid.valid) put_line_id(id.line, vid.vid, vid.pid, vid.vendor.c_str());
+        const pd::VidPid vp = pd::resolve_vid_pid(vid, fusb302::ext());   // the ID row's rule: the capabilities name a maker too
+        if (vp.valid()) {
+            const pd::VendorName vn = (vid.valid && pd::real_vid(vid.vid)) ? vid.vendor : pd::vendor_find(vp.vid);
+            put_line_id(id.line, vp.vid, vp.pid, vn.c_str());
+        } else if (vid.valid) id.line.fmt<"none">();   // answered with VID 0
         else {
             // Mid-line: the field word reads lower case ("ID not asked"), not as a sentence start.
             const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
