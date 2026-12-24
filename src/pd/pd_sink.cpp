@@ -543,11 +543,26 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
     return true;
 }
 
-// A Request that waits behind the question (deferred_) is not on the wire yet: a control answer that comes now is the question's.
-[[gnu::noinline]] bool Sink::vendor_refused() {
-    if (!vc_.awaiting() || (st_.state != SinkState::Ready && deferred_ == Deferred::None)) return false;
-    vc_.end(vauth::End::Refused);
+// A Request (or EPR entry) that waits (deferred_), or that the driver has not taken yet, is not on the wire: a control answer that
+// comes now is never the Request's. It ends the question that is open, the last asked first.
+[[gnu::noinline]] bool Sink::answers_question(std::uint8_t type, std::uint32_t edge_us) {
+    const bool unsent = deferred_ != Deferred::None || (st_.state == SinkState::Requesting && tx_pending_ && tx_retries_ == 0);
+    if (vc_.awaiting() && (unsent || st_.state == SinkState::Ready)) {
+        vc_.end(vauth::End::Refused);
+        return true;
+    }
+    if (!unsent || type == kCtlAccept) return unsent;   // none of these questions is answered with an Accept
+    if (st_.epr_info == EprInfo::Pending) st_.epr_info = EprInfo::Refused;
+    else if (get_cap_sent_) get_cap_sent_ = refresh_pending_ = false;
+    else if (pps_.ask == PpsAsk::Pending) pps_refused(edge_us);
+    else return type != kCtlNotSupported;   // that one may still be Get_Source_Cap_Extended's
     return true;
+}
+
+void Sink::pps_refused(std::uint32_t edge_us) {
+    pps_.rx_us = edge_us;
+    pps_.ask = PpsAsk::NotSupported;
+    ++pps_.seq;
 }
 
 void Sink::note_xiaomi_svid(std::uint32_t now) {
@@ -1228,7 +1243,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
-            if (vendor_refused()) break;
+            if (answers_question(type, edge_us)) break;
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
                 st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
@@ -1267,13 +1282,8 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::NotSupported, now); break; }
             if (op_.on_not_supported(now)) break;   // the answer to the lab probe's VDM
 #endif
-            if (vendor_refused()) break;
-            if (pps_.ask == PpsAsk::Pending) {
-                pps_.rx_us = edge_us;
-                pps_.ask = PpsAsk::NotSupported;
-                ++pps_.seq;
-                break;
-            }
+            if (answers_question(type, edge_us)) break;
+            if (pps_.ask == PpsAsk::Pending) { pps_refused(edge_us); break; }
             if (sce_ask_) { sce_ask_ = false; bump(st_.sce_refusals); break; }
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) st_.epr_info = EprInfo::Refused;
             break;
@@ -1281,7 +1291,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Rejected, now); break; }   // no Request was refused: not counted
 #endif
-            if (vendor_refused()) break;
+            if (answers_question(type, edge_us)) break;
             bump(st_.rejects_rx);
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) {
                 st_.epr_info = EprInfo::Refused;
@@ -1296,7 +1306,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Wait, now); break; }
 #endif
-            if (vendor_refused()) break;
+            if (answers_question(type, edge_us)) break;
             bump(st_.waits_rx);
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Wait; xm_.answer_at = now;

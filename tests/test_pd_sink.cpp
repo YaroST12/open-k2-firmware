@@ -444,6 +444,69 @@ static void caps_after_skedb_marks_a_reannounce() {
     CHECK_EQ(n.sink.caps_after_skedb(), false);
 }
 
+// A question of ours is out and the asked level's Request has not gone out: held back (by the question, or by SinkTxNG), or queued and
+// not taken by the driver yet. What the charger answers then is the question's, and the Request follows. Once it is on the wire a
+// Reject is the Request's, as ever.
+static void an_answer_before_the_request_is_out_is_the_questions() {
+    enum Ask { Epr, Pps, Caps, CapsExt };
+    for (const int ask : {Epr, Pps, Caps, CapsExt})
+        for (const bool queued : {false, true})
+            for (const std::uint8_t no : {kCtlReject, kCtlWait, kCtlNotSupported}) {
+                if (ask == Epr && queued) continue;   // send_request() holds a Request for as long as the EPR answer is out
+                Rig r;
+                SourceCaps info;
+                r.sink.bind_epr_info(&info);
+                r.caps.pdos[0] = decode_pdo(0x0081912C);
+                r.sink.on_rp(kRpTxOk, r.now);
+                r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+                const Err e = ask == Epr ? r.sink.request_epr_info(r.now) : ask == Pps ? r.sink.request_pps_status(r.now)
+                            : ask == Caps ? r.sink.request_source_caps(r.now) : r.sink.request_source_cap_ext(r.now);
+                CHECK_EQ(int(e), int(Err::Ok));
+                r.pump();
+                const std::size_t n0 = r.sent.size();
+                if (!queued && ask != Epr) r.sink.on_rp(kRpTxNg, r.now);
+                CHECK_EQ(int(r.sink.trigger({2, 0, 0}, r.now)), int(Err::Ok));
+                if (!queued) r.pump();
+                CHECK_EQ(r.sent.size(), n0);
+                r.sink.on_message(Sop::Sop, make_header(no, 0, 2) | (1u << 8), {}, r.now);
+                CHECK_EQ(int(r.sink.status().state), int(SinkState::Requesting));
+                if (ask == Epr) CHECK_EQ(int(r.sink.status().epr_info), int(EprInfo::Refused));
+                if (ask == Pps) CHECK_EQ(int(r.sink.pps_answer().ask), int(PpsAsk::NotSupported));
+                if (ask == CapsExt) CHECK_EQ(int(r.sink.status().sce_refusals), no == kCtlNotSupported ? 1 : 0);
+                CHECK_EQ(int(r.sink.status().rejects_rx) + int(r.sink.status().waits_rx), 0);
+                r.sink.on_rp(kRpTxOk, r.now);
+                r.run(20);
+                CHECK_EQ(r.sent.size(), n0 + 1);
+                CHECK_EQ(r.last_type(), kDataRequest);
+                r.accept_and_ready();
+                CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+                CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
+                CHECK_EQ(int(r.sink.status().pos), 2);
+                CHECK_EQ(int(r.sink.request_source_caps(r.now)), int(Err::Ok));   // no question is left open
+                CHECK_EQ(int(r.sink.status().hard_resets), 0);
+            }
+    for (const std::uint8_t no : {kCtlReject, kCtlNotSupported}) {   // an EPR entry waits behind the question as a Request does
+        Rig r;
+        SourceCaps info;
+        r.sink.bind_epr_info(&info);
+        r.caps.pdos[0] = decode_pdo(0x0081912C);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.request_epr_info(r.now); r.pump();
+        CHECK_EQ(int(r.sink.trigger({8, 0, 0}, r.now)), int(Err::Ok));
+        r.ctl(no);
+        CHECK_EQ(int(r.sink.status().epr_info), int(EprInfo::Refused));
+        r.run(20);
+        CHECK_EQ(r.last_type(), kDataEprMode);
+    }
+    Rig r;   // on the wire: unchanged
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.sink.request_pps_status(r.now); r.pump();
+    r.sink.trigger({2, 0, 0}, r.now); r.pump();
+    r.ctl(kCtlReject);
+    CHECK_EQ(int(r.sink.status().result), int(SinkResult::Rejected));
+    CHECK_EQ(int(r.sink.status().rejects_rx), 1);
+}
+
 // A sink-initiated Request (or a release) asked while our informational EPR_Get_Source_Cap is answered waits for the whole list:
 // queued at once, the next chunk request overwrote it in the one TX slot and the Accept timer ended in our Hard Reset
 // (Baseus 140W, `pd attach` 2 s after a wake, soak 2026-12-19). Answers to caps never wait (CHARGER_QUIRKS row 1).
@@ -2524,5 +2587,6 @@ int main() {
         r.pump();
         CHECK_EQ((r.sent.back().header >> 6) & 3u, 2u);
     }
+    an_answer_before_the_request_is_out_is_the_questions();
     return test_report("test_pd_sink");
 }
