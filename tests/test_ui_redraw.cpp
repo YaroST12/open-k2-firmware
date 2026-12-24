@@ -461,10 +461,12 @@ void ct_to_review(Sim &s) {
     s.idle(500);
 }
 void ct_setup(Sim &s) { s.page(Page::ChargerTest); s.idle(1000); live(s, 3000, 5000, 0); browse(s, 6, 0); }
+bool cell_armed() { return std::count(std::begin(g_panel), std::end(g_panel), kCaution) > 8000; }   // the amber ActionCell is up
 void ct_review(Sim &s) {
     ct_to_review(s);
     live(s, 3000, 5000, 0);
     s.press(Button::Ok);   // armed: the confirm window drains
+    CHECK_COND(cell_armed());
     still(s, 3000);
     s.press(Button::Back);
     s.idle(500);
@@ -551,7 +553,7 @@ void twin_drawing(Sim &s) {   // a request-only twin shows the live draw
     live(s, 10000, 9000, 1500);
 }
 void prove_armed(Sim &s) { open_twin(s); s.press(Button::Ok); still(s, 3000); }
-void proof_closes(Sim &s) { open_twin(s); s.press(Button::Ok); still(s, 6000); }   // armed, and the window runs out
+void proof_closes(Sim &s) { open_twin(s); s.press(Button::Ok); s.settle(); CHECK_COND(cell_armed()); still(s, 6000); }   // the window runs out
 // Confirm, then the whole proof: dark, attach, request, hold, release, verdict. VBUS follows the runner's requests.
 void prove_run(Sim &s) {
     open_twin(s);
@@ -601,6 +603,7 @@ struct Scene {
     void (*run)(Sim &);
     uint32_t sent_bps, waste_bps, flash_bps;   // budgets: bytes per second of the timeline, the worst of the four rotations
     bool alone = false;   // no load from the start: a link latched inline (the base fixture's 1.5 A) makes Prove live refuse
+    unsigned proofs = 0;  // live proofs the scene starts
 };
 const Scene kScenes[] = {
     {"home.live", home_live, 24500, 10500, 100},
@@ -649,13 +652,15 @@ const Scene kScenes[] = {
     {"twin.detail", twin_detail, 45500, 24500, 100},
     {"twin.details", twin_details_scroll, 44500, 27000, 100},
     {"twin.drawing", twin_drawing, 7000, 3000, 0},
-    {"prove.armed", prove_armed, 5000, 2000, 1200},
-    {"prove.run", prove_run, 4500, 1500, 500},
-    {"prove.wake", prove_wake, 3000, 2000, 400},
-    {"prove.list", prove_list, 3500, 1000, 0},
+    // Prove live refused, with the action rows left as they were: "Load attached. Unplug it" (the fixture's load), with no charger
+    // "No charger to run against", and the list after a refusal.
+    {"refused.load", prove_armed, 5000, 2000, 1200},
+    {"refused.load.live", prove_run, 4500, 1500, 500},
+    {"refused.nocharger", prove_wake, 3000, 2000, 400},
+    {"refused.list", prove_list, 3500, 1000, 0},
     {"proof.closes", proof_closes, 28500, 21500, 1200, true},
-    {"proof.run", prove_run, 10500, 5500, 100, true},
-    {"proof.wake", prove_wake, 8500, 5500, 100, true},
+    {"proof.run", prove_run, 10500, 5500, 100, true, 1},
+    {"proof.wake", prove_wake, 8500, 5500, 100, true, 1},
 };
 
 }  // namespace
@@ -675,6 +680,7 @@ int main() {
                 lcd::fill(0);
                 Sim s;
                 sc.run(s);
+                CHECK_EQ(g_stub.twin_starts, sc.proofs);
                 finish(s, sc.name);
             }
             lcd_wire_trace_dump(sc.name);

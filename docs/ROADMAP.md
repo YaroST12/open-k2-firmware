@@ -295,10 +295,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **not verified on
   hardware**): the wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
   lane goes back by the thumb's last place. Validate: Log and PD diagnosis in landscape while findings change: no lines of old text between the rows.
-- **The prove scenes of `test_ui_redraw` measure a refusal** (2026-12-24, host). The base fixture draws 1.5 A, the link latches inline, and Prove
-  live answers "Load attached. Unplug it": `prove.armed`, `.run`, `.wake` and `.list` never arm, so their budgets hold for that toast only.
-  `k2/review-1224` adds `proof.closes`, `proof.run` and `proof.wake`, which do prove; the four old scenes and their budgets are unchanged. Open:
-  drop the old ones. Seen with the new ones: an armed cell repaints whole (12300 px) each second for its "closes in Ns", on every page that has one.
+- ~~**The prove scenes of `test_ui_redraw` measure a refusal**~~ (2026-12-24, host). They never proved: three latch inline on the base fixture's
+  1.5 A ("Load attached. Unplug it"), the wake scene has a load and no charger ("No charger to run against"). **Fixed** on `k2/review-1224`:
+  they are `refused.load`, `.load.live`, `.list` and `.nocharger` now, budgets unchanged; `proof.closes`, `proof.run` and `proof.wake` do arm and
+  prove. Every scene states how many proofs it starts, and the two armed ones check that the amber cell is up. No K2 check applies.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under
