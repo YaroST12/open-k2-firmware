@@ -1531,6 +1531,39 @@ class ActivePd(unittest.TestCase):
         self.assertEqual((r["pos"], r["mv"], r["ma"], r["hard_resets"]), (4, 20000, 3000, 1))
         self.assertIn("20 V", kr.render("pd", r))
 
+    def trig(self, state, result, pos=1, mv=5000):
+        return bytes([kr.SINK_STATES.index(state), kr.SINK_RESULTS.index(result), 1, 0, pos]) + mv.to_bytes(2, "little") + bytes(6)
+
+    def test_a_request_waits_for_what_the_charger_makes_of_it(self):
+        class Seq(self.Link):
+            def call(self, cmd, payload=b""):
+                self.calls.append((cmd, bytes(payload)))
+                r = self.replies.pop(0) if cmd in (kr.CMD_PD_TRIGGER_STATUS, kr.CMD_PD_ATTACH) else b""
+                return kr.Response(cmd, 0, 0, r)
+
+        # Hardware 2026-12-24 (UGREEN 65W): the Request met a new attach, the port sat at 5 V and the command said ok.
+        lost = [self.trig("requesting", "none"), self.trig("requesting", "none"), self.trig("ready", "bad-choice")]
+        for argv in (dict(pd_cmd="request", pos=7, mv=10500, confirm=True), dict(pd_cmd="attach", mv=10500, ma=0, confirm=True)):
+            link = Seq(list(lost))
+            with self.assertRaises(kr.FcRefused) as ctx:
+                kr.cmd_pd(link, self.args(**argv))
+            self.assertIn("does not offer", str(ctx.exception))
+            self.assertIn("5000 mV", str(ctx.exception))
+            self.assertEqual(link.replies, [])
+        got = Seq([self.trig("requesting", "none"), self.trig("ready", "ok", 7, 10500)])
+        self.assertEqual(kr.cmd_pd(got, self.args(pd_cmd="request", pos=7, mv=10500, confirm=True))["mv"], 10500)
+        # A 5 V attach returns at once: no charger may be there yet, and an older command's result is no refusal of this one.
+        idle = Seq([self.trig("idle", "tx-failed", 0, 0)])
+        self.assertEqual(kr.cmd_pd(idle, self.args(pd_cmd="attach", mv=5000, ma=0, confirm=False))["state"], "idle")
+
+    def test_the_wait_for_a_request_is_bounded(self):
+        now = [0.0]
+        link = self.Link({kr.CMD_PD_TRIGGER_STATUS: self.trig("requesting", "none")})
+        with self.assertRaises(kr.FcRefused):
+            kr.pd_outcome(link, "request", kr.decode_pd_trigger(self.trig("requesting", "none")),
+                          sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+        self.assertLess(now[0], kr.PD_OUTCOME_S + 1)
+
     def test_request_over_load_sets_flag_bit_1(self):
         link = self.Link({kr.CMD_PD_TRIGGER_STATUS: self.TRIG})
         # each `pd request` call is a CMD_PD_REQUEST followed by a CMD_PD_TRIGGER_STATUS read

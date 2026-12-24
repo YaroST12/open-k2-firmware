@@ -291,6 +291,7 @@ void unit_detach() {
 }
 void try_other_line_once() {}
 bool cmd_detached() { return g_stub.cmd_detached; }
+bool list_left() { return g_stub.list_left; }
 void unit_attach(bool legacy) {
     g_stub.cmd_detached = false;
     g_stub.unit_dark = false;

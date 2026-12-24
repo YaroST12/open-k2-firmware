@@ -444,7 +444,7 @@ public:
     // for nothing, not for SinkTxOK either.
     Err answer_caps(Choice c, std::uint32_t now);
     // answer_caps() for the driver's own 5 V (PDO 1): the same Request, with SinkStatus::auto_hold set when accepted.
-    Err answer_5v(Choice c, std::uint32_t now);
+    Err answer_5v(std::uint16_t ma, std::uint32_t now);   // PDO 1 at ma (0 = what it offers)
     // Back to 5 V: Request for PDO 1 (EPR_Request in EPR mode); hard reset when impossible.
     void release(std::uint32_t now);
     void hard_reset(std::uint32_t now);  // user asked: send a hard reset and drop everything (always, whatever the next call says)

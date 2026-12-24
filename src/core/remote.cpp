@@ -133,7 +133,7 @@ void Remote::enqueue(const uint8_t *data, uint16_t len, usb::Route route) {
 RemoteEvent Remote::poll() {
     lease_tick();
     port_cable::poll(systick::millis(), ui_.ports_busy());
-    attach_wait_tick();
+    ui_.request_tick();
     if (dropped_ != dropped_reported_) {
         dropped_reported_ = dropped_;
         K2LOG("[RMT] request queue overflow, dropped=%d\n", static_cast<int>(dropped_));
@@ -855,7 +855,7 @@ remote::PdDetachResult Remote::pd_detach() {
     const pd::CmdDetach r = fusb302::cmd_detach(f);
     if (r == pd::CmdDetach::Done || r == pd::CmdDetach::Already) {
         port_cable::cancel();
-        attach_wait_.drop();   // the guard's own detach too
+        ui_.asked().drop();   // the guard's own detach too
     }
     if (r == pd::CmdDetach::Done) {
         lease_.clear();
@@ -901,8 +901,8 @@ void Remote::lease_tick() {
     f.held = sk.held;
     f.verifying = sk.verifying;
     f.contract_mv = sk.mv;
-    // a supply at 5 V is still the host's, and so is a `pd attach` level that waits for its list
-    const bool safe_5v = lease::safe_5v(f) && !guard::hw::service().supply().on() && !attach_wait_.pending();
+    // a supply at 5 V is still the host's, and so is a level that waits for its list
+    const bool safe_5v = lease::safe_5v(f) && !guard::hw::service().supply().on() && !ui_.asked().pending();
     switch (lease_.tick(now, usb::configured(), safe_5v, ui_.run_busy())) {   // a charger test or a PD Stress run
     case lease::Event::None: break;
     case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); guard::hw::service().supply_off(guard::End::HostGone); stop(); break;
@@ -926,7 +926,7 @@ remote::StopInfo Remote::stop() {
         bool fc_release_busy() { return r.ui_.fc_release().busy(); }
     } env{*this};
     lease_.clear();   // a stop by the host (or the shell) ends the lease; an expiry has already ended it with its own reason
-    attach_wait_.drop();
+    ui_.asked().drop();
     guard::hw::service().stop();   // the bench supply: its cut starts at the next pass, the release goes out here
     const remote::StopInfo info = k2::stop::stop_all(env);
     port_cable::clear();
@@ -998,8 +998,8 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     return changed ? pd::Err::Ok : pd::Err::Inline;
 }
 
-// The request half of `pd attach`, on the list that is there: the direct path, and the kept level once its list is in.
-remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool& raised) {
+// The request half of `pd attach`, on the list that is there.
+remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised) {
     const pd::SourceCaps& caps = pd::active_caps();
     const std::int32_t cap_mv = power::max_request_mv();
     const pd::Choice c = pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv);
@@ -1012,39 +1012,12 @@ remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, boo
         K2LOG("[RMT] pd attach refused: confirm needed (chosen pos=%d %d mV)\n", static_cast<int>(c.pos), static_cast<int>(chosen_mv));
         return remote::Status::NeedConfirm;
     }
-    const pd::Err e = fusb302::sink_request(c, confirm);
+    const pd::Err e = own ? fusb302::sink_request(c, confirm) : ui_.send_request(c, confirm);   // the guard follows its own level
     if (e != pd::Err::Ok) K2LOG("[RMT] pd attach: sink_request err=%s\n", pd::err_name(e));
     raised = e == pd::Err::Ok && chosen_mv > pd::kAttachDefaultMv;
+    if (!own && !raised && target_mv > pd::kAttachDefaultMv)   // 5 V is all it has: held, but not what was asked
+        ui_.asked().refuse(e == pd::Err::Ok ? pd::SinkResult::BadChoice : pd::SinkResult::Aborted);
     return remote::Status::Ok;
-}
-
-// An attach that had no list yet: its level is asked once the K2's own contract shows the list is this attach's.
-void Remote::attach_wait_tick() {
-    if (!attach_wait_.pending()) return;
-    const pd::SinkStatus& sk = fusb302::sink_status();
-    const auto vbus = power::vbus_fast_mv();
-    attach_wait::Facts f;
-    f.now = systick::millis();
-    f.vbus_mv = vbus ? *vbus : -1;
-    f.ready = sk.state == pd::SinkState::Ready;
-    f.other_request = pd::user_hold(sk);
-    f.blocked = ui_.ports_busy() || ui_.link().inline_mode() || fusb302::inline_mode() ||
-                fusb302::trigger_refusal() != pd::TriggerRefusal::None || fctrig::status().state != fc::State::Idle ||
-                fctrig::scan_running() || guard::hw::service().latched() || guard::hw::service().holds();
-    const uint16_t mv = attach_wait_.mv(), ma = attach_wait_.ma();
-    switch (attach_wait_.poll(f)) {
-    case attach_wait::Act::None:
-    case attach_wait::Act::Wait: return;
-    case attach_wait::Act::Ask: break;
-    case attach_wait::Act::Timeout: K2LOG("[RMT] pd attach: no list in 10 s, %u mV dropped\n", static_cast<unsigned>(mv)); return;
-    case attach_wait::Act::Gone: K2LOG("[RMT] pd attach: source gone, %u mV dropped\n", static_cast<unsigned>(mv)); return;
-    case attach_wait::Act::Blocked: K2LOG("[RMT] pd attach: port taken, %u mV dropped\n", static_cast<unsigned>(mv)); return;
-    }
-    attach_wait_.drop();
-    K2LOG("[RMT] pd attach: list in, asking %u mV\n", static_cast<unsigned>(mv));
-    bool raised = false;
-    attach_select(mv, ma, true, raised);   // confirmed at the command: only a confirmed level above 5 V is kept
-    if (raised) lease_arm();
 }
 
 remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own) {
@@ -1071,7 +1044,7 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         return {r.status, r.err, {}};
     }
 
-    attach_wait_.drop();   // a new attach replaces the level an older one kept
+    ui_.asked().drop();   // a new attach replaces the level an older one kept
     bool changed = false;
     if (const pd::Err e = pd_attach_cable(cable, changed); e != pd::Err::Ok) {
         K2LOG("[RMT] pd attach refused: cable %u: %s\n", static_cast<unsigned>(cable), pd::err_name(e));
@@ -1083,7 +1056,7 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     target_mv = pd::clamp_attach_target(target_mv, cap_mv);
     // With no list yet the level is kept and asked when it is in (never for the guard: its supply asks by itself). "raised"
     // arms the host's lease at once, so a host that goes away takes the level with it.
-    const auto keep = [&] { return !own && attach_wait_.arm(target_mv, target_ma, systick::millis()); };
+    const auto keep = [&] { return !own && ui_.asked().arm(target_mv, target_ma, systick::millis(), fusb302::caps_count()); };
     // A change's attach is port_cable's: the Rd only, never a Request on the list still in memory from before it.
     if (changed || port_cable::pending()) {
         const bool kept = keep();
@@ -1097,13 +1070,12 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     const pd::SourceCaps& caps = pd::active_caps();
 
     bool raised = false;
-    // After `pd detach` any list still in memory is from before it: the attach starts at the Rd.
-    if (fusb302::cmd_detached() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
-        fusb302::unit_attach(false);
-        fusb302::try_other_line_once();
+    // After `pd detach`, or with the Rd gone after an unused contract, any list still in memory is an old one: start at the Rd.
+    if (fusb302::cmd_detached() || fusb302::list_left() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
+        ui_.present_for_list();
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
         raised = keep();
-    } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, raised); s != remote::Status::Ok) {
+    } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, own, raised); s != remote::Status::Ok) {
         return {s, 0, {}};
     }
     return {remote::Status::Ok, 0, pd_trigger(), raised};
@@ -1114,6 +1086,12 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
     remote::PdTriggerSnapshot t;
     t.state = static_cast<uint8_t>(s.state);
     t.result = static_cast<uint8_t>(s.result);
+    // A level on its way, or lost: never the "ready, ok" of the 5 V contract the attach itself makes.
+    const attach_wait::Wait &asked = ui_.asked();
+    if (asked.pending()) {
+        t.state = static_cast<uint8_t>(pd::SinkState::Requesting);
+        t.result = 0;
+    } else if (asked.why() != pd::SinkResult::None) t.result = static_cast<uint8_t>(asked.why());
     t.held = s.held;
     t.auto_hold = s.auto_hold;
     t.epr = s.epr_mode;

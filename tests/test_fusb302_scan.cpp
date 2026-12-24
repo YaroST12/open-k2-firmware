@@ -6886,6 +6886,8 @@ void test_pd_limiter_tx_hr_clears_watch_and_rx_nonempty_guards_tx();
 void test_pd_limiter_off_keeps_track_of_the_forged_list_until_the_reset();
 void test_stress_soft_reset_goes_out_and_keeps_rd_when_the_source_answers();
 void test_stress_soft_reset_to_a_silent_source_asks_for_the_caps_with_rd_kept();
+void test_the_list_is_left_once_the_unused_contract_took_the_rd_off();
+void test_the_prepared_request_is_matched_by_offer();
 void test_a_request_is_answered_in_the_service_pass_that_reads_it();
 void test_listen_attach_hears_every_frame_and_transmits_nothing();
 void test_listen_attach_ends_by_timeout_stop_or_another_owner_and_leaves_rd_off();
@@ -10014,6 +10016,8 @@ int main() {
     test_vconn_overtemp_cuts_the_cable_read();
     test_status1_fault_bits_without_vconn_trip_nothing();             // ends with a detach
     test_collision_and_rx_full_are_counted();                         // ends with a detach
+    test_the_list_is_left_once_the_unused_contract_took_the_rd_off();   // both end with a detach
+    test_the_prepared_request_is_matched_by_offer();
     test_bus_check_keeps_the_fast_timing();
     test_bus_check_falls_back_on_a_nak();
     test_bus_check_falls_back_on_a_readback_mismatch();
@@ -10633,6 +10637,55 @@ void test_pd_limiter_off_keeps_track_of_the_forged_list_until_the_reset() {
     CHECK_EQ(tx_headers().size(), 0u);                                       // nothing forged
     CHECK_EQ(fusb302::limit_holds_sink(), false);
     end_inline_case();
+}
+
+// ---- A request that meets a new attach (UGREEN 65W, hardware 2026-12-24) ----
+// The contract nobody used ended, the Rd went off and VBUS was still up: the list in hand is of an attach the charger has left.
+void test_the_list_is_left_once_the_unused_contract_took_the_rd_off() {
+    start_attach_to_ready();
+    CHECK_EQ(fusb302::list_left(), false);
+    fusb302::rd_for_run(false);
+    release_to_5v();
+    CHECK_EQ(fusb302::list_left(), false);                                // a contract of ours stands
+    for (int i = 0; i < 2000 && sw0_rd() != 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(fusb302::list_left(), true);
+    fusb302::unit_attach(false);                                          // our Rd again: the old list is forgotten
+    CHECK_EQ(fusb302::caps().valid, false);
+    CHECK_EQ(fusb302::list_left(), false);
+    clean_up_rd_tests();
+}
+
+// The prepare (caps heard without our GoodCRC) opens CC for new caps: the level is answered where the new list has it, and with
+// the K2's own 5 V when it has it nowhere, never with the old position's new level.
+void test_the_prepared_request_is_matched_by_offer() {
+    for (const int pos : {3, 0}) {
+        passive_attach();
+        send_caps_5v_9v(0);
+        service_ms(5);
+        fusb302::sink_set_cap(20000);
+        g_txfifo.clear();
+        CHECK_EQ(int(fusb302::sink_request({2, 0, 0}, true)), int(pd::Err::Ok));   // 9 V, at 2
+        bool refed = false;
+        for (int i = 0; i < 300 && !request_on_the_wire(); i++) {
+            g_ms += 1;
+            fusb302::poll();
+            fusb302::service();
+            if (!refed && usb_has("CC closed")) {
+                refed = true;   // 5 / 15 / 9 V, or 5 / 15 V
+                if (pos) push_frame(0xE0, std::uint16_t(0x3001 | (2u << 6) | (1u << 9)), {0x0801912Cu, 0x0004B12Cu, 0x0002D12Cu});
+                else push_frame(0xE0, std::uint16_t(0x2001 | (2u << 6) | (1u << 9)), {0x0801912Cu, 0x0004B12Cu});
+            }
+        }
+        CHECK_EQ(request_on_the_wire(), true);
+        push_frame(0xE0, ctl_msg(3, 2), {});
+        push_frame(0xE0, ctl_msg(6, 3), {});
+        service_ms(30);
+        CHECK_EQ(int(fusb302::sink_status().pos), pos ? pos : 1);
+        CHECK_EQ(int(fusb302::sink_status().mv), pos ? 9000 : 5000);
+        CHECK_EQ(fusb302::sink_status().auto_hold, pos == 0);
+        clean_up_rd_tests();
+    }
 }
 
 // ---- PD Stress Soft_Reset on a live contract (ROADMAP "PD Stress softreset unplugs the charger", Xiaomi 20K bank, 2026-11-12) ----

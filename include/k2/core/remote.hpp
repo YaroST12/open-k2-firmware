@@ -6,7 +6,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include "k2/core/attach_wait.hpp"
 #include "k2/core/bss_zero.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/usb.hpp"
@@ -161,7 +160,7 @@ public:
     void power_set(const remote::PowerSet& s);
     void request_seen(bool state_changing);   // every request, before it runs: the idle machine counts it as activity
     void shell_control_seen();                // a control request (remote::shell_control): the screen says the shell is driving
-    void port_command() { attach_wait_.drop(); }   // another command: a kept `pd attach` level is not asked any more
+    void port_command() { ui_.asked().other_command(); }   // a kept level is not asked any more
     remote::Status fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t flags);
     remote::FcInfo fc_info();
     remote::StoreInfo store_cmd(uint8_t op, uint8_t slot);   // explicit flash-store actions (k2::storage)
@@ -263,13 +262,11 @@ private:
     uint32_t dropped_ K2_BSS_INIT(0), dropped_reported_ K2_BSS_INIT(0);
     remote::RippleInfo ripple_info_ K2_BSS_ZERO;
     lease::Lease lease_;
-    attach_wait::Wait attach_wait_;   // `pd attach <mv>` with no list yet
     VirtualButton virt_[4] K2_BSS_ZERO;
     Slot queue_[kQueueDepth];
     void stream_ripple(uint8_t seq);
     void lease_tick();
-    void attach_wait_tick();
-    remote::Status attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool& raised);   // pick and Request; NeedConfirm or Ok
+    remote::Status attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised);   // pick and Request; NeedConfirm or Ok
 };
 
 }  // namespace k2

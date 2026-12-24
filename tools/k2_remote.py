@@ -6485,9 +6485,34 @@ def cmd_pd(link, a):
         if confirm:
             payload += bytes([1])
         st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
+        if mv > 5000:
+            st = pd_outcome(link, sub, st)
         return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **st}
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
+    if sub == "request":
+        st = pd_outcome(link, sub, st)
     return {"pd_cmd": sub, **st}
+
+
+PD_OUTCOME_S = 14.0   # the K2 follows a level for 10 s at most (attach_wait::kWaitMs), then one more Request
+PD_WHY = {"bad-choice": "the charger attached anew and its list does not offer this level",
+          "timeout": "no answer or no offers in time", "aborted": "the charger went away, or the port is taken",
+          "hard-reset": "a Hard Reset ended it (not asked again)", "tx-failed": "the charger did not acknowledge it"}
+
+
+def pd_outcome(link, sub, st, sleep=time.sleep, clock=time.monotonic):
+    """A level is "requesting" until the charger has given or refused it, also across a new attach; -> the last snapshot.
+    Raises FcRefused when it ended without the level: 5 V on the port is then no success."""
+    deadline = clock() + PD_OUTCOME_S
+    while st["state"] in ("requesting", "transition", "epr-entering", "epr-wait-caps") and clock() < deadline:
+        sleep(0.1)
+        st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
+    if st["state"] == "requesting":
+        raise FcRefused(f"pd {sub}: still requesting after {PD_OUTCOME_S:.0f} s (see the log)")
+    if st["result"] not in ("none", "ok"):
+        why = PD_WHY.get(st["result"])
+        raise FcRefused(f"pd {sub}: {st['result']}" + (f", {why}" if why else "") + f" (now {st['state']}, {st['mv']} mV)")
+    return st
 
 
 CABLE_ATTACH_S = 6.0       # the detach gap (1.5 s), the attach and the contract

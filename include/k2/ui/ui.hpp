@@ -54,6 +54,7 @@
 #include "k2/twin/twin_hw.hpp"
 #endif
 
+#include "k2/core/attach_wait.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_passive.hpp"
 #include "k2/pd/present_read.hpp"
@@ -237,6 +238,11 @@ public:
     // `over_load` is the lab-only remote bypass (pd request --over-load); the UI paths never pass it.
     TriggerOutcome trigger(const pd::Choice &c, uint32_t now_ms, bool confirm, bool over_load = false);
     TriggerOutcome device_trigger(const pd::Choice &c, uint32_t now_ms);   // OK twice
+    // The Request itself, already confirmed, and what became of its level (k2/core/attach_wait.hpp). request_tick() runs once per pass.
+    pd::Err send_request(const pd::Choice &c, bool confirm, bool over_load = false);
+    void request_tick() { if (asked_.pending()) follow_request(); }
+    void present_for_list();   // our Rd as a fresh attach, the other CC line once if this one stays silent
+    attach_wait::Wait &asked() { return asked_; }
     void trigger_release(uint32_t now_ms);       // back to 5 V
     bool trigger_hard_reset(uint32_t now_ms, bool lab_inline = false);   // false = the driver refused it
     // Identify the port partner. Inline it is refused (an inline K2 never transmits); the sniffed
@@ -519,7 +525,7 @@ public:
     // ports_busy() plus the wire's other owners (a listen window, an FC session or sniff): the gate for a feature that forges traffic.
     bool port_owner_busy() const;
     // `pd detach`: the arming goes with the contract the driver already forgot; no release, nothing to send.
-    void trigger_forget() { ctx_.trig_armed = false; }
+    void trigger_forget() { ctx_.trig_armed = false; asked_.drop(); }
     // The attach's auto read gate (core/survey.cpp): Inline = the inline latch (a downstream sink or load); ChargerTest = a tool,
     // a spoof, the Ra mode or any other owner holds the link; None = free to ask.
     // `asked`: the read the user's own Reset & re-read re-armed (survey::user_asked): the user's held contract does not block it,
@@ -799,6 +805,8 @@ private:
     uint32_t ct_seen_ms_ K2_BSS_INIT(0);        // last tick with a charger test running: its closing re-attach keeps the held offers
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);    // fusb302::cable_seq() last folded into the link state
     uint32_t trig_until_ K2_BSS_INIT(0);
+    [[gnu::cold, gnu::noinline]] void follow_request();
+    attach_wait::Wait asked_;   // the level a request or `pd attach` is after
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
@@ -830,9 +838,6 @@ private:
     bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
     bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
     bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place
-    raguard::CrossKind cross_seen_ K2_BSS_INIT(raguard::CrossKind::None);   // the crossed-CC verdict last logged ([LINK] cc cross=...)
-    pd::PdVerdict pd_verdict_seen_ K2_BSS_INIT(pd::PdVerdict::Pending);     // the PD verdict last logged ([LINK] pd verdict=...)
-    pclink::State pc_state_ K2_BSS_INIT(pclink::State::None);               // the Back slot's corner icon (slot_sig mixes it in)
     bool reset_gap_ K2_BSS_INIT(false);
     bool present_asked_ K2_BSS_INIT(false);
     emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);            // the Ra's refusal behind the last Refused (None: not the Ra)
@@ -851,6 +856,9 @@ private:
     static constexpr uint32_t kChromeKeepMs = 60'000;
     uint32_t chrome_ms_ K2_BSS_INIT(0);         // both drawn from scratch
     bool chrome_covered_ K2_BSS_INIT(false);    // the page on the panel draws over both (hides_strip)
+    raguard::CrossKind cross_seen_ K2_BSS_INIT(raguard::CrossKind::None);   // the crossed-CC verdict last logged ([LINK] cc cross=...)
+    pd::PdVerdict pd_verdict_seen_ K2_BSS_INIT(pd::PdVerdict::Pending);     // the PD verdict last logged ([LINK] pd verdict=...)
+    pclink::State pc_state_ K2_BSS_INIT(pclink::State::None);               // the Back slot's corner icon (slot_sig mixes it in)
     uint32_t lit_since_[4] K2_BSS_ZERO;
     Layout layout_ K2_BSS_ZERO;
 #ifdef __arm__

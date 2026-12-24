@@ -516,7 +516,7 @@ static void the_drivers_own_hold_follows_the_offer_back_up() {
     auto list = [](Rig& r, std::uint32_t five) { r.caps.pdos[0] = decode_pdo(five); r.data(0x01, five); };
     {   // auto hold (answer_5v)
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         list(r, lo5);
         CHECK_EQ(r.last_rdo(), rdo_fixed(1, 1500, 1500, false));
@@ -526,7 +526,7 @@ static void the_drivers_own_hold_follows_the_offer_back_up() {
     }
     {   // the self-powered hold keeps its own modest current
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 1000}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(1000, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         list(r, lo5); r.accept_and_ready();
         list(r, hi5);
@@ -534,7 +534,7 @@ static void the_drivers_own_hold_follows_the_offer_back_up() {
     }
     {   // a released contract (nobody holds it)
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         r.sink.release(r.now);
         list(r, lo5); r.accept_and_ready();
@@ -2121,7 +2121,7 @@ int main() {
     // ---- the driver's own PDO 1 answer is marked (auto_hold); any trigger clears the mark (hardware 2026-11-11) ----
     {
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump();
         CHECK_COND(r.sink.status().held);              // held stays: the re-announce answer in Requesting needs it
         CHECK_COND(r.sink.status().auto_hold);
@@ -2162,10 +2162,10 @@ int main() {
         Rig r;
         CHECK_EQ(r.sink.trigger({2, 0, 0}, r.now), Err::Ok);
         r.pump();
-        CHECK_COND(r.sink.answer_5v({1, 0, 0}, r.now) == Err::Busy);   // the user's Request is in flight
+        CHECK_COND(r.sink.answer_5v(0, r.now) == Err::Busy);   // the user's Request is in flight
         CHECK_COND(!r.sink.status().auto_hold);
         Rig q;
-        CHECK_EQ(q.sink.answer_5v({1, 0, 0}, q.now), Err::Ok);
+        CHECK_EQ(q.sink.answer_5v(0, q.now), Err::Ok);
         q.pump();
         q.ctl(kCtlReject);
         CHECK_COND(!q.sink.status().held);
@@ -2189,7 +2189,7 @@ int main() {
         r.pump(); r.accept_and_ready();
         CHECK_EQ(r.sink.trigger({1, 0, 0}, r.now), Err::Ok);          // PDO 1
         r.pump(); r.accept_and_ready();
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.sink.set_hv_lock(false, r.now);                             // unlocked: raises go out again
         r.pump(); r.accept_and_ready();
         CHECK_EQ(r.sink.trigger({2, 0, 0}, r.now), Err::Ok);
@@ -2269,7 +2269,7 @@ int main() {
     // ---- external VBUS owner (the SuperVOOC trigger raises VBUS under the K2's own 5 V contract, hardware 2026-11-12) ----
     {   // Control: without the suspension a rise above target + 10 % under the held 5 V contract is an abort (existing guard).
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         r.run(kSettleMs + 100);
         const std::size_t before = r.sent.size();
@@ -2281,7 +2281,7 @@ int main() {
     }
     {   // Suspended: VBUS anywhere from 5 V to far over the cap produces no TX and no state change, for as long as it lasts.
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         r.run(kSettleMs + 100);
         const std::size_t before = r.sent.size();
@@ -2311,7 +2311,7 @@ int main() {
     }
     {   // Messages from the source are still handled while suspended.
         Rig r;
-        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        CHECK_EQ(r.sink.answer_5v(0, r.now), Err::Ok);
         r.pump(); r.accept_and_ready();
         r.sink.set_vbus_external(true, r.now);
         const std::size_t before = r.sent.size();

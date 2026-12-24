@@ -1658,11 +1658,57 @@ Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confir
         K2LOG("[UI] trigger PDO%u needs confirm\n", c.pos);
         return {pd::Err::Ok, true};
     }
-    const pd::Err e = fusb302::sink_request(c, confirm, over_load);
+    const pd::Err e = send_request(c, confirm, over_load);
     K2LOG("[UI] trigger PDO%u %umV %umA -> %s\n", c.pos, c.mv, c.ma, pd::err_name(e));
     ctx_.trig_armed = false;
     current().update(now_ms);
     return {e, false};
+}
+
+pd::Err Ui::send_request(const pd::Choice &c, bool confirm, bool over_load) {
+    const pd::SourceCaps &caps = pd::active_caps();
+    asked_.drop();
+    const bool listed = !over_load && c.pos != 0 && c.pos <= caps.num_pdos;
+    const bool old_list = listed && fusb302::list_left();   // the last attach's: nobody hears a Request, the level waits for the next one
+    if (!old_list)
+        if (const pd::Err e = fusb302::sink_request(c, confirm, over_load); e != pd::Err::Ok || !listed) return e;
+    asked_.follow(caps.pdos[c.pos - 1u], c, systick::millis(), fusb302::caps_count(), old_list);
+    if (old_list) present_for_list();
+    return pd::Err::Ok;
+}
+
+void Ui::present_for_list() {
+    fusb302::unit_attach(false);
+    fusb302::try_other_line_once();
+}
+
+void Ui::follow_request() {
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    attach_wait::Facts f;
+    f.now = systick::millis();
+    f.vbus_mv = power::vbus_fast_mv().value_or(-1);
+    f.caps_seq = fusb302::caps_count();
+    f.cap_mv = ctx_.cap_mv;
+    f.preparing = fusb302::busy_why() == pd::BusyWhy::Prepare;
+    f.blocked = ports_busy() || link_.inline_mode() || fusb302::trigger_refusal() != pd::TriggerRefusal::None ||
+                fctrig::status().state != fc::State::Idle || fctrig::scan_running() || guard::hw::service().holds();
+    pd::Choice c;
+    switch (asked_.poll(f, sk, pd::active_caps(), c)) {
+    case attach_wait::Act::None:
+    case attach_wait::Act::Wait: return;
+    case attach_wait::Act::Listen:
+        if (sk.state == pd::SinkState::Idle && !fusb302::self_powered()) present_for_list();   // else the new list is answered, or the Rd is pinned
+        return;
+    case attach_wait::Act::Ask: {
+        const pd::Err e = fusb302::sink_request(c, true);   // confirmed when it was asked: only a confirmed level above 5 V gets here
+        if (e == pd::Err::Busy) return;
+        if (e == pd::Err::Ok) asked_.asked();
+        else asked_.refuse(pd::SinkResult::OverCap);
+        break;
+    }
+    case attach_wait::Act::Ended: break;
+    }
+    K2LOG("[PD] asked %u mV: PDO%u %s\n", unsigned(asked_.mv()), unsigned(c.pos), asked_.pending() ? K2_P("sent again") : pd::result_name(asked_.why()));
 }
 
 Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {
@@ -1687,7 +1733,7 @@ void Ui::trigger_release(uint32_t now_ms) {
     cancel_charger_test();
     cancel_twin();
     fusb302::sink_release();
-    ctx_.trig_armed = false;
+    trigger_forget();
     K2LOG("[UI] trigger release to 5V\n");
     current().update(now_ms);
 }

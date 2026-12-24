@@ -1,93 +1,255 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// `pd attach <mv>` from an open Rd (k2/core/attach_wait.hpp): the level is kept until the source's list is answered, asked
-// once, for a bounded time, and dropped by everything that means the host no longer wants it or no longer may have it.
+// The level somebody asked for (k2/core/attach_wait.hpp): kept until a list is answered, asked once more by offer when the source
+// attached anew, and ended with a reason of its own by everything that means it cannot be had or is no longer wanted.
 #include "test_util.h"
 #include "k2/core/attach_wait.hpp"
 
 using namespace k2;
 using attach_wait::Act;
+using pd::SinkResult;
+using pd::SinkState;
 
 namespace {
-attach_wait::Facts world(std::uint32_t now) {
+constexpr std::uint32_t fixed(unsigned mv) { return (mv / 50) << 10 | 300; }
+constexpr std::uint32_t pps(unsigned lo, unsigned hi) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | 60; }
+
+struct World {
+    attach_wait::Wait w;
     attach_wait::Facts f;
-    f.now = now;
-    f.vbus_mv = 0;
-    return f;
-}
+    pd::SinkStatus s;
+    pd::SourceCaps caps;
+    pd::Choice ask;
+    World() { f.vbus_mv = 0; f.cap_mv = 36000; }
+    Act at(std::uint32_t now) { f.now = now; return w.poll(f, s, caps, ask); }
+    void list(std::initializer_list<std::uint32_t> words) {
+        caps = {};
+        caps.valid = true;
+        for (const std::uint32_t r : words) caps.pdos[caps.num_pdos++] = pd::decode_pdo(r);
+        f.caps_seq++;
+        f.vbus_mv = 5100;
+    }
+    void avs(unsigned pos) {   // what matters here: the type and the range
+        pd::Pdo& d = caps.pdos[pos - 1];
+        d.type = pd::PdoType::Avs; d.min_mv = 9000; d.max_mv = 20000; d.max_ma = 3000; d.raw = 1;
+        if (caps.num_pdos < pos) caps.num_pdos = std::uint8_t(pos);
+    }
+    void short_list() { list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)}); }
+    void own_5v() { s = {}; s.state = SinkState::Ready; s.result = SinkResult::Ok; s.held = s.auto_hold = true; s.pos = 1; s.mv = 5000; }
+    void granted() { s.state = SinkState::Ready; s.result = SinkResult::Ok; s.held = true; s.auto_hold = false; }
+    void sent() { s = {}; s.state = SinkState::Requesting; s.held = true; }
+    void follow(const pd::Choice& c, std::uint32_t now, bool old) { w.follow(caps.pdos[c.pos - 1], c, now, f.caps_seq, old); }
+};
 
 void the_level_is_asked_once_when_the_list_is_answered() {
-    attach_wait::Wait w;
-    CHECK_COND(w.arm(9000, 2000, 1000));
-    CHECK_COND(w.pending());
-    auto f = world(1100);
-    CHECK_COND(w.poll(f) == Act::Wait);            // no VBUS, no contract yet
-    f.now = 1400; f.vbus_mv = 5000;
-    CHECK_COND(w.poll(f) == Act::Wait);            // VBUS up, the 5 V Request still in flight
-    f.now = 1500; f.ready = true;
-    CHECK_COND(w.poll(f) == Act::Ask);
-    CHECK_EQ(w.mv(), 9000);
-    CHECK_EQ(w.ma(), 2000);
-    w.drop();
-    CHECK_COND(!w.pending());
-    CHECK_COND(w.poll(f) == Act::None);            // asked once
+    World x;
+    CHECK_COND(x.w.arm(9000, 2000, 1000));
+    CHECK_COND(x.w.pending());
+    CHECK_COND(x.at(1100) == Act::Wait);            // no VBUS, no contract yet
+    x.short_list();
+    x.s.state = SinkState::Requesting; x.s.held = x.s.auto_hold = true;
+    CHECK_COND(x.at(1400) == Act::Wait);            // VBUS up, the 5 V Request still in flight
+    x.own_5v();
+    CHECK_COND(x.at(1500) == Act::Ask);
+    CHECK_EQ(x.ask.pos, 2);
+    CHECK_EQ(x.ask.ma, 2000);
+    CHECK_COND(x.at(1501) == Act::Ask);             // the driver was busy: offered again
+    x.sent();
+    x.w.asked();
+    CHECK_COND(x.at(1502) == Act::Wait);
+    x.granted();
+    CHECK_COND(x.at(1600) == Act::None);
+    CHECK_COND(!x.w.pending());
+    CHECK_COND(x.w.why() == SinkResult::None);
 }
 
 void five_volts_is_nothing_to_keep() {
-    attach_wait::Wait w;
-    CHECK_COND(!w.arm(5000, 0, 0));
-    CHECK_COND(!w.arm(0, 0, 0));
-    CHECK_COND(!w.pending());
-    CHECK_COND(w.poll(world(0)) == Act::None);
+    World x;
+    CHECK_COND(!x.w.arm(5000, 0, 0));
+    CHECK_COND(!x.w.arm(0, 0, 0));
+    x.short_list();
+    x.follow({1, 0, 0}, 0, true);
+    CHECK_COND(!x.w.pending());
+    CHECK_COND(x.at(0) == Act::None);
 }
 
 void the_wait_is_bounded() {
-    attach_wait::Wait w;
-    CHECK_COND(w.arm(20000, 0, 0xFFFFF000u));                 // across the clock wrap
-    CHECK_COND(w.poll(world(0xFFFFF000u + attach_wait::kWaitMs - 1)) == Act::Wait);
-    CHECK_COND(w.poll(world(0xFFFFF000u + attach_wait::kWaitMs)) == Act::Timeout);
-    CHECK_COND(!w.pending());
-    auto f = world(0xFFFFF000u + attach_wait::kWaitMs + 1);
-    f.ready = true; f.vbus_mv = 5000;
-    CHECK_COND(w.poll(f) == Act::None);                       // a list after the wait is not answered with the old level
+    World x;
+    CHECK_COND(x.w.arm(20000, 0, 0xFFFFF000u));                 // across the clock wrap
+    CHECK_COND(x.at(0xFFFFF000u + attach_wait::kWaitMs - 1) == Act::Wait);
+    CHECK_COND(x.at(0xFFFFF000u + attach_wait::kWaitMs) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::Timeout);
+    x.short_list(); x.own_5v();
+    CHECK_COND(x.at(0xFFFFF000u + attach_wait::kWaitMs + 1) == Act::None);   // a list after the wait is not answered with the old level
 }
 
 void a_source_that_goes_takes_the_level_with_it() {
-    attach_wait::Wait w;
-    CHECK_COND(w.arm(9000, 0, 0));
-    auto f = world(100);
-    f.vbus_mv = 5000;
-    CHECK_COND(w.poll(f) == Act::Wait);
-    f.now = 600; f.vbus_mv = 200;                        // unplugged (or a Hard Reset): the next source is another question
-    CHECK_COND(w.poll(f) == Act::Gone);
-    CHECK_COND(!w.pending());
-    CHECK_COND(w.arm(9000, 0, 700));
-    f.now = 800; f.vbus_mv = -1; f.ready = false;        // the meter did not answer: not a departure
-    CHECK_COND(w.poll(f) == Act::Wait);
+    World x;
+    CHECK_COND(x.w.arm(9000, 0, 0));
+    x.f.vbus_mv = 5000;
+    CHECK_COND(x.at(100) == Act::Wait);
+    x.f.vbus_mv = 200;                                   // unplugged (or a Hard Reset): the next source is another question
+    CHECK_COND(x.at(600) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::Aborted);
+    CHECK_COND(x.w.arm(9000, 0, 700));
+    CHECK_COND(x.w.why() == SinkResult::None);
+    x.f.vbus_mv = -1;                                    // the meter did not answer: not a departure
+    CHECK_COND(x.at(800) == Act::Wait);
 }
 
 void blocked_ports_and_another_request_drop_it() {
     for (int k = 0; k < 2; k++) {
-        attach_wait::Wait w;
-        CHECK_COND(w.arm(9000, 0, 0));
-        auto f = world(100);
-        f.vbus_mv = 5000; f.ready = true;
-        (k == 0 ? f.blocked : f.other_request) = true;   // inline / a run / a fuse; somebody else's Request
-        CHECK_COND(w.poll(f) == Act::Blocked);                // even with the list in: never asked
-        CHECK_COND(!w.pending());
+        World x;
+        CHECK_COND(x.w.arm(9000, 0, 0));
+        x.short_list(); x.own_5v();
+        if (k == 0) x.f.blocked = true;                  // inline / a run / a fuse
+        else x.granted();                                // somebody else's Request
+        CHECK_COND(x.at(100) == Act::Ended);             // even with the list in: never asked
+        CHECK_COND(!x.w.pending());
+        CHECK_COND(x.w.why() == SinkResult::Aborted);
+        x.w.drop();                                      // the next command starts clean
+        CHECK_COND(x.w.why() == SinkResult::None);
     }
 }
 
 void a_stop_a_detach_or_another_command_drops_it() {
-    attach_wait::Wait w;
-    CHECK_COND(w.arm(9000, 0, 0));
-    w.drop();
-    auto f = world(10);
-    f.vbus_mv = 5000; f.ready = true;
-    CHECK_COND(w.poll(f) == Act::None);
-    CHECK_COND(w.arm(9000, 0, 20));                           // a new attach replaces the old level
-    CHECK_COND(w.arm(15000, 0, 30));
-    CHECK_EQ(w.mv(), 15000);
+    World x;
+    CHECK_COND(x.w.arm(9000, 0, 0));
+    x.w.drop();
+    x.short_list(); x.own_5v();
+    CHECK_COND(x.at(10) == Act::None);
+    CHECK_COND(x.w.arm(9000, 0, 20));                    // a new attach replaces the old level
+    CHECK_COND(x.w.arm(15000, 0, 30));
+    CHECK_EQ(x.w.mv(), 15000);
+}
+
+// Hardware 2026-12-24, UGREEN 65W: 10.5 V AVS asked, no GoodCRC, a new attach with 6 offers and the AVS 0.4 s later.
+void a_request_the_attach_lost_goes_out_when_the_second_list_offers_it() {
+    World x;
+    x.short_list(); x.avs(7);
+    x.sent();
+    x.follow({7, 10500, 1000}, 1000, false);
+    CHECK_COND(x.at(1010) == Act::Wait);
+    x.s = {}; x.s.result = SinkResult::TxFailed;         // three tries, nobody there
+    CHECK_COND(x.at(1110) == Act::Listen);               // the Rd stays for the new attach
+    CHECK_COND(x.at(1120) == Act::Wait);
+    x.short_list(); x.own_5v();
+    CHECK_COND(x.at(1400) == Act::Wait);                 // PPS holds 10.5 V too, but AVS was asked
+    x.short_list(); x.avs(5);                            // ... and it comes at another position
+    x.s.state = SinkState::Requesting;
+    CHECK_COND(x.at(1780) == Act::Wait);
+    x.own_5v();
+    CHECK_COND(x.at(1840) == Act::Ask);
+    CHECK_EQ(x.ask.pos, 5);
+    CHECK_EQ(x.ask.mv, 10500);
+    CHECK_EQ(x.ask.ma, 1000);
+}
+
+void a_list_that_never_offers_it_ends_in_a_refusal() {
+    World x;
+    x.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
+    x.follow({4, 0, 0}, 1000, true);                     // judged against the new list from the start
+    x.f.vbus_mv = 4000;                                  // the last attach's VBUS runs down: no departure
+    CHECK_COND(x.at(1010) == Act::Wait);
+    x.f.vbus_mv = 300;
+    x.s = {};
+    CHECK_COND(x.at(1400) == Act::Wait);
+    x.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000)});   // position 4 is 15 V now
+    x.own_5v();
+    CHECK_COND(x.at(2000) == Act::Wait);
+    CHECK_COND(x.at(2000 + pd::kListGrowMs - 1) == Act::Wait);
+    CHECK_COND(x.at(2000 + pd::kListGrowMs) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::BadChoice);
+    CHECK_COND(!x.w.pending());
+}
+
+void an_attach_takes_the_nearest_offer_only_from_a_whole_list() {
+    World x;
+    CHECK_COND(x.w.arm(12000, 0, 1000));
+    x.list({fixed(5000), fixed(9000)}); x.own_5v();
+    CHECK_COND(x.at(1500) == Act::Wait);                 // 9 V is the nearest so far
+    x.list({fixed(5000), fixed(9000), pps(5000, 16000)});
+    CHECK_COND(x.at(1900) == Act::Ask);
+    CHECK_EQ(x.ask.pos, 3);
+    CHECK_COND(x.w.arm(12000, 0, 3000, x.f.caps_seq));
+    x.list({fixed(5000), fixed(9000)});
+    CHECK_COND(x.at(3100) == Act::Wait);
+    CHECK_COND(x.at(3100 + pd::kListGrowMs) == Act::Ask);
+    CHECK_EQ(x.ask.pos, 2);
+}
+
+void a_charger_with_5v_only_is_a_refusal() {
+    World x;
+    CHECK_COND(x.w.arm(9000, 0, 1000));
+    x.list({fixed(5000)}); x.own_5v();
+    CHECK_COND(x.at(1500) == Act::Wait);
+    CHECK_COND(x.at(1500 + pd::kListGrowMs) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::BadChoice);
+}
+
+void another_command_stops_the_second_ask_not_the_verdict() {
+    World x;
+    CHECK_COND(x.w.arm(9000, 0, 0));
+    x.w.other_command();
+    CHECK_COND(!x.w.pending());
+    CHECK_COND(x.w.why() == SinkResult::Aborted);
+    x.w.other_command();
+    CHECK_COND(x.w.why() == SinkResult::None);           // the one after it starts clean
+    x.short_list(); x.sent();
+    x.follow({4, 0, 0}, 1000, false);
+    x.w.other_command();
+    CHECK_COND(x.w.pending());
+    x.short_list(); x.own_5v();                          // lost to a new attach: said, not sent again
+    CHECK_COND(x.at(1400) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::TxFailed);
+}
+
+void what_the_source_did_to_the_request_is_kept() {
+    struct { SinkState state; SinkResult result; SinkResult why; } const k[] = {
+        {SinkState::Ready, SinkResult::Rejected, SinkResult::Rejected},
+        {SinkState::Idle, SinkResult::Rejected, SinkResult::Rejected},
+        {SinkState::Ready, SinkResult::TxFailed, SinkResult::TxFailed},   // the old contract stands: no new attach to wait for
+        {SinkState::Idle, SinkResult::HardReset, SinkResult::HardReset},  // never sent again: the level may be the cause
+    };
+    for (const auto& c : k) {
+        World x;
+        x.short_list(); x.sent();
+        x.follow({4, 0, 0}, 1000, false);
+        x.s = {}; x.s.state = c.state; x.s.result = c.result;
+        CHECK_COND(x.at(1200) == Act::Ended);
+        CHECK_COND(x.w.why() == c.why);
+        x.short_list(); x.own_5v();
+        CHECK_COND(x.at(1500) == Act::None);
+        CHECK_COND(x.w.why() == c.why);                  // the attach's own 5 V does not make it "ok"
+    }
+}
+
+void a_level_lost_twice_is_given_up() {
+    World x;
+    x.short_list(); x.sent();
+    x.follow({4, 0, 0}, 1000, false);
+    x.short_list(); x.own_5v();                          // the source came anew between two passes
+    CHECK_COND(x.at(1100) != Act::Ended);
+    CHECK_COND(x.at(1101) == Act::Ask);
+    x.sent(); x.w.asked();
+    CHECK_COND(x.at(1150) == Act::Wait);
+    x.short_list(); x.own_5v();
+    CHECK_COND(x.at(1400) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::TxFailed);
+}
+
+void a_prepare_is_no_loss_and_an_unplug_is_no_new_attach() {
+    World x;
+    x.short_list(); x.s = {};
+    x.follow({4, 0, 0}, 1000, false);
+    x.f.preparing = true;
+    CHECK_COND(x.at(1100) == Act::Wait);
+    x.f.preparing = false;
+    x.sent();
+    CHECK_COND(x.at(1200) == Act::Wait);
+    x.s = {}; x.f.vbus_mv = 100;
+    CHECK_COND(x.at(1300) == Act::Ended);
+    CHECK_COND(x.w.why() == SinkResult::Aborted);
 }
 }  // namespace
 
@@ -98,5 +260,13 @@ int main() {
     a_source_that_goes_takes_the_level_with_it();
     blocked_ports_and_another_request_drop_it();
     a_stop_a_detach_or_another_command_drops_it();
+    a_request_the_attach_lost_goes_out_when_the_second_list_offers_it();
+    a_list_that_never_offers_it_ends_in_a_refusal();
+    an_attach_takes_the_nearest_offer_only_from_a_whole_list();
+    a_charger_with_5v_only_is_a_refusal();
+    another_command_stops_the_second_ask_not_the_verdict();
+    what_the_source_did_to_the_request_is_kept();
+    a_level_lost_twice_is_given_up();
+    a_prepare_is_no_loss_and_an_unplug_is_no_new_attach();
     return test_report("test_attach_wait");
 }

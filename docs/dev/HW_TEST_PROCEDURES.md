@@ -66,6 +66,8 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
      The raw ACTION frame's confirm byte follows the same rule.
    - `R pd attach` defaults to 5 V. `R pd attach 9000` is refused with need-confirm, and `R pd attach 9000 --confirm`
      goes through.
+   - `R pd request` and `R pd attach` above 5 V return when the charger has given or refused the level (14 s at most), also
+     across a new attach. A refusal names its reason and exits 5.
    - `pd attach` inline (a phone behind the K2) is refused outright with no Rd and nothing transmitted, like every
      other inline PD command.
    - The PD sink guard (`Sink::on_vbus` in `src/pd/pd_sink.cpp`) aborts back to 5 V when measured VBUS stays above

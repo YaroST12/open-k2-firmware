@@ -2595,6 +2595,12 @@ void ident_service(std::uint32_t now2) {
     }
 }
 
+pd::Err answer_prepared(std::uint32_t now) {
+    pd::Choice& c = g_st.prep_choice;
+    if (c.pos <= 7) c.pos = pd::lookup_held(g_st.engine.caps, c.mv, 0, g_st.prep_type).pos;
+    return c.pos ? sink().answer_caps(c, now) : sink().answer_5v(0, now);   // not offered: 5 V, a later list may have it
+}
+
 pd::Err request_inner(const pd::Choice& c, bool over_load) {
     if (g_st.legacy_only) return pd::Err::Busy;
     if (const pd::TriggerRefusal r = trigger_refusal(); r != pd::TriggerRefusal::None) {
@@ -2616,7 +2622,10 @@ pd::Err request_inner(const pd::Choice& c, bool over_load) {
         return pd::Err::NoCaps;
     }
     if (!g_st.caps_acked && sink().status().state != pd::SinkState::Ready && g_st.engine.caps.valid && c.pos != 0 && c.pos <= g_st.engine.caps.num_pdos) {
+        const pd::Pdo& d = g_st.engine.caps.pdos[c.pos - 1];
         g_st.prep_choice = c;
+        g_st.prep_type = d.type;
+        if (d.type == pd::PdoType::Fixed || !c.mv) g_st.prep_choice.mv = d.max_mv;
         g_st.prep.start(systick::millis(), g_st.caps_count, false);
         K2LOG("[PD] Trigger pos %d %d mV %d mA: preparing (last caps not ACKed)\n", c.pos, c.mv, c.ma);
         return pd::Err::Ok;
@@ -2678,6 +2687,7 @@ bool source_is_drp() {
            (g_st.engine.caps.valid && g_st.engine.caps.num_pdos && pd::id_pdo_drp(g_st.engine.caps.pdos[0].raw));
 }
 bool caps_this_attach() { return g_st.session.fresh(); }
+bool list_left() { return g_st.caps_acked && g_st.session.fresh() && sink().status().state == pd::SinkState::Idle && !own_rd(); }
 
 void unit_detach() {
     listen_lost();

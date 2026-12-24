@@ -1763,6 +1763,95 @@ static void open_pd_trigger(Ui &ui, uint32_t t) {
     ui.push_menu(Menu::PdTrigger, t);
 }
 
+// Hardware 2026-12-24 (UGREEN 65W, AVS 10.5 V): the Request met a new attach, the K2 took its own 5 V and said "ok".
+static void request_lost_to_a_new_attach(Ui &ui, uint32_t &t, bool old_list) {
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm = {}; g_stub.pm.vbus_mv = 5100;
+    g_stub.sink = {};
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+    ui.tick(t);
+    open_pd_trigger(ui, t);
+    settle(ui, t += 100);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);          // PDO 2, 9 V
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // the list, the current
+    g_stub.list_left = old_list;
+    const int asks = g_stub.requests;
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // SEND, and again above 5 V
+    CHECK_EQ(g_stub.requests, asks + (old_list ? 0 : 1));         // an old list is never asked
+    CHECK_EQ(g_stub.rd_run, old_list);
+    CHECK_EQ(ui.asked().pending(), true);
+    g_stub.sink = {};
+    if (!old_list) g_stub.sink.result = pd::SinkResult::TxFailed;
+    ui.request_tick();
+    CHECK_EQ(g_stub.rd_run, true);                                // the Rd stays for the new attach
+    ui.tick(t += 300);
+    settle(ui, t);
+    g_stub.list_left = false;
+    g_stub.requests = 0;
+    g_stub.caps.num_pdos = 1; g_stub.caps.rx_count++;             // the new attach, a short list first
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok;
+    g_stub.sink.held = g_stub.sink.auto_hold = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+    ui.request_tick();
+    ui.tick(t += 300);
+    settle(ui, t);
+    CHECK_EQ(g_stub.requests, 0);
+    CHECK_STR(label(ui, Button::Back), "Stop");                   // still on Live, still stoppable
+}
+
+static void test_pd_trigger_asks_again_on_the_new_list() {
+    for (const bool old_list : {false, true}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        request_lost_to_a_new_attach(ui, t, old_list);
+        const pd::Pdo want = g_stub.caps.pdos[1];
+        fill_pdos(7); g_stub.caps.rx_count += 2;
+        std::swap(g_stub.caps.pdos[1], g_stub.caps.pdos[2]);      // the offer moved
+        ui.request_tick();
+        CHECK_EQ(g_stub.requests, 1);
+        CHECK_EQ(g_stub.last_choice.pos, 3);
+        CHECK_EQ(g_stub.last_choice.mv, want.max_mv);
+        g_stub.sink.auto_hold = false; g_stub.sink.pos = 3; g_stub.sink.mv = want.max_mv;
+        ui.request_tick();
+        CHECK_EQ(ui.asked().pending(), false);
+        CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::None));
+        ui.tick(t += 300);
+    settle(ui, t);
+        CHECK_STR(label(ui, Button::Back), "Stop");
+        ui.pop_menu(t += 10);
+        g_stub.rd_run = false;
+    }
+}
+
+static void test_pd_trigger_says_when_the_new_list_does_not_offer_it() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 50000;
+    request_lost_to_a_new_attach(ui, t, true);
+    for (int i = 0; i < 700 && ui.asked().pending(); i++) ui.request_tick();   // the stub clock moves 1 ms a reading
+    CHECK_EQ(ui.asked().pending(), false);
+    CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::BadChoice));
+    CHECK_EQ(g_stub.requests, 0);
+    ui.tick(t += 300);
+    t = settle(ui, t);
+    CHECK_STR(ui.context().toast.text, "Refused. Not offered now");
+    ui.pop_menu(t += 10);
+    g_stub.rd_run = false;
+
+    // Inline, a stop: nothing is asked later.
+    for (const bool stop : {false, true}) {
+        Ui &u2 = fresh_ui();
+        request_lost_to_a_new_attach(u2, t += 1000, false);
+        fill_pdos(7); g_stub.caps.rx_count += 2;
+        if (stop) u2.trigger_release(t); else g_stub.trig_refusal = pd::TriggerRefusal::Inline;
+        u2.request_tick();
+        CHECK_EQ(u2.asked().pending(), false);
+        CHECK_EQ(g_stub.requests, 0);
+        g_stub.trig_refusal = pd::TriggerRefusal::None;
+        u2.pop_menu(t += 10);
+        g_stub.rd_run = false;
+    }
+}
+
 // After a charger test the idle hold keeps 5 V with no contract: the held offers open the wizard via the page's own wake.
 static void test_pd_trigger_wakes_on_held_offers() {
     Ui &ui = fresh_ui();
@@ -2016,7 +2105,10 @@ static void test_pd_trigger_menu() {
     CHECK_EQ(g_stub.requests, 1);
     CHECK_EQ(int(g_stub.last_choice.pos), 2);
     CHECK_EQ(g_stub.last_confirmed, true);
-    // LIVE: nothing held yet, so BACK returns to the list (no release); OK reopens PDO 2 and CONFIRM arms; the window expires.
+    // LIVE: refused, nothing held, so BACK returns to the list (no release); OK reopens PDO 2 and CONFIRM arms; the window expires.
+    g_stub.sink.result = pd::SinkResult::Rejected;
+    ui.request_tick();
+    CHECK_EQ(ui.asked().pending(), false);
     ui.on_button(Button::Back, ButtonEvent::Short, t + 150);
     CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::List));
     ui.on_button(Button::Ok, ButtonEvent::Short, t + 160);
@@ -4440,6 +4532,8 @@ int main() {
     test_pd_trigger_stage_keeps_contract();
     test_pd_trigger_asleep_row_wakes();
     test_pd_trigger_detached_ok_attaches();
+    test_pd_trigger_asks_again_on_the_new_list();
+    test_pd_trigger_says_when_the_new_list_does_not_offer_it();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_pd_trigger_wake_without_answer();

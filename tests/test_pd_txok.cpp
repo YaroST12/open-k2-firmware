@@ -176,7 +176,7 @@ void sink_cases() {
             r.sink.on_rp(kRpTxOk, r.now);
             r.sink.on_rp(kRpTxNg, r.now + 1);
             r.now += 2;
-            CHECK_EQ(int(how ? r.sink.answer_caps({2, 0, 0}, r.now) : r.sink.answer_5v({1, 0, 0}, r.now)), int(Err::Ok));
+            CHECK_EQ(int(how ? r.sink.answer_caps({2, 0, 0}, r.now) : r.sink.answer_5v(0, r.now)), int(Err::Ok));
             r.pump();
             CHECK_EQ(r.sent.size(), 1);
             CHECK_EQ(r.last_type(), unsigned(kDataRequest));

@@ -712,8 +712,8 @@ Err Sink::answer_caps(Choice c, std::uint32_t now) {
     return e;
 }
 
-Err Sink::answer_5v(Choice c, std::uint32_t now) {
-    const Err e = answer_caps(c, now);
+Err Sink::answer_5v(std::uint16_t ma, std::uint32_t now) {
+    const Err e = answer_caps({1, 0, ma}, now);
     if (e == Err::Ok) st_.auto_hold = true;
     return e;
 }

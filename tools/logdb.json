@@ -1139,6 +1139,9 @@
   "1142": "[FAULT] HFSR=%08X MMFAR=%08X SP=%08X PSR=%08X\n",
   "1143": "[FC] PD exit: the charger is dark (VBUS %d mV), waking it\n",
   "1144": "[FC] start %s %dmV confirmed=%d -> %s (line kept)\n",
-  "1145": "[FC] scan start confirmed=%d -> %s (line kept)\n"
+  "1145": "[FC] scan start confirmed=%d -> %s (line kept)\n",
+  "1146": "[PD] new list: asking %u mV again at pos %u: %s\n",
+  "1147": "[PD] asked %u mV, not given: %s\n",
+  "1148": "[PD] asked %u mV: PDO%u %s\n"
  }
 }
