@@ -250,6 +250,18 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
     const char* r = detail_name(s);
     if (r && *r) b.fmt<": %s">(r);
 }
+}
+std::string_view step_note(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
+    const bool listing = result_layout::noted(s), caution = result_layout::caution(s, view), none = result_layout::never_offered(s);
+    if (s.verdict == ct::Verdict::Pending || s.verdict == ct::Verdict::Running) return {};
+    if (s.verdict == ct::Verdict::Pass && !caution && !listing && !none && !result_layout::deviates(s, view)) return {};
+    put_sentence(b, result_layout::verdict_word(s, view));
+    const size_t at = b.size();
+    put_step_reason(b, s, view);
+    if (b.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) b.fmt<": not run">();
+    return b.view().substr(b.size() > size_t(kit::kNoteMaxPx / kLabelAdv) ? at + 2 : 0);   // too wide: the reason alone, as the toast; the marker has the verdict
+}
+namespace {
 // pass / fail / skip by verdict; a caution (a Pass that carries Reason::Folded, a voltage fold the sweep found, or a passing sweep
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
 // by verdict, as it always counted. The sweep view is the Results grid's: a chip and its counts read one rule.
@@ -2552,16 +2564,8 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         row_text_.put(step_label::label(s, si > 0 ? &steps[static_cast<size_t>(si) - 1] : nullptr).view());
         out.data = true;
         put_measured_v(row_tail_, out.tail_color, s, 1);
-        if (focused) {   // the verdict and its reason in sentence case ("Caution: overshoot +1", "Skip: no VCONN from source"); a plain pass has none
-            const bool listing = result_layout::noted(s), caution = result_layout::caution(s, view), none = result_layout::never_offered(s);
-            const bool plain = s.verdict == ct::Verdict::Pass && !caution && !listing && !none && !result_layout::deviates(s, view);
-            if (!plain && s.verdict != ct::Verdict::Pending && s.verdict != ct::Verdict::Running) {
-                put_sentence(row_note_, result_layout::verdict_word(s, view));
-                const size_t at = row_note_.size();
-                put_step_reason(row_note_, s, view);
-                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.fmt<": not run">();
-            }
-            out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
+        if (focused) {
+            out.note = step_note(row_note_, s, view);
         }
         break;
     }

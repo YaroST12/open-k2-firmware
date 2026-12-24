@@ -271,6 +271,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**Results: the focused note of a skipped step is cut**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, no load): "Skip: VID not OPPO/OnePlus/vi"
+  for "vivo". The Steps row cut the verdict and its reason at the 29 cells of the note box itself, so the truncation guard of the host tests never
+  saw it. 81 more notes were over by one or two cells: every "Caution: steps 40mV, not 100mV" and a floor caution with two volts of two digits.
+  Fixed on k2/qafix-1224 (`step_note`): a note wider than the box shows the reason alone, as the step's toast does (the row's marker already says
+  skip, caution or fail), and nothing cuts it on the way. `test_every_step_note_is_shown_whole` walks every reason, engine code, protocol and
+  verdict against the box and paints the PD ones on the Steps page in all four rotations. **not verified on hardware**. Validate: All tests on a
+  charger that is not OPPO, OnePlus or vivo; Results, the Skipped row, OK: the VOOC row's note reads "VID not OPPO/OnePlus/vivo".
 - ~~**A cancelled charger test loses the charger's identity on Link**~~ (2026-12-24, 1.4.3-419-30b05689, 48 V K2, UGREEN 65W, 2 of 2): ID and Ext go from
   2FE6:0000 to "not supported" and "n/a", and no auto read follows. The run's unit gap (Rd off for 340 ms) forgets what the source said but is too short to
   count as a detach, so the attach session stayed. The Link view follows the session: it kept its old answers (this charger does refuse Discover Identity,

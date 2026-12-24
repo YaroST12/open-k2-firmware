@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include <array>
 #include <algorithm>
+#include <cctype>
+#include <map>
+#include <set>
 #include <cstring>
 #include "k2/pd/pdtrace.hpp"
 #include <string>
@@ -2152,6 +2155,86 @@ static void test_epr_fail_reasons_fit_the_step_toast() {
             press(ui, Button::Back); ui.tick(t += 100); calm();
         }
     CHECK_EQ(seen, 14u);
+}
+// Every note a Steps row can show (each reason, engine code and PD kind the tables hold) fits the note box whole, and is painted whole in
+// all four rotations. Hardware 2026-12-24: "Skip: VID not OPPO/OnePlus/vi".
+static void test_every_step_note_is_shown_whole() {
+    std::map<std::string, ct::Step> shapes;
+    for (unsigned r = 0; r <= unsigned(ct::Reason::MaxRefused); ++r)
+        for (unsigned a = 0; a < unsigned(ct::Algorithm::Count); ++a)
+            for (unsigned det = 0; det < 256; ++det)
+                for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
+                    for (const auto v : {ct::Verdict::Pass, ct::Verdict::Fail, ct::Verdict::Skip}) {
+                        ct::Step s;
+                        s.reason = ct::Reason(r);
+                        s.algorithm = A(a);
+                        s.group = ct::group(s.algorithm);
+                        s.verdict = v;
+                        s.detail = uint8_t(det);
+                        s.pos = pos;
+                        s.avs = pos != 0;
+                        s.mv = 12000;            // the widest floor a caution prints is two digits
+                        s.pdo = (21000u << 16) | 11100u;
+                        StrBuf<48> b;
+                        const std::string_view note = step_note(b, s, {});
+                        if (!note.empty()) shapes.emplace(std::string(note), s);
+                    }
+    unsigned wide = 0;
+    for (const auto& [note, s] : shapes) {
+        if (fits_px(kLabelAdv, note.c_str(), kit::kNoteMaxPx)) continue;
+        ++wide;
+        std::printf("step note too long (%zu cells): \"%s\"\n", note.size(), note.c_str());
+    }
+    CHECK_EQ(wide, 0u);
+    CHECK_EQ(shapes.size() > 100, true);
+    CHECK_EQ(shapes.count("VID not OPPO/OnePlus/vivo"), 1u);
+    CHECK_EQ(shapes.count("Skip: no VBUS with OPPO cable"), 1u);
+    if (wide) return;
+    // The page paints them whole: the notes the PD rows can carry, on the Steps page of the run's PD line.
+    static constexpr uint8_t kPdOnly[] = {uint8_t(ct::Unit::Pd)};
+    six_pdo_fixture(); Ui ui; uint32_t t;
+    open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+    const auto& r = ui.charger_test_results();
+    top(ui, t); calm();
+    press(ui, Button::Ok); ui.tick(t += 100); calm();
+    static std::set<std::string> drawn;   // every text a frame drew, as it was drawn
+    std::set<std::string> done;
+    unsigned missing = 0;
+    for (const auto& [note, shape] : shapes) {
+        if (shape.reason == ct::Reason::ClassAOnly) continue;   // a QC Class B row's, never a PD row's
+        std::set<std::string> want;   // a level and a range word the same reason apart
+        for (const auto& s : r.steps()) {
+            if (s.group != ct::Group::Pd) continue;
+            auto& w = const_cast<ct::Step&>(s);   // the row keeps its own protocol and level
+            w.verdict = shape.verdict; w.reason = shape.reason; w.detail = shape.detail; w.measured_mv = 0;
+            StrBuf<48> b;
+            std::string text(step_note(b, s, {}));
+            if (text.empty()) continue;
+            text[0] = char(std::toupper(text[0]));
+            want.insert(text);
+        }
+        if (want.empty() || std::includes(done.begin(), done.end(), want.begin(), want.end())) continue;
+        done.insert(want.begin(), want.end());
+        press(ui, Button::Back); ui.tick(t += 100); calm();   // Back rebuilds the grid over the changed steps
+        top(ui, t); calm();
+        press(ui, Button::Ok); ui.tick(t += 100); calm();
+        CHECK_EQ(ui.charger_test_stage(), 7);
+        top(ui, t); calm();
+        trunc::set_text_hook([](const Font*, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { drawn.emplace(s); });
+        for (const uint8_t rot : {1, 2, 3, 0}) {
+            drawn.clear();
+            ui.set_rotation(rot, t); calm();
+            if (std::any_of(want.begin(), want.end(), [](const std::string& s) { return drawn.count(s) != 0; })) continue;
+            if (++missing <= 5) std::printf("step note \"%s\" not drawn whole at rotation %u\n", want.begin()->c_str(), unsigned(rot));
+        }
+        trunc::set_text_hook(nullptr);
+    }
+    CHECK_EQ(missing, 0u);
+    CHECK_EQ(done.size() > 100, true);
 }
 // The Running header's counter beside the bar: executed rows done of executed rows (result_layout::run_progress), the numbers the
 // bar draws. A plan-time skip (a level the K2's own ceiling cannot reach) is no work: it is in neither number.
@@ -9081,6 +9164,7 @@ int main() {
     test_a_pass_or_a_skip_reads_as_placeholders();
     test_step_toast_window_agrees_with_the_word();
     test_epr_fail_reasons_fit_the_step_toast();
+    test_every_step_note_is_shown_whole();
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();
     test_setup_lists_dim_at_ends();
