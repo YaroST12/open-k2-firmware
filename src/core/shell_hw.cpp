@@ -853,6 +853,16 @@ const char* lab_pdstress(const lab::Cmd& c) {
 }
 #endif
 
+// The QC3.5 tier query on the session `qc3 set 6000` left; the answer is a log line, ~3 s later.
+const char* lab_qc35(const lab::Cmd& c) {
+    if (const char* why = lab_guard(false)) return why;
+    if (!g_st.fc_started) return K2_P("run `qc3 set 6000 confirm` first");
+    if (const fctrig::Fail f = fctrig::probe_qc35(); f != fctrig::Fail::None)
+        return f == fctrig::Fail::Inline ? K2_P("a sink is attached") : K2_P("needs a settled qc3 session at 5.5-6.4 V");
+    Line(c).send();
+    return nullptr;
+}
+
 const char* lab_run(const lab::Cmd& c) {
     using I = lab::Id;
     if (const char* why = check_opts(c)) return why;
@@ -866,6 +876,7 @@ const char* lab_run(const lab::Cmd& c) {
     case I::LcdShow: case I::LcdSpi: return lab_lcd(c);
     case I::AccpPing: case I::AccpRead: case I::AccpWrite: case I::AccpDump: case I::AccpRaw: return lab_accp(c);
     case I::Qc3Up: case I::Qc3Down: case I::Qc3pUp: case I::Qc3pDown: return lab_qc_pulse(c);
+    case I::Qc3pTier: return lab_qc35(c);
     case I::Qc2: case I::Qc3Set: case I::Qc3pSet: case I::Afc: case I::Fcp: case I::Scp: case I::VoocWake:
     case I::UfcsRequest: case I::VivoRequest: return lab_engine(c);
     case I::VoocListen: case I::VoocAnswer: return lab_vooc_frames(c);

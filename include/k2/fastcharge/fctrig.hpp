@@ -35,6 +35,7 @@ void keep(bool on);
 Fail join_scp(int target_mv, int scp_ma);
 // The charger test's QC3 <-> QC3+ hand-over: the other pulse size on the live (or held) continuous-mode session (fc::Engine::join_qc3).
 Fail join_qc3(Proto p, int target_mv);
+Fail probe_qc35();   // the lab's QC3.5 tier query (fc::Engine::probe_qc35)
 void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
 // The link guard as the engine sees it: k2::link::inline_now(), except that the source's unanswered caps on the PD exit's own PD-silent
 // attach are no contract (link::silent_caps_only). A page that retargets a live session asks this, not link::inline_now().

@@ -1,113 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Qualcomm QC3+ / QC3.5 (HVDCP 3.5, 20 mV fine-step mode) D+/D- authentication and
-// power-tier query sequence. Pure logic (no I/O, host-tested in tests/test_qc35.cpp).
+// The QC3+ / QC3.5 (HVDCP 3.5) tier query: pulses on a live QC3 session at about 6 V, answered with a level that names the power
+// (7 V = 18 W, 8 V = 27 W, 9 V = 40 W), then a switch to 20 mV steps, proved by two of them. Pure logic, host-tested in
+// tests/test_qc35.cpp; fc::Engine::probe_qc35 runs it, for the lab command `qc3+ tier` only. Not verified on hardware.
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
-#include "k2/fastcharge/fc_seq.hpp"
 #include "k2/fastcharge/qc.hpp"
 
 namespace k2::qc35 {
 
-using fc::Drive;
+inline constexpr int kStartMinMv = 5500, kStartMaxMv = 6400;   // the level the query is asked at
+inline constexpr int kGuardMv = 9900;                          // the highest answer
+inline constexpr std::uint32_t kPulseUs = 2250, kGapUs = 5000;
+inline constexpr std::uint32_t kJudgeMs = 500;                 // a charger may start to move ~200 ms after the pulses
+inline constexpr int kReadings = 16;                           // a level is their mean, 10 ms apart: the meter's +-10 mV is no step
+inline constexpr std::uint32_t kJudgeMaxMs = 2000;             // still moving after this long (a toggle): no answer
 
-inline constexpr int kDetectMinMv = 5500;
-inline constexpr int kDetectMaxMv = 6400;
-
-inline constexpr std::uint32_t kPulseHoldUs = 2250;
-inline constexpr std::uint32_t kPulseGapUs = 5000;  // 5.0 ms inter-pulse spacing
-
-inline constexpr int kPower18MinMv = 6650;
-inline constexpr int kPower18MaxMv = 7350;
-inline constexpr int kPower27MinMv = 7600;
-inline constexpr int kPower27MaxMv = 8400;
-inline constexpr int kPower40MinMv = 8550;
-inline constexpr int kPower40MaxMv = 9900;
-
-inline constexpr int kVerifyMaxDeltaMv = 45;
-inline constexpr int kVerifyMinVbusMv = 4500;
-inline constexpr std::uint32_t kSettleMs = 200;
-
-inline constexpr std::string_view kPatternQuery = "+-+-+-";  // k2-plain: wire pulse pattern
-inline constexpr std::string_view kPatternEnter20mV = "++--";
-inline constexpr std::string_view kPatternVerify = "++";
-
-enum class PowerTier : std::uint8_t { None = 0, W18 = 18, W27 = 27, W40 = 40 };
-
-constexpr bool detect_window_ok(int vbus_mv) {
-    return vbus_mv >= kDetectMinMv && vbus_mv <= kDetectMaxMv;
+// The power a level names, in W; 0 = none.
+constexpr int tier_w(int mv) {
+    return mv >= 6650 && mv <= 7350 ? 18 : mv >= 7600 && mv <= 8400 ? 27 : mv >= 8550 && mv <= kGuardMv ? 40 : 0;
 }
-
-constexpr PowerTier decode_power_tier(int vbus_mv) {
-    if (vbus_mv >= kPower18MinMv && vbus_mv <= kPower18MaxMv) return PowerTier::W18;
-    if (vbus_mv >= kPower27MinMv && vbus_mv <= kPower27MaxMv) return PowerTier::W27;
-    if (vbus_mv >= kPower40MinMv && vbus_mv <= kPower40MaxMv) return PowerTier::W40;
-    return PowerTier::None;
-}
-
-constexpr std::uint8_t power_watts(PowerTier t) { return std::uint8_t(t); }
-
-constexpr bool verify_20mv_ok(int old_mv, int new_mv) {
-    return new_mv >= kVerifyMinVbusMv && new_mv < old_mv + kVerifyMaxDeltaMv;
-}
-
-// Encodes '+' (D+ 3.3V / D- 3.3V) and '-' (D+ 0.6V / D- 0.6V) pulses with 5 ms rest gaps.
-template <std::size_t N>
-int append_pattern(fc::StepList<N>& out, std::string_view pat) {
-    int added = 0;
-    for (const char ch : pat) {
-        if (out.n + 2 > N) break;
-        if (ch == '+') out.push(Drive::V3p3, Drive::V3p3, kPulseHoldUs);
-        else if (ch == '-') out.push(Drive::V0p6, Drive::V0p6, kPulseHoldUs);
-        else continue;
-        out.push(Drive::V0p6, Drive::V3p3, kPulseGapUs);
-        added++;
-    }
-    return added;
-}
+// Two up pulses moved the level by two 20 mV steps: a QC3 charger's two (400 mV) or a lone one (200 mV) do not, nor does no move.
+constexpr bool fine_steps(int before_mv, int after_mv) { return after_mv - before_mv >= 25 && after_mv - before_mv < 45; }
 
 class Auth {
 public:
-    enum class State : std::uint8_t {
-        Idle,
-        WaitWindow,
-        SendQuery,
-        WaitPower,
-        SendEnter,
-        WaitBeforeVerify,
-        SendVerify,
-        WaitVerify,
-        Verified,
-        Failed,
-    };
-    enum class Action : std::uint8_t { None, SendQuery, SendEnter, SendVerify, Force5V };
-
-    void reset() { *this = Auth{}; }
-    void start(std::uint32_t now);
-    Action tick(std::uint32_t now, int vbus_mv);
-
-    State state() const { return state_; }
-    bool active() const { return state_ != State::Idle && state_ != State::Verified && state_ != State::Failed; }
-    bool verified() const { return state_ == State::Verified; }
-    PowerTier power_tier() const { return tier_; }
-    std::uint8_t power_w() const { return power_watts(tier_); }
-    int old_vbus_mv() const { return old_vbus_mv_; }
-    int new_vbus_mv() const { return new_vbus_mv_; }
+    void start() { *this = Auth{}; running_ = true; }
+    // The next pulses, at most two ('+' up, '-' down): one blocking play stays under 20 ms. Empty = nothing to send now.
+    std::string_view tick(std::uint32_t now, int vbus_mv);
+    bool running() const { return running_; }
+    bool ok() const { return ok_; }
+    int tier() const { return tier_; }        // the tier the charger named; believed only with ok()
+    int step_mv() const { return after_ - before_; }
 
 private:
-    void begin_wait(std::uint32_t now, State next);
-    bool settled(std::uint32_t now, int vbus_mv);
-
-    // R1: 4-byte fields first, then 1-byte fields, then embedded object.
-    std::uint32_t wait_at_ = 0;
-    int old_vbus_mv_ = 0;
-    int new_vbus_mv_ = 0;
-    State state_ = State::Idle;
-    PowerTier tier_ = PowerTier::None;
+    std::uint32_t sent_ms_ = 0, read_ms_ = 0;
+    int before_ = 0, after_ = 0, tier_ = 0, sum_ = 0, n_ = 0;
+    std::uint8_t phase_ = 0, at_ = 0;   // which pattern, and how much of it is out
+    bool running_ = false, ok_ = false;
     qc::Settle settle_;
 };
 

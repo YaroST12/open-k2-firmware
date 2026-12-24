@@ -145,6 +145,7 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
     K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
+    K2_FC_ENV_VIRTUAL void log_qc35(int /*tier_w*/, int /*step_mv*/, bool /*ok*/) {}   // the tier query's result
     K2_FC_ENV_VIRTUAL void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
@@ -193,8 +194,6 @@ struct Caps {
     accp::ScpCaps scp K2_BSS_ZERO;
     std::array<ufcs::Cap, ufcs::kMaxCaps> ufcs K2_BSS_ZERO;
     std::uint8_t ufcs_n K2_BSS_INIT(0);
-    std::uint8_t qc35_w K2_BSS_INIT(0);
-    bool qc35_verified K2_BSS_INIT(false);
 };
 
 // RAM-only A/B knob of the ACCP exit (the charger test's legacy tune): 1 = the timeout exit (default), 0 = the 0 V bus reset.
@@ -227,6 +226,7 @@ struct HwEnv final {
     void log_qc3_rest(int level_mv, int target_mv);
     void log_qc3_coarse(int step_mv);
     void log_plus_coarse(int step_mv);
+    void log_qc35(int tier_w, int step_mv, bool ok);
     void log_scp_floor(int floor_mv, int target_mv);
     void log_scp_join(bool fell_back, int vbus_mv);
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
@@ -281,8 +281,9 @@ public:
     Fail join_scp(int target_mv, int scp_ma);
     // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
     Fail join_qc3(Proto p, int target_mv);
-    // Run the QC3+ / QC3.5 (HVDCP 3.5) power-tier query and 20 mV verification probe.
-    Fail probe_qc35(bool allow_inline = false);
+    // The QC3+ / QC3.5 tier query (qc35.hpp) on a live QC3 or QC3+ session at 5.5 to 6.4 V; asked for by the lab only. Ends the
+    // session whatever the answer: 5 V and the lines released, the result in one log line.
+    Fail probe_qc35();
     // Leave the session and go Idle. A running UFCS session first sends Exit_UFCS_Mode and keeps the UART (D- idle high)
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
@@ -352,7 +353,7 @@ private:
         RedetectHold,                                             // lines at 0 V until the charger's 500 ms re-detection hold is over
         HsDischarge, HsFloatDp, HsBias, HsSample, HsWaitDrop,     // HVDCP handshake
         Qc2Settle,
-        Qc3Enter, Qc3Loop, Qc35Auth,
+        Qc3Enter, Qc3Loop, Qc35,
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,

@@ -95,6 +95,7 @@ constexpr Row kRows[] = {
     {"pdstress", "result", "pdstress.result", Id::PdStressResult, "o", Raise::Never},
     {"pdstress", "stop", "pdstress.stop", Id::PdStressStop, "", Raise::Never},
     {"accp", "raw", "accp.raw", Id::AccpRaw, "x", Raise::Always},   // a whole frame without its CRC (appended), e.g. a multi-byte write
+    {"qc3+", "tier", "qc3+.tier", Id::Qc3pTier, "", Raise::Always},   // the QC3.5 tier query, on a live QC3 session at about 6 V
 };
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<std::size_t>(Id::Count));
 

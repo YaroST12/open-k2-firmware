@@ -64,6 +64,7 @@ afc/ufcs/vivo is reported as `ma_applied=0` (fixed by the engine); scp takes the
 | `qc3 set <mv>` | QC3 engine | `qc3 set 9000 confirm` |
 | `qc3 up\|down [n]` | n pulses on the continuous baseline (set with `dpdm 0.6 3.3 confirm` first) | `qc3 up 3 --pulse-us 2250 --gap-us 2250 confirm` |
 | `qc3+ set\|up\|down` | QC3+ (default 40/50 us) | `qc3+ up 20 confirm` |
+| `qc3+ tier confirm` | the QC3.5 tier query, on the session `qc3 set 6000 confirm` left at 5.5-6.4 V; it always ends at 5 V with the lines released, and the answer is the log line `[QC3+] tier query:`, about 3 s later. Not verified on hardware | `qc3+ tier confirm` |
 | `afc <mv> [ma]` | AFC engine | `afc 9000 1670 confirm` |
 | `fcp <mv>` | Huawei FCP engine | `fcp 9000 confirm` |
 | `scp <mv> <ma>` | Huawei SCP engine with the current | `scp 9000 3000 confirm` |

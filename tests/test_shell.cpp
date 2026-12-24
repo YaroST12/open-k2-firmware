@@ -385,7 +385,7 @@ int main() {
     {
         using lab::Id;
         for (Id id : {Id::AccpPing, Id::AccpRead, Id::AccpWrite, Id::AccpDump, Id::AccpRaw, Id::Qc2, Id::Qc3Set, Id::Qc3Up, Id::Qc3Down,
-                      Id::Qc3pSet, Id::Qc3pUp, Id::Qc3pDown, Id::Afc, Id::Fcp, Id::Scp, Id::VoocWake, Id::VoocListen,
+                      Id::Qc3pSet, Id::Qc3pUp, Id::Qc3pDown, Id::Qc3pTier, Id::Afc, Id::Fcp, Id::Scp, Id::VoocWake, Id::VoocListen,
                       Id::VoocAnswer, Id::VoocSniff, Id::UfcsPing, Id::UfcsCaps, Id::UfcsRequest, Id::UfcsRaw, Id::UfcsProbe,
                       Id::VivoRaw, Id::VivoRequest, Id::Dpdm})
             CHECK_EQ(lab::drives_lines(id), true);
@@ -478,8 +478,8 @@ int main() {
                     }
             }
         }
-        CHECK_EQ(total, 101574);
-        CHECK_EQ(h, 0x315388b6u);   // the lab number-cap text now says max 48000
+        CHECK_EQ(total, 103852);
+        CHECK_EQ(h, 3991060908u);   // `qc3+ tier` is in
     }
 
     return test_report("test_shell");
