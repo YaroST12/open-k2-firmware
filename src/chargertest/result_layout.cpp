@@ -230,7 +230,6 @@ struct Sink {
     Row* lrow = nullptr;
     CompactRow crow{};
     bool active = false;
-    unsigned* tally = nullptr;   // skipped_count(): no rows, only the entries of the Skipped lines
     uint8_t dummy_cuts = 0;
 
     bool layout() const { return kLayoutForm && l; }
@@ -253,12 +252,6 @@ struct Sink {
         if (layout()) {
             if (lrow) l->token_count += lrow->count;
             lrow = nullptr;
-            return;
-        }
-        if (tally) {
-            const bool words = crow.kind == CompactKind::Collapsed && crow.mv == 1;
-            for (uint8_t i = 0; i < rt->count; ++i)
-                *tally += words || (crow.part == Part::Unrun && rt->toks[i].chip && !rt->toks[i].glue);
             return;
         }
         if (g->row_count >= g->rows.size()) return;
@@ -320,7 +313,7 @@ struct Sink {
             active = true;
             return;
         }
-        if (!tally && g->row_count >= g->rows.size()) return;
+        if (g->row_count >= g->rows.size()) return;
         rt->count = 0;
         rt->label_tone = label_tone;
         TokenBuf tb{nullptr, 0, nullptr, g ? &g->cuts : &dummy_cuts};
@@ -1274,16 +1267,9 @@ void build(Layout& l, std::span<const ct::Step> steps, const OemNotes& oem, cons
     build_impl(s, steps, oem, sweep);
 }
 
-unsigned skipped_count(std::span<const ct::Step> steps, const OemNotes& oem) {
+unsigned skipped_count(std::span<const ct::Step> steps) {
     unsigned n = 0;
-    RowTokens rt;
-    Sink s;
-    s.rt = &rt;
-    s.tally = &n;
-    OemNotes o = oem;
-    o.fold = true;
-    o.headers = false;
-    build_impl(s, steps, o, {});
+    for (const auto& s : steps) n += s.verdict == ct::Verdict::Skip && !advertised(s) && !never_offered(s);
     return n;
 }
 

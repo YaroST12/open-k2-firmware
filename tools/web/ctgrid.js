@@ -263,12 +263,12 @@ var CtGrid = (function () {
     return xs.length > 0 && xs.some(function (s) { return s.result === "skip" && s.reason === CLASS_A; }) &&
            xs.every(function (s) { return s.result === "pass" || s.result === "skip"; });
   }
-  // A run's counts. `skip` is what the finished grid's "Skipped" lines list, as the K2's Results head counts it: a level once
-  // whatever its legs, a family nobody ran once (layout().skipped). svooc: the VOOC ceiling readout, its claimed levels ran.
-  function tallyOf(rows, svooc) {
+  // A run's counts, in steps. `skip` = the steps not run, as the K2's Results head counts them (result_layout::skipped_count): a PD
+  // offer a Light run listed (adv) and a kind never offered are no skips.
+  function tallyOf(rows) {
     var t = tally(), got = (rows || []).filter(Boolean);
     got.forEach(function (r, i) { var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
-    t.skip = layout(got, { fold: true, oemWatts: true, svooc: svooc }).skipped;
+    t.skip += t.noted - t.adv;   // a level a Light run did not ask is a skip; `noted` is the tones'
     return t;
   }
   function tallyText(t) {
@@ -319,8 +319,8 @@ var CtGrid = (function () {
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               (pass), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
   //   split       a finished grid (default: fold) moves every level nobody ran off its unit's line to a "Skipped" line of that
-  //               family, struck; a family none of whose levels ran is one word of the "Skipped" row. The returned array's
-  //               .skipped counts what those list. A running grid keeps the level in its unit's line.
+  //               family, struck; a family none of whose levels ran is one word of the "Skipped" row. A running grid
+  //               keeps the level in its unit's line.
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
   // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
   var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
@@ -599,7 +599,7 @@ var CtGrid = (function () {
     function collapsed(set, text, tone, rest) {
       var at = function (k) { return k.probe ? set.xiaomi : set[k.alg]; };
       rest = rest || [];
-      if (!keys.some(at) && !rest.length) return 0;
+      if (!keys.some(at) && !rest.length) return;
       var row = begin(text, null), said = {};
       keys.forEach(function (k) {
         if (!at(k)) return;
@@ -607,11 +607,10 @@ var CtGrid = (function () {
         if (!said[name]) { said[name] = true; word(row, name, tone); }
       });
       rest.forEach(function (w) { word(row, w, tone); });
-      return row.chips.length;
     }
     // A finished grid (user 2026-12-23, result_layout.cpp): a level nobody ran leaves its family's line for a "Skipped" line of the
-    // family; a family none of whose levels ran is one word of the "Skipped" row. `left` = what both list, the head's skip count.
-    var unrun = [], left = 0;
+    // family; a family none of whose levels ran is one word of the "Skipped" row.
+    var unrun = [];
     if (split) rows = rows.filter(function (r) {
       var gone = r.chips.filter(function (c) { return !c.word && c.tone === "skip"; });
       if (!gone.length) return true;
@@ -635,9 +634,8 @@ var CtGrid = (function () {
       row.unrun = true;
       word(row, u.label, "dim");   // the family, then its levels
       row.chips = row.chips.concat(u.chips);
-      left += u.chips.length;
     });
-    left += collapsed(skipped, "Skipped", "caution", restWords(false));
+    collapsed(skipped, "Skipped", "caution", restWords(false));
     collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
@@ -765,9 +763,7 @@ var CtGrid = (function () {
       if (r.sec !== null) lastSec = r.sec;
       prevSec = sec; first = false;
     });
-    var out = lines.concat(specLines(opts.spec));
-    Object.defineProperty(out, "skipped", { value: left });   // not enumerable: the lines stay the whole value
-    return out;
+    return lines.concat(specLines(opts.spec));
   }
 
   // The merged checks a split kind leaves to its range lines (specsec::split, pdspec_blob.split_keys): the PPS block, the AVS block.

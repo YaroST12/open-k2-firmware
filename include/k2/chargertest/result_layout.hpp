@@ -59,15 +59,15 @@ Tone roll_up(const Tally&);
 bool noted(const charger_test::Step& s);
 // A level nothing ran or measured: step `i` is a Skip (not a PD offer the source advertises, which stays green, and not a kind never
 // offered), no step of its level ran, and its unit is not one "No reply" / "No D+/D-" / "no QC3+" names. These steps are the finished
-// grid's Skipped lines and the head's skip count: the two always agree.
+// grid's Skipped lines, which list a level once and a family with no result once.
 bool in_skipped(std::span<const charger_test::Step> steps, size_t i);
 // Does the Steps page of row `r` list plan step `index`: row_has(), and for a unit split in two the part the step sits on (a VOOC level
 // row has no level steps to divide).
 struct CompactRow;
 bool row_lists(const CompactRow& r, std::span<const charger_test::Step> steps, size_t index);
-// The head's skip count: the entries the finished grid's Skipped lines list (a level once, a family with no result once).
-struct OemNotes;
-unsigned skipped_count(std::span<const charger_test::Step> steps, const OemNotes&);
+// The skip count of the strips, the shell summary (tools/charger_summary.py) and the web (ctgrid.js tallyOf): steps, as the pass and fail
+// counts and "34/34" (run_progress) beside it are. A PD offer a Light run listed and a kind never offered are no skips.
+unsigned skipped_count(std::span<const charger_test::Step> steps);
 // A row skipped because its unit never answered (Skip, Request, ct::no_reply: VOOC NoAnswer, or a protocol's NoResponse / Unsupported): folds as "No reply", not "Skipped".
 bool is_no_answer(const charger_test::Step& s);
 // A D+/D- row skipped because the DCP check found the lines open (Reason::LinesOpen): folds as "No D+/D-", the one cause for the family.

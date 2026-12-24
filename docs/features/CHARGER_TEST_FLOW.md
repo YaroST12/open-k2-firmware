@@ -616,8 +616,9 @@ the pick that was made.
      Skipped"). Finished Results keep on a unit's line only what was run, measured, claimed or advertised. Every other level of
      the unit (a Light run's unasked legacy levels, UFCS and SCP levels known from adapter data, an OEM level not tested, a
      level skipped for the cable or a refusal) is listed in the unit's `Skipped` line: the family word, then the levels struck,
-     SCP watts over them. A family with no result at all is one word on the `Skipped` words row. The head's skip count is the
-     number of entries listed (`result_layout::skipped_count`). A wrapped line repeats its label, a wrapped `Skipped` line its family word too. Running keeps every level on
+     SCP watts over them. A family with no result at all is one word on the `Skipped` words row. The head's skip count is
+     in steps, as the pass and fail counts and the `34/34` beside it (`result_layout::skipped_count`; the shell summary and the web count the
+     same): a family listed as one word counts each of its steps. A PD offer a Light run listed and a kind never offered are no skips. A wrapped line repeats its label, a wrapped `Skipped` line its family word too. Running keeps every level on
      its unit's line, struck; Steps keeps one row per level with "Listed" or "Not run" and the claimed watts in its toast.
      The web (card page, finished grid) does the same; `charger_summary.py` words each such level "skipped".
    - The rows (Running grid, Results, Steps filter) come from the step list alone (`result_layout::build`). The runner walks that

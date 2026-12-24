@@ -296,13 +296,6 @@ uint16_t vooc_claims(const ct::Runner& r) {
     return oem_watts::claims(oem_watts::Family::Vooc, {ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
                                                        ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why});
 }
-// The strips' S: the entries the Results' "Skipped" lines list (result_layout::skipped_count), the same mid-run and after.
-unsigned strip_skips(const ct::Runner& r) {
-    result_layout::OemNotes oem;
-    oem.vooc_watts = true;
-    oem.vooc_claims = vooc_claims(r);
-    return result_layout::skipped_count(r.steps(), oem);
-}
 // One slice of a grid's paint under the page budget: a whole row when the pass is fresh, else what is left. True when the
 // budget wants the rest of the page held back until the next tick.
 bool draw_grid_slice(kit::ResultGrid& grid, PaintBudget* pbg) {
@@ -3174,7 +3167,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(r)};
+    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, result_layout::skipped_count(r.steps())};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
@@ -3328,7 +3321,7 @@ void ChargerTestPage::paint_results() {
     // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
     {
         const auto work = result_layout::run_progress(s_.runner_.steps());
-        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(s_.runner_)};
+        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, result_layout::skipped_count(s_.runner_.steps())};
         const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
         const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
         if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {

@@ -1811,9 +1811,9 @@ static unsigned listed_skips(std::span<const ct::Step> steps) {
 }
 static void check_results_strip(Ui& ui) {
     const auto& r = ui.charger_test_results();
-    unsigned pass = 0, fail = 0, caution = 0;
-    const unsigned skip = listed_skips(r.steps());
+    unsigned pass = 0, fail = 0, caution = 0, skip = 0;
     for (const auto& s : r.steps()) {
+        skip += s.verdict == ct::Verdict::Skip && !result_layout::advertised(s) && !result_layout::never_offered(s);
         const bool c = result_layout::caution(s, r.sweep_view());
         caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
     }
@@ -1846,11 +1846,12 @@ static void test_results_strip_is_runnings() {
         for (uint32_t t = 1500; t <= 120000; t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         // Results keeps Running's strip with no clock: done/total at x6, then each counter's verdict glyph and its count, where
-        // strip_layout puts them (a count of 0 dim). The run had no pass and no fail, and the unit is one "Skipped" entry: "1".
+        // strip_layout puts them (a count of 0 dim). The run had no pass and no fail, and all four steps of the unit are skips: "4".
         check_results_strip(ui);
         const auto work = result_layout::run_progress(ui.charger_test_results().steps());
-        const unsigned n[4] = {0, 0, 0, 1};
-        check_text_at(kSmall, runlay::kStripY, "1", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[3]);
+        const unsigned n[4] = {0, 0, 0, 4};
+        CHECK_EQ(ui.charger_test_results().steps().size(), 4u);
+        check_text_at(kSmall, runlay::kStripY, "4", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[3]);
         no_operations();
         ct::legacy_tune_reset();
     }
@@ -2296,8 +2297,7 @@ static void test_not_offered_steps_are_not_counted_as_skips() {
     (void)pass; (void)fail; (void)skip;
     check_results_strip(ui);
 }
-// The header's S counts the steps whose VerdictCell is a skip: a Light run's listing (result_layout::noted, a Pass or Noted cell)
-// is no skip, the same count as the summary line (charger_summary.py) and the web tally (QA 2026-12-05: "1S" beside "2 skip").
+// The header's S counts the steps not run: a PD offer a Light run listed (result_layout::advertised, a Pass cell) is no skip, the same count as the summary line (charger_summary.py) and the web tally (QA 2026-12-05: "1S" beside "2 skip").
 static void test_light_listing_is_not_counted_as_skips() {
     six_pdo_fixture();
     Ui ui; open(ui);
@@ -2405,8 +2405,8 @@ static void test_light_run_unrun_levels() {
         check_results_strip(ui);
         if (rot) continue;
         const auto steps = ui.charger_test_results().steps();
-        CHECK_EQ(result_layout::skipped_count(steps, result_layout::OemNotes{}), 8u);   // QC3 2, SCP 3, VIVO 2, the QC3B word
-        CHECK_EQ(listed_skips(steps), 8u);
+        CHECK_EQ(result_layout::skipped_count(steps), 11u);   // steps: QC3 9 / 12 / 9V, SCP 3, VIVO 2, QC3B 3
+        CHECK_EQ(listed_skips(steps), 8u);   // the Skipped lines' entries: QC3 9V once, the QC3B family one word
         // What ran stays in its unit's row, green; every level the Light run never asked is struck on a "Skipped" line of its unit
         result_layout::Layout l; result_layout::OemNotes oem; oem.headers = false;
         result_layout::build(l, steps, oem);

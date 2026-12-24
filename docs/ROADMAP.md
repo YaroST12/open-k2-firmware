@@ -271,6 +271,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**The skip count of a run differs between the K2 and the shell**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, Deep run, 49 steps): the Results
+  header says "3 skip", `k2_remote charger-test` says "9 skip". The header counted the entries of the Skipped lines (VOOC, VIVO, Xiaomi), the shell
+  the steps (three VOOC versions, VIVO, the Xiaomi chain, four QC3+ levels). The web counted as the header. Fixed on k2/qafix-1224: every place counts steps, because the
+  numbers beside it do: "34/34" is steps run of steps to run, and 34 pass + 9 skip + 6 never offered are the run's 49 steps. A PD offer a Light
+  run listed and a kind never offered stay no skips. The web card golden holds the K2's count against the web's. **not verified on hardware**.
+  Validate: a Deep run on a charger that is not OPPO, OnePlus or vivo: the header's skip count, the summary of `k2_remote charger-test` and the web
+  card's step count give the same number.
 - ~~**Results: the focused note of a skipped step is cut**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, no load): "Skip: VID not OPPO/OnePlus/vi"
   for "vivo". The Steps row cut the verdict and its reason at the 29 cells of the note box itself, so the truncation guard of the host tests never
   saw it. 81 more notes were over by one or two cells: every "Caution: steps 40mV, not 100mV" and a floor caution with two volts of two digits.
@@ -2167,7 +2174,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   48 V K2, UGREEN 65W: PD, PPS and AVS green, nine Skipped words, the head counts 9; SCP and VIVO levels not seen). User: "We shouldn't have blank black fields, if they were not run they should indicate as Skipped." A Light run
   drew QC3 9V 12V, SCP 10V 12V 4.5V and VIVO 9V 11V as framed Noted cells beside a green "5V" and "detected". Now a unit's line
   holds only what was run, claimed or advertised; every other level is listed in the unit's `Skipped` line (family, struck
-  levels, SCP watts), the head's skip count is the number listed, a wrapped line repeats its label, a claimed OEM level is green.
+  levels, SCP watts), the head's skip count is the number listed (in steps since 2026-12-24, see "Current bugs"), a wrapped line repeats its label, a claimed OEM level is green.
   Saved cards, the web card page, the finished web grid and `charger_summary.py` read the same
   (UI_SYSTEM 5.9, CHARGER_TEST_FLOW).
   1.4.3-332-01457371, same setup: Medium 32/32 with 3 skipped and Deep 34/34 with 3 skipped, no framed black cell in any row.
