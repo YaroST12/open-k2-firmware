@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 const require = createRequire(import.meta.url);
 const R = require("../tools/web/k2report.js");
 const CS = require("../tools/web/cardsteps.js");
+const CtGrid = require("../tools/web/ctgrid.js");
 const C = require("../docs/site/r/card.js");
 const golden = JSON.parse(readFileSync(new URL("./fixtures/web_card_golden.json", import.meta.url), "utf8"));
 const bytes = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
@@ -30,9 +31,9 @@ test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
   for (const g of golden.grids) {
     const want = g.lines.map((l) => ({ label: l.label, section: l.section, mark: l.mark || "", cells: l.cells.map((c) => [c[0], c[1].trimStart(), c[2]]) }));   // the K2 leaves a cell's kind badge four blanks
-    const lines = R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)));
-    assert.deepEqual(shape(lines), want, g.name);
-    assert.equal(lines.skipped, g.skipped, g.name + ": the head's skip count");
+    const steps = CS.decodeSteps(bytes(g.blob_hex));
+    assert.deepEqual(shape(R.cardGridLines(steps)), want, g.name);
+    assert.equal(CtGrid.tallyOf(R.cardWireRows(steps)).skip, g.skipped, g.name + ": the head's skip count");
   }
 });
 

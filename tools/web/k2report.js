@@ -699,14 +699,14 @@ var K2Report = (function () {
     return t;
   }
   // The step counts of the K2's Results header (ui_charger_test.cpp counts): pass, caution (a fold, a step-walk miss, a transition
-  // flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip (what the grid's "Skipped" lines list);
+  // flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip (steps not run);
   // a Light run's listed PD offers and a PD kind never offered (the "No offer" row) are counted apart. null without steps.
   // The VOOC ceiling readout a card carries: the levels it claimed read as reached, not as skipped.
   function cardSvooc(card) { return (card && card.deep && card.deep.svooc) || null; }
   var SWEEP_PASS_MV = 100;   // result_layout::kSweepPassMv
   function stepTally(steps, card) {
     if (!steps || !steps.length) return null;
-    var rows = cardWireRows(steps), t = G().tallyOf(rows, cardSvooc(card)), capped = 0, none = 0, dev = 0, worst = {};
+    var rows = cardWireRows(steps), t = G().tallyOf(rows), capped = 0, none = 0, dev = 0, worst = {};
     // The APDO's worst sweep error (result_layout::sweep_worst_mv): each sweep step's range ends at its target, so ranges join by
     // hi_mv and kind; the parts of one APDO share the worst.
     rows.forEach(function (r, i) {

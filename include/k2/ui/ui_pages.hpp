@@ -311,6 +311,9 @@ protected:
 };
 
 class ChargerTestPage;
+// A Steps row's note: the verdict and its reason in sentence case ("Caution: overshoot +1", "Skip: no VCONN from source"); nothing for
+// a plain pass; the reason alone when both are wider than kit::kNoteMaxPx (test_ui_charger_test walks every note). `b` holds the text.
+std::string_view step_note(StrBufBase& b, const charger_test::Step& s, const ctsweep::View& view);
 
 // The charger the link holds now, as a report card identifies it (fingerprint of the caps, VID/PID and rated power from what the probes
 // already read; fp 0 = no PD source caps). `mfr` (>= 13 bytes, optional) gets the Manufacturer_Info text the card's auto name uses.

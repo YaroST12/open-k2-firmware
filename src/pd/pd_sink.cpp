@@ -688,6 +688,8 @@ Err Sink::trigger(Choice c, std::uint32_t now) {
     update_rev();
     const bool defer = c.pos == 0 || (c.pos >= 8 && !st_.epr_mode);  // EPR list needed first
     if (defer && !st_.epr_mode && hv_lock_) return Err::OverCap;    // no EPR entry under the 5 V lock
+    // A source whose PDO 1 lacks the EPR bit has no such position: EPR_Mode Enter would time out and cost the contract (UGREEN 65W, 2026-12-24).
+    if (defer && !st_.epr_mode && caps_->valid && !source_offers_epr(*caps_)) return Err::BadPos;
     if (!defer) {
         const Plan p = plan_for(c, st_.epr_mode);
         if (p.err != Err::Ok) return p.err;

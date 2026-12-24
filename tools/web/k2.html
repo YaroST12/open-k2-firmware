@@ -2171,7 +2171,7 @@ var K2Proto = (function () {
     { key: "autorotate", label: "Autorotate", kind: "pick", min: 0, max: 4,
       choices: ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"] },
     { key: "rotate_buttons", label: "Rotate buttons", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },   // retired 2026-12-05: present only on older firmware (build bit 0)
     { key: "smoothing", label: "Smoothing", kind: "pick", min: 0, max: 3, choices: ["Off", "Low", "Medium", "High"] },
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
@@ -2216,9 +2216,9 @@ var K2Proto = (function () {
     var rows = [];
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
-      if (s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;   // Then PD Spec, retired 2026-12-19: only older firmware lists it
-      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
+      // the retired rows keep their wire ids; only older firmware lists them
+      if (s.key === "screenshot" && !(build & SETTINGS_BUILD.screenshot) || s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;
+      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v), present: true });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
@@ -6988,12 +6988,12 @@ var CtGrid = (function () {
     return xs.length > 0 && xs.some(function (s) { return s.result === "skip" && s.reason === CLASS_A; }) &&
            xs.every(function (s) { return s.result === "pass" || s.result === "skip"; });
   }
-  // A run's counts. `skip` is what the finished grid's "Skipped" lines list, as the K2's Results head counts it: a level once
-  // whatever its legs, a family nobody ran once (layout().skipped). svooc: the VOOC ceiling readout, its claimed levels ran.
-  function tallyOf(rows, svooc) {
+  // A run's counts, in steps. `skip` = the steps not run, as the K2's Results head counts them (result_layout::skipped_count): a PD
+  // offer a Light run listed (adv) and a kind never offered are no skips.
+  function tallyOf(rows) {
     var t = tally(), got = (rows || []).filter(Boolean);
     got.forEach(function (r, i) { var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
-    t.skip = layout(got, { fold: true, oemWatts: true, svooc: svooc }).skipped;
+    t.skip += t.noted - t.adv;   // a level a Light run did not ask is a skip; `noted` is the tones'
     return t;
   }
   function tallyText(t) {
@@ -7044,8 +7044,8 @@ var CtGrid = (function () {
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               (pass), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
   //   split       a finished grid (default: fold) moves every level nobody ran off its unit's line to a "Skipped" line of that
-  //               family, struck; a family none of whose levels ran is one word of the "Skipped" row. The returned array's
-  //               .skipped counts what those list. A running grid keeps the level in its unit's line.
+  //               family, struck; a family none of whose levels ran is one word of the "Skipped" row. A running grid
+  //               keeps the level in its unit's line.
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
   // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
   var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
@@ -7324,7 +7324,7 @@ var CtGrid = (function () {
     function collapsed(set, text, tone, rest) {
       var at = function (k) { return k.probe ? set.xiaomi : set[k.alg]; };
       rest = rest || [];
-      if (!keys.some(at) && !rest.length) return 0;
+      if (!keys.some(at) && !rest.length) return;
       var row = begin(text, null), said = {};
       keys.forEach(function (k) {
         if (!at(k)) return;
@@ -7332,11 +7332,10 @@ var CtGrid = (function () {
         if (!said[name]) { said[name] = true; word(row, name, tone); }
       });
       rest.forEach(function (w) { word(row, w, tone); });
-      return row.chips.length;
     }
     // A finished grid (user 2026-12-23, result_layout.cpp): a level nobody ran leaves its family's line for a "Skipped" line of the
-    // family; a family none of whose levels ran is one word of the "Skipped" row. `left` = what both list, the head's skip count.
-    var unrun = [], left = 0;
+    // family; a family none of whose levels ran is one word of the "Skipped" row.
+    var unrun = [];
     if (split) rows = rows.filter(function (r) {
       var gone = r.chips.filter(function (c) { return !c.word && c.tone === "skip"; });
       if (!gone.length) return true;
@@ -7360,9 +7359,8 @@ var CtGrid = (function () {
       row.unrun = true;
       word(row, u.label, "dim");   // the family, then its levels
       row.chips = row.chips.concat(u.chips);
-      left += u.chips.length;
     });
-    left += collapsed(skipped, "Skipped", "caution", restWords(false));
+    collapsed(skipped, "Skipped", "caution", restWords(false));
     collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
@@ -7490,9 +7488,7 @@ var CtGrid = (function () {
       if (r.sec !== null) lastSec = r.sec;
       prevSec = sec; first = false;
     });
-    var out = lines.concat(specLines(opts.spec));
-    Object.defineProperty(out, "skipped", { value: left });   // not enumerable: the lines stay the whole value
-    return out;
+    return lines.concat(specLines(opts.spec));
   }
 
   // The merged checks a split kind leaves to its range lines (specsec::split, pdspec_blob.split_keys): the PPS block, the AVS block.
@@ -8538,14 +8534,14 @@ var K2Report = (function () {
     return t;
   }
   // The step counts of the K2's Results header (ui_charger_test.cpp counts): pass, caution (a fold, a step-walk miss, a transition
-  // flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip (what the grid's "Skipped" lines list);
+  // flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip (steps not run);
   // a Light run's listed PD offers and a PD kind never offered (the "No offer" row) are counted apart. null without steps.
   // The VOOC ceiling readout a card carries: the levels it claimed read as reached, not as skipped.
   function cardSvooc(card) { return (card && card.deep && card.deep.svooc) || null; }
   var SWEEP_PASS_MV = 100;   // result_layout::kSweepPassMv
   function stepTally(steps, card) {
     if (!steps || !steps.length) return null;
-    var rows = cardWireRows(steps), t = G().tallyOf(rows, cardSvooc(card)), capped = 0, none = 0, dev = 0, worst = {};
+    var rows = cardWireRows(steps), t = G().tallyOf(rows), capped = 0, none = 0, dev = 0, worst = {};
     // The APDO's worst sweep error (result_layout::sweep_worst_mv): each sweep step's range ends at its target, so ranges join by
     // hi_mv and kind; the parts of one APDO share the worst.
     rows.forEach(function (r, i) {
@@ -16193,17 +16189,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function setRow(key) { var s = K.settings; return s ? s.settings.filter(function (r) { return r.key === key; })[0] || null : null; }
   function setDef(key) { return P.SETTINGS.filter(function (s) { return s.key === key; })[0]; }
   function setTail(key) { var r = setRow(key); return r ? r.text : K.setOk === false ? "not on fw" : "not read"; }
-  var SET_TOGGLE_ROWS = ["rotate_buttons", "screenshot", "wake_port", "legacy_units"];
+  var SET_TOGGLE_ROWS = ["rotate_buttons", "wake_port", "legacy_units"];
   function settingRows() {
     var w = K.power, m = S.mem, st = S.st, s = K.settings, usb = setRow("usb_link"), rot = setRow("autorotate"), dsp = setRow("dim_after");
     var dimS = dsp ? dsp.value : w ? w.dim_after_s : null;
     var dimT = dimS === null ? "not read" : dimS ? "dim " + (DIMS.filter(function (d) { return d[0] === dimS; })[0] || [0, dimS + " s"])[1] : "dim never";
     var boxes = ["home_box_1", "home_box_2", "home_box_3"].filter(function (k) { var r = setRow(k); return r && r.text !== "Off"; }).length;
-    var rows = [
+    return [
       { k: "usb_link", label: "USB Link", tail: usb ? usb.text + (s.usb_now_flags !== usb.value ? ", replug" : "") : setTail("usb_link") },
       { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
       { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
-      { k: "screenshot", label: "Screenshot", tail: setTail("screenshot") },
       { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
       { k: "wake_port", label: "Wake port", tail: setTail("wake_port") },
       { k: "test_level", label: "Test level", tail: setTail("test_level") },
@@ -16218,8 +16213,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
       { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
-    var shot = setRow("screenshot");
-    return rows.filter(function (r) { return r.k !== "screenshot" || !shot || shot.present; });
   }
   // One row's choices as a pick list; the armed USB mode (NEED_CONFIRM answered) reads CONFIRM until the second press.
   function setPickHtml(key, title, sub, tails) {
@@ -16301,7 +16294,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The K2 Settings page's row notes.
   var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
-                    screenshot: "Remote and web capture", smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
+                    smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
                     test_level: "What " + KK.TEST_NAMES.chg + " runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
                     long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
                     state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",

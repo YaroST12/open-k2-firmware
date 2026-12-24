@@ -1824,6 +1824,39 @@ class ActivePd(unittest.TestCase):
         kr.cmd_pd(link, self.args(pd_cmd="attach", mv=9000, confirm=False))
         self.assertEqual(link.calls[0], (kr.CMD_PD_ATTACH, bytes([40, 35])))
 
+    def test_attach_at_another_level_warns(self):
+        # the nearest offer below is a success (exit 0), but never a silent one: a warning line and a JSON field
+        def attach(mv, trig=self.TRIG):
+            return kr.cmd_pd(self.Link({kr.CMD_PD_ATTACH: trig}), self.args(pd_cmd="attach", mv=mv, confirm=True))
+        r = attach(24000)
+        self.assertEqual((r["asked_mv"], r["mv"], r["level_met"]), (24000, 20000, False))
+        warning = kr.render("pd", r).splitlines()[-1]
+        self.assertEqual(warning, "WARNING: asked 24000 mV, the port is at 20000 mV (pd attach takes the nearest offer below)")
+        met = attach(20000)
+        self.assertEqual((met["asked_mv"], met["level_met"]), (20000, True))
+        self.assertNotIn("WARNING", kr.render("pd", met))
+        # no contract at all: above 5 V that is not the level either; at 5 V the attach is only not over yet
+        idle = bytes(13)
+        none = attach(9000, idle)
+        self.assertIs(none["level_met"], False)
+        self.assertIn("WARNING: asked 9000 mV, no contract (idle)", kr.render("pd", none))
+        soon = attach(5000, idle)
+        self.assertIsNone(soon["level_met"])
+        self.assertNotIn("WARNING", kr.render("pd", soon))
+
+    def test_attach_over_the_ceiling_warns_with_the_asked_level(self):
+        # 50 V asked of a 36 V unit is sent as 36 V: the warning compares with what was typed
+        with mock.patch.object(kr, "link_ceiling_mv", return_value=36000):
+            r = kr.cmd_pd(self.Link({kr.CMD_PD_ATTACH: self.TRIG}), self.args(pd_cmd="attach", mv=50000, confirm=True))
+        self.assertEqual((r["asked_mv"], r["target_mv"], r["level_met"]), (50000, 36000, False))
+        self.assertIn("WARNING: asked 50000 mV (sent as 36000 mV, this K2's ceiling), the port is at 20000 mV", kr.render("pd", r))
+
+    def test_attach_with_a_cable_warns_too(self):
+        with mock.patch.object(kr, "_pd_attach_cable", return_value=kr.decode_pd_trigger(self.TRIG)):
+            r = kr.cmd_pd(self.Link({}), self.args(pd_cmd="attach", mv=28000, cable="epr-50v", confirm=True))
+        self.assertIs(r["level_met"], False)
+        self.assertIn("WARNING: asked 28000 mV", kr.render("pd", r))
+
     def test_attach_refusals_name_the_reason(self):
         e = kr.RemoteError(kr.STATUS_BAD_ARG, kr.CMD_PD_ATTACH, bytes([5]))
         self.assertIn("inline: a live sink is attached", str(e))     # inline: no Rd, no TX
@@ -3251,6 +3284,29 @@ class SettingsCommand(unittest.TestCase):
         out = kr.render("settings", r)
         self.assertIn("Sweep step", out)
         self.assertIn("replug to apply", out)
+
+    def test_the_retired_screenshot_row_is_gone(self):
+        # Screenshots are always allowed since 2026-12-05: the K2 keeps the wire id (the ids after it stand) and drops the row
+        a = kr.build_parser().parse_args(["settings"])
+        link = self.link([])
+        r = kr.COMMANDS["settings"](link, a)   # build byte 7: an older firmware that still has the row lists it
+        self.assertIn("screenshot", [x["key"] for x in r["settings"]])
+        now = kr.decode_settings(self.reply(self.VALUES, build=6))
+        self.assertNotIn("screenshot", [x["key"] for x in now["settings"]])
+        self.assertEqual({x["key"]: x["text"] for x in now["settings"]}["smoothing"], "Medium")
+        out = kr.render("settings", now)
+        self.assertNotIn("Screenshot", out)
+        self.assertNotIn("not in this build", out)
+
+    def test_a_retired_row_is_refused_by_name(self):
+        class Link:
+            def call(self, cmd, payload=b""):
+                if payload:
+                    raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+                return kr.parse_response(rsp(cmd, 1, 0, SettingsCommand.reply(SettingsCommand.VALUES, build=6)))
+        for words in (["get", "screenshot"], ["set", "screenshot", "on"], ["get", "spec_after"], ["set", "spec_after", "on"]):
+            with self.assertRaisesRegex(kr.FrameError, "was retired on 2026-12-"):
+                kr.COMMANDS["settings"](Link(), kr.build_parser().parse_args(["settings", *words]))
 
     def test_cards_steps_names_the_dropped_rows(self):
         # a card whose plan passed the step table (steps blob format 4): the plain render warns with the count

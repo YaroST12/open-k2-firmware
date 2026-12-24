@@ -997,7 +997,7 @@ static void test_light_run_listed_levels_are_skipped() {
     CHECK_STR(chips(l, row_of(l, "QC2")).c_str(), "5V");
     CHECK_EQ(int(l.tokens[qc.first].tone), int(rl::Tone::Pass));
     CHECK_STR(unrun(l, "QC2").c_str(), "9V 12V");
-    CHECK_EQ(rl::skipped_count(s, {}), 2u);   // the head counts what the Skipped lines list, never the advertised offers
+    CHECK_EQ(rl::skipped_count(s), 2u);   // the head counts the steps not run, never the advertised offers
     // The Step detail band names a listing for what it is, never SKIP: LISTED (the source advertised it), NOT RUN (a Light
     // run did not ask it); a skip for any other reason stays SKIP.
     CHECK_STR(rl::verdict_word(s[1]), "LISTED");
@@ -1016,11 +1016,11 @@ static void test_light_run_listed_levels_are_skipped() {
     rl::Layout lu; rl::build(lu, std::vector<ct::Step>{step(A::Ufcs, 5000, V::Pass), ufcs});
     CHECK_STR(chips(lu, row_of(lu, "UFCS")).c_str(), "5V");
     CHECK_STR(unrun(lu, "UFCS").c_str(), "9V");
-    // nothing measured at all: the family is one word of the "Skipped" row, counted once
+    // nothing measured at all: the family is one word of the "Skipped" row; the head counts its steps, as it counts passes
     const std::vector<ct::Step> none{step(A::Qc2, 9000, V::Skip, 0, 0, ct::Reason::LightLevel), step(A::Qc2, 12000, V::Skip, 0, 0, ct::Reason::LightLevel)};
     rl::Layout ln; rl::build(ln, none);
     CHECK_STR(chips(ln, row_of(ln, "Skipped")).c_str(), "QC2");
-    CHECK_EQ(rl::skipped_count(none, {}), 1u);
+    CHECK_EQ(rl::skipped_count(none), 2u);
     // up and down legs of one level: one entry; a level that ran in part keeps its chip in the family's row
     const std::vector<ct::Step> legs{step(A::Qc3, 5000, V::Pass), step(A::Qc3, 9000, V::Skip, 0, 0, ct::Reason::LightLevel),
                                      step(A::Qc3, 9000, V::Skip, 0, 0, ct::Reason::LightLevel), step(A::Qc3, 12000, V::Pass),
@@ -1028,7 +1028,14 @@ static void test_light_run_listed_levels_are_skipped() {
     rl::Layout lg; rl::build(lg, legs);
     CHECK_STR(chips(lg, row_of(lg, "QC3")).c_str(), "5V 12V");
     CHECK_STR(unrun(lg, "QC3").c_str(), "9V");
-    CHECK_EQ(rl::skipped_count(legs, {}), 1u);
+    CHECK_EQ(rl::skipped_count(legs), 3u);
+    // every step is counted once: run (34/34 of the header), skipped, listed by a Light run, or never offered
+    const std::vector<ct::Step> kinds{step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u), step(A::Pd3Fixed, 9000, V::Skip, 2, 184620u, ct::Reason::Advertised),
+                                      step(A::Epr, 0, V::Skip, 0, 0, ct::Reason::NoOffer), step(A::Qc3ClassB, 20000, V::Skip, 0, 0, ct::Reason::ClassAOnly),
+                                      step(A::Vooc, 0, V::Skip, 0, 0, ct::Reason::NotBbk), step(A::SuperVooc, 0, V::Skip, 0, 0, ct::Reason::NotBbk),
+                                      step(A::Qc2, 5000, V::Fail)};
+    CHECK_EQ(rl::run_progress(kinds).total, 2u);
+    CHECK_EQ(rl::skipped_count(kinds), 2u);   // VOOC and SVOOC: one word on the "Skipped" row, two steps
     CHECK_EQ(rl::in_skipped(legs, 1) && rl::in_skipped(legs, 2) && !rl::in_skipped(legs, 4) && !rl::in_skipped(legs, 0), true);
     // a step the port's own 5 V cut spoiled twice is a plain skip: no verdict, but never "listed" and never a pass or fail
     const auto cut = step(A::Qc2, 5000, V::Skip, 0, 0, ct::Reason::PortCuts);
@@ -2300,7 +2307,7 @@ static void test_vooc_family_reads_as_watts_levels() {
     CHECK_STR(unrun(l, "VOOC").c_str(), "20W");            // 5 V 4 A is never asked
     CHECK_STR(chips(l, row_of(l, "SVOOC")).c_str(), "50W 65W 100W 120W");
     CHECK_STR(tones(l, row_of(l, "SVOOC")).c_str(), "PPPP");   // claimed: the adapter says it has it, as an advertised PD offer
-    CHECK_EQ(rl::skipped_count(vooc_detected(), n), 1u);
+    CHECK_EQ(rl::skipped_count(vooc_detected()), 0u);   // every step ran: a level not tested is no step
     CHECK_EQ(row_of(l, "OPPO") < row_of(l, "VOOC") && row_of(l, "VOOC") < row_of(l, "SVOOC"), true);
     CHECK_EQ(l.cuts, 0u);
     for (size_t r = 0; r < l.row_count; ++r) {   // the Layout rows own the same steps as the compact rows below
@@ -2352,7 +2359,6 @@ static void test_vooc_family_reads_as_watts_levels() {
         CHECK_STR(unrun(v, "SVOOC").c_str(), "50W 65W 100W 120W");
         CHECK_STR(tones(v, row_of(v, "VOOC")).c_str(), "P");
         CHECK_STR(unrun(v, "VOOC").c_str(), "20W");
-        CHECK_EQ(rl::skipped_count(vooc_detected(), m), 5u);
     }
     {   // a ladder that stood at 6.3 A at 11 V (69 W): 50 and 65 W claimed, 100 and 120 W not reached
         rl::OemNotes p;

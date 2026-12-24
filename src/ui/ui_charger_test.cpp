@@ -121,7 +121,7 @@ constexpr int kStartRow = 0;
 constexpr auto kPresetNames = strpack::texts<"All tests", "PD only", "Legacy only", "Vendor modes">;
 // The 12 px note under the focused row (x28 .. 202, 29 chars): the protocols the preset covers.
 constexpr auto kPresetNotes = strpack::texts<"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
-                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo">;
+                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo", "OPPO, OnePlus, vivo">;
 static_assert(all_fit_p(kPresetNotes, kLabelAdv, kit::kNoteMaxPx), "a preset note is wider than the row note");
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider than its row");
 // The count is a byte (ev8 clamps at 255): its three digits fit beside the widest name.
@@ -250,6 +250,18 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
     const char* r = detail_name(s);
     if (r && *r) b.fmt<": %s">(r);
 }
+}
+std::string_view step_note(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
+    const bool listing = result_layout::noted(s), caution = result_layout::caution(s, view), none = result_layout::never_offered(s);
+    if (s.verdict == ct::Verdict::Pending || s.verdict == ct::Verdict::Running) return {};
+    if (s.verdict == ct::Verdict::Pass && !caution && !listing && !none && !result_layout::deviates(s, view)) return {};
+    put_sentence(b, result_layout::verdict_word(s, view));
+    const size_t at = b.size();
+    put_step_reason(b, s, view);
+    if (b.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) b.fmt<": not run">();
+    return b.view().substr(b.size() > size_t(kit::kNoteMaxPx / kLabelAdv) ? at + 2 : 0);   // too wide: the reason alone, as the toast; the marker has the verdict
+}
+namespace {
 // pass / fail / skip by verdict; a caution (a Pass that carries Reason::Folded, a voltage fold the sweep found, or a passing sweep
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
 // by verdict, as it always counted. The sweep view is the Results grid's: a chip and its counts read one rule.
@@ -283,13 +295,6 @@ uint16_t vooc_claims(const ct::Runner& r) {
     const auto& ev = r.evidence();
     return oem_watts::claims(oem_watts::Family::Vooc, {ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
                                                        ev.svooc_vmax_mv, ev.svooc_stop_ms, ev.svooc_why});
-}
-// The strips' S: the entries the Results' "Skipped" lines list (result_layout::skipped_count), the same mid-run and after.
-unsigned strip_skips(const ct::Runner& r) {
-    result_layout::OemNotes oem;
-    oem.vooc_watts = true;
-    oem.vooc_claims = vooc_claims(r);
-    return result_layout::skipped_count(r.steps(), oem);
 }
 // One slice of a grid's paint under the page budget: a whole row when the pass is fresh, else what is left. True when the
 // budget wants the rest of the page held back until the next tick.
@@ -2440,7 +2445,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.state = p + 1 == preset_row_of(s_.options_.selected);
             strpack::assign_sv(out.text, kPresetNames[p]);
             row_tail_.put_u32(s_.preset_n_[p]);
-            note = kPresetNotes[p];
+            note = kPresetNotes[p == 3 && legacy_hidden() ? kPresets : p];   // the last one: Vendor modes without Huawei and Samsung
         } else if (index == kCustomRow) {
             const bool custom = preset_row_of(s_.options_.selected) == 0;
             out.marker = kit::Marker::Radio;
@@ -2552,16 +2557,8 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         row_text_.put(step_label::label(s, si > 0 ? &steps[static_cast<size_t>(si) - 1] : nullptr).view());
         out.data = true;
         put_measured_v(row_tail_, out.tail_color, s, 1);
-        if (focused) {   // the verdict and its reason in sentence case ("Caution: overshoot +1", "Skip: no VCONN from source"); a plain pass has none
-            const bool listing = result_layout::noted(s), caution = result_layout::caution(s, view), none = result_layout::never_offered(s);
-            const bool plain = s.verdict == ct::Verdict::Pass && !caution && !listing && !none && !result_layout::deviates(s, view);
-            if (!plain && s.verdict != ct::Verdict::Pending && s.verdict != ct::Verdict::Running) {
-                put_sentence(row_note_, result_layout::verdict_word(s, view));
-                const size_t at = row_note_.size();
-                put_step_reason(row_note_, s, view);
-                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.fmt<": not run">();
-            }
-            out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
+        if (focused) {
+            out.note = step_note(row_note_, s, view);
         }
         break;
     }
@@ -3170,7 +3167,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(r)};
+    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, result_layout::skipped_count(r.steps())};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
@@ -3324,7 +3321,7 @@ void ChargerTestPage::paint_results() {
     // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
     {
         const auto work = result_layout::run_progress(s_.runner_.steps());
-        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, strip_skips(s_.runner_)};
+        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, result_layout::skipped_count(s_.runner_.steps())};
         const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
         const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
         if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {

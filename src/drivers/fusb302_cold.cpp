@@ -2868,6 +2868,7 @@ std::int32_t open_cc_mv(std::uint8_t line) { return rdseek().open_mv(line); }
 
 std::uint32_t cable_seq() { return g_st.engine.cable_acks; }
 std::uint32_t session() { return g_st.session.id(); }
+std::uint8_t source_gen() { return g_st.engine.source_gen; }
 const pd::CableLimits& physical_cable() {
     static constexpr pd::CableLimits unknown;
     if (g_st.physical_session == g_st.session.id()) return g_st.physical_valid ? g_st.physical_cable : unknown;

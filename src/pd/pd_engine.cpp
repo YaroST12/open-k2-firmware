@@ -108,6 +108,7 @@ void Engine::on_sop_control(std::uint8_t type, bool from_sink) {
 
 void Engine::reset_source() {
     const std::uint32_t rx = caps.rx_count, req = contract.requests;
+    source_gen++;
     caps = {};
     epr_info = {};
     vdm = {};

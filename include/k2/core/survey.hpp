@@ -10,7 +10,8 @@
 //          pd::Reread sequencer, survey order, 220 ms between messages)
 //   Epr    the sink's EPR_Get_Source_Cap through its one-message gate (fusb302::epr_info_request)
 //   Cable  a check of the e-marker the engine sniffed; nothing is sent (the VCONN read stays its own tool); the auto read leaves it
-// The view is forgotten when the attach session changes (a detach or a new source).
+// The view is forgotten with the source data it was read from (fusb302::source_gen: a detach, a new source, a charger test's unit
+// gap inside one attach session). After a charger test the contract it left is read once more, under the auto read's own gate.
 #pragma once
 #include "k2/core/rescan.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -42,7 +43,8 @@ inline bool attach_blocks(bool spoof_ok) {
     return !fusb302::ra_port() && (fusb302::ra_active() || (!spoof_ok && !sop_quiet()));
 }
 // A charger-test START beats the survey (a background read): ends a running one, dropping its queued wire message (one already on the
-// wire is not recalled) and keeping what was read, so the Ra arm and the Rd are not refused "busy". False = no survey was running.
+// wire is not recalled) and keeping what was read (the open fields read Blocked), so the Ra arm and the Rd are not refused "busy".
+// False = no survey was running.
 bool cancel_for_start();
 
 const pd::Survey& state();

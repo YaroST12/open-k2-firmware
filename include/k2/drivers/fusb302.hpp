@@ -356,6 +356,8 @@ const cable_full::Full& cable_extra();
 std::uint32_t cable_seq();
 // Attach session: changes on every attach and every detach. Offers and requests belong to one session.
 std::uint32_t session();
+// Changes each time the source's data is forgotten. A charger test's unit gap does that inside one attach session.
+std::uint8_t source_gen();
 
 // Hand one message to the receive path as if it came off the wire (remote `debug pd-msg`).
 // `sop`: 0 SOP, 1 SOP', 2 SOP''; `payload` = data objects, no token and no CRC.

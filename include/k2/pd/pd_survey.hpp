@@ -104,8 +104,8 @@ private:
 // Whether the attach's auto read starts, and when it stops: pure, one decision per main-loop tick (core/survey.cpp feeds it the
 // live facts). Rules: once per attach, or once more after rearm (spent at the start, so an abort never reruns); only on a contract the K2 sent the Request
 // for; never inline and never beside a tool (block != None), and an attach that met a block at its first Ready stays spent
-// even when the block clears later; a manual Refresh spends it too. A read that was cut by the link going away blocks the
-// auto read of an attach that follows within kAutoLostMs: a charger that Hard Resets on a question must not loop.
+// even when the block clears later (a charger test's end owes it again, owe()); a manual Refresh spends it too. A read that was
+// cut by the link going away blocks the auto read of an attach that follows within kAutoLostMs: a charger that Hard Resets on a question must not loop.
 // The charger's SOP' talk to an armed spoof (its cable discovery, a cable auth) shares the one transmitter with the survey's SOP
 // questions and the spoof's answers: a question goes out only after kSopQuietMs with no new SOP' message (pd_txok waits only 50 ms).
 inline constexpr std::uint32_t kSopQuietMs = 1000;
@@ -148,6 +148,8 @@ public:
     // The K2's own Hard Reset (Reset & re-read) on this attach: the source state is gone (SCEDB too), so the contract that follows
     // is read once more, as an attach's, under the same gates. Counts only once the old contract has dropped.
     void rearm(std::uint32_t session);
+    // A charger test on this attach is over: whatever contract it left is read once, held already or not.
+    void owe(std::uint32_t session) { new_session(session, false, 0); }
     // The pending or running read is the one rearm armed (the user's own question): the glue lifts the user-hold block for it.
     bool asked() const { return asked_ && (!spent_ || active_); }
     // A contract of this attach was held and the read has not started: it starts once a contract settles (kAutoSettleMs), also after

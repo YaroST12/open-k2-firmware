@@ -266,6 +266,10 @@ asked for does refuse it. While detached, Identify, the cable read, re-read, lab
 hold `+` meanwhile: the key puts a hardware Rd on the port side of the CC switches. Wait 2 s before `pd attach`, so the source
 sees the detach.
 
+`pd attach <mV>` above 5 V takes the nearest offer below the level when the charger does not have it. That is a success (exit 0);
+the text ends with `WARNING: asked 24000 mV, the port is at 20000 mV ...`, and the JSON has `asked_mv` and `level_met` (true, false,
+or null while a 5 V attach has no contract yet).
+
 `pd attach --cable <none|epr-50v|xiaomi-6a|oneplus|generic>` (or the built-in id) sets the cable the port shows the
 charger: the built-in e-marker identity armed, and its Ra on CC1 before the Rd on CC2, so a source that looks at its cable
 as it attaches finds it and offers what that cable carries (20 V 5 A and EPR with `epr-50v`). Without it, the K2 plugged

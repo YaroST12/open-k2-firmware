@@ -597,7 +597,8 @@ the pick that was made.
    - The solid square (hollow when not picked) marks the preset matching the mask (on `Custom...` when the mask matches no preset).
      OK on a preset selects it and goes to Cable.
    - Each preset carries a note on the focused row: `All tests` = "PD, QC, UFCS, vendor modes", `PD only` = "PD fixed, PPS, EPR,
-     Xiaomi", `Legacy only` = "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo".
+     Xiaomi", `Legacy only` = "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo"
+     ("OPPO, OnePlus, vivo" with Settings > Huawei/Samsung off).
    - One label names a step, `<protocol> <V> <A>` (`PPS 20V 5A`, `PPS 11→8V`, `QC3 12V`, `Mi 55W`), the same on rows, details,
      chips, summary and report card text.
    - `Custom...` opens the per-family list (stage 14, "Custom tests"): the six families in run order with `ON` / `OFF` / `PART`
@@ -616,8 +617,9 @@ the pick that was made.
      Skipped"). Finished Results keep on a unit's line only what was run, measured, claimed or advertised. Every other level of
      the unit (a Light run's unasked legacy levels, UFCS and SCP levels known from adapter data, an OEM level not tested, a
      level skipped for the cable or a refusal) is listed in the unit's `Skipped` line: the family word, then the levels struck,
-     SCP watts over them. A family with no result at all is one word on the `Skipped` words row. The head's skip count is the
-     number of entries listed (`result_layout::skipped_count`). A wrapped line repeats its label, a wrapped `Skipped` line its family word too. Running keeps every level on
+     SCP watts over them. A family with no result at all is one word on the `Skipped` words row. The head's skip count is
+     in steps, as the pass and fail counts and the `34/34` beside it (`result_layout::skipped_count`; the shell summary and the web count the
+     same): a family listed as one word counts each of its steps. A PD offer a Light run listed and a kind never offered are no skips. A wrapped line repeats its label, a wrapped `Skipped` line its family word too. Running keeps every level on
      its unit's line, struck; Steps keeps one row per level with "Listed" or "Not run" and the claimed watts in its toast.
      The web (card page, finished grid) does the same; `charger_summary.py` words each such level "skipped".
    - The rows (Running grid, Results, Steps filter) come from the step list alone (`result_layout::build`). The runner walks that

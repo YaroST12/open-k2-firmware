@@ -719,7 +719,7 @@ test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; a level 
 });
 
 // User 2026-12-23: a level that was not run is Skipped. It leaves its family's row and is listed on a "Skipped" line of the family;
-// the watts stay with it; the head's skip count is what those lines list; a PD offer a Light run listed stays green.
+// the watts stay with it; the head counts the skipped steps, not the entries of those lines; a PD offer a Light run listed stays green.
 test("a finished grid moves the levels nobody ran to their family's Skipped line", () => {
   const asked = { reason: "light run: not asked" };
   const run = [
@@ -735,9 +735,8 @@ test("a finished grid moves the levels nobody ran to their family's Skipped line
       "Skipped: QC3:none 9V:skip 12V:skip", "Skipped: SCP:none 10V/22.5W:skip", "Skipped: VIVO:none 9V:skip", "Skipped: QC3B:none"], "fold " + fold);
   }
   const t = CtGrid.tallyOf(run);
-  assert.deepEqual([t.pass, t.fail, t.skip], [4, 0, 5]);   // QC3 9V and 12V once each, SCP 10V, VIVO 9V, the QC3B word
-  assert.equal(CtGrid.layout(run, { fold: true }).skipped, 5);
-  assert.equal(CtGrid.tallyText(t), "4 pass · 0 fail · 1 listed · 5 skip");
+  assert.deepEqual([t.pass, t.fail, t.skip], [4, 0, 7]);   // steps: QC3 9V twice and 12V, QC3B twice, SCP 10V, VIVO 9V
+  assert.equal(CtGrid.tallyText(t), "4 pass · 0 fail · 1 listed · 7 skip");
   // while running, a level stays in its unit's row, struck
   const live = lines(run, { fold: false, live: true }).map((l) => l.replace("-- ", ""));
   assert.ok(live.includes("QC3: 5V:pass 9V:skip 12V:skip"), live.join(" | "));
@@ -760,11 +759,11 @@ test("a wrapped Skipped line names its family again", () => {
 });
 
 test("the tally's skip leaves out the never-offered PD placeholders, as the device's Results header does", () => {
-  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "None" row); the "Skipped" row lists QC2 and QC3. The skipped PPS
-  // point lies in a range that ran, and FCP never answered ("No reply"): neither is listed, so neither is counted.
+  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "None" row). The skipped steps: QC2, QC3, the PPS point behind a failed
+  // one, and FCP, which never answered (the "No reply" row).
   const t = CtGrid.tallyOf(baseus());
-  assert.equal(t.skip, 2);
-  assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 2 skip");
+  assert.equal(t.skip, 4);
+  assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 4 skip");
 });
 
 // Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only". One neutral

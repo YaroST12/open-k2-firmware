@@ -94,7 +94,7 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
     }
     std::string o = "    {\"name\": " + js(name) + ", \"vid\": " + std::to_string(vid) + ", \"blob_hex\": \"" + hex(blob.data(), bn) + "\", \"link\": \"2c." + b64url(v2.data(), vn) +
                     "\", \"bands\": [" + bands + "], \"skipped\": " +
-                    std::to_string(rl::skipped_count(std::span<const ct::Step>(steps.data(), steps.size()), oem)) + ", \"lines\": [\n";   // the head's count
+                    std::to_string(rl::skipped_count(std::span<const ct::Step>(steps.data(), steps.size()))) + ", \"lines\": [\n";   // the head's count
     for (std::size_t i = 0; i < ln; ++i) {
         GridRowBuf buf{};
         kit::ResultRowSpec spec{};

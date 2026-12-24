@@ -227,7 +227,7 @@ SETTINGS = [
     {"key": "autorotate", "label": "Autorotate", "kind": "pick", "min": 0, "max": 4,
      "choices": ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"]},
     {"key": "rotate_buttons", "label": "Rotate buttons", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
-    {"key": "screenshot", "label": "Screenshot", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
+    {"key": "screenshot", "label": "Screenshot", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # retired 2026-12-05: present only on older firmware (build bit 0)
     {"key": "smoothing", "label": "Smoothing", "kind": "pick", "min": 0, "max": 3, "choices": ["Off", "Low", "Medium", "High"]},
     {"key": "wake_port", "label": "Wake port", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
@@ -247,6 +247,8 @@ SETTINGS = [
     {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # retired 2026-12-19: present only on older firmware (build bit 3)
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
+# Retired rows keep their wire id; only an older firmware (its build bit) still has the row: key -> (build bit, retired on).
+SETTINGS_RETIRED = {"screenshot": (SETTINGS_BUILD_SCREENSHOT, "2026-12-05"), "spec_after": (SETTINGS_BUILD_PDSPEC, "2026-12-19")}
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
 EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inline: nothing sent", "busy, retry", "refused"]
 # ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
@@ -1654,14 +1656,12 @@ def decode_settings(p):
     _need(p, 3, "settings")
     n, build = p[0], p[1]
     _need(p, 3 + 2 * n, "settings")
-    present = lambda s: ((s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)) and
-                         (s["key"] != "spec_after" or bool(build & SETTINGS_BUILD_PDSPEC)))
     rows = []
     for i, s in enumerate(SETTINGS[:n]):
-        if s["key"] == "spec_after" and not present(s):
-            continue   # Then PD Spec, retired 2026-12-19: only an older firmware (build bit 3) lists it
+        if s["key"] in SETTINGS_RETIRED and not build & SETTINGS_RETIRED[s["key"]][0]:
+            continue
         v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
-        rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
+        rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": True})
     return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
             "build": {"screenshot": bool(build & SETTINGS_BUILD_SCREENSHOT), "net": bool(build & SETTINGS_BUILD_NET),
                       "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC)}}
@@ -1688,20 +1688,29 @@ def parse_setting_value(key, text):
     raise FrameError(f"settings: {key} takes " + (", ".join(w for _, w in words) if words else f"{s['min']}..{s['max']}"))
 
 
+def _setting_retired(s):
+    return FrameError(f"settings: {s['key']} ({s['label']}) was retired on {SETTINGS_RETIRED[s['key']][1]}; this firmware has no such row")
+
+
 def cmd_settings(link, a):
     """Read every K2 Settings row, or write one (`settings set KEY VALUE`) the way the K2's own Settings page does."""
     if getattr(a, "settings_cmd", None) == "set":
         s, v = parse_setting_value(a.key, a.value)
         i = SETTINGS.index(s)
         req = bytes([1, i]) + v.to_bytes(2, "little") + bytes([1 if a.confirm else 0])
-        r = decode_settings(link.call(CMD_SETTINGS, req).payload)
+        try:
+            r = decode_settings(link.call(CMD_SETTINGS, req).payload)
+        except RemoteError as e:
+            if e.status == STATUS_BAD_ARG and s["key"] in SETTINGS_RETIRED:
+                raise _setting_retired(s) from None
+            raise
         r["set"] = {"key": s["key"], "value": v, "text": _setting_text(s, v)}
         return r
     r = decode_settings(link.call(CMD_SETTINGS, b"").payload)
     if getattr(a, "settings_cmd", None) == "get":
         row = next((x for x in r["settings"] if x["key"] == a.key), None)
-        if row is None and a.key == "spec_after":
-            raise FrameError("settings: spec_after (Then PD Spec) was retired on 2026-12-19; this firmware has no such row")
+        if row is None and a.key in SETTINGS_RETIRED:
+            raise _setting_retired(next(s for s in SETTINGS if s["key"] == a.key))
         if row is None:
             raise FrameError(f"settings: unknown key {a.key!r}")
         return {**row, "usb_now": r["usb_now"]} if a.key == "usb_link" else row
@@ -1711,7 +1720,7 @@ def cmd_settings(link, a):
 def render_settings(r):
     if "settings" not in r:   # settings get
         return f"{r['label']:<18} {r['text']}" + (f" (this boot: {r['usb_now']})" if "usb_now" in r and r["usb_now"] != r["text"] else "")
-    lines = [f"{x['label']:<18} {x['text'] if x['present'] else 'not in this build'}" for x in r["settings"]]
+    lines = [f"{x['label']:<18} {x['text']}" for x in r["settings"]]
     usb = r["settings"][0]
     if usb["text"] != r["usb_now"]:
         lines[0] += f" (this boot: {r['usb_now']}; replug to apply)"
@@ -6469,7 +6478,7 @@ def cmd_pd(link, a):
     elif sub == "attach":
         # Default 5 V. Above 5 V the firmware needs the confirm flag (bit0 of the optional third field, the
         # PD_REQUEST bit), and it refuses outright while a sink is attached inline or a run owns the ports.
-        mv = getattr(a, "mv", 5000)
+        mv = asked = getattr(a, "mv", 5000)
         ma = getattr(a, "ma", 0)
         confirm = getattr(a, "confirm", False)
         # Clamp to the unit's request ceiling (36 V INA226, 48 V INA228/237); the K2 clamps again. A target at or below
@@ -6479,7 +6488,7 @@ def cmd_pd(link, a):
         payload = mv.to_bytes(2, "little")
         cable = getattr(a, "cable", None)
         if cable is not None:
-            return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **_pd_attach_cable(link, cable, mv, ma, confirm)}
+            return _attach_reply(asked, mv, ma, _pd_attach_cable(link, cable, mv, ma, confirm))
         if ma > 0 or confirm:
             payload += ma.to_bytes(2, "little")
         if confirm:
@@ -6487,11 +6496,27 @@ def cmd_pd(link, a):
         st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
         if mv > 5000:
             st = pd_outcome(link, sub, st)
-        return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **st}
+        return _attach_reply(asked, mv, ma, st)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     if sub == "request":
         st = pd_outcome(link, sub, st)
     return {"pd_cmd": sub, **st}
+
+
+def _attach_reply(asked, mv, ma, st):
+    """`pd attach` takes the nearest offer below the asked level: a success, but `level_met` says whether it is that level
+    (None: a 5 V attach that has no contract yet)."""
+    met = st["mv"] == asked if st["state"] == "ready" else False if asked > 5000 else None
+    return {"pd_cmd": "attach", "asked_mv": asked, "target_mv": mv, "target_ma": ma, "level_met": met, **st}
+
+
+def _attach_warning(r):
+    if r.get("level_met") is not False:
+        return ""
+    sent = f" (sent as {r['target_mv']} mV, this K2's ceiling)" if r["target_mv"] != r["asked_mv"] else ""
+    now = (f"the port is at {r['mv']} mV (pd attach takes the nearest offer below)" if r["state"] == "ready"
+           else f"no contract ({r['state']})")
+    return f"\nWARNING: asked {r['asked_mv']} mV{sent}, {now}"
 
 
 PD_OUTCOME_S = 14.0   # the K2 follows a level for 10 s at most (attach_wait::kWaitMs), then one more Request
@@ -7364,7 +7389,8 @@ def _render(name, r):
                 + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else "")
                 + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else "")
                 + (" detached by command (`pd attach` ends it)" if r.get("detached") else "")
-                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else ""))
+                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else "")
+                + _attach_warning(r))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
         extra += " ra" if r.get("ra") else ""
