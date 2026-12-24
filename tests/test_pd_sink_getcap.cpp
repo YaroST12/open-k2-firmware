@@ -128,6 +128,7 @@ void test_epr_mode_never_sends_it() {
     // EPR mode, Ready (list only wanted): an unsolicited Source_Capabilities there is a hard reset, so no Get_Source_Cap
     Rig r;
     r.caps = make_caps(true);
+    r.caps.pdos[0] = decode_pdo(r.caps.pdos[0].raw | (1u << 23));   // PDO 1 says EPR capable: without it the entry is refused
     CHECK_EQ(int(r.sink.trigger({0, 0, 0}, r.now)), int(Err::Ok));
     r.pump();
     r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
