@@ -458,7 +458,13 @@ inline const char *from_arg(const char *p) {
 #endif
 }
 
-// names<>: the texts of the values lo..hi in one packed run, NUL after each, then the fallback. No pointer per text.
+// names<>: the count, then the texts of the values lo..hi in one packed run, NUL after each, then the fallback. No pointer per text.
+// The host puts a NUL after the count: check_whole() reads the byte before a text.
+#ifdef __arm__
+inline constexpr std::size_t kRunHead = 1;
+#else
+inline constexpr std::size_t kRunHead = 2;
+#endif
 template <Lit S>
 inline constexpr auto kPacked = pack_exact<S>();
 template <Lit Else, class... N>
@@ -466,6 +472,7 @@ struct Run {
     static constexpr int lo = std::min({N::v...}), hi = std::max({N::v...});
     static constexpr unsigned n = static_cast<unsigned>(hi - lo) + 1;
     static_assert(n <= 2 * sizeof...(N) + 8, "names<>: a sparse list, use a switch");
+    static_assert(n < 256, "names<>: the count is one byte");
     template <class F>
     static constexpr void each(F &&f) {   // f(packed bytes with their NUL), in order
         for (int v = lo; v <= hi; v++) {
@@ -473,10 +480,11 @@ struct Run {
         }
         f(kPacked<Else>);
     }
-    static constexpr std::size_t size = [] { std::size_t k = 0; each([&k](const auto &a) { k += a.size(); }); return k; }();
+    static constexpr std::size_t size = [] { std::size_t k = kRunHead; each([&k](const auto &a) { k += a.size(); }); return k; }();
     static consteval std::array<char, size> make() {
         std::array<char, size> out{};
-        std::size_t k = 0;
+        out[0] = static_cast<char>(n);
+        std::size_t k = kRunHead;
         each([&](const auto &a) { for (const char c : a) out[k++] = c; });
         return out;
     }
@@ -491,12 +499,14 @@ struct RunStore {
 #endif
 };
 }  // namespace
-[[gnu::noinline]] constexpr const char *nth(const char *s, unsigned i, unsigned n) {   // text i of a run, past n the last
+[[gnu::noinline]] constexpr const char *nth(unsigned i, const char *run) {   // text i of a run, past the count the last
+    const unsigned n = static_cast<std::uint8_t>(*run);
+    const char *s = run + kRunHead;
     for (i = i < n ? i : n; i; i--)
         while (*s++) {}
     return s;
 }
-const char *nth_ref(Ref s, unsigned i, unsigned n);
+const char *nth_ref(unsigned i, Ref run);   // the index first: it is where the caller got it
 
 template <Lit S>
 constexpr std::string_view packed_sv() noexcept {
@@ -517,8 +527,8 @@ constexpr const char *names(auto value) {
     using R = detail::Run<Else, N...>;
     using Text = detail::RunStore<Else, N...>;
     const unsigned i = static_cast<unsigned>(static_cast<int>(value) - R::lo);
-    if consteval { return detail::nth(Text::bytes.data(), i, R::n); }
-    return detail::nth_ref(detail::ref<Text>(), i, R::n);
+    if consteval { return detail::nth(i, Text::bytes.data()); }
+    return detail::nth_ref(i, detail::ref<Text>());
 }
 // A fixed list of texts, indexed like an array: constexpr auto kNotes = texts<"one", "two">; kNotes[i]. An index past the end
 // gives "".
@@ -536,7 +546,7 @@ struct TextList<std::integer_sequence<int, I...>, S...> {
 private:
     static constexpr auto kAt = [] {   // where each text starts: for a constant index only, so never stored
         std::array<std::uint16_t, sizeof...(S)> at{};
-        std::size_t k = 0, n = 0;
+        std::size_t k = detail::kRunHead, n = 0;
         ((at[n++] = static_cast<std::uint16_t>(k), k += detail::kPacked<S>.size()), ...);
         return at;
     }();

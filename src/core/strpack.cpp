@@ -33,7 +33,7 @@ std::size_t decode(const char *s, char *out, std::size_t cap) {
 }
 
 namespace detail {
-const char *nth_ref(Ref s, unsigned i, unsigned n) { return nth(s.get(), i, n); }
+const char *nth_ref(unsigned i, Ref run) { return nth(i, run.get()); }
 }
 
 std::string_view unpack_rt(std::string_view s, char *buf, std::size_t cap) {
