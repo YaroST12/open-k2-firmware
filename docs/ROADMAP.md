@@ -288,7 +288,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   (`test_k2_mixsoak`), a USB-A port that stays up passes; and the K2 wakes a dark charger itself (the entry above). **Not verified on hardware**:
   repeat the soak with seed 1231, tests 57 to 58 and 132 to 133.
 - **`emarker spoof status` unanswered once after a fast-charge scan** (2026-12-24, same soak, test 45; ping answered, the next poll was fine; no recording; open).
-- **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** (2026-12-24, 1.4.3-392; open): the row's lowest pixels show under it. The "Press again to start" pill repaints 36,990 px when it goes.
+- ~~**Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row**~~ (2026-12-24, 1.4.3-392): the row's lowest pixels showed under it (pill rows 4 to 19, the
+  words 10 to 21). The "Press again to start" pill repainted 36,990 px when it went. **Fixed** on `k2/fcdark-1224` (`test_ui_charger_test`, `test_ui_perf`; **not
+  verified on hardware**): a pill at the top is 18 rows high and covers a font 16 row's words whole in all four rotations; the counter strip, the Steps row and
+  the card head under the other top pills stay clear of it. In portrait the pass that takes any pill off rendered the page's fills whole and threw them away:
+  the content viewport now names the rows a pass keeps, so they are cut to the pill (host, Review: 45,900 to 10,200 px, 5,280 on the wire; landscape was
+  10,900 already). Validate: Review with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up, "Tests" whole after it;
+  arm START and wait 3 s: `debug lcd` paint_px goes up by about 10,000 when the pill goes.
 - ~~**A sink proved on one charger still read "Pass" on the next**~~ (review of 10243dd6, 2026-12-24; seen in `test_ui_twin`). Prove a sink on charger
   A, leave the page, swap to charger B, open the page: the row had the check, "proved 33W" and "1 of 1 proved"; `twin result` too. The page took the
   attach it was opened on for the proof's. **Fixed** on `k2/review-1224` (`test_ui_twin`, `test_twin_live`; **verified on hardware** 2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W: kept after Home and back and after `pd release` + `pd attach`, gone on page, list and `twin result` after `pd detach` + `pd attach`): the runner drops

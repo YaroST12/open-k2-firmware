@@ -53,6 +53,7 @@ private:
     static void begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
     static void pixels(const uint16_t* pixels, uint32_t count);
     static void fill(uint16_t color, uint32_t count);
+    static void band(uint16_t* first, uint16_t* last);
     bool row_in_band() const;
     void push(uint16_t color);
     void flush();

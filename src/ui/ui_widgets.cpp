@@ -239,6 +239,7 @@ namespace {
 // Transient toasts (!erase) render as a fixed full-width edge-to-edge band to avoid shrink flicker and black side borders.
 void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool erase, bool top K2_TRUNC_DEF) {
     const int16_t py = top ? kToastTopY : static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);
+    const int16_t ph = top ? kToastTopH : kToastH;
     const int16_t eh = ContentViewport::scaled() ? static_cast<int16_t>(s.h - py) : kToastH;   // see erase_toast
     if (text.empty() || s.w < 32 || s.h < kToastH + kToastMarginBottom) {
         if (erase && py >= 0) erase_toast(s, top);
@@ -258,7 +259,7 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
         const auto fitted = fit_text(kLabelFont, text, max_tw > 12 ? max_tw : 12, buf K2_TRUNC_ARG);
         K2_OVERLAP_OK;   // toast band floats over the page
         if (ContentViewport::scaled()) {   // the frame goes round the whole mapped band (draw_pill_box would frame a native box in it)
-            const Rect src{s.x, static_cast<int16_t>(s.y + py), s.w, kToastH};
+            const Rect src{s.x, static_cast<int16_t>(s.y + py), s.w, ph};
             const Rect m = ContentViewport::mapped_rect(src), n = ContentViewport::native_box(src, true);
             const int16_t bx = std::min(m.x, n.x), by = std::min(m.y, n.y);
             const int16_t bw = static_cast<int16_t>(std::max(m.x + m.w, n.x + n.w) - bx);
@@ -267,7 +268,7 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
             draw_pill_box(Surface{0, 0, kScreenW, kScreenH}, bx, by, bw, bh, fitted, ink, fill, border, fill, true);
             return;
         }
-        draw_pill_box(s, 0, py, s.w, kToastH, fitted, ink, fill, border, fill, true);
+        draw_pill_box(s, 0, py, s.w, ph, fitted, ink, fill, border, fill, true);
         return;
     }
     const int max_tw = s.w - 24;   // 4 px outer margin + 8 px inner padding each side
@@ -284,7 +285,7 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
 
 int16_t erase_toast(const Surface &s, bool top) {
     if (top) {
-        gfx_fill(s, 0, 0, s.w, static_cast<int16_t>(kToastTopY + kToastH + (ContentViewport::scaled() ? kToastMarginBottom : 0)), kBg);
+        gfx_fill(s, 0, 0, s.w, static_cast<int16_t>(kToastTopY + kToastTopH + (ContentViewport::scaled() ? kToastMarginBottom : 0)), kBg);
         return 0;
     }
     const int16_t py = static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);

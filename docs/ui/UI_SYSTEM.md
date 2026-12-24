@@ -239,13 +239,14 @@ Design standard pages in 208 x 240. Home keeps 224 x 240. Check all four rotatio
 | 0..1 | 2 | content margin | `kBodyY` = 2 |
 | 2..239 | 238 | full-height page body | `kFooterY` = 240 |
 | floating near bottom | 16 | transient action/error toast, 4 px from the edge | `draw_toast` |
+| floating at the top, 4..21 | 18 | the same over a page's fixed head or first row (Review, Results, Steps, a card); it covers a font 16 row's words whole | `draw_toast_at` |
 
 There is no permanent horizontal TopBar or Footer. Page names, wizard dots and live telemetry live on `OppRail`.
 
 A floating pill (a toast, a notice, a page's status pill) owns its panel rectangle while it is up
 (`k2/drivers/pill_hold.hpp`, in front of the black map): what the page draws under it stays off the panel. When the pill
 goes, the page is painted once more with only that rectangle open (`Ui::restore_pills`): wiped and drawn in one pass,
-nothing outside it. No page erases a pill; a page that owns one reports its going with `pill_hold.drop`. The FC release
+nothing outside it: fills, text and icons skip the other rows (`ContentViewport::band`, `lcd::clip_to_band`). No page erases a pill; a page that owns one reports its going with `pill_hold.drop`. The FC release
 line is a safety line: no toast or notice is drawn over it. A grid under a status that stays ends above it
 (`ResultGrid::set_bottom(kPillTop)`), so the focused row is never covered; a `RowList` ends above it by its geometry.
 

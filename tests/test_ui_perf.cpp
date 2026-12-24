@@ -427,7 +427,7 @@ static void test_charger_page_flicker() {
     // the table (Review's status never covers the focused row at the bottom); the table under it keeps its rows.
     g_stub.pm.vbus_mv = 3000;
     r.measured([](ChargerRig &x) { x.tick(); });
-    constexpr unsigned kBelowToast = k2::kToastTopY + k2::kToastH;
+    constexpr unsigned kBelowToast = k2::kToastTopY + k2::kToastTopH;
     std::printf("charger review refusal note: %u px, summary %u px\n", r.last_px, heat::touched_body(kBelowToast, 156));
     CHECK_EQ(heat::touched_body(kBelowToast, 156), 0u);
     g_stub.pd_traffic = false; g_stub.pm.vbus_mv = 5000;

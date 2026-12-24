@@ -1138,6 +1138,80 @@ static void test_pps_wire_headroom_note() {
     CHECK_EQ(footer_says("PPS 21V on a 20V cable", kText), true);   // the Review footer (Info tone)
     no_operations();
 }
+// The rows of text a pill lies on: first and last panel row of every run of inked rows it touches, from the page without it.
+struct Under { int pill0 = -1, pill1 = -1, ink0 = -1, ink1 = -1; };
+static Under under_pill(const std::vector<uint16_t>& with, const std::vector<uint16_t>& page) {
+    Under u;
+    const auto at = [](const std::vector<uint16_t>& f, int x, int y) { return f[static_cast<size_t>(y) * LCD_WIDTH + static_cast<size_t>(x)]; };
+    int x0 = LCD_WIDTH, x1 = -1;
+    for (int y = 0; y < LCD_HEIGHT; ++y)
+        for (int x = 0; x < LCD_WIDTH; ++x)
+            if (at(with, x, y) != at(page, x, y)) {
+                if (u.pill0 < 0) u.pill0 = y;
+                u.pill1 = y;
+                x0 = std::min(x0, x); x1 = std::max(x1, x);
+            }
+    if (u.pill0 < 0) return u;
+    const auto inked = [&](int y) {
+        if (y < 0 || y >= LCD_HEIGHT) return false;
+        int lo = LCD_WIDTH, hi = -1;
+        for (int x = x0 + 2; x <= x1 - 2; ++x) if (at(page, x, y) != kBg) { lo = std::min(lo, x); hi = x; }
+        if (hi < 0) return false;
+        for (int x = lo; x <= hi; ++x) if (at(page, x, y) != at(page, lo, y)) return true;   // one colour across: a rule or a fill, no text
+        return hi - lo < 100;
+    };
+    int a = u.pill0, b = u.pill1;
+    while (a <= b && !inked(a)) ++a;
+    while (b >= a && !inked(b)) --b;
+    while (inked(a - 1)) --a;
+    while (inked(b + 1)) ++b;
+    u.ink0 = a; u.ink1 = b;
+    return u;
+}
+static std::vector<uint16_t> panel_copy() { return {g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT}; }
+// Review's note lies over the Tests row (hardware 2026-12-24: the row's lowest pixels showed under it): it covers the row's words
+// whole, and what goes on the wire when it lapses is its own band.
+static void test_review_pill_covers_its_row() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        fixture();
+        g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[1] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 60);
+        Ui ui; open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050); review(ui);
+        uint32_t t = 2000;
+        CHECK_EQ(ui.context().toast.drawn, true);
+        const auto with = panel_copy();
+        for (int i = 0; i < 40; ++i) ui.tick(t += 100);
+        CHECK_EQ(ui.context().toast.active(t), false);
+        const Under u = under_pill(with, panel_copy());
+        std::printf("  review rot %u: pill %d..%d over text %d..%d\n", rot, u.pill0, u.pill1, u.ink0, u.ink1);
+        CHECK_EQ(u.pill0 >= 0 && u.ink0 >= u.pill0 && u.ink1 <= u.pill1, true);
+    }
+}
+// The pass that takes a Review pill off renders the pill's rows, not the page (hardware 2026-12-24: 36,990 px, 2.5 s after START armed).
+static void test_review_pill_close_renders_its_rows() {
+    for (uint8_t rot = 0; rot < 4; ++rot)
+        for (const bool armed : {true, false}) {
+            fixture();
+            g_stub.caps.num_pdos = 2;
+            g_stub.caps.pdos[1] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 60);
+            Ui ui; open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050); review(ui);
+            uint32_t t = 2000;
+            if (armed) {
+                for (int i = 0; i < 40; ++i) ui.tick(t += 100);
+                press(ui, Button::Ok, t += 100);
+            }
+            ui.tick(t += 20); settle(ui, t);
+            CHECK_EQ(ui.context().toast.drawn, true);
+            unsigned long worst = 0, wire = 0;
+            for (int i = 0; i < 80 && ui.context().toast.until_ms != 0; ++i) {
+                const unsigned long px0 = g_lcd_render_px, w0 = g_lcd_wire_px;
+                ui.tick(t += 50);
+                if (g_lcd_render_px - px0 > worst) { worst = g_lcd_render_px - px0; wire = g_lcd_wire_px - w0; }
+            }
+            std::printf("  review rot %u %s: the close renders %lu px, %lu on the wire\n", rot, armed ? "armed" : "note", worst, wire);
+            CHECK_EQ(worst <= 2 * LCD_WIDTH * 26, true);
+        }
+}
 static void test_review_start_is_only_row() {
     fixture(); Ui ui; open(ui); review(ui);
     press(ui, Button::Plus); CHECK_EQ(ui.charger_test_cursor(), 0);    // START is the only row
@@ -9044,6 +9118,8 @@ int main() {
     test_an_old_journal_resumes_without_the_default_sweep();
     test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_status_never_covers_the_focused_row(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
+    test_review_pill_covers_its_row();
+    test_review_pill_close_renders_its_rows();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();
     test_back_chain();

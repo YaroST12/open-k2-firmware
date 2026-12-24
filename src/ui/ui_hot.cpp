@@ -93,7 +93,7 @@ void Ui::pump_paint(uint32_t now_ms) {
         chrome_gaps_pending_ = false;
     }
     if (toast_clear_pending_ && ctx_.toast.ink_top) {
-        const int cost = static_cast<int>(ctx_.content.w) * (kToastTopY + kToastH + kToastMarginBottom);
+        const int cost = static_cast<int>(ctx_.content.w) * (kToastTopY + kToastTopH + kToastMarginBottom);
         if (bg && !bg->admit(cost, true, true)) { paint_pending_ = true; return; }
         erase_toast(ctx_.content, true);
         ctx_.toast.ink_top = false;

@@ -39,6 +39,16 @@ bool ContentViewport::panel_band(uint16_t& first, uint16_t& last) {
     return lcd::sink_band(first, last);
 }
 
+// The rows the painters under this viewport may skip: a strip capture's and a pill restore's, in the page's own rows. A squeezed
+// page skips them row by row itself (row_in_band).
+void ContentViewport::band(uint16_t* first, uint16_t* last) {
+    uint16_t a = 0, b = 0;
+    if (scaled() || !panel_band(a, b)) { *first = 0; *last = 0xFFFF; return; }
+    const int dy = active->destination_.y;
+    *first = static_cast<uint16_t>(std::max(a - dy, 0));
+    *last = static_cast<uint16_t>(std::max(b - dy, 0));
+}
+
 namespace {
 // The logical index c in 0..logical-1 with mapped(c) <= q < mapped(c + 1), or -1. The first guess is off by at most one.
 int owner(int q, int extent, int logical) {
@@ -78,7 +88,7 @@ Rect ContentViewport::native_box(Rect source, bool centred) {
 
 ContentViewport::ContentViewport(Rect destination, int16_t logical_w, int16_t logical_h)
     : destination_(destination), logical_w_(logical_w), logical_h_(logical_h) {
-    static constexpr lcd::Sink sink{begin, pixels, fill};
+    static constexpr lcd::Sink sink{begin, pixels, fill, band};
     const lcd::Sink* cur_sink = lcd::get_sink();
     if (active && cur_sink == &sink &&
         active->destination_.x == destination.x && active->destination_.y == destination.y &&
