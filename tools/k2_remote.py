@@ -461,7 +461,7 @@ class RemoteError(RuntimeError):
         if cmd == CMD_SETTINGS and status == STATUS_BUSY:
             text += " (a protocol scan or a tool owns the ports, or flash refused the write)"
         if cmd == CMD_ACTION and status == STATUS_BUSY:
-            text += (" (a protocol scan or an FC release owns the ports, a negotiation or the charger read is in flight: the action did not"
+            text += (" (a protocol scan or an FC release owns the ports, a negotiation or the charger read is in flight, or `pd detach` holds the port: the action did not"
                      " run; the K2 log names which)")
         if cmd == CMD_IDENTIFY_DEVICE and payload and payload[0] == PD_ERR_INLINE:
             # the inline Identify refusal (BadArg + pd::Err::Inline), not "busy": a live sink is
