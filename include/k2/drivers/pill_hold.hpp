@@ -144,12 +144,12 @@ private:
     }
 
     Slot slot_[kSlots]{};
-    Rect owed_[kSlots]{}, rec_{}, win_{};
-    std::uint32_t pos_ = 0, end_ = 0;
     Pill level_ = Pill::Page;     // of what draws now
     Pill next_ = Pill::Page;      // of the next pill, Page: Status (all zero at boot: the object is in .bss)
     std::uint8_t only_ = 0;
     bool recording_ = false, cut_ = false, open_ = false;
+    Rect owed_[kSlots]{}, rec_{}, win_{};
+    std::uint32_t pos_ = 0, end_ = 0;
 };
 
 inline PillHold pill_hold;

@@ -54,8 +54,6 @@ struct Move {
 };
 
 struct Snapshot {
-    char fw[32] = {};                    // firmware version, as PING reports it ("1.0.0-435-26b245ac", "-dirty" when dirty; 31 characters fit)
-    char git[32] = {};                   // raw build id as PING reports it: `git describe --always --dirty`, so "...-dirty" when dirty
     std::uint8_t proto = 0;              // remote protocol number (PING's proto byte)
     bootmode::Mode mode = bootmode::Mode::Plain;
     std::uint8_t keys = 0;               // bootmode::kBack | kOk | kPlus seen at reset
@@ -84,6 +82,8 @@ struct Snapshot {
     std::uint16_t vbus_mv = 0, cc1_mv = 0, cc2_mv = 0;
     bool plus_now = false;
     std::uint16_t samples = 0;           // first-seconds power samples kept for `bootinfo` sample pages
+    char fw[32] = {};                    // firmware version, as PING reports it ("1.0.0-435-26b245ac", "-dirty" when dirty; 31 characters fit)
+    char git[32] = {};                   // raw build id as PING reports it: `git describe --always --dirty`, so "...-dirty" when dirty
 };
 
 // The one-line text (see the format above) into `out`; returns its length (NUL terminated, at most out.size() - 1 and

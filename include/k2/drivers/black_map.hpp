@@ -245,15 +245,15 @@ private:
         if (cells) box();
     }
 
-    BlackMap map_;
     std::uint32_t heal_ms_ = 0, heal_row_ = 0;
     std::uint16_t x0_ = 0, y0_ = 0, x1_ = 0, y1_ = 0;
     std::uint32_t w_ = 0, col_ = 0, row_ = 0;   // all zero at boot: the 768 B object starts in .bss; begin() comes before any put()
-    std::uint32_t at_ = 0, wire_ = 0;   // pixels of the window asked for, and where the wire stands
     bool open_ = false;                 // the window took pixels already
     bool narrow_ = false;               // the wire is in a window of rows(): columns a_..b_, next row next_
     std::uint16_t a_ = 0, b_ = 0;
     std::uint32_t next_ = 0;
+    std::uint32_t at_ = 0, wire_ = 0;   // pixels of the window asked for, and where the wire stands
+    BlackMap map_;
 };
 
 }  // namespace k2::lcd
