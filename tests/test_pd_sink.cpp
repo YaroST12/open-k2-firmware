@@ -619,6 +619,43 @@ static void a_vdm_beside_the_caps_costs_no_request() {
             }
 }
 
+// Only the Request that answers a list goes on at once behind another answer (caps_request_in_slot); a wish, a release and a repeat wait.
+static void only_the_answer_to_a_list_is_marked() {
+    Rig r;
+    r.caps = make_caps(true);
+    r.sink.on_rp(kRpTxOk, r.now);
+    CHECK_EQ(int(r.sink.answer_5v(0, r.now)), int(Err::Ok));
+    CHECK_EQ(r.sink.caps_request_in_slot(), true);
+    r.pump();
+    CHECK_EQ(r.sink.caps_request_in_slot(), false);
+    r.accept_and_ready();
+    r.sink.trigger({2, 0, 0}, r.now);
+    CHECK_EQ(r.sink.caps_request_in_slot(), false);
+    put_msg(r, kDataSourceCap, {0x0001912Cu});           // the wish now answers this list
+    CHECK_EQ(r.sink.caps_request_in_slot(), true);
+    TxMsg m;
+    r.sink.take_tx(m);
+    r.sink.on_tx_result(false, r.now);                    // no GoodCRC: the repeat waits its 50 ms
+    r.now += 60;
+    r.sink.tick(r.now);
+    CHECK_EQ(r.sink.caps_request_in_slot(), false);
+    r.pump(); r.accept_and_ready();
+    r.sink.release(r.now);
+    CHECK_EQ(r.sink.caps_request_in_slot(), false);
+    r.pump(); r.accept_and_ready();
+    put_msg(r, kDataSourceCap, {0x0001912Cu});           // nobody holds a level: the list is answered all the same
+    CHECK_EQ(r.sink.caps_request_in_slot(), true);
+    r.pump(); r.accept_and_ready();
+    enter_epr(r);
+    r.sink.trigger({1, 0, 0}, r.now);
+    CHECK_EQ(r.sink.caps_request_in_slot(), false);
+    r.pump(); r.accept_and_ready();
+    std::uint8_t list[28] = {};
+    k2::le::put16(list, std::uint16_t((1u << 15) | 24));
+    r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 7, 2, true) | (1u << 8), list, r.now);
+    CHECK_EQ(r.sink.caps_request_in_slot(), true);
+}
+
 static void a_vdm_beside_our_own_request_costs_neither() {
     enum What { Request, EprRequest, EprEntry };
     for (const int what : {Request, EprRequest, EprEntry})
@@ -2935,6 +2972,7 @@ int main() {
     an_answer_before_the_request_is_out_is_the_questions();
     a_vdm_reply_in_the_slot_does_not_hide_the_answer();
     a_vdm_beside_the_caps_costs_no_request();
+    only_the_answer_to_a_list_is_marked();
     a_vdm_beside_our_own_request_costs_neither();
     nothing_replaces_an_unsent_reset();
     an_answer_between_the_tries_keeps_the_retransmission();

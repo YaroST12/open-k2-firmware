@@ -1130,7 +1130,7 @@ static void downstream_edge() {
     }
     pd::TxMsg m;
     bool sent = false;
-    while (sink().take_tx(m)) {
+    if (sink().take_tx(m)) {
         const bool tool_hr = m.hard_reset && g_st.hr_tool_armed;
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
@@ -1149,9 +1149,7 @@ static void downstream_edge() {
         }
         sync_role();
         sent = true;
-        if (g_st.hr_latched || !sink().request_in_slot()) break;   // after an answer the Request goes at once: the caps started its timer
-    }
-    if (!sent && g_st.vconn.take_tx(m, sink().rev())) {
+    } else if (g_st.vconn.take_tx(m, sink().rev())) {
         // A frame queued before the K2 knew it sat inline is dropped, never sent: inline only the run transmits.
         const bool ok = sole_sink() && transmit(m);
         K2LOG("[VCONN] TX type %u: %s\n", unsigned(m.header & 0x1F), !sole_sink() ? "dropped inline" : ok ? "GoodCRC" : "no GoodCRC");   // k2-plain: hot path
@@ -1489,10 +1487,12 @@ K2_COLD [[gnu::noinline]] static void on_source_hard_reset() {
 #endif
 }
 
-void service() {
+// One pass: read, then send one message at most. `again`: the pass before left the answer to the source's list behind another answer.
+// True = it did so now.
+[[gnu::always_inline]] static inline bool service_pass(bool again) {
     if (g_st.retry_lock != emk_retry::Lock::Off) [[unlikely]] {   // the cable-alone retry steps here instead of the PD loop
         retry_service();
-        return;
+        return false;
     }
     pdtrace::service_called();
     // Legacy-only: a source that kept announcing during its give-up cycle refilled the caps; once it has
@@ -1502,7 +1502,8 @@ void service() {
     // kRxFallbackPollMs (8 ms, well inside tSenderResponse ~24-30 ms) so an unmasked edge is never missed.
     constexpr std::uint32_t kRxFallbackPollMs = 8;
     const std::uint32_t svc_now = systick::millis();
-    const bool poll_due = g_st.irq ||
+    const bool poll_due = again ||
+                          g_st.irq ||
                           int_n_asserted() ||
                           g_st.rx_held.valid ||
                           g_st.caps_late.valid ||
@@ -1591,8 +1592,12 @@ void service() {
             if (!g_st.irq && (!g_st.rx_nonempty || deferred)) break;
         }
     }
+    bool more = false;
     if (g_st.listen.running()) g_st.tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
-    else if (g_st.active_cc != 0) active_tick();
+    else if (g_st.active_cc != 0) {
+        active_tick();
+        more = sink().caps_request_in_slot();
+    }
     else if (reread_running()) reread().tick(systick::millis(), false, reread_link());   // an attach whose source has not shown yet: its wait still ends
     if (g_st.iq_inited) iq_report();   // also after a detach ended a run
 #if K2_PDLIMIT
@@ -1602,6 +1607,17 @@ void service() {
     ident_result_gate(systick::millis());
     if (g_st.ident_wait || g_st.ident_was_running || g_st.ident_owns_rd) ident_service(systick::millis());
     trace_sink();
+    return more;
+}
+
+// The list started the source's 24 ms: the Request that answers it does not wait for the main loop to come round, but RX is read first
+// (a newer list or a Soft_Reset may have landed during the send). Any other Request waits. Three messages at most: two answers, the Request.
+void service() {
+    bool again = false;
+    for (int n = 0; n < 3; n++) {
+        again = service_pass(again);
+        if (!again) return;
+    }
 }
 
 // ---- active PD API ----

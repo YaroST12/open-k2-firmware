@@ -89,6 +89,7 @@ struct TxMsg {
     // An inline interrogation question (pd_interrogate.hpp): the header already carries its MessageID and roles (the driver
     // neither stamps nor counts it), and the chip sends it once, without its automatic retries, with Auto-CRC off.
     bool inline_tx : 1 = false;
+    bool to_caps : 1 = false;  // a Request that answers the source's list: due in 24 ms, not a pass later
     bool repeat : 1 = false;   // the sink sends its last Request / EPR_Mode again, unchanged: the MessageID of the failed try stays
 };
 // One data object after the header (a VDM header, an RMDO, or a short extended request behind its chunked ext header);
@@ -554,7 +555,7 @@ public:
     std::uint8_t mi_key() const { return mi_key_; }
 
     bool take_tx(TxMsg& out);  // next message to send, if any
-    bool request_in_slot() const;   // a Request or EPR entry that never went out is the next one: it need not wait for another pass
+    bool caps_request_in_slot() const { return tx_.to_caps && request_in_slot(); }   // the answer to a list has not gone out yet
     // Our Soft_Reset is out and the caps it asks for have not come: the wait for the re-announce (400 ms), then the one
     // Get_Source_Cap that follows a silent source, inside its kGetCapAnswerMs window. The sink is Idle and not held all that
     // time, so the driver counts this as a negotiation in flight: the line (Rd, Auto-CRC, TX) stays up for the answer.
@@ -606,6 +607,8 @@ private:
     bool vendor_tick(std::uint32_t now);    // true = a message of the vendor chain was queued
     // true = this Accept / Reject / Wait / Not_Supported is not the Request's: it answered a question of ours, which is over
     bool answers_question(std::uint8_t type, std::uint32_t edge_us);
+    bool request_in_slot() const;
+    void mark_to_caps() { if (request_in_slot()) tx_.to_caps = true; }   // a list came: whatever Request waits here answers it
     bool reset_in_slot() const { return tx_pending_ && (tx_.hard_reset || tx_.restart_id); }   // our Hard Reset or Soft_Reset, not sent yet
     bool slot_free() const { return !tx_pending_ && !retx_pending_ && !ans_pending_; }          // for a question of ours
     void pps_refused(std::uint32_t edge_us);
