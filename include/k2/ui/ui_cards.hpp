@@ -168,6 +168,7 @@ private:
     uint16_t grid_no_ K2_BSS_INIT(0);          // the card mi_, notes_ and grid_data_ were built from: load_cur reads only when the selection moves
     uint16_t note_color_ K2_BSS_INIT(0);
     int n_ K2_BSS_INIT(0);
+    report_card::RunSeen spec_seen_ K2_BSS_ZERO;
     int idx_ K2_BSS_INIT(0);
     int row_ K2_BSS_INIT(0);
     std::size_t steps_n_ K2_BSS_INIT(0);       // > 0 when per-step results are stored for cur_
@@ -177,6 +178,7 @@ private:
     uint32_t content_sig_ K2_BSS_INIT(0);      // content signature (mode/count/store generation/note): full rebuild
     uint32_t note_until_ K2_BSS_INIT(0);
     uint32_t cache_gen_ K2_BSS_INIT(0);        // hw::generation() the caches were filled at
+    K2_BSS_OBJ(charger_test::DeepChecks, deep_);  // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     void load_cur();
     void cur_title(StrBuf<32> &out) const;   // the open card's title as the list names it
     void share_cur();
@@ -189,12 +191,10 @@ private:
     // The section of spec_no_ lives in steps_ (a card is read as steps or as a section, never both: no extra page RAM). List rows read it
     // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
-    report_card::RunSeen spec_seen_ K2_BSS_ZERO;
     K2_BSS_OBJ(report_card::Context, spec_now_);  // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
     StrBuf<12> spec_text_[2];       // a spec row's value texts (valid until the next row callback)
     kit::ResultGrid grid_;
     K2_BSS_OBJ(report_card::deep::MiSection, mi_);  // the open card's Xiaomi section (chain 0: none)
-    K2_BSS_OBJ(charger_test::DeepChecks, deep_);  // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     report_card::Card cur_ K2_BSS_ZERO;           // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
     // when it is drawn. multi_: bit i = row i is one of several lists of a charger.

@@ -21,15 +21,15 @@ constexpr std::uint32_t kEprGateMs = 500;   // how long the sink's gate may refu
 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
-    pd::Survey s{};
     std::uint32_t session = 0;      // the attach the view belongs to
     std::uint32_t caps_base = 0;    // caps_count() when the Refresh asked
-    std::uint32_t act_at = 0;       // when the action in flight began
     bool wire_started = false;
     bool unlogged = false;          // a finished run's result line is still to be logged
     bool auto_run = false;          // the run in flight is the attach's auto read (the link gate may stop it)
-    pd::SopQuiet sopp{};            // the charger's SOP' talk to an armed spoof
+    pd::Survey s{};
     pd::AutoRead auto_{};
+    pd::SopQuiet sopp{};            // the charger's SOP' talk to an armed spoof
+    std::uint32_t act_at = 0;       // when the action in flight began
 };
 constinit ModuleState g_st;
 

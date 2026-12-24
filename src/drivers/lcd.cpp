@@ -59,12 +59,12 @@ struct ModuleState {
     std::uint32_t spi_timeouts{};
     const std::uint16_t* dma_src{};
     bool dma_inc{};                   // dma_src is a run, not one word sent dma_n times
+    bool win_cached{};
     std::uint32_t dma_n{};            // units in the in-flight transfer
     std::uint32_t dma_left{}, dma_moved_ms{};   // the count when it was last seen to move
     std::uint32_t dma_done{}, dma_stalls{};   // completed / abandoned transfers since boot (dma_info)
     int paint_depth = 0;
     std::uint16_t last_x0{}, last_x1{}, last_y0{}, last_y1{};
-    bool win_cached{};
 };
 constinit ModuleState g_st;
 constinit BlackSkip g_skip;   // black over black stays off the wire

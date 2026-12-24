@@ -323,17 +323,17 @@ private:
         done_ = true;
     }
 
-    ProbeEnvT& env_;
-    Tuner tuner_{};
+    bool running_ K2_BSS_INIT(false), opened_ K2_BSS_INIT(false), done_ K2_BSS_INIT(false);
     Tuner used_tuner_{};
     ProbeResult res_ K2_BSS_ZERO;
-    bool running_ K2_BSS_INIT(false), opened_ K2_BSS_INIT(false), done_ K2_BSS_INIT(false);
     std::uint32_t t0_ K2_BSS_INIT(0), due_ms_ K2_BSS_INIT(0), last_rx_ms_ K2_BSS_INIT(0);
     int tries_ K2_BSS_INIT(0);
-    std::array<std::uint8_t, kFrameMax> acc_ K2_BSS_ZERO;
     std::size_t acc_n_ K2_BSS_INIT(0);
-    std::array<std::uint8_t, kProbeBlobMax> blob_ K2_BSS_ZERO;
     std::size_t log_n_ K2_BSS_INIT(0);
+    std::array<std::uint8_t, kFrameMax> acc_ K2_BSS_ZERO;
+    std::array<std::uint8_t, kProbeBlobMax> blob_ K2_BSS_ZERO;
+    Tuner tuner_{};
+    ProbeEnvT& env_;
 };
 
 }  // namespace k2::ufcs

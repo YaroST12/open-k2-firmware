@@ -14,8 +14,8 @@ namespace {
 struct State {
     bool verify = false;   // a run re-attached: the next list says whether it is still the held charger
     std::uint32_t session = 0;
-    pd::HeldOffers held;
     pd::HeldCable cable;
+    pd::HeldOffers held;
 };
 constinit State g_st;
 }  // namespace

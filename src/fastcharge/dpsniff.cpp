@@ -36,28 +36,28 @@ struct ModuleState {
     volatile bool mon{};
     volatile bool mon_paused{};   // data-traffic back-off: the ISR does not feed the decoder
     bool mon_disabled{};
-    volatile bool storm{};
-    volatile bool hook_storm{};
-    bool hook_owned{};
-    bool hook_recorded{};         // the recorder was armed for this claim
-    std::uint16_t storms{};       // since boot, monitor and sniff
-    std::uint32_t synth_rate{}, synth_next{}, synth_lcg{};
-    std::uint32_t stream_bytes{};
-    std::uint32_t arm_cycles{}, arm_us{};
-    volatile unsigned mon_ev{};
-    std::uint32_t buf_gen{};      // bumped whenever arm* takes g_buf (invalidates hook_tail)
-    edges::Recorder rec{};
-    edges::StreamRing ring{};
-    edges::Session sess{};
     Status status{};
-    // Edge-storm guard (k2/fastcharge/edge_guard.hpp), shared by every user of the ISR. The ISR masks its lines and sets
-    // storm on a trip; the main loop (storm_service) ends a sniff session, pauses the monitor and logs.
-    edges::StormGuard guard{};
-    edges::Backoff back{};
-    edges::Storm last_storm{};
     // The SuperVOOC trigger's hook (hook_claim .. hook_end). hook is what the ISR calls; hook_owned keeps the
     // sniffer's other users out and the EXTI lines on between hook_mute() and hook_listen().
     Hook volatile hook{};
+    volatile bool storm{};
+    volatile bool hook_storm{};
+    bool hook_owned{};
+    edges::Session sess{};
+    bool hook_recorded{};         // the recorder was armed for this claim
+    std::uint16_t storms{};       // since boot, monitor and sniff
+    std::uint32_t arm_cycles{}, arm_us{};
+    volatile unsigned mon_ev{};
+    std::uint32_t buf_gen{};      // bumped whenever arm* takes g_buf (invalidates hook_tail)
+    edges::StreamRing ring{};
+    // Edge-storm guard (k2/fastcharge/edge_guard.hpp), shared by every user of the ISR. The ISR masks its lines and sets
+    // storm on a trip; the main loop (storm_service) ends a sniff session, pauses the monitor and logs.
+    edges::StormGuard guard{};
+    edges::Recorder rec{};
+    edges::Backoff back{};
+    edges::Storm last_storm{};
+    std::uint32_t synth_rate{}, synth_next{}, synth_lcg{};
+    std::uint32_t stream_bytes{};
     alignas(vooc::Decoder) std::uint8_t dec_raw[sizeof(vooc::Decoder)]{};
 };
 constinit ModuleState g_st;

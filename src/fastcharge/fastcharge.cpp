@@ -21,15 +21,15 @@ struct ModuleState {
     bool dcp_proof = false;       // it found D- following D+: a real short
     int dcp_ref_dm_mv = 0;        // D- in the Ref step
     int ring_skip = 0;            // polls to keep out of the ring after the probe (the averaged ADC reading lags)
-    Ring ring{};
     Protocol verdict = Protocol::Pending;
     Protocol lines = Protocol::Pending;   // the pair alone, see lines()
+    DcpCheck dcp_result = DcpCheck::Invalid;   // the last verdict (dcp_lines)
     SagGuard sag{};   // holds the last verdict through an output sag or cut (see SagGuard)
     // Active DCP check (see dcp_check_result): once per attach, only for a quiet pair. The check plays the three
     // dpdm::kDcpProbe steps one per poll (about 60 ms in all): Clear, Ref (D- read on the next poll as the reference),
     // Pull (D- read on the next poll as the probed level), then restores the passive idle; nothing waits in a loop.
     std::size_t dcp_step = 0;     // probe steps applied so far; 0 = no check running
-    DcpCheck dcp_result = DcpCheck::Invalid;   // the last verdict (dcp_lines)
+    Ring ring{};
 };
 constinit ModuleState g_st;
 // Any D+/D- handshake pattern seen since the current source attached (the ring is cleared when VBUS

@@ -540,6 +540,8 @@ struct Input {
     // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
     bool one_wire = false;
     pd::Revision reported{};
+    // The guarded SVOOC trigger of the ceiling stage (svooc_trig::snapshot()), meaningful while the stage runs.
+    svooc_ceiling::Live svooc{};
     pd::SinkStatus pd{};
     uint32_t now = 0, session = 0, cap_mv = 0;
     uint16_t cable_mv = 20000, cable_ma = 3000;
@@ -550,6 +552,10 @@ struct Input {
     uint16_t spoof_mv = 0, spoof_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
+    // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the
+    // run's own unit ran: START plans without it (the engine may still hold an earlier charger's list), and the rows still to run
+    // are planned again once the unit's first row has read it.
+    const fc::Caps* fc_caps = nullptr;
     bool busy = false, pd_traffic = false;
     // The cable-gated list (pd/caps_ask.hpp): the source read the presented cable identity on this attach (its SOP' Discover Identity
     // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
@@ -569,12 +575,6 @@ struct Input {
     bool epr_proof = false;    // set by the Runner, not the caller: the source accepted EPR entry earlier in this run (cable proven)
     const pd::SourceCaps* epr_info = nullptr;   // the list the source answered to an SPR-mode EPR_Get_Source_Cap (valid + epr once answered)
     const pd::XiaomiTrace* xm = nullptr;        // the sink's chain / Request trace (null = none: a refused hunt row still records what it can)
-    // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the
-    // run's own unit ran: START plans without it (the engine may still hold an earlier charger's list), and the rows still to run
-    // are planned again once the unit's first row has read it.
-    const fc::Caps* fc_caps = nullptr;
-    // The guarded SVOOC trigger of the ceiling stage (svooc_trig::snapshot()), meaningful while the stage runs.
-    svooc_ceiling::Live svooc{};
     uint16_t svooc_word = 0;   // the highest ask the adapter went on under so far (svooc_trig Snapshot::ceiling_word)
     uint8_t svooc_asks = 0;    // the asks answered so far
     uint16_t svooc_vmax_mv = 0;   // the highest VBUS the trigger saw (svooc::Report::vbus_max_mv)

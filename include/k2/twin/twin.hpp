@@ -71,24 +71,24 @@ enum class KindPref : std::uint8_t { None, Pps, Fixed, Avs };
 enum class Method : std::uint8_t { None, Alone, Sniff, Asked };
 
 struct Twin {
-    std::array<char, kNameMax + 1> name{};
     std::uint16_t vid = 0, pid = 0;  // 0 = not read
     std::uint16_t id_hi = 0;         // Discover Identity ID Header bits 31:23: USB comms host / device, UFP type, modal, DFP type (0 = not read)
+    KindPref pref = KindPref::None;   // the kind it chose when it had both (flag bits of the record, k2/twin/library.hpp)
+    std::uint8_t sink_ext_len = 0;
     std::uint8_t pd_rev = 0;         // wire revision of its messages: 1 PD 2.0, 2 PD 3.x, 0 = not read
+    Method method = Method::None;     // Identify alone, inline sniff or inline interrogation (record version 4)
     std::uint8_t num_pdos = 0;       // sink PDOs held in `pdos`
-    std::array<std::uint32_t, kMaxSinkPdos> pdos{};
     std::uint8_t num_epr = 0;        // EPR sink PDOs held in `epr` (positions 8..11 of its EPR_Sink_Capabilities; record version 5)
+    Declared decl;   // USB data, declared (device alone)
+    std::array<char, kNameMax + 1> name{};
     std::array<std::uint32_t, kMaxEprPdos> epr{};
     // The last Request seen on the wire from this device. rdo == 0: none. rdo_pdo = the source PDO word it pointed at.
     std::uint32_t rdo = 0, rdo_pdo = 0;
-    Declared decl;   // USB data, declared (device alone)
     Observed obs;    // USB data, observed (sniffed inline)
-    Method method = Method::None;     // Identify alone, inline sniff or inline interrogation (record version 4)
-    KindPref pref = KindPref::None;   // the kind it chose when it had both (flag bits of the record, k2/twin/library.hpp)
     // PD 3 answers read by an inline interrogation (k2/pd/pd_interrogate.hpp), raw: the Revision data object (0 = not read)
     // and the Sink_Capabilities_Extended data block (sink_ext_len bytes, 0 = not read).
     std::uint32_t revision = 0;
-    std::uint8_t sink_ext_len = 0;
+    std::array<std::uint32_t, kMaxSinkPdos> pdos{};
     std::array<std::uint8_t, kSinkExtBytes> sink_ext{};
 
     bool has_request() const { return rdo != 0 && rdo_pdo != 0; }

@@ -237,40 +237,63 @@ struct EmkRetry {
 // Order by use: a load or store is 2 bytes instead of 4 for a byte below offset 32, a half-word below 64 and a word below
 // 128, so the members the code names most come first.
 struct State {
-    std::uint8_t device_id{}, active_cc{};
+    std::uint8_t active_cc{};
+    std::uint8_t pin_rd = 0;
+    bool is_inline = false;
+    bool ra = false;
+    emk_retry::Lock retry_lock{};   // the cable-alone read retry owns the chip (read by wr/rd: near offset 0)
+    emk_attached::ReadInfo read_info{};
+    bool rd_start = false;
+    bool run_owner = false;
+    bool cmd_detached = false;   // `pd detach`: the path stays open (no expiry, no close) until a run or `pd attach` takes the Rd
+    bool legacy_only = false;
+    std::uint8_t cc_mask_x = 0;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
+    bool reread_owns_rd = false;
+    bool reread_made_contract = false;
+    bool vconn_applied = false;
+    pd::VconnFault vconn_fault = pd::VconnFault::None;   // the last VCONN trip since the reader cleared it (a cable read clears it as it starts)
+    bool ident_owns_rd = false;
+    bool ident_wait = false;
+    std::uint8_t force_cc = 0;
+    bool tx_allowed = false;
+    bool cable_read = false;
+    bool crc_on = false;
+    bool new_source = false;
+    bool cc_open = false;
+    bool rd_op = false;
+    bool rd_inherited = false;
+    bool pd_traffic = false;
+    bool ra_run = false;
+    bool ra_port = false;       // that Ra is the port's cable (ra_port_own)
+    raclass::PullDown pull_down{};
+    bool caps_acked = false;
+    pd::EmarkKeep emark_keep{};   // the last reading, kept across the K2's own re-attaches (physical_cable reads it in the gap)
+    pd::CapsSession session{};
+    std::uint32_t caps_count = 0;
+    UnknownMv vbus_mv{}, cc_sink_mv{};   // the latest VBUS and the CC line closest to 1.5 V (sink_vbus / sink_cc); -1 = unknown
+    SopPrimeHook sop_prime_hook = nullptr;
+    std::uint32_t last_rx_ms{};
+    std::uint32_t attach_at_ms = 0;
+    std::uint32_t ident_session = 0;
+    EmkRetry retry{};
+    std::uint8_t device_id{};
     std::uint8_t float_cc{};   // detect_cc_orientation(): lines (bit0 CC1, bit1 CC2) high with no Rd and empty under our Rd probe
     std::uint8_t float_n{};    // scans in a row that read float_cc so: a floating net does every time, a toggling port does not
     // A run with no line known keeps our Rd on one line (idle_rd), never both: run_line (2 = CC2, else CC1) is the last attach's or
     // the scan's choice, run_line_ms since when, run_line_sig moved there by an open Rp; scan_high: lines the scan read at VCONN level.
     std::uint8_t run_line{}, scan_high{};
     bool run_line_sig{};
-    bool is_inline = false;
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).
     bool hr_latched = false;
-    emk_retry::Lock retry_lock{};   // the cable-alone read retry owns the chip (read by wr/rd: near offset 0)
-    bool pd_traffic = false;
     bool pd_seen_attach = false;
     volatile bool irq = false;
     std::uint8_t bc_max = 0;
-    bool new_source = false;
-    std::uint8_t pin_rd = 0;
-    bool ra = false;
-    bool rd_inherited = false;
     bool lab_pin = false;
-    bool rd_op = false;
     bool start_requested = false;
-    bool rd_start = false;
-    bool run_owner = false;
     bool wake_attach = false;
     raguard::WaitKind wait_kind = raguard::WaitKind::Unknown;
-    bool ident_owns_rd = false;
-    bool ident_wait = false;
-    bool cmd_detached = false;   // `pd detach`: the path stays open (no expiry, no close) until a run or `pd attach` takes the Rd
-    bool legacy_only = false;
-    bool crc_on = false;
-    std::uint8_t cc_mask_x = 0;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
     // The unattached scan between two of its steps (cc_scan_step): 0 = none in flight, the ms it waits and since when (the
     // low half of millis()), the STATUS0 held over the MDAC settle and the lines found floating so far.
     std::uint8_t scan_step{}, scan_wait{}, scan_status0{}, scan_floating{};
@@ -287,39 +310,23 @@ struct State {
     bool gcrc_sent = false;            // the chip sent a GoodCRC (I_GCRCSENT) since the sniff turned Auto-CRC on
     bool cable_this_attach = false;
     std::uint8_t boot_pin_rd = 0;
-    std::uint32_t attach_at_ms = 0;
-    bool tx_allowed = false;
-    bool cable_read = false;
     bool hr_tool_armed = false;
     bool handed_back = false;          // the hand-back's reset went out: downstream until a real detach (handback_silence)
     std::uint32_t handed_at = 0;
-    bool caps_acked = false;
     bool scanned_valid = false;
     bool physical_valid = false;   // physical_cable holds a wire ACK of physical_session (else that session reads as unknown)
-    raclass::PullDown pull_down{};
     bool probe_log_pending{};
     bool reread_log_pending{};
     bool reread_wire = false;   // the run in flight is the survey's wire run on a contract it did not make
     bool reread_auto = false;   // that wire run is the attach's auto read, not a Refresh's (`pd detach` ends it)
-    pd::CapsSession session{};
-    std::uint32_t caps_count = 0;
     std::uint16_t scan_at{};
     bool pin_moved = false;
     std::uint32_t other_try_until{};   // try_other_line_once(): the window is open until then (0 = no try left)
-    UnknownMv vbus_mv{}, cc_sink_mv{};   // the latest VBUS and the CC line closest to 1.5 V (sink_vbus / sink_cc); -1 = unknown
     std::uint32_t run_line_ms{};
-    EmkRetry retry{};
-    bool reread_owns_rd = false;
-    bool reread_made_contract = false;
     bool run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover
-    std::uint8_t force_cc = 0;
-    bool vconn_applied = false;
     bool vconn_give = false;
-    pd::VconnFault vconn_fault = pd::VconnFault::None;   // the last VCONN trip since the reader cleared it (a cable read clears it as it starts)
     bool vconn_tripped = false;           // a trip the VCONN_Swap role has not acted on yet
     emkra::Refuse ra_refused = emkra::Refuse::None;
-    bool ra_run = false;
-    bool ra_port = false;       // that Ra is the port's cable (ra_port_own)
     bool cable_asked = false;   // SOP' from the source reached the armed identity on this attach
     std::uint8_t wire = 0;   // ra-on-the-cable-cc: the one-wire cable's CC line found under this arming (fusb302::ra_one_wire)
     std::uint8_t msg_id{};
@@ -327,12 +334,11 @@ struct State {
     bool getcap_armed = false;
     std::uint8_t initial_pin_rd = 0;
     bool ra_early = false;
-    bool cc_open = false;
 #if K2_PDLIMIT
     bool lim_inited = false;
     bool lim_on = false;   // the PD limiter is armed, has a stop to report or its list is still the sink's: the hot paths feed it then
 #endif
-    std::uint8_t cmd_line = 0;   // the CC line at that moment: where the Rd goes back if no Rp shows
+    std::uint8_t cmd_line = 0;   // the CC line when `pd detach` came (cmd_detached): where the Rd goes back if no Rp shows
     bool mark_read = false;
     pd::IqPhase iq_phase{};
     pd::IqStep iq_step{};
@@ -375,15 +381,12 @@ struct State {
     std::uint16_t mark_raw = 0;
     std::uint16_t rx_crc_bad = 0, rx_aged = 0;
     UnknownMv cc1_mv{}, cc2_mv{};        // latest ADC net levels from sink_cc(); -1 = unknown
-    std::uint32_t ident_session = 0;
     std::uint32_t attach_ms = 0;
     std::uint32_t req_period_ms = 0;
     std::uint32_t ident_wait_at = 0, ident_ready_at = 0;
     std::uint32_t physical_session = 0;
     VbusFn vbus_source = nullptr;
     std::uint32_t reread_release_at = 0;
-    SopPrimeHook sop_prime_hook = nullptr;
-    std::uint32_t last_rx_ms{};
     std::uint32_t getcap_at{};
     unsigned boot_note_n = 0, boot_note_lost = 0;
     unsigned readback_n = 0;
@@ -423,9 +426,7 @@ struct State {
     // physical_cable behind physical_valid, scanned_cable behind scanned_valid.
     pd::CableLimits physical_cable{0, 0, false};
     pd::CableLimits scanned_cable{0, 0, false};
-    pd::EmarkKeep emark_keep{};   // the last reading, kept across the K2's own re-attaches (physical_cable reads it in the gap)
     emk_variant::Answered answered{};
-    emk_attached::ReadInfo read_info{};
     pd::Vconn vconn{};
     pd::fusberr::Tracker err{};
     pd::ScanPace scan_pace{};           // when the unattached CC scan runs (pd_scanpace.hpp)

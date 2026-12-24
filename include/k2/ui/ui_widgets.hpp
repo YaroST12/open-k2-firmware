@@ -163,7 +163,6 @@ constexpr int16_t kToastTopY = kToastMarginBottom;   // a top toast floats over 
 constexpr int16_t kToastTopH = 18;                   // it covers the words of that head whole, a font 16 row's descenders too
 
 struct Toast {
-    char text[32] K2_BSS_ZERO;
     uint8_t len K2_BSS_INIT(0);
     FooterTone tone = FooterTone::Info;
     uint32_t until_ms K2_BSS_INIT(0);
@@ -172,6 +171,7 @@ struct Toast {
     uint8_t ink K2_BSS_INIT(0);              // the longest pill drawn since the last restore (a pill is centred and its width follows its length)
     bool top K2_BSS_INIT(false);             // anchored at kToastTopY instead of the bottom
     bool ink_top K2_BSS_INIT(false);         // where the pill on screen is (the band an erase wipes)
+    char text[32] K2_BSS_ZERO;
 
     void show(FooterTone t, std::string_view msg, uint32_t now_ms, uint32_t dwell_ms = kToastDefaultMs, bool at_top = false) {
         if (drawn) ink = 1;

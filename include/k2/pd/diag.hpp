@@ -116,15 +116,15 @@ struct Session {
     // The energy sums (mJ, mV x s): means over obs_ms / cobs_ms. 32 bits wrapped after 4.1 h (mJ at 288 W) and 25 h
     // (mV x s at 48 V); these only ever grow by addition, never divided here (the means divide in evaluate()).
     std::uint64_t mj = 0, mv_s = 0, cmj = 0;
+    // the contract
+    std::uint32_t rdo = 0;
+    std::uint32_t contract_ms = 0, rdo_ms = 0;
     // ---- 32 bit ----
     std::uint32_t start_ms = 0, end_ms = 0, detach_ms = 0;
     std::uint32_t start_us = 0;            // trace time of the first record (device uptime on the host tool)
     std::uint32_t reattach_ms = 0;
     // the offer (the last Source_Capabilities, summarised: the PDOs themselves are live state)
     std::uint32_t offer_mw = 0;            // the best PDO's power
-    // the contract
-    std::uint32_t rdo = 0;
-    std::uint32_t contract_ms = 0, rdo_ms = 0;
     // the sink's need, from its Sink_Capabilities on the wire (summarised)
     std::uint32_t snk_mw = 0;              // the best sink PDO's power
     // identities (Discover Identity ACK on SOP)

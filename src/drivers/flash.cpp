@@ -167,12 +167,12 @@ struct Meter {
     std::uint32_t erases = 0, erase_us = 0, erase_max_us = 0, prog_hw = 0, prog_us = 0, prog_max_us = 0, lost_ms = 0, prog_words = 0;
 };
 struct State {
-    Meter m;
     std::uint32_t lost_at_reset = 0;   // m.lost_ms at the last stats_reset (Stats::lost_ms is the difference)
     std::uint32_t busy_us = 0;         // busy_us(): erase and program time since boot, wrapping
     std::uint8_t store_bank = 0;   // 2, 1, 0 = not yet known
     std::uint8_t irq_wait = 0;     // kIrqErase | kIrqProgram (set_irq_wait), off at boot
     bool op_busy = false;          // a store op is running: one started meanwhile (from an interrupt) is refused Busy
+    Meter m;
 };
 constinit State g_st{};
 
