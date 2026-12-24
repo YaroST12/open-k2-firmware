@@ -418,8 +418,8 @@ struct EngineState {
     };
 
 
-    // Member order is flash: 1-byte flags/enums first (offset 0..~45 B, Thumb-1 ldrb/strb), then 2-byte, then 4-byte/ptrs, then structs/arrays.
-    bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
+    // Member order is flash: 1-byte flags/enums first (offset 0..~45 B, Thumb-1 ldrb/strb), then 2-byte, then 4-byte/ptrs, then structs/arrays;
+    // the most used first in each.
     bool hr_epr_ = false;   // the K2's Hard Reset went out in EPR mode
     bool prog_meas_ = false;   // the measurements in flight are a programmable move's: Env::on_apdo gets them too
     Stop stop_ = Stop::None;
@@ -432,23 +432,21 @@ struct EngineState {
     bool sent_ = false;
     std::uint8_t bad_ = 0;              // walk nodes the source refused (bit per node): pairs with them are left out
     bool cont_ = false;
-    bool same_ = false;
     std::uint8_t cw_lists_ = 0;
     bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
     bool ask_heard_ = false;
-    std::uint8_t ov_polls_ = 0;
     bool captured_ = false;
     bool live_first_ = false, live_unseen_ = false;
     std::uint8_t w_ = 0, cls_ = 0;      // the window (L_.prog) and the step class of the pass in flight
     std::uint8_t wp_ = 0;               // the pass in flight within its window (pass_step)
     Part part_ = Part::Whole;
-    Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
+    Pr pr_ = Pr::None;
+    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     bool have_pend_ = false, asked_top_ = false, asked_end_ = false;
     std::int8_t dir_ = 0;               // the direction of the last measured move
-    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     bool hold_want_ = false;
+    bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
     std::uint8_t holds_pass_ = 0;
-    Pr pr_ = Pr::None;
     Rs rs_ = Rs::Pass;
     bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
     std::uint8_t resumes_run_ = 0;
@@ -460,10 +458,12 @@ struct EngineState {
     bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
     std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
     bool self_ = false;                 // the K2 runs on the charger's VBUS: the checks that cut it are skipped
-    bool rd_off_ = false, silenced_ = false, asked_ = false, left_ready_ = false;
     bool relist_ = false;               // the PPS timeout's re-attach (pps_withdrawn): a detach gap that judges nothing, once a run
     std::uint8_t load_polls_ = 0;
     std::uint8_t suspect_ = 0;   // timings judge_time left out (saturating)
+    Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
+    std::uint8_t ov_polls_ = 0;
+    bool same_ = false;
 
     std::uint16_t mask_ = kFamAll;
     std::uint16_t tgt_mv_ = 0;
@@ -480,6 +480,8 @@ struct EngineState {
     std::uint32_t t0_ = 0, end_ms_ = 0;
     std::uint32_t send_t0_ = 0, phase_t_ = 0, band_since_ = 0;
     std::uint32_t accept0_ = 0, hard0_ = 0;
+    std::int32_t from_mv_ = 0;
+    bool rd_off_ = false, silenced_ = false, asked_ = false, left_ready_ = false;
     std::int32_t allowed_mv_ = 5000;    // the highest level the step in flight may show (the overvoltage guard)
     std::int32_t top_mv_ = 5000;        // the highest level of the run (the guard between steps: resets, recovery)
     std::uint32_t seen_rx_ = 0;
@@ -488,7 +490,6 @@ struct EngineState {
     std::uint32_t cw_busy_last_ = 0, cw_busy_t_ = 0;   // Env::settle_busy was set in this window (first poll, last poll)
     std::uint32_t ask_rx_ = 0;   // caps_rx of the last answered ask: one ask per list (ask_heard_)
     std::uint32_t from_us_ = 0;
-    std::int32_t from_mv_ = 0;
     std::uint32_t live_t_ = 0, live_n_ = 0, last_poll_ = 0, poll_gap_ = 0;
     std::size_t base_ = 0, rec_ = 0;    // the window's first pass record, and the pass in flight's
     std::int32_t cur_mv_ = 0;           // the level last requested
