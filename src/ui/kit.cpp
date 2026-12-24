@@ -16,11 +16,6 @@ namespace k2::kit {
 namespace {
 bool g_browse;   // .bss zero: boot paints entered until Ui sets the ring state
 // Text centred in a box (x, w) on the line whose top is `y`.
-void centred_text(const Surface &s, const Font &f, int16_t x, int16_t w, int16_t y, std::string_view text, uint16_t fg, uint16_t bg) {
-    char buf[kFitBuf];
-    const std::string_view t = fit_text(f, text, w, buf);
-    gfx_text(s, f, static_cast<int16_t>(x + (w - text_width(f, t)) / 2), y, t, fg, bg);
-}
 void draw_strike(const Surface &s, const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, int16_t cw, uint16_t ink) {
     if (ContentViewport::scaled()) {
         const Rect n = gfx_native_rect(s, tx, ty, tw, f.height);
@@ -797,14 +792,6 @@ void draw_alert_band(const Surface &s, int16_t y, bool error, std::string_view w
     gfx_fill(s, 0, static_cast<int16_t>(y + kAlertH + 2), s.w, static_cast<int16_t>(kAlertStripeH - 2), kBg);
 }
 
-namespace {
-void ticket_ground(const Surface &s, int16_t y, int16_t h, int16_t w, uint16_t fill) {
-    gfx_fill(s, 0, y, kTicketInset, h, kBg);
-    gfx_fill(s, static_cast<int16_t>(kTicketInset + w), y, kTicketInset, h, kBg);
-    gfx_fill(s, kTicketInset, y, w, h, fill);
-}
-}  // namespace
-
 // ---- ActionCell ----------------------------------------------------------------------------------------------------------
 bool ActionCell::draw_ticket(uint32_t tag, std::string_view head, std::string_view sub,
                              uint16_t fill, uint16_t ink, uint16_t frame, bool armed, PaintBudget *bg) {
@@ -813,25 +800,22 @@ bool ActionCell::draw_ticket(uint32_t tag, std::string_view head, std::string_vi
     const int16_t w = static_cast<int16_t>(surf_.w - 2 * kTicketInset);
     return e_.paint_budgeted(sig, bg, static_cast<int>(surf_.w) * h_, [&] {
         bar_px_ = -1;
-        ticket_ground(surf_, y_, h_, w, fill);
-        if (frame) draw_frame(surf_, kTicketInset, y_, w, h_, 2, frame);
         const int gap = armed ? 4 : 6;
         const int content = kMid.height + (armed || !sub.empty() ? gap + kLabelFont.height : 0);
         const int16_t top = static_cast<int16_t>(y_ + (h_ - (armed ? kBarH : 0) - content) / 2);
-        centred_text(surf_, kMid, 4, static_cast<int16_t>(surf_.w - 8), top, head, ink, fill);
-        if (sub.empty()) return;
         const int16_t ly = static_cast<int16_t>(top + kMid.height + gap);
-        if (armed) {
-            centred_text(surf_, kLabelFont, 4, static_cast<int16_t>(surf_.w - 8), ly, sub, ink, fill);
-        } else {
-            char buf[kFitBuf];
-            constexpr int16_t kTri = 11;
-            const std::string_view t = fit_text(kLabelFont, sub, surf_.w - 40, buf);
-            const int tw = kTri + 4 + text_width(kLabelFont, t);
-            const int16_t x0 = static_cast<int16_t>((surf_.w - tw) / 2);
-            draw_warn_triangle(surf_, x0, static_cast<int16_t>(ly + (kLabelFont.height - kTri) / 2), kTri, kCaution, fill);
-            gfx_text(surf_, kLabelFont, static_cast<int16_t>(x0 + kTri + 4), ly, t, ink, fill);
-        }
+        constexpr int16_t kTri = 11;
+        const int lead = armed || sub.empty() ? 0 : kTri + 4;   // the idle hint's triangle
+        char hbuf[kFitBuf], buf[kFitBuf];
+        const std::string_view h = fit_text(kMid, head, surf_.w - 8, hbuf), t = fit_text(kLabelFont, sub, surf_.w - (lead ? 40 : 8), buf);
+        const int16_t x0 = static_cast<int16_t>((surf_.w - lead - text_width(kLabelFont, t)) / 2);
+        const TextRun runs[2] = {{static_cast<int16_t>((surf_.w - text_width(kMid, h)) / 2), top, &kMid, h, ink},
+                                 {static_cast<int16_t>(x0 + lead), ly, &kLabelFont, t, ink}};
+        gfx_fill(surf_, 0, y_, kTicketInset, h_, kBg);
+        gfx_fill(surf_, static_cast<int16_t>(kTicketInset + w), y_, kTicketInset, h_, kBg);
+        paint_texts(surf_, {kTicketInset, y_, w, h_}, runs, sub.empty() ? 1 : 2, fill);
+        if (frame) draw_frame(surf_, kTicketInset, y_, w, h_, 2, frame);
+        if (lead) draw_warn_triangle(surf_, x0, static_cast<int16_t>(ly + (kLabelFont.height - kTri) / 2), kTri, kCaution, fill);
     });
 }
 

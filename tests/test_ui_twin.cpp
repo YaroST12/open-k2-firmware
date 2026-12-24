@@ -637,6 +637,22 @@ void test_result_stays_until_another_charger() {
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");
 }
 
+// Pixels of the bottom pill's rows that a capture shows otherwise than the panel does.
+uint16_t g_cap[240 * 240];
+int pill_lost_in_capture(Ui &ui) {
+    static unsigned x0, x1, x, y;
+    static const lcd::Sink sink{[](uint16_t a, uint16_t b, uint16_t c, uint16_t) { x0 = x = a; y = b; x1 = c; },
+                                [](const uint16_t *px, uint32_t n) { for (; n; n--) { g_cap[y * 240 + x] = *px++; if (++x > x1) x = x0, y++; } },
+                                [](uint16_t c, uint32_t n) { for (; n; n--) { g_cap[y * 240 + x] = c; if (++x > x1) x = x0, y++; } }};
+    lcd::set_sink(&sink);
+    ui.render_for_capture(g_t);
+    lcd::set_sink(nullptr);
+    const int top = ui.rotation() & 1 ? 206 : 220;
+    int n = 0;
+    for (int i = top * 240; i < (top + 16) * 240; i++) n += g_cap[i] != g_panel[i];
+    return n;
+}
+
 // Prove live from the list to the verdict: no single pass paints the page whole. Each phase (armed, running, ended) lays its lines and
 // its box out over the passes the frame budget gives.
 void test_prove_passes_are_bounded() {
@@ -652,13 +668,14 @@ void test_prove_passes_are_bounded() {
             const unsigned px0 = g_lcd_pixels;
             f();
             const unsigned px = g_lcd_pixels - px0;
-            const unsigned cap = what == std::string_view("arm") ? 30000 : 20000;   // the armed cell alone fills 12288
+            constexpr unsigned cap = 20000;   // the armed cell alone fills 12288
             if (px > cap) std::printf("rot %u %s t=%u: %u px asked in one pass, at most %u\n", rot, what, g_t, px, cap);
             over += px > cap;
         };
         const auto settle = [&](const char *what, int ms) { for (int t = 0; t < ms; t += 5) pass(what, [&] { step(ui, 5); }); };
         pass("arm", [&] { press(ui, Button::Ok); });
         settle("armed", 300);
+        CHECK_EQ(pill_lost_in_capture(ui), 0);
         pass("start", [&] { press(ui, Button::Ok); });
         for (int i = 0; i < 3000 && twin_hw::live_running(); i++) pass("run", [&] { step(ui, 5); });
         settle("ended", 4000);

@@ -1249,6 +1249,16 @@ void TwinPage::update(uint32_t now_ms) {
         lcd::pill_hold.drop(false, lcd::Pill::Status);
         toast_drawn_ = false;
     }
+    // Live, the pill goes first: the page paints around it (pill_hold), and a box that is due takes the next pass. A capture holds
+    // no pill back: there it goes over the page.
+    const auto pill = [&] {
+        if (!has_toast || (toast_drawn_ && !foot_changed)) return;
+        if (ctx_.budget) ctx_.budget->admit(ctx_.content.w * kToastH);
+        draw_toast(ctx_.content, foot_tone_, foot_text_.view());
+        toast_drawn_ = true;
+        foot_changed = false;
+    };
+    if (ctx_.budget) pill();
     if (details_) {
         if (det_sig_ == 0) {   // opened, scrolled or reloaded: lay out again over a clean body
             pg::clear_body(ctx_.content, kit::kBelowBar);
@@ -1265,10 +1275,7 @@ void TwinPage::update(uint32_t now_ms) {
         ctx_.rows.select(sel_);
         ctx_.rows.draw(now_ms, ctx_.budget);
     }
-    if (has_toast && (!toast_drawn_ || foot_changed)) {
-        draw_toast(ctx_.content, foot_tone_, foot_text_.view());
-        toast_drawn_ = true;
-    }
+    pill();
 }
 
 }  // namespace k2

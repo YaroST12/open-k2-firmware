@@ -295,6 +295,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **not verified on
   hardware**): the wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
   lane goes back by the thumb's last place. Validate: Log and PD diagnosis in landscape while findings change: no lines of old text between the rows.
+- **The prove scenes of `test_ui_redraw` measure a refusal** (2026-12-24, host). The base fixture draws 1.5 A, the link latches inline, and Prove
+  live answers "Load attached. Unplug it": `prove.armed`, `.run`, `.wake` and `.list` never arm, so their budgets hold for that toast only.
+  `k2/review-1224` adds `proof.closes`, `proof.run` and `proof.wake`, which do prove; the four old scenes and their budgets are unchanged. Open:
+  drop the old ones. Seen with the new ones: an armed cell repaints whole (12300 px) each second for its "closes in Ns", on every page that has one.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under
@@ -307,8 +311,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   be skipped; on every page with a content surface they were rendered and thrown away, and the ground was filled whole
   (49920 px). **Fixed** on `k2/redraw2` (`test_ui_toast_erase`, `test_ui_twin`; **partly verified** 2026-12-24, 1.4.3-379-04192c27, 48 V K2: 27 ms is now 23.0 to 23.2 ms, 3 of 3, the pass of the arming press, 17.25 ms of it in the buttons stage; every other pass under 20): words and ground are
   cut to the pill's rows. The twin's detail also paints its box first and its lines as the pass has room (the start and the result
-  had the lines and the box in one pass: 19100 and 16200 px; now 7900 and 8200). Arming still takes 28000 px, 12300 of them the
-  armed cell's new colour. Validate: Sink library > a sink > Prove live on a UGREEN 65W, `debug loop` reset before OK: page_ms
+  had the lines and the box in one pass: 19100 and 16200 px; now 7900 and 8200). Arming took 28000 px in one
+  pass, 12300 of them the armed cell's new colour: since `k2/review-1224` the pill goes first (4800 px) and the cell takes the next pass
+  (17800 px: its words are no longer drawn over its ground, and the page leaves the pill's rows out; host counts, by them about 17 ms,
+  **not measured on hardware**). Validate: Sink library > a sink > Prove live on a UGREEN 65W, `debug loop` reset before OK: page_ms
   under 15 and no pass over 20 ms from the arm to the result; the pill's band is whole after "Asks for ..." goes, in portrait
   and landscape.
 - **A PD Spec run of one family replaces the saved full run** (2026-12-24, 1.4.3-357-218dde4a, 48 V K2, UGREEN 65W): after a Transitions-only run the card's section holds that run (10 pass, 62 skip, score 0) and the earlier full one (43 pass, 11 fail, score 146) is gone.
