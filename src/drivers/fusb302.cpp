@@ -1135,7 +1135,7 @@ static void downstream_edge() {
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
         sink().set_stamp_us(g_st.tx_start_us);
-        sink().on_tx_result(tx_ok, now);
+        sink().on_tx_result(tx_ok, systick::millis());   // the send may have taken 40 ms: the repeat and the Accept timer run from its end
         if (tool_hr && tx_ok && !inline_now() && !g_st.sop_prime_hook) {
             g_st.cable_this_attach = false;
             g_st.attach_sniff_done = false;

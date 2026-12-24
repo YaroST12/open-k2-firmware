@@ -9990,6 +9990,30 @@ void test_a_wish_waits_a_pass_behind_the_answer() {
     chg_end();
 }
 
+// Nothing comes back, not even a RETRYFAIL: each send blocks its pass for 40 ms. The repeat goes 50 ms after the send has ended.
+void test_the_repeat_counts_from_the_end_of_the_send() {
+    chg_world(kUgreen65);
+    chg_loop(12000);
+    const std::size_t n0 = g_rec.tx.size();
+    g_src.gcrc_rx = g_retryfail = false;
+    chg_send(0x0F, {0xFF00A001u});
+    chg_send(pd::kDataSourceCap, g_chg.pdos);
+    std::uint32_t ended = 0;
+    for (int i = 0; i < 400 && g_rec.tx.size() < n0 + 3; i++) {
+        g_ms += 1;
+        fusb302::service();
+        if (g_rec.tx.size() == n0 + 2 && !ended) ended = g_ms;
+    }
+    CHECK_EQ(g_rec.tx.size() - n0, 3u);
+    if (g_rec.tx.size() == n0 + 3) {
+        CHECK_EQ(g_rec.tx[n0 + 1].second[5] & 0x1F, int(pd::kDataRequest));
+        CHECK_EQ(g_rec.tx[n0 + 2].second[5] & 0x1F, int(pd::kDataRequest));
+        CHECK_EQ(g_rec.tx[n0 + 2].first - ended >= 50 && g_rec.tx[n0 + 2].first - ended <= 52, true);
+    }
+    g_src.gcrc_rx = true;
+    chg_end();
+}
+
 // The MessageID after a send whose tries ran out: the charger may have heard it (its GoodCRC was lost), so only the repeat of that very
 // message keeps the id; anything else with it would be dropped as a repeat.
 void test_the_message_id_after_a_failed_send() {
@@ -10579,6 +10603,7 @@ int main() {
     test_a_vdm_request_beside_the_caps();
     test_what_lands_during_the_answer_is_read_before_the_request();
     test_a_wish_waits_a_pass_behind_the_answer();
+    test_the_repeat_counts_from_the_end_of_the_send();
     test_the_message_id_after_a_failed_send();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
