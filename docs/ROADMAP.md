@@ -2321,6 +2321,22 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   - `make perf-check` 2026-12-23 (selftest image of 1.4.3-240, 48 V K2, 3 runs against 1.4.2-910): `lcd_paint` -40 %, `tu_fifo` -59 %; over the limit `systick` +31 % (readings scale with
     the clock divider), `result_rows` +11 % (+36 us, more rows and helpers out of line), `pd_sink` +1.1 % (+2 us): accepted, baseline re-taken.
   - **Still to verify**: a new saved twin and a new battery run survive a reboot.
+- **Firmware size: 3.1 KB back after the Motorola, Richtek and OPPO chains** (2026-12-24, `k2/size2-1224`, 2aac2b9d..436d882a; ARM build
+  and host tests, **not HW verified**). Against 5edc1741: image 789696 -> 786560 B (-3136), .bss 60704 -> 60648 B (-56; the main-loop stack
+  has 128 B more), worst main-loop path 5928 B as before. No feature, text, log line, limit or wire format changed.
+  - 2aac2b9d -564, .bss -56: the QC3.5 tier query, which only a lab command starts, is in `K2_LAB=1` builds only.
+  - dc54d9a0 -836: the sink has one contract reset, one link reset, one vendor send and one line gate; each was written out at its callers.
+  - c9f9e1d9 -784, ca29e992 -240, a523157e -80: member order by use for `fc::Engine`, `pd::Sink`, the survey, the boot record, the black skip, the
+    pill hold and the PD Spec engine's state. This closes the "Left" item of the entry below.
+  - a5fc3d82 -336: a packed run of names starts with its count and the lookup takes the index first (119 call sites).
+  - a666ec28 -216: members that start at zero in .bss or in the page arena have no zero stores. `test_bss_obj_zero` rejected the charger test's
+    `Summary` (`estimate_ms` starts at 500) and the battery record.
+  - 795b39a4 -80: `math::min3` for `std::min({a, b, c})`.
+  - No function of the base image left the zero-wait window. The world replay's firmware log is the same as the base's.
+  - Tried and dropped: the page clear inside `StackArena::alloc_slot` (+240 B: the compiler no longer sees the zeros).
+  - **Left**: `std::clamp<int>` is a call with three references at 25 sites; by value it is a few instructions. Not measured.
+  - **Still to verify**: a PD request and a Hard Reset, a Xiaomi and a Motorola login, a QC trigger, a PD Spec run, the cable list, the
+    e-marker page and the charger test's Results on a K2; `make perf-check`.
 - **Room for more protocols: 640 B of RAM, 416 B of main-loop stack, 4.2 KB of image** (2026-12-24, `k2/room-1224`, 06e0bf85..ddbcbb04; ARM
   build and host tests, **not HW verified**). Against 00923eca: .bss 61204 -> 60544 B (-660; PSP stack 7488 -> 8128 B), worst main-loop
   path 6344 -> 5928 B (-416; free after it 1040 -> 2096 B), image 789440 -> 785212 B (-4228). No feature, text, log line or limit changed.
