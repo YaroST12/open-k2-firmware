@@ -316,8 +316,8 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   Three causes. In landscape a row is squeezed to 87 % and its glyphs are not: the wipe of an old part ended up to 2 px short of a pill or an
   edit box; and the last glyph line of a dense row (Log, PD diagnosis) lay on the next row, where a later repaint of one of the two left it.
   In every rotation, a list that stopped to overflow in the pass that opened or closed its focused row kept the scroll thumb beside the rows
-  above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **panel not looked at**; screenshots of the Log and PD diagnosis at 90 and 270 degrees and 64 fast walks in 4 rotations clean on 1.4.3-392.
-  ): the wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
+  above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **panel not looked at**; screenshots of the Log and PD diagnosis at 90 and 270 degrees and 64 fast walks in 4 rotations clean on 1.4.3-392): the
+  wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
   lane goes back by the thumb's last place. Validate: Log and PD diagnosis in landscape while findings change: no lines of old text between the rows.
 - ~~**The prove scenes of `test_ui_redraw` measure a refusal**~~ (2026-12-24, host). They never proved: three latch inline on the base fixture's
   1.5 A ("Load attached. Unplug it"), the wake scene has a load and no charger ("No charger to run against"). **Fixed** on `k2/review-1224`:
