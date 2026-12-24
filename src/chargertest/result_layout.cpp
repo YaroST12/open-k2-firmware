@@ -1011,7 +1011,7 @@ const char* cable_note(const ct::DeepChecks& d, unsigned pdp_w, bool& flagged) {
 }
 namespace {
 // The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that
-// shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
+// shows chips) the PD kinds whose steps no chip stands for, in short words ("EPR": the fixed levels, "AVS": SPR AVS, "EPR AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
 // rest: 0 none, 1 the skipped chipless PD steps, 2 the never-offered ones.
 [[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, uint8_t rest, Tone t) {
@@ -1032,11 +1032,11 @@ namespace {
         }
     if (!rest) return;
     const uint16_t ranges = range_positions(steps);
-    const char* words[8] = {};   // the grid's short words, each once: SPR and EPR AVS both read "AVS"
+    const char* words[8] = {};   // each once
     size_t n = 0;
     for (const auto& s : steps) {
         if (!chipless(s, ranges) || never_offered(s) != (rest == 2)) continue;
-        const char* w = kind_of(s.algorithm) ? kind_word(kind_of(s.algorithm)) : is_revision(s.algorithm) ? "PD" : display_name(s.algorithm);
+        const char* w = s.algorithm == A::EprAvs ? K2_P("EPR AVS") : kind_of(s.algorithm) ? kind_word(kind_of(s.algorithm)) : is_revision(s.algorithm) ? "PD" : display_name(s.algorithm);
         bool dup = false;
         for (size_t i = 0; i < n && !dup; ++i) dup = std::strcmp(words[i], w) == 0;
         if (dup || n == std::size(words)) continue;

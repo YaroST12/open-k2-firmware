@@ -152,6 +152,37 @@ static void test_a_wrapped_skipped_line_names_its_family_again() {
     CHECK_STR(said.c_str(), "6V 7V 8V 9V 10V 11V 12V 20V ");
     CHECK_EQ(wrapped >= 1, true);
 }
+// SPR AVS passed, EPR AVS did not run (user 2026-12-24: "AVS passed and is not offered"): the row of what did not run says which AVS.
+static void test_the_rows_of_what_did_not_run_name_epr_avs() {
+    const auto cells = [](const std::vector<ct::Step>& s, const char* label) {
+        rl::OemNotes oem;
+        oem.fold = true;
+        rl::CompactGrid g;
+        std::array<rl::CompactLine, rl::kMaxLines> lines{};
+        const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s, oem);
+        std::string said;
+        for (size_t i = 0; i < n; ++i) {
+            GridRowBuf buf;
+            kit::ResultRowSpec spec;
+            build_grid_row({g, std::span(lines.data(), n), s}, int(i), buf, spec);
+            if (std::string(spec.label) != label) continue;
+            for (unsigned c = 0; c < spec.n; ++c)
+                said += "[" + std::string(spec.cells[c].kind ? "badge" : "") + std::string(spec.cells[c].label) + "]";
+        }
+        return said;
+    };
+    const uint32_t spr = 0xE004B145, epr = 0xD230968C;
+    std::vector<ct::Step> s{step(A::Pd3Fixed, 5000, V::Pass, 1, 0x1912c), step(A::SprAvs, 9000, V::Pass, 6, spr),
+                            step(A::Epr, 0, V::Skip, 0, 0, ct::Reason::NoOffer), step(A::EprAvs, 0, V::Skip, 0, 0, ct::Reason::NoOffer)};
+    CHECK_STR(cells(s, "None").c_str(), "[EPR][EPR AVS]");
+    CHECK_STR(cells(s, "AVS").c_str(), "[9-20V]");
+    s[2].reason = s[3].reason = ct::Reason::CableLimit;
+    CHECK_STR(cells(s, "Skipped").c_str(), "[EPR][EPR AVS]");
+    s[3] = step(A::EprAvs, 15000, V::Skip, 9, epr, ct::Reason::CableLimit);   // the list was heard: its range is a chip of the PD "Skipped" line
+    CHECK_STR(cells(s, "Skipped").c_str(), "[PD][EAVS 15-28V][EPR]");
+    s[1] = step(A::SprAvs, 9000, V::Skip, 6, spr, ct::Reason::CableLimit);
+    CHECK_STR(cells(s, "Skipped").c_str(), "[PD][badge    9-20V][PD][EAVS 15-28V][EPR]");
+}
 static void test_failed_and_skipped_fixed_chips() {
     auto s = baseus(); s[1].verdict = V::Fail; s[2].verdict = V::Skip;
     rl::OemNotes plan;   // the Running grid keeps the skipped chip in the block
@@ -739,7 +770,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_STR(rl::row_label(g, lines[none].row()), "None");
     picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
     CHECK_STR(owned(5).c_str(), "5 6 15 ");
-    CHECK_STR(row_words(none).c_str(), "EPR AVS");
+    CHECK_STR(row_words(none).c_str(), "EPR AVS EPR AVS");   // three words: EPR, AVS (SPR), EPR AVS
     {
         rl::RowTokens rt; rl::row_tokens(g, lines[none].row(), s, {}, rt);
         for (unsigned i = 0; i < rt.count; ++i) CHECK_EQ(unsigned(rt.toks[i].tone), unsigned(rl::Tone::Dim));
@@ -1457,7 +1488,7 @@ static void test_cable_limited_epr_rows_fold_instead_of_showing_a_bare_label() {
     rl::Layout l; rl::build(l, s);
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "EPR AVS") == nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR AVS");   // the EPR check lives on the Skipped row's Steps page
+    CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3 EPR EPR AVS");   // the EPR check lives on the Skipped row's Steps page
     for (size_t r = 0; r < l.row_count; ++r) if (!l.rows[r].header) CHECK_EQ(l.rows[r].count > 0, true);   // no row is a label alone
     std::array<rl::Line, rl::kMaxLines> lines;
     const size_t n = rl::wrap(l, rl::Metrics{}, lines);
@@ -1550,7 +1581,7 @@ static void test_absent_protocols_fold_into_one_row() {
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
-    CHECK_STR(chips(l, row_of(l, "None")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
+    CHECK_STR(chips(l, row_of(l, "None")).c_str(), "EPR AVS EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
     CHECK_EQ(int(find(l, "None")->label_tone), int(rl::Tone::Dim));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);
@@ -2761,6 +2792,7 @@ int main() {
     test_fixed_pd_chips_carry_advertised_current();
     test_failed_and_skipped_fixed_chips();
     test_a_wrapped_skipped_line_names_its_family_again();
+    test_the_rows_of_what_did_not_run_name_epr_avs();
     test_fixed_chips_read_ascending_whatever_the_plan_order();
     test_marks_give_each_verdict_its_own_shape();
     test_chip_width_includes_the_mark_cell();

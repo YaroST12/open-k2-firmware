@@ -2609,6 +2609,71 @@ static int family_list_top() {
     while (y < LCD_HEIGHT && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
     return y - 1;
 }
+// A charger with SPR AVS and no EPR (UGREEN 65W, user 2026-12-24): the AVS row ran, so the "None" row and its Steps say "EPR AVS",
+// never a bare "AVS"; a skipped EPR AVS range reads "EAVS" on the PD "Skipped" line. All four rotations, nothing cut (every UI test fails
+// on a cut). K2_DUMP: epr_avs_none_rot<r>, epr_avs_steps_rot<r>, epr_avs_skipped_rot<r>.
+static void test_what_did_not_run_names_epr_avs() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        fixture();
+        constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x00064145, 0xE004B145};
+        g_stub.caps.num_pdos = 5;
+        for (unsigned i = 0; i < 5; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
+        Ui ui; ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000);
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
+        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+        review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
+            const auto& r = ui.charger_test_results();
+            const ctsweep::Live live = r.sweep_live();
+            if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+            else if (r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                     (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+                g_stub.pm.vbus_mv = int(r.steps()[r.index()].mv);
+            else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;
+            ui.tick(t);
+        }
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        const auto calm = [&] { for (int i = 0; i < 80 && ui.painting(); ++i) ui.tick(t += 100); CHECK_EQ(ui.painting(), false); };
+        const auto shot = [&](const char* what) {
+            char name[40];
+            std::snprintf(name, sizeof name, "epr_avs_%s_rot%u", what, unsigned(rot));
+            dump_screen(name);
+        };
+        ui.tick(t += 200); ui.tick(t += 200); calm();
+        const auto steps = ui.charger_test_results().steps();
+        const auto view = ui.charger_test_results().sweep_view();
+        const auto pick_line = [&](const char* label) {   // the cursor to the first line of this label; its Steps' names
+            std::string said;
+            const int n = ui.list_state().count;
+            int line = 0;
+            while (line < n && line_label(steps, view, line) != label) ++line;
+            CHECK_EQ(line < n, true);
+            top(ui, t); calm(); move(ui, unsigned(line), t += 100); ui.tick(t += 400); calm();
+            const auto has = line_lists(steps, view, line);
+            for (size_t i = 0; i < steps.size(); ++i)
+                if (has[i]) said += std::string(step_label::label(steps[i]).c_str()) + ";";
+            return said;
+        };
+        CHECK_STR(pick_line("None").c_str(), "EPR;PPS;EPR AVS;");
+        shot("none");
+        press(ui, Button::Ok, t += 100); ui.tick(t += 400); calm();
+        CHECK_EQ(ui.charger_test_stage(), 7);
+        CHECK_EQ(ui.list_state().count, 3);
+        shot("steps");
+        for (const auto& s : steps) {   // the same run on a charger with EPR AVS, refused: its range is on the PD "Skipped" line
+            if (s.algorithm != ct::Algorithm::EprAvs) continue;
+            auto& w = const_cast<ct::Step&>(s);
+            w.pdo = 0xD230968C; w.pos = 9; w.mv = 15000; w.reason = ct::Reason::CableLimit;
+        }
+        press(ui, Button::Back, t += 100); ui.tick(t += 400); calm();
+        CHECK_STR(pick_line("Skipped").c_str(), "EPR AVS 15V;");
+        shot("skipped");
+        press(ui, Button::Ok, t += 100); ui.tick(t += 400); calm();
+        CHECK_EQ(ui.charger_test_stage(), 7);
+        shot("skipped_steps");
+    }
+}
 static void test_family_steps_scenes() {
     family_offer();
     Ui ui; open(ui);
@@ -9193,6 +9258,7 @@ int main() {
     test_not_offered_steps_are_not_counted_as_skips();
     test_light_listing_is_not_counted_as_skips();
     test_family_steps_scenes();
+    test_what_did_not_run_names_epr_avs();
     test_a_long_family_list_scrolls_under_its_header();
     test_a_step_walk_miss_reads_as_a_caution();
     test_a_transition_flag_reads_as_a_caution();

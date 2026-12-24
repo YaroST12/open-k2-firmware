@@ -6788,8 +6788,9 @@ var CtGrid = (function () {
     if (isHunt(s)) return hasV ? "Mi" : "Xiaomi";
     if (p === "pd2-fixed") return hasV ? "PD" : "PD2.0";
     if (p === "pd3x-fixed") return hasV ? "PD" : "PD3.x";
-    if (p === "epr-fixed") return s.avs ? "AVS" : "EPR";
-    if (p === "spr-avs" || p === "epr-avs") return "AVS";
+    if (p === "epr-avs" || (p === "epr-fixed" && s.avs)) return s.result === "skip" ? "EPR AVS" : "AVS";   // the SPR AVS beside it may have passed
+    if (p === "epr-fixed") return "EPR";
+    if (p === "spr-avs") return "AVS";
     if (p === "pps") return "PPS";
     if (REVISIONS[p]) return REVISIONS[p];
     var base = p.split("-5v-handshake")[0];
@@ -7310,13 +7311,14 @@ var CtGrid = (function () {
       return !(has(PD_FIXED, x.alg) && x.mv);
     }
     // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "None" (never offered), each kind's
-    // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
+    // short word once ("EPR": the fixed levels, "AVS": SPR AVS, "EPR AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp
+    // collapsed_words).
     function restWords(none) {
       var out = [];
       if (!opts.fold || !pdChips) return out;
       steps.forEach(function (x) {
         if (!chipless(x) || neverOffered(x) !== none) return;
-        var w = KIND_WORD[x.alg] || (REVISIONS[x.alg] ? "PD" : NAMES[x.alg] || x.alg);
+        var w = x.alg === "epr-avs" ? NAMES[x.alg] : KIND_WORD[x.alg] || (REVISIONS[x.alg] ? "PD" : NAMES[x.alg] || x.alg);
         if (out.indexOf(w) < 0 && out.length < 8) out.push(w);
       });
       return out;
@@ -7341,6 +7343,7 @@ var CtGrid = (function () {
       if (!gone.length) return true;
       r.chips = r.chips.filter(function (c) { return gone.indexOf(c) < 0; });
       var none = !r.chips.length && !r.levels && (r.pd || (r.probe ? steps.every(function (s) { return !s.hunt || s.result === "skip"; }) : skippedOnly(r.alg)));
+      gone.forEach(function (c) { if (c.alg === "epr-avs") { c.eavs = true; } });   // "EAVS 15-28V", no badge: SPR AVS may have passed
       if (none) skipped[r.probe ? "xiaomi" : r.alg] = true;
       else unrun.push({ label: r.label, chips: gone });
       return r.chips.length > 0;
@@ -7412,6 +7415,7 @@ var CtGrid = (function () {
       if (!c.word) { var sp = lab.indexOf(" "); if (sp >= 0) { cur = lab.slice(sp + 1); lab = lab.slice(0, sp); } }
       var w = whyOf(c), vw = WORD[v];
       // the strip's badge names the kind (every line of the PD block): the chip reads the range only
+      if (c.eavs) return { verdict: v, kind: undefined, label: "EAVS " + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: "EPR AVS " + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
       return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind && BADGE[c.kind] ? lab : kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
     }
     // The cell width rule: a chip counts its volt text, a word its whole text (a range chip's kind is the line's badge, not in the cell);
@@ -7423,6 +7427,7 @@ var CtGrid = (function () {
       var sp = c.word ? -1 : c.text.indexOf(" ");
       var n = sp >= 0 ? sp : c.text.length;
       if (!M.web) return n * M.adv + 2 * M.pad;
+      if (c.eavs) n += 5;
       if (c.tone === "partial") n++;   // the web's "~" before a partial's volts
       var cur = sp >= 0 ? c.text.length - sp - 1 : 0;   // the bracket text under a lone cell (12 px)
       return Math.max(n * M.adv, cur * M.curAdv) + 2 * M.pad;

@@ -61,6 +61,7 @@ static std::vector<Vector> vectors() {
         s.pdo = uint32_t(std::stoul(c[4], nullptr, 16));
         s.hunt = c[5].find('h') != std::string::npos; s.avs = c[5].find('a') != std::string::npos;
         s.continuous = c[5].find('c') != std::string::npos;
+        if (c[5].find('s') != std::string::npos) { s.verdict = ct::Verdict::Skip; s.reason = ct::Reason::NoOffer; }
         if (const unsigned pmv = unsigned(std::stoul(c[6]))) {
             v.has_prev = true; v.prev = s; v.prev.mv = uint16_t(pmv); v.prev.continuous = false;
         }

@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**Results says AVS passed and AVS is not offered**~~ (2026-12-24, 1.4.3-429, 48 V K2, UGREEN 65W: SPR AVS, no EPR): the AVS row passed, the None row
+  below it read "EPR AVS", two words, "EPR" and "AVS", and its Steps page had an "AVS" step, "Not offered". Both AVS kinds share the word "AVS", and the one
+  never offered was EPR AVS. Fixed on k2/labels-1224 (HASH1): in the None and Skipped rows, on their Steps and on the web, "EPR" is the EPR fixed
+  levels, "AVS" is SPR AVS and "EPR AVS" says so; a skipped EPR AVS range reads "EAVS 15-28V" on the PD Skipped line. What ran keeps the AVS badge.
+  **not verified on hardware**. Validate: a PD run on a charger with SPR AVS and no EPR: Results, the None row reads EPR and EPR AVS (PPS too when
+  it has none), its Steps "EPR AVS", "Not offered"; the same on the web card; the four rotations.
 - ~~**Link > Charger: the header says "ID not supported" over a row that reads 2FE6:0000**~~ (2026-12-24, 1.4.3-419 and -429, 48 V K2, UGREEN 65W). The header read Discover Identity only; the ID row also takes the VID of Manufacturer_Info and Source_Capabilities_Extended. **Fixed** (`test_ui_connection_page`; **not verified on hardware**): both use `pd::resolve_vid_pid`. Validate: Link > Charger on the UGREEN: "7 offers, ID 2FE6:0000 ISMARTWARE" above, the same ID in the row.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
