@@ -1095,8 +1095,9 @@ class PerfClasses(unittest.TestCase):
     def test_refresh_keeps_the_classes_and_gaps(self):
         b = seeded_baseline(classes={"adc_calc": "deadline", "gone": "cold"})
         b["zw_gaps"] = {"adc_calc": ["x"]}
+        b["accepted"] = ["v1: adc_calc +5 %, more work"]
         again = pg.make_baseline(self.runs(), "v2", prev=b)
-        self.assertEqual((again["classes"], again["zw_gaps"]), (b["classes"], b["zw_gaps"]))
+        self.assertEqual((again["classes"], again["zw_gaps"], again["accepted"]), (b["classes"], b["zw_gaps"], b["accepted"]))
         self.assertEqual((pg.make_baseline(self.runs(), "v")["classes"], pg.make_baseline(self.runs(), "v")["zw_gaps"]), ({}, {}))
 
 

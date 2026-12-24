@@ -12,7 +12,11 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md), `accepted` the slowdowns taken on purpose; all three are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
+  "accepted": [
+    "1.4.3-240: systick +31 % (readings scale with the AHB divider since the 120 MHz default clock), result_rows +11 % (Deep-check rows, helpers out of line for size), pd_sink +1.1 % (EPR info gate, guard, the 5 V hold)",
+    "1.4.3-358: re-taken because the check bodies moved into the zero-wait window; they read lower, the product code did not get faster"
+  ],
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",

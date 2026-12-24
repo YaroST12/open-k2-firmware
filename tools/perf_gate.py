@@ -242,6 +242,7 @@ def make_baseline(runs, version, today=None, prev=None, only=None):
     merged = merge_runs(runs)
     classes = dict((prev or {}).get("classes", {}))
     gaps = dict((prev or {}).get("zw_gaps", {}))
+    accepted = list((prev or {}).get("accepted", []))
     checks = {}
     for name, m in merged.items():
         if m["status"] != "PASS" or m["cyc"] is None:
@@ -259,10 +260,10 @@ def make_baseline(runs, version, today=None, prev=None, only=None):
             "tolerance_deadline": {"pct": DEADLINE_PCT, "min_cycles": DEADLINE_MIN_CYCLES},
             "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each "
                     "check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, "
-                    "docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; "
+                    "docs/dev/MATH_SELFTEST.md), `accepted` the slowdowns taken on purpose; all three are set by hand and survive a refresh; "
                     "entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make "
                     "perf-baseline (needs the K2 on this build).",
-            "classes": classes, "zw_gaps": gaps, "checks": checks}
+            "accepted": accepted, "classes": classes, "zw_gaps": gaps, "checks": checks}
 
 
 UNSEEDED = {"status": "unseeded", "version": None, "hot": None, "checks": {},
