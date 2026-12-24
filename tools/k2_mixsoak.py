@@ -24,7 +24,8 @@ request the charger does not advertise.
 The start: a clean re-attach (run ended, a spoof or Ra mode left by an earlier session taken off, the K2's attach released,
 `pd attach`), so the caps reference is the source's own look at the plain cable.
 The baseline (before the first test and after every test): no reboot (uptime against the host clock), not inline, no run
-active, no Busy answer, VBUS 4.5..5.5 V (a cold charger is woken with `pd attach` first, and the wake is recorded), no
+active, no Busy answer, VBUS 4.5..5.5 V (a cold charger is woken with `pd attach` first, and the wake is recorded; without a
+contract the VBUS is watched for LET_GO_S, a charger let go by an FC release goes dark a second or two later), no
 contract above 5 V, no fast-charge trigger or lease or spoof held. States that clear on their own (the hold after an attach,
 the FC release, a request ending, VBUS back to 5 V) are polled every 0.5 s for up to a few seconds each (SETTLE_S); the
 settle time is recorded and only a state that never settles fails. The caps are compared with the reference of the same
@@ -367,6 +368,9 @@ SETTLE_S = {"session_idle": 5, "vbus": 8, "contract_5v": 8, "sink_idle": 5, "fc_
 SETTLE_SRC = {"session_idle": "state", "vbus": "state", "survey_idle": "state", "contract_5v": "pd", "sink_idle": "pd",
               "fc_idle": "fc", "ct_idle": "ct", "spec_idle": "spec", "transcap_idle": "transcap"}
 SETTLE_STEP_S = 0.5
+# With no contract the K2 may hold nothing: a USB-C charger cuts VBUS ~1 s after the FC release takes the Rd off, itself up to 1 s after
+# the reset, and the state read is a ~2.5 s average. VBUS that is still up after this long stays up (a USB-A port).
+LET_GO_S = 5
 
 
 def loop_figures(data):
@@ -602,8 +606,13 @@ class Baseline:
         st = raw["state"].data if raw["state"].ok else {}
         res = {"reboot": reboot, "woke": False, "reset_cause": st.get("reset_cause"), "raw_vbus_mv": st.get("vbus_mv"),
                "uptime_ms": up}
-        cold = not st.get("inline", False) and (st.get("vbus_mv") or 0) < VBUS_LO
+        is_cold = lambda s: not s.get("inline", False) and (s.get("vbus_mv") or 0) < VBUS_LO
+        cold = is_cold(st)
+        if not cold and not st.get("inline", False) and raw["pd"].ok and not raw["pd"].get("contract"):
+            # soak 2026-12-24: the read right after an SCP release passed at 5.1 V, and the next trigger ran on a dark charger
+            res["let_go"] = cold = is_cold(poll(d, ("state",), is_cold, LET_GO_S, SETTLE_STEP_S).data or {})
         if cold:   # a charger stays dark until the K2 asserts Rd: wake it, then read again
+            poll(d, ("state",), lambda r: r.get("busy") in (None, "none"), SETTLE_S["session_idle"])   # the FC release ends first
             d.k2("pd", "attach")
             poll(d, ("state",), lambda r: (r.get("vbus_mv") or 0) >= VBUS_LO, 6)
             res["woke"] = True
@@ -881,7 +890,7 @@ def t_fc(dev, p, d, a):
         word = refused(r.err)
         dev.k2("fc", "reset")
         return {"verdict": word, "items": {key: word}, "nums": {}, "info": {"refusal": r.err[:200]}}
-    st = poll(dev, ("fc", "status"), lambda r: r.get("state") in ("active", "failed", "idle"), 12)
+    st = poll(dev, ("fc", "status"), lambda r: r.get("state") in ("active", "failed", "idle"), 20)   # a dark charger's wake is up to 8 s of it
     target = round(v * 1000)
     # VBUS still rises for a while after the trigger goes active (the source ramps): poll up to 6 s for the target band, and name a
     # short output without its number, so a run's verdict does not depend on when the status was read (the number stays in info).
@@ -909,13 +918,17 @@ def t_fc_scan(dev, p, d, a):
     if not r.ok:
         word = refused(r.err)
         return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {"refusal": r.err[:200]}}
-    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r.get("scan").get("running"), 90, 1.0)
-    res = (st.get("scan") or {}).get("results", [])
-    items = {f"fcscan:{x['proto']}": x["outcome"] for x in res}
+    # done, or refused after the start (a dark port that brought no VBUS): running ends and done never comes
+    st = poll(dev, ("fc", "status"), lambda r: not (r.get("scan") or {}).get("running") and
+              ((r.get("scan") or {}).get("done") or r.get("fail") not in (None, "none")), 90, 1.0)
+    done = (st.get("scan") or {}).get("done")
+    res = (st.get("scan") or {}).get("results", []) if done else []
+    items = {f"fcscan:{x['proto']}": x["outcome"] for x in res} if done else {"fcscan:start": f"failed: {st.get('fail')}"}
     back = _release_5v(dev, ("fc", "reset"))
     items["fcscan:release"] = "5V" if back is not None and back <= VBUS_HI else f"{back} mV"
     acc = [x["proto"] for x in res if x["outcome"] == "accepted"]
-    return {"verdict": f"accepted {','.join(acc) or 'none'}", "items": items, "nums": {}, "info": {"results": res}}
+    return {"verdict": f"accepted {','.join(acc) or 'none'}" if done else items["fcscan:start"], "items": items, "nums": {},
+            "info": {"results": res}}
 
 
 def t_cable(dev, p, d, a):

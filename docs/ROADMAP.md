@@ -280,7 +280,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   `pd detach`, wait for VBUS under 0.8 V, `fc trigger scp --volts 5`: log "the charger is dark", "vSafe5V", then reached; the same with
   `fc scan --confirm` and on the Trigger page; with nothing plugged "no VBUS" after about 8 s; on a USB-A port no "PD exit" line; repeat on the
   one-line chargers NOVOO RG100 and NOVOO GaN 100W 2C1A.
-- **SCP 5 V "unsupported" 2 of 3 in a mixed soak** (2026-12-24, 1.4.3-380-27326d13, seed 1231, tests 58 and 133, each right after another SCP trigger; VBUS 37 and 43 mV at the verdict; no recording; open). Not reproduced by hand (13 of 13). Likely the entry above: the trigger ran on a dark charger.
+- ~~**SCP 5 V "unsupported" 2 of 3 in a mixed soak**~~ (2026-12-24, 1.4.3-380-27326d13, seed 1231, tests 58 and 133, each right after another SCP trigger; VBUS 37 and 43 mV at the verdict). The trigger ran on a dark charger;
+  the PD exit did not lose VBUS. The soak's own baseline let it through: after tests 57 and 132 it read VBUS 5103 and 5006 mV with no contract and "FC release"
+  still on, called the charger awake, and the next test started 2 to 3 s later. The recorded release of another soak shows the timing: FC stop, 788 ms later "PD
+  exit over: Rd off, line passive", VBUS under the detach level 1.06 s after that. Every other trigger of the soaks followed a wake or a live contract and
+  reached. **Fixed** on `k2/fcdark-1224`: `tools/k2_mixsoak.py` watches VBUS for 5 s when there is no contract and wakes a charger that went dark
+  (`test_k2_mixsoak`), a USB-A port that stays up passes; and the K2 wakes a dark charger itself (the entry above). **Not verified on hardware**:
+  repeat the soak with seed 1231, tests 57 to 58 and 132 to 133.
 - **`emarker spoof status` unanswered once after a fast-charge scan** (2026-12-24, same soak, test 45; ping answered, the next poll was fine; no recording; open).
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** (2026-12-24, 1.4.3-392; open): the row's lowest pixels show under it. The "Press again to start" pill repaints 36,990 px when it goes.
 - ~~**A sink proved on one charger still read "Pass" on the next**~~ (review of 10243dd6, 2026-12-24; seen in `test_ui_twin`). Prove a sink on charger

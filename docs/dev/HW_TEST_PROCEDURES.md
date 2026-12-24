@@ -937,7 +937,8 @@ python3 tools/k2_mixsoak.py report $PWD/runs/<name>          # rebuild summary.m
   dark, `pd attach`). The summary says whether it was confirmed.
 - Before the first test and after every test, a baseline check:
   - no reboot (uptime against the host clock), not inline, no run active, no Busy answer;
-  - VBUS 4.5..5.5 V (a cold charger is woken with `pd attach`, recorded as `woke`);
+  - VBUS 4.5..5.5 V (a cold charger is woken with `pd attach`, recorded as `woke`); without a contract VBUS is watched for 5 s first,
+    because a USB-C charger goes dark 1 to 2 s after an FC release (`let_go` in the record: it did);
   - no contract above 5 V, no FC trigger, lease or spoof held;
   - stack and `debug loop` figures recorded (with the worst stage).
 
