@@ -21,9 +21,17 @@ SourceCaps make_caps(bool with_epr = false) {
     if (with_epr) {  // 28 V fixed at 8, AVS 15-48 V at 9
         c.epr = true;
         c.num_pdos = 9;
+        c.pdos[0] = decode_pdo(0x0081912C);  // an EPR source says so in PDO 1 (bit 23)
         c.pdos[7] = decode_pdo(0x0008C1F4);  // fixed 28 V 5 A
         c.pdos[8] = decode_pdo(0xD3C0968C);  // EPR AVS 15-48 V, 140 W
     }
+    return c;
+}
+
+// The SPR list of a source that has an EPR list too: make_caps() with the EPR bit in PDO 1.
+SourceCaps epr_source_caps() {
+    SourceCaps c = make_caps();
+    c.pdos[0] = decode_pdo(0x0081912C);
     return c;
 }
 
@@ -324,6 +332,33 @@ static void get_sink_cap_ext_is_answered_with_the_skedb_by_default() {
     r.ctl(kCtlGetSinkCapExt);
     CHECK_EQ(r.sent.size(), 1u);
     CHECK_EQ(r.sent.back().header, 0xF08F);
+}
+
+// Hardware 2026-12-24 (UGREEN 65W, 7 PDOs, no EPR bit): "pd request 9" sent EPR_Mode Enter, ended "timeout" and cost the contract.
+// A level of an EPR list, or the list itself, is refused at once on a source whose PDO 1 does not say EPR capable.
+static void epr_position_without_the_epr_bit_sends_nothing() {
+    for (const std::uint8_t pos : {std::uint8_t(9), std::uint8_t(8), std::uint8_t(0)}) {
+        Rig r;
+        r.caps = make_caps();
+        r.caps.pdos[0] = decode_pdo(0x0001912C);   // 5 V 3 A, bit 23 clear
+        CHECK_EQ(int(r.sink.trigger({3, 0, 0}, r.now)), int(Err::Ok));
+        r.pump(); r.accept_and_ready();
+        const std::size_t sent = r.sent.size();
+        CHECK_EQ(int(r.sink.trigger({pos, 0, 0}, r.now)), int(Err::BadPos));
+        r.run(3000);
+        CHECK_EQ(r.sent.size(), sent);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));   // the 15 V contract stands
+        CHECK_EQ(int(r.sink.status().pos), 3);
+        CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
+        r.caps.valid = false;                                          // no list at all: still "no source caps"
+        CHECK_EQ(int(r.sink.trigger({pos, 0, 0}, r.now)), int(Err::NoCaps));
+        r.caps.valid = true;
+        r.caps.pdos[0] = decode_pdo(0x0081912C);                       // the bit set: EPR entry goes out as before
+        CHECK_EQ(int(r.sink.trigger({pos, 0, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ(r.last_type(), kDataEprMode);
+        CHECK_EQ(r.last_rdo() >> 24, kEprEnter);
+    }
 }
 
 static void epr_keepalive_is_a_chunked_extended_control() {
@@ -1351,7 +1386,7 @@ int main() {
     // ---- EPR: enter, chunked caps, AVS request, keep-alive ----
     {
         Rig r;
-        r.caps = make_caps();               // SPR list only
+        r.caps = epr_source_caps();               // SPR list only
         CHECK_EQ(int(r.sink.trigger({0, 0, 0}, r.now)), int(Err::Ok));   // enter EPR, read the list
         r.pump();
         CHECK_EQ(r.last_type(), kDataEprMode);
@@ -1392,7 +1427,7 @@ int main() {
     // FH22 140W, 2026-11-17: left unanswered, Hard Reset 31 ms after the last chunk while the charger test planned its next
     // row). Ready again on its PS_RDY, held off, still in EPR mode. ----
     {
-        Rig r;
+        Rig r; r.caps = epr_source_caps();
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();   // the 5 V contract the entry starts from
         CHECK_EQ(int(r.sink.trigger({0, 0, 0}, r.now)), int(Err::Ok)); r.pump();
         r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
@@ -1419,7 +1454,7 @@ int main() {
     // messages for up to kTxOkWaitMs (50 ms, past the source's ~30 ms timer). Both the list-only entry and an entry for an EPR
     // level answer the last chunk at once. ----
     for (std::uint8_t want : {std::uint8_t(0), std::uint8_t(8)}) {
-        Rig r;
+        Rig r; r.caps = epr_source_caps();
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
         r.sink.on_rp(kRpTxOk, r.now);      // a SinkTxOK signaller
         CHECK_EQ(int(r.sink.trigger({want, 0, 0}, r.now)), int(Err::Ok)); r.pump();
@@ -1437,7 +1472,7 @@ int main() {
     // ---- an entry whose wanted level cannot be asked (28 V on a 20 V monitor ceiling) still answers the list: PDO 1 (5 V) at
     // once, and the reason (OverCap) is reported on its PS_RDY, held off; the 5 V Request leaves EPR mode behind it. ----
     {
-        Rig r(20000);
+        Rig r(20000); r.caps = epr_source_caps();
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
         CHECK_EQ(int(r.sink.trigger({8, 0, 0}, r.now)), int(Err::Ok)); r.pump();
         r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
@@ -1455,6 +1490,7 @@ int main() {
         CHECK_EQ(r.last_type(), kDataEprMode);
         CHECK_EQ(r.sent.back().data[3], kEprExit);
     }
+    epr_position_without_the_epr_bit_sends_nothing();
     epr_keepalive_is_a_chunked_extended_control();
     {
         Rig r;

@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**`pd request 9` on a charger without EPR costs the contract**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, 7 PDOs, no EPR bit): the K2 sent
+  EPR_Mode Enter, the charger never answered, the request ended "timeout" and the port fell back to 5 V. `Sink::trigger` treated every position from 8
+  up, and 0 (the EPR list alone), as "enter EPR first" without looking at the EPR bit of PDO 1. Fixed on k2/qafix-1224: such a request is refused at
+  once with "bad PDO position", nothing is sent and the contract stands. A source with the bit is asked as before.
+  **not verified on hardware**. Validate: `pd request 3 --confirm`, then `pd request 9` on a charger without EPR: refused with "bad PDO position",
+  VBUS stays at the level, no EPR_Mode in `pd trace`; on an EPR charger with an EPR cable a 28 V request still works.
 - ~~**The skip count of a run differs between the K2 and the shell**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, Deep run, 49 steps): the Results
   header says "3 skip", `k2_remote charger-test` says "9 skip". The header counted the entries of the Skipped lines (VOOC, VIVO, Xiaomi), the shell
   the steps (three VOOC versions, VIVO, the Xiaomi chain, four QC3+ levels). The web counted as the header. Fixed on k2/qafix-1224: every place counts steps, because the
