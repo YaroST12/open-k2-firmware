@@ -870,7 +870,7 @@ private:
     union { RebootChord chord_; };
     UiContext::Frozen snap_prev_ K2_BSS_ZERO;   // the live reading one snapshot window ago (note_last compares the next one with it)
     union { home::SettledLevel sag_settle_; };
-    pd::Choice trig_choice_ K2_BSS_ZERO;
+    K2_BSS_OBJ(pd::Choice, trig_choice_);
     union { pd::CurrentSpikeFilter current_filter_; };
     union { pd::HrRecovery hr_recover_; };
     union { pd::PresentRead present_; };
@@ -885,7 +885,7 @@ private:
     RebootChord chord_;
     UiContext::Frozen snap_prev_ K2_BSS_ZERO;   // the live reading one snapshot window ago (note_last compares the next one with it)
     home::SettledLevel sag_settle_;             // the contract level counts for the sag once it has held 1 s
-    pd::Choice trig_choice_ K2_BSS_ZERO;
+    K2_BSS_OBJ(pd::Choice, trig_choice_);
     pd::CurrentSpikeFilter current_filter_;
     pd::HrRecovery hr_recover_;                 // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
     pd::PresentRead present_;                   // present_cable's re-attach and survey
@@ -898,7 +898,7 @@ private:
     // are destroyed before anything they point at.
     UiContext ctx_;
 #if K2_TWIN
-    CompatSeed compat_seed_ K2_BSS_ZERO;        // initial slot seed consumed by build_menu(Menu::Compat)
+    K2_BSS_OBJ(CompatSeed, compat_seed_);      // initial slot seed consumed by build_menu(Menu::Compat)
 #endif
     ShareRecord share_rec_;                     // the record the Share view shows: filled by the opener before the page exists
     ChargerTestSession charger_test_;

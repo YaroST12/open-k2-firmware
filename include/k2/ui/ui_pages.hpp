@@ -667,7 +667,7 @@ private:
     charger_journal::ResumeGate gate_;
     K2_BSS_OBJ(charger_journal::RunMeta, arm_meta_);
     K2_BSS_OBJ(ctcable::Choice, resume_cable_);       // the journaled identity of that run, re-armed by reapply_cable()
-    result_layout::CompactRow result_row_ K2_BSS_ZERO;
+    K2_BSS_OBJ(result_layout::CompactRow, result_row_);
     K2_BSS_OBJ(result_layout::LinePick, result_line_);
     char result_label_[10] K2_BSS_ZERO;
     char card_name_[24];                             // saved card name of this run, the Results heading
@@ -682,7 +682,8 @@ private:
     report_card::ListTag list_ K2_BSS_ZERO;          // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
     raguard::PeakWindow guard_;                      // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
 #endif
-    std::array<report_card::DeltaLine, 8> delta_ K2_BSS_ZERO;
+    using Deltas = std::array<report_card::DeltaLine, 8>;
+    K2_BSS_OBJ(Deltas, delta_);
     Proposal confirm_proposal_;
 #ifdef __arm__
     union { report_card::Card card_; };              // overwritten by card_ = Card{} in save_card() before any read
@@ -862,9 +863,10 @@ private:
     RunWindow win_{};                      // the latched window
     // The verdict grid's compact descriptors and display lines live in the page, never in scratch: painting streams to the LCD,
     // whose idle hook runs other work, and a scratch lease must not span that. Step-backed rows regenerate tokens on demand.
-    result_layout::CompactGrid layout_;
-    std::array<result_layout::CompactLine, result_layout::kMaxLines> lines_{};
-    GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
+    K2_BSS_OBJ(result_layout::CompactGrid, layout_);
+    using CompactLines = std::array<result_layout::CompactLine, result_layout::kMaxLines>;
+    K2_BSS_OBJ(CompactLines, lines_);
+    K2_BSS_OBJ(GridRowBuf, grid_buf_);          // the verdict grid's cells: volts, current, and unit label
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the
@@ -959,7 +961,7 @@ private:
     uint32_t head_seen_[3][home::zone_tiles(home::kW)] K2_BSS_ZERO;
     uint32_t info_seen_[3][home::zone_tiles(home::kW)] K2_BSS_ZERO;
     uint32_t box_seen_[3][3][home::zone_tiles(home::kBoxW + 1)] K2_BSS_ZERO;
-    home::DigitField hd_[3];                          // per slot
+    K2_BSS_OBJ(home::DigitField, hd_[3]);                       // per slot
     home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)
     int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
 };
@@ -1240,7 +1242,7 @@ private:
     K2_BSS_OBJ(Elem, foot_);                 // Detail / Confirm body and footer caches
     std::array<std::uint16_t, emlib::kCapacity> seqs_ K2_BSS_ZERO; // saved cable numbers, ascending
     std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_ K2_BSS_ZERO;
-    emlib::Entry cur_ K2_BSS_ZERO;           // the cable shown in Detail / Confirm (also the flash read buffer)
+    K2_BSS_OBJ(emlib::Entry, cur_);          // the cable shown in Detail / Confirm (also the flash read buffer)
 };
 
 // Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
@@ -1428,7 +1430,7 @@ private:
     bool laid_headed_ = true;             // the list on screen is bound under the header
     void bind_list();                     // binds the rows at list_y()
     void sync_stored();                   // repaints the rows after a remote write (update and on_event)
-    mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
+    K2_BSS_OBJ(mutable usbcfg::LinkNote, usb_note_);   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text
     mutable char note_[memstat::kFooterMax + 1];   // and its note (FS free when the store is low)
 };

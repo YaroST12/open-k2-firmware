@@ -68,6 +68,13 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(charger_test::HandoverInfo);
     ZERO(charger_journal::RunMeta);
     ZERO(ctcable::Choice);
+    ZERO(emlib::Entry);
+    ZERO(usbcfg::LinkNote);
+    ZERO(home::DigitField);
+    ZERO(result_layout::CompactRow);
+    ZERO(report_card::DeltaLine);
+    ZERO(pd::Choice);
+    ZERO(CompatSeed);
     ZERO(result_layout::LinePick);
     ZERO(report_card::ListWarn);
     ZERO(report_card::Identity);

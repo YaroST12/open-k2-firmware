@@ -41,6 +41,7 @@ namespace kit { struct RowSpec; }
 
 class CableIdentityList {
 public:
+    CableIdentityList() {}   // the K2_BSS_OBJ members delete the implicit default constructor
     static constexpr int kOff = 0;
     static constexpr int kBuiltins = static_cast<int>(ctcable::kDialogBuiltins);
     static constexpr int kFirstBuiltin = 1;
@@ -129,12 +130,12 @@ private:
 
     // Zero until load() (Ui init) runs: load() sets the default (the EPR spoof, not chosen) or the record, so the default
     // never costs a non-zero initialiser (that would move the whole .bss Ui into .data).
-    ctcable::Choice selected_{};
+    K2_BSS_OBJ(ctcable::Choice, selected_);
     bool armed_set_ K2_BSS_ZERO;
     char selected_name_[emlib::kNameMax + 1] K2_BSS_ZERO;
     bool chosen_ K2_BSS_ZERO;       // selected_ was picked (or read from the record), not the default
     bool recorded_ K2_BSS_ZERO;     // /cable.cfg holds a record
-    ctcable::Choice armed_{};
+    K2_BSS_OBJ(ctcable::Choice, armed_);
     uint32_t armed_gen_ K2_BSS_ZERO;
     uint32_t library_gen_ K2_BSS_ZERO;
     int saved_count_ K2_BSS_ZERO;
@@ -147,7 +148,7 @@ private:
     };
     std::array<NameSlot, kNameSlots> names_ K2_BSS_ZERO;   // slot = row index % kNameSlots, valid while its seq is the row's clone
     bool synced_ K2_BSS_ZERO;
-    ctcable::Choice persisted_{};   // what /cable.cfg holds, as far as this boot knows (valid while recorded_)
+    K2_BSS_OBJ(ctcable::Choice, persisted_);   // what /cable.cfg holds, as far as this boot knows (valid while recorded_)
     char armed_name_[emlib::kNameMax + 1] K2_BSS_ZERO;
 };
 

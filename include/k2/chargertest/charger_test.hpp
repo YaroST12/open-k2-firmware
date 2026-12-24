@@ -675,44 +675,44 @@ struct DeepChecks {
     }
     constexpr bool operator==(const DeepChecks&) const = default;
 };
-struct Evidence {
-    uint32_t selected = 0, session = 0;
-    uint16_t monitor_mv = 0, cable_mv = 20000, cable_ma = 3000, raw_header = 0;
-    uint16_t scp_ma = 0;   // the SCP current limit the adapter reported (0 = not read); a card keeps it in 50 mA units
-    uint8_t wire_rev = 0, flags = 0, num_pdos = 0, seen = 0;
-    uint8_t timing = 0;       // TimingFlag bits seen on any PD row of this run (not journaled, not on the card)
-    uint8_t plan_dropped = 0; // rows the plan wanted past kMaxSteps (Runner::add's drop order); journaled, on the card's steps blob
-    uint8_t ps_rdy_max = 0;   // the worst Accept -> PS_RDY time of the run in 20 ms units, saturating at 255; 0 = none measured
-    uint8_t rebalanced = 0;   // how often the source re-announced its list mid-run and the PD rows were re-planned per row (budget-reannounce-mid-run)
+struct Evidence {   // on ARM always `Evidence{}` or a member of the .bss Ui, never a bare local: the zeros are elided there
+    uint32_t selected K2_BSS_INIT(0), session K2_BSS_INIT(0);
+    uint16_t monitor_mv K2_BSS_INIT(0), cable_mv = 20000, cable_ma = 3000, raw_header K2_BSS_INIT(0);
+    uint16_t scp_ma K2_BSS_INIT(0);   // the SCP current limit the adapter reported (0 = not read); a card keeps it in 50 mA units
+    uint8_t wire_rev K2_BSS_INIT(0), flags K2_BSS_INIT(0), num_pdos K2_BSS_INIT(0), seen K2_BSS_INIT(0);
+    uint8_t timing K2_BSS_INIT(0);       // TimingFlag bits seen on any PD row of this run (not journaled, not on the card)
+    uint8_t plan_dropped K2_BSS_INIT(0); // rows the plan wanted past kMaxSteps (Runner::add's drop order); journaled, on the card's steps blob
+    uint8_t ps_rdy_max K2_BSS_INIT(0);   // the worst Accept -> PS_RDY time of the run in 20 ms units, saturating at 255; 0 = none measured
+    uint8_t rebalanced K2_BSS_INIT(0);   // how often the source re-announced its list mid-run and the PD rows were re-planned per row (budget-reannounce-mid-run)
     // The SVOOC ceiling stage (svooc_ceiling.hpp; not journaled, not on the card): the highest 0x86 word the adapter went on under
     // (100 mA per count; 0 = none accepted), how the stage ended (svooc_ceiling::End; 0 = not run), why (the trigger's
     // svooc::Refusal for Refused, svooc::Abort for Aborted), how many asks were made. A protocol readout: the K2 never drew.
-    uint16_t svooc_word = 0;
-    uint8_t svooc_end = 0, svooc_why = 0, svooc_asks = 0;
+    uint16_t svooc_word K2_BSS_INIT(0);
+    uint8_t svooc_end K2_BSS_INIT(0), svooc_why K2_BSS_INIT(0), svooc_asks K2_BSS_INIT(0);
     // ... the highest VBUS the trigger saw in the session (mV, its start and exit watch included) and when the adapter's last
     // D+/D- edge came (ms after the wake, saturating): "stopped at" for End::Stopped.
-    uint16_t svooc_vmax_mv = 0, svooc_stop_ms = 0;
+    uint16_t svooc_vmax_mv K2_BSS_INIT(0), svooc_stop_ms K2_BSS_INIT(0);
     // The VOOC family's ident command (0xA8 / 0xAC / 0xA6) when its detection row passed; 0 = none heard. One ident proves the
     // family, not the variant. Not journaled, not on the card.
-    uint8_t vooc_ident = 0;
+    uint8_t vooc_ident K2_BSS_INIT(0);
     // The OPPO test (not journaled, not on the card): the VOOC family's units presented the OPPO cable identity (oppo_cable), and the
     // most unanswered SOP' challenges (0x22D9A11F) the source sent in one session (Input::oppo_auth, never falls).
-    bool oppo_cable = false;
-    uint16_t oppo_auth = 0;
+    bool oppo_cable K2_BSS_INIT(false);
+    uint16_t oppo_auth K2_BSS_INIT(0);
     // pattern usb-a-no-load-auto-off: rows asked again after a cut of the port's output (cut_retry), and the period of the cuts seen
     // (the median gap between the last kCutOnsets onsets, in 100 ms units; 0 = fewer than two cuts seen or over 25.5 s). Only cut_retries
     // is exported (timing byte bits 3..7, saturating at 31: the 42-byte page header is full); the period is a [CT] cut period log line.
-    uint8_t cut_retries = 0, cut_period_ds = 0;
+    uint8_t cut_retries K2_BSS_INIT(0), cut_period_ds K2_BSS_INIT(0);
     // The DCP check's last verdict seen in the run (Lines); exported in bits 30..31 of the run-selected word (older firmware always sends 0 there).
     Lines dpdm = Lines::Unknown;
     pd::Revision reported{};
     // The Xiaomi unit (Runner::mi_latch): the chain outcome (mi_unlock::chain_code, 0 = not run) and the unlocked modes, before and
     // after word and slot. Not journaled; the card carries it in its extension block (report_card_deep.hpp).
-    uint8_t mi_chain = 0, mi_n = 0;
+    uint8_t mi_chain K2_BSS_INIT(0), mi_n K2_BSS_INIT(0);
     std::array<mi_unlock::Mode, mi_unlock::kMaxModes> mi{};
-    bool epr_list = false;   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
+    bool epr_list K2_BSS_INIT(false);   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
     // The cable-gated list asks (Env::ask_caps) that ended unanswered or refused, one per attach at most; not journaled, not on the card.
-    uint8_t caps_ask_miss = 0;
+    uint8_t caps_ask_miss K2_BSS_INIT(0);
     DeepChecks deep{};   // the Deep-only checks (journal meta p[22] bits 1..7, p[23]); not on the card yet
 };
 // The Results headline's PD version from what the run saw (the charger page's rule: pd_version::derive over the same proofs).
