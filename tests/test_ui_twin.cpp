@@ -850,6 +850,29 @@ void test_delete_confirm() {
     CHECK_STR(text_of(ui, 1).c_str(), "OP15");
 }
 
+// A new twin takes the lowest free number: the verdict of the deleted twin that had it is not the new one's.
+void test_new_twin_has_no_verdict() {
+    reset();
+    stub_twin_add("Pixel 9", {0x3601912C, 0x0002D12C, 0xC0DC323C});
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::Granted));
+    CHECK_EQ(int(storage::twin_remove(1)), int(twin::Err::Ok));
+    step(ui, 100);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::None));
+    twin::Twin t;
+    t.name[0] = 'N';
+    t.pdos[t.num_pdos++] = 0x3601912Cu;
+    CHECK_EQ(int(storage::twin_save(t).seq), 1);
+    step(ui, 100);
+    CHECK_STR(text_of(ui, 0).c_str(), "N");
+    CHECK_EQ(int(spec_of(ui, 0).marker), int(kit::Marker::Icon));
+    CHECK_STR(note_of(ui, 0).c_str(), "5V only, device");
+}
+
 // Learn and Re-learn say the setup a learn needs; a dual-role device learned alone (a power bank) is told to learn inline.
 void test_learn_inline_hint() {
     reset();
@@ -1637,6 +1660,7 @@ int main() {
     test_result_stays_until_another_charger();
     test_prove_passes_are_bounded();
     test_result_does_not_follow_to_another_charger();
+    test_new_twin_has_no_verdict();
     test_proved_says_what_was_granted();
     test_skipped_says_so();
     test_reject_is_a_fail();

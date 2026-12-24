@@ -321,6 +321,9 @@ public:
     }
     void rd_released() { after_ = After::Released; }   // the Rd a woken charger's run left on went back
 
+    // Twin `seq` was saved new, replaced or deleted: a number is reused, a verdict is not.
+    void forget(std::uint8_t seq) { slots_[seq <= kCapacity ? seq : 0] = {}; }
+
     bool running() const { return phase_ != Phase::Idle && phase_ != Phase::Done; }
     const Slot& slot(std::uint8_t seq) const { return slots_[seq <= kCapacity ? seq : 0]; }
     std::uint8_t current() const { return running() && idx_ < n_ ? order_[idx_] : 0; }   // the twin being proven (0 = none)

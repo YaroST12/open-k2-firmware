@@ -312,6 +312,8 @@ void live_idle() {
 
 bool live_running() { return g_st.run_inited && run_obj().running(); }
 
+void live_forget(std::uint8_t seq) { run_obj().forget(seq); }
+
 const twin::live::Runner& live() { return run_obj(); }
 
 // The three learners hold a whole Twin (and by-value copies of it); out of line so they never inline into Ui::tick's frame (FRAME_MAX).

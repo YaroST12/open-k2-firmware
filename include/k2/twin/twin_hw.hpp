@@ -59,6 +59,7 @@ void live_poll(const LiveCtx& ctx);
 void live_idle();                  // no run: tells the runner the attach its verdicts hold on may be over (Runner::attach_now)
 void live_cancel();                // BACK and `stop`: 5 V asked, the K2's own Sink_Capabilities back, the run over
 bool live_running();
+void live_forget(std::uint8_t seq);   // storage: twin `seq` is another one now, or gone (Runner::forget)
 const twin::live::Runner& live();  // slots, current, counts, reason
 
 // ---- learning ----

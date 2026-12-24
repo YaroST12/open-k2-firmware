@@ -640,6 +640,7 @@ emlib::Err lib_remove(std::uint16_t seq) {
     return emlib::Err::NotFound;
 }
 emlib::Err lib_rename(std::uint16_t, std::string_view) { return emlib::Err::Ok; }
+static void twin_changed(std::uint8_t seq) { g_stub.twin_gen++; twin_hw::live_forget(seq); }   // as storage.cpp's
 uint32_t generation() { return static_cast<uint32_t>(g_stub.lib_saves + g_stub.lib_removes + g_stub.twin_gen); }
 
 // The device twin library: g_stub.twins, numbered like the real one (numbers are kept when another twin goes).
@@ -661,18 +662,18 @@ std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid) {
     return 0;
 }
 twin::Result twin_save(const twin::Twin& in) {   // a new twin takes the lowest free number (twin::Library::next_seq)
-    g_stub.twin_gen++;
     std::uint8_t seq = 1;
     auto at = g_stub.twins.begin();
     for (; at != g_stub.twins.end() && at->first == seq; ++at) seq++;
     g_stub.twins.insert(at, {seq, in});
+    twin_changed(seq);
     twin::Result r;
     r.seq = seq;
     return r;
 }
 twin::Err twin_remove(std::uint8_t seq) {
     for (std::size_t i = 0; i < g_stub.twins.size(); i++)
-        if (g_stub.twins[i].first == seq) { g_stub.twins.erase(g_stub.twins.begin() + static_cast<long>(i)); g_stub.twin_gen++; return twin::Err::Ok; }
+        if (g_stub.twins[i].first == seq) { g_stub.twins.erase(g_stub.twins.begin() + static_cast<long>(i)); twin_changed(seq); return twin::Err::Ok; }
     return twin::Err::NotFound;
 }
 twin::Err twin_rename(std::uint8_t, std::string_view) { return twin::Err::Ok; }
@@ -870,6 +871,7 @@ void live_cancel() {
     g_stub.twin_cancels++;
     g_sim.run.cancel();
 }
+void live_forget(std::uint8_t seq) { g_sim.run.forget(seq); }
 const twin::live::Runner& live() { return g_sim.run; }
 Learned learn_from_identify(std::string_view name, bool save) {
     g_stub.twin_learns++;
