@@ -2020,6 +2020,17 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **`make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392** (2026-12-24, `k2/perf-1224`; ARM builds, host tests and
+  the CPU model only; **not verified on hardware**). Readings against 1.4.3-358: +19235, +27262 and +5852 cycles.
+  Text, the code part (model +4.4k and +9.6k): `render_rows_fast` is inlined into `stream_text` since the redraw pass and
+  spilled the colour table's pointer, read again for each background pixel; `emit_lcd_slice` was not in `tools/zw_hot.txt`
+  (`emit_lcd_row`, which it replaced, was). The background is a fill with a local now and the function is listed: `stream_text`
+  51376 and 79428 model cycles, 52108 and 81360 before the redraw pass. Text, the rest: `run_text`, the check's own loop past the
+  window, moved from 12 to 8 mod 16; it runs in the window now, so both checks read much lower and need a new baseline.
+  Results rows: `tag()` was never in the list and ran zero-wait only in the window's tail; the longer list pushed it out, in
+  the shipping image too. It and six small row helpers (390 B) are listed. `dpsniff` `exti_on` and `selftest`,
+  `dpdm::init` and `systick::delay_us` (its DWT wait loop stays in) left the tail for them. Image +100 B, main-loop stack 6352 B as before.
+  Validate: `make perf-check` on the selftest image, then `make perf-baseline`; a QC and an AFC trigger still answer.
 - **Second redraw pass: unchanged pixels sent again** (user, 2026-12-23; built 2026-12-23 on `k2/redraw2`; host tests; **partly verified** 2026-12-24,
   1.4.3-379-04192c27, 48 V K2: after 10+ fast presses five lists, a card and PD Spec Results equal a fresh open, Home equals a re-entry; loop_max 10 ms on Home, 5 on Link; a screenshot draws afresh, so stale pixels on the panel still need an eye). A reading that ticks sends the pixels its digits change (the box of two glyphs' difference) on
   the rail, in the Link contract box and in the Trigger key/value rows; the rest of the row, chip or box stays. Worst rotation,
