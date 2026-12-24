@@ -16,9 +16,8 @@ P 0.0 182 _ZN2k22pd10decode_rdoEmPKNS0_3PdoE
 P 0.0 100 _ZN2k22pd11lookup_heldERKNS0_10SourceCapsEttNS0_7PdoTypeE
 P 0.0 72 _ZN2k22pd12_GLOBAL__N_1L9vdm_txmsgERKNS0_8AppleVdmEh
 P 0.0 518 _ZN2k22pd12plan_requestERKNS0_10SourceCapsENS0_6ChoiceEmb
-P 0.0 76 _ZN2k22pd2mi11auth_digestEjPKmmPh
+P 0.0 320 _ZN2k22pd2mi11auth_digestEjPKmmPh
 P 0.0 28 _ZN2k22pd2mi11digest_wordEPKhj
-P 0.0 164 _ZN2k22pd2mi11hmac_sha256EPKhjS3_jPh
 P 0.0 126 _ZN2k22pd2mi12_GLOBAL__N_16Sha2566finishEPh
 P 0.0 48 _ZN2k22pd2mi12_GLOBAL__N_16Sha2566updateEPKhj
 P 0.0 296 _ZN2k22pd2mi12_GLOBAL__N_16Sha2565blockEv
@@ -527,7 +526,7 @@ H 0.3 46 _ZN2k22fs2Fs7size_ofEPKcRj
 H 0.3 46 _ZN2k22pd12ra_rule_lineEll
 H 1.3 184 _ZN2k23kit15mark_hits_labelERKNS0_8CellRectESt17basic_string_viewIcSt11char_traitsIcEE
 H 0.7 92 _ZN2k24home8link_hitEhii
-H 2.0 288 _ZNK2k27raguard7RpTrace8classifyEmb
+H 2.0 508 _ZNK2k22pd4Link9wait_kindEv
 H 3.9 564 _ZN2k215ChargerTestPage9step_textERNS_10StrBufBaseE
 H 0.7 94 _ZN2k27usblink12_GLOBAL__N_13Out3putEPKc
 H 0.3 48 _ZN2k212charger_test10sweep_spanERKNS0_4StepE
@@ -575,7 +574,6 @@ H 1.0 240 _ZN2k212charger_test9pass_bandERKNS0_4StepEii
 H 1.0 240 _ZN2k22pd11vendor_findEtPb
 H 0.3 82 _ZN2k212_GLOBAL__N_16put_idERNS_6StrBufILj28EEEttPKc
 H 0.7 164 _ZN2k24home11fmt_elapsedESt4spanIcLj4294967295EEm
-H 5.0 1300 _ZN2k22Ui4tickEm
 H 14.0 3484 _ZN2k22Ui9tick_linkEm
 H 2.0 488 _ZN2k22Ui10tick_powerEm
 H 0.5 192 _ZN2k212trace_hid_hwL4pumpEv
@@ -623,7 +621,7 @@ H 0.3 144 _ZN2k214ConnectionPage5leaveEv
 H 0.7 296 _ZN2k24home12format_protoERKNS0_9ProtoInfoERNS0_9ProtoTextE
 H 0.3 156 _ZN2k212_GLOBAL__N_113put_svid_listERNS_6StrBufILj28EEEPKtj
 H 0.3 156 _ZN2k23kit11ProgressBar3setEii
-H 1.0 480 _ZN2k210match_liveERKNS_2pd4LinkE
+H 1.7 1300 _ZN2k210match_liveERKNS_2pd4LinkE
 H 2.0 976 _ZN2k214field_draw_bufERKNS_7SurfaceERKNS_4FontEsshNS_5AlignEttRbPcSt17basic_string_viewIcSt11char_traitsIcEE
 H 0.3 160 _ZN2k218ChargerTestSession9wait_stepEm
 H 1.0 508 _ZN2k23adc12make_readingERKSt5arrayItLj8EE
@@ -665,7 +663,6 @@ H 0.7 726 _ZN2k27ringlog4Ring11append_fillEhSt4spanIKhLj4294967295EEjPFvPvjS2_Ih
 H 0.3 364 _ZN2k29CardsPage9row_visitEPvtPKNS_11report_card4CardESt4spanIKhLj4294967295EE
 H 0.3 376 _ZN2k214ConnectionPage11build_itemsEv
 H 2.0 2392 _ZN2k215ChargerTestPage13paint_runningEm
-H 0.7 834 _ZN2k213match_computeERKNS_10MatchInputE
 H 0.3 444 _ZN2k23kit11draw_markerERKNS_7SurfaceEssRKNS0_7RowSpecEts
 H 2.0 2584 _ZN2k212charger_test12_GLOBAL__N_19plan_unitENS0_4UnitEPKNS_2pd10SourceCapsERKNS0_7OptionsERKNS0_5InputENS1_6AddRefE
 H 0.7 1036 _ZN2k210GraphsPage10paint_headEiRKNS0_5ShownEb
