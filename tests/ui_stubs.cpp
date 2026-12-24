@@ -573,7 +573,7 @@ namespace survey {
 void on_refresh(rescan::Result r, bool) { g_stub.survey_refreshes++; g_stub.survey_last = r; }
 void on_link_reset() { g_stub.survey_link_resets++; }
 bool user_asked() { return false; }
-void poll(bool, pd::SvWhy) {}
+void poll(bool, pd::SvWhy, bool) {}
 bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }
