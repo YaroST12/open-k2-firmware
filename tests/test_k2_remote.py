@@ -662,6 +662,9 @@ class Decoders(unittest.TestCase):
         text = kr.render("identity", i)
         self.assertIn("charger rating: 068A", text)
         self.assertIn("vendor login: refused", text)
+        for code, why in ((9, "not asked, the K2 runs on this charger"), (10, "not asked, it dropped the link on this before")):
+            i = kr.decode_identity(bytes([code << 4, 0, 0, 0, 0, 0, 0, 0, 1, 0xB8, 0x22]) + b"\x00")
+            self.assertIn(f"vendor login: {why}", kr.render("identity", i))
 
     def test_placeholder_vid_prints_no_ids(self):
         for vid in (0, 0xFFFF):

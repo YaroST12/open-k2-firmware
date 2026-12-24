@@ -1238,7 +1238,7 @@ def decode_cable_full(p3, p4=None):
 
 # pd::vauth::End: how the Motorola (0x22B8) / Richtek (0x29CF) question of this attach went, GET_IDENTITY flags bits 4..7
 VENDOR_LOGINS = ("not asked", "running", "ok", "rating only, no key in this build", "no answer", "refused", "wrong answer",
-                 "link reset", "stopped")
+                 "link reset", "stopped", "not asked, the K2 runs on this charger", "not asked, it dropped the link on this before")
 
 
 def decode_identity(p):

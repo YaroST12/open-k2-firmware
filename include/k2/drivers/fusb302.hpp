@@ -563,7 +563,7 @@ void survey_wire_abort();
 // holds its own Request back; so does the survey.
 bool vdm_chain_active();
 // The Motorola / Richtek question (Sink::set_vendor_free, core/survey.cpp drives it) and how this attach's went.
-void set_vendor_free(bool free);
+void set_vendor_free(bool free, pd::vauth::End never);
 const pd::vauth::Chain& vendor_login();
 std::uint8_t vendor_asks();
 // Debug option for the next re-read (pd-reread --line N): the attach scan may take only CC line N (1/2); 0 = normal.

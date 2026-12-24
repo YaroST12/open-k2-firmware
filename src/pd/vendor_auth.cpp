@@ -20,6 +20,8 @@ const char* end_text(End e) {
         case End::Refused: return K2_P("refused");
         case End::BadAnswer: return K2_P("wrong answer");
         case End::Reset: return K2_P("link reset");
+        case End::SelfPowered: return K2_P("not asked, the K2 runs on this charger");
+        case End::Barred: return K2_P("not asked, it dropped the link on this before");
         default: return K2_P("stopped");
     }
 }
@@ -34,6 +36,12 @@ void Chain::start(Kind k, std::uint8_t rev, std::uint32_t now, bool login) {
     rev_ = rev;
     login_ = login;
     at_ = start_ = now;
+}
+
+void Chain::skip(Kind k, End why) {
+    kind_ = k;
+    end_ = End::Running;
+    end(why);
 }
 
 void Chain::end(End e) {

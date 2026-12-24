@@ -406,6 +406,12 @@ void delay_ms(std::uint32_t ms) { g_delay_ms_calls++; g_ms += ms; }
 void delay_us(std::uint32_t us) { g_ms += (us + 999u) / 1000u; }
 }  // namespace systick
 
+bool g_bus_powered = false;   // no USB host, VBUS on the measured port feeds the K2
+namespace power_source {
+bool decided() { return true; }
+bool bus_powered() { return g_bus_powered; }
+}  // namespace power_source
+
 namespace usb {
 void log(std::string_view m) { k2::strpack::expect_plain(m); g_usb.emplace_back(m); }
 void log_fmt(const char* fmt, ...) {
@@ -9795,6 +9801,7 @@ void test_a_charger_that_power_cycles_on_the_vendor_question() {
             chg_loop(8000);
             CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
             CHECK_EQ(rec_count(0x22B80101u), 1u);
+            CHECK_EQ(int(fusb302::vendor_login().result()), int(pd::vauth::End::Barred));
         }
         g_chg.identity[2] = 0x00020001u;                 // another product: it is asked, and loses its own question
         chg_dark(1500);
@@ -9807,6 +9814,35 @@ void test_a_charger_that_power_cycles_on_the_vendor_question() {
         chg_loop(8000);
         CHECK_EQ(rec_count(0x22B80101u), 3u);
         chg_end();
+    }
+}
+// A K2 fed by the charger (a key mode's Rd, one inherited over a warm reset, no USB host) would forget in the VBUS cut that it asked: it
+// never asks, and says so. The auto read still runs.
+void test_a_k2_fed_by_the_charger_never_asks() {
+    for (int how = 0; how < 3; how++) {
+        if (how < 2) {
+            self_hold_boot(how == 0 ? 0 : 2);
+            fusb302::set_proactive_discover(true);
+            g_src.gcrc_rx = true;
+            g_chg = kMotorola;
+            g_chg.hard_resets = true;
+            g_rec = {true, {}};
+            fusb302::sink_vbus(5000);
+            chg_send(1, g_chg.pdos);
+        } else {
+            g_bus_powered = true;
+            chg_world(kMotorola);
+        }
+        CHECK_EQ(fusb302::self_powered(), how < 2);
+        chg_loop(12000);
+        CHECK_EQ(usb_has("[SURVEY] done"), true);
+        CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+        CHECK_EQ(rec_count(0x22B80101u), 0u);
+        CHECK_EQ(int(fusb302::vendor_login().result()), int(pd::vauth::End::SelfPowered));
+        CHECK_EQ(usb_has("[PD] SVID 22B8: not asked, the K2 runs on this charger"), true);
+        g_bus_powered = false;
+        chg_end();
+        if (how < 2) self_hold_end();
     }
 }
 // A charger that took the question well is asked again on a replug; so is one that went away long after.
@@ -10359,6 +10395,7 @@ int main() {
     test_the_vendor_question_waits();
     test_a_hard_reset_on_the_vendor_question();
     test_a_charger_that_power_cycles_on_the_vendor_question();
+    test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();

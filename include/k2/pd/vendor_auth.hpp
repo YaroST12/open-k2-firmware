@@ -33,6 +33,8 @@ enum class End : std::uint8_t {
     BadAnswer,   // an answer that is not the protocol's (a wrong code, no such mode)
     Reset,       // the contract went meanwhile (a Hard Reset, a detach)
     Stopped,     // something else needed the link for longer than kBoundMs
+    SelfPowered, // not asked: the K2 runs on this charger, and one that cuts its output on the question would restart the K2 for ever
+    Barred,      // not asked: the charger dropped the link on the question before (pd::VendorOnce)
 };
 
 inline constexpr std::uint32_t kStepGapMs = 50;    // between an answer and the next message
@@ -42,6 +44,8 @@ inline constexpr std::uint32_t kBoundMs = 3000;    // no new message after this 
 class Chain {
 public:
     void start(Kind k, std::uint8_t rev, std::uint32_t now, bool login = moto::kHasPrivKeys);
+    // Not asked on this attach, and why (SelfPowered, Barred).
+    void skip(Kind k, End why);
     // The answer window and the bound; call every pass.
     void tick(std::uint32_t now);
     // The next message may go now, the link permitting.
@@ -52,6 +56,7 @@ public:
     void on_vdm(std::span<const std::uint32_t> w, std::uint32_t now);
     void end(End e);   // no-op unless running; one log line
 
+    bool asked() const { return end_ != End::None && end_ < End::SelfPowered; }
     bool running() const { return end_ == End::Running; }
     bool awaiting() const { return running() && waiting_; }   // a message is out and its answer is not in
     Kind kind() const { return kind_; }                       // the one asked on this attach

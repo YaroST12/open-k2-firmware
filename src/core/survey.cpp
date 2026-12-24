@@ -9,6 +9,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/pd/emk_spoof.hpp"
+#include "k2/pd/power_source.hpp"
 
 namespace k2::survey {
 namespace {
@@ -257,9 +258,12 @@ void poll(bool charger_test, pd::SvWhy block, bool level_asked) {
     once.asks = fusb302::vendor_asks();
     once.ours = charger_test || fusb302::cmd_detached();
     const bool may = g_st.vendor.may(once, systick::millis());
-    fusb302::set_vendor_free(may && !charger_test && !level_asked && block == pd::SvWhy::None && (asking || g_st.s.ran()) && !g_st.s.running() &&
+    // A K2 fed by this charger (a pinned or inherited Rd, or no USB host) does not ask: the bar above is RAM, gone with the power.
+    const bool fed = fusb302::self_powered() || power_source::bus_powered();
+    const pd::vauth::End never = fed ? pd::vauth::End::SelfPowered : may ? pd::vauth::End::None : pd::vauth::End::Barred;
+    fusb302::set_vendor_free(power_source::decided() && !charger_test && !level_asked && block == pd::SvWhy::None && (asking || g_st.s.ran()) && !g_st.s.running() &&
                              !g_st.auto_.due() && owns_contract() && fusb302::reread_status().state != pd::RereadState::Running &&
-                             fusb302::busy_why() == pd::BusyWhy::None && sop_quiet());
+                             fusb302::busy_why() == pd::BusyWhy::None && sop_quiet(), never);
 }
 
 bool user_asked() { return g_st.auto_.asked(); }

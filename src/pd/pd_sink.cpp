@@ -528,6 +528,10 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
 [[gnu::noinline]] bool Sink::vendor_tick(std::uint32_t now) {
     if (vc_.kind() == vauth::Kind::None) {
         if (!vendor_free_ || !contract_ || st_.epr_mode || source_has_xiaomi_svid_ || !answers_requests()) return false;
+        if (vendor_never_ != vauth::End::None) {
+            vc_.skip(vendor_listed_, vendor_never_);
+            return false;
+        }
         vc_.start(vendor_listed_, rev_, now);
         ++vendor_asks_;
     }
@@ -1696,7 +1700,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 
     // The charger's side of our vendor question, a late answer too (refusing it would be a message nobody asked for). Its requests
     // are refused below like any other.
-    if (vc_.kind() != vauth::Kind::None && svid == vauth::svid_of(vc_.kind()) && (!structured || cmd_type != 0)) {
+    if (vc_.asked() && svid == vauth::svid_of(vc_.kind()) && (!structured || cmd_type != 0)) {
         const AppleVdm rx = vdm_words(payload, num_do);
         vc_.on_vdm({rx.w.data(), rx.n}, now);
         return;

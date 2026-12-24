@@ -1786,7 +1786,7 @@ var K2Proto = (function () {
   }
 
   // GET_IDENTITY (k2/pd-read): flags(1) valid(1) vid(2) pid(2) bcd(2) num_svids(1) svids(2 each) "vendor\0model"
-  var VENDOR_LOGINS = ["", "running", "ok", "rating only, no key in this build", "no answer", "refused", "wrong answer", "link reset", "stopped"];   // pd::vauth::End, flags bits 4..7
+  var VENDOR_LOGINS = ["", "running", "ok", "rating only, no key in this build", "no answer", "refused", "wrong answer", "link reset", "stopped", "not asked, the K2 runs on this charger", "not asked, it dropped the link on this before"];   // pd::vauth::End, flags bits 4..7
   function decodeIdentity(p) {
     need(p, 10, "identity");
     var v = dv(p), n = p[8];

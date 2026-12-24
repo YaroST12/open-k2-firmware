@@ -541,8 +541,9 @@ public:
     // The Motorola / Richtek question of this attach (vendor_auth.hpp), asked of a charger that listed the SVID itself. `free` = the
     // link has nothing else to do now (core/survey.cpp decides): the chain starts on the first free pass, once per attach (a Hard
     // Reset does not ask again), and sends each message only while it is free. Between messages it holds nothing back; a Request
-    // waits only for an answer that is still out (vauth::kAnswerMs at most).
-    void set_vendor_free(bool free) { vendor_free_ = free; }
+    // waits only for an answer that is still out (vauth::kAnswerMs at most). `never` = SelfPowered or Barred: noted as the question's
+    // result on the first free pass, nothing is sent on this attach.
+    void set_vendor_free(bool free, vauth::End never = vauth::End::None) { vendor_free_ = free; vendor_never_ = never; }
     const vauth::Chain& vendor() const { return vc_; }
     std::uint8_t vendor_asks() const { return vendor_asks_; }   // chains started since the boot (wraps)
     // A vendor exchange must not be cut into: the Xiaomi chain, or our vendor question's answer is still out.
@@ -681,6 +682,7 @@ private:
     enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
     vauth::Kind vendor_listed_ = vauth::Kind::None;   // the vendor protocol of ours the charger's SVID list names
     bool vendor_free_ = false;            // set_vendor_free()
+    vauth::End vendor_never_ = vauth::End::None;
     std::uint8_t vendor_asks_ = 0;
     bool early_list_ = false;             // the SVID list was heard without a contract of ours: the next contract drops it
     bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay

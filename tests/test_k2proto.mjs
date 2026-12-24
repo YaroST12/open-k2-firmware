@@ -1400,6 +1400,8 @@ test("identity decode: the vendor login in flags bits 4..7", () => {
   p[0] |= 3 << 4;
   assert.equal(P.decodeIdentity(u8(...p)).login, "rating only, no key in this build");
   assert.equal(P.decodeIdentity(u8(...p)).epr, true);
+  p[0] = 9 << 4;
+  assert.equal(P.decodeIdentity(u8(...p)).login, "not asked, the K2 runs on this charger");
 });
 
 test("identity request: command 0x24 without payload", async () => {
