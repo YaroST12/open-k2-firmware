@@ -271,6 +271,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**The recorder files PD trace lines 71.6 min too early on a K2 that is up longer**~~ (2026-12-24, 1.4.3-482, a K2 2 h up: trace 3,048,998 ms beside log 7,342,452 ms). The trace ring stamps in 32-bit microseconds and `k2_stream.py` counted only the wraps it saw itself, so `timeline.txt` put the lines beside the wrong log lines; after a link loss on such a K2 new trace records were dropped as a replay of the history. **Fixed**: the stamp is placed on the clock of the other kinds (`test_k2_stream.py`). Recordings made before: add 4,294,967 ms to a trace stamp for each 71.6 min the K2 was up when the recording started.
 - ~~**A refused question took the asked level with it**~~ (found by review 2026-12-24): a level asked while the K2's EPR_Get_Source_Cap was out waits
   for the answer; a Reject was then counted as the Request's, so the level was never sent and the K2 stayed on its old contract; a Wait started the
   Request's retry, a Not_Supported was dropped and cost up to 1.5 s. Get_PPS_Status and Get_Source_Cap had it for the moment a Request is

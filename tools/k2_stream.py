@@ -42,6 +42,8 @@ TRACE_KINDS = (1, 2, 3)
 UNREAD = 0xFFFF
 JSONL = ("boot", "trace", "log", "power", "run", "beat", "gaps")   # file stems; timeline order of equal times
 
+TRACE_WRAP_MS = (1 << 32) / 1000.0   # the trace ring stamps in 32-bit microseconds
+TRACE_AHEAD_MS = 5000   # how far a trace stamp may run ahead of the last Beat
 RESTART_SLACK_MS = 3000   # a Hello this far behind the old boot's clock (plus the gap's wall time) is a new boot
 
 FALLBACK_PORT = "/dev/ttyACM0"   # when no by-id entry exists (non-Linux hosts)
@@ -179,9 +181,13 @@ class _TraceSink:
         self.s = session
 
     def event(self, ev):
-        if self.s._replayed("trace", ev["t_ms"], ev["raw"]):
-            return
-        self.s._row("trace", {"t_ms": ev["t_ms"], "text": ev["text"], "detail": ev["detail"], "dt_ms": ev["dt_ms"],
+        ms = self.s.trace_ms(ev["t_ms"])
+        if self.s.links:
+            if self.s._replayed("trace", ms, ev["raw"]):
+                return
+        else:                          # nothing can be a replay before the first link loss
+            self.s._saw("trace", ms, ev["raw"])
+        self.s._row("trace", {"t_ms": ms, "text": ev["text"], "detail": ev["detail"], "dt_ms": ev["dt_ms"],
                               "type": ev["type"], "raw": ev["raw"]})
 
     def note(self, text, marker):
@@ -227,6 +233,7 @@ class Session:
         self.log_expect = None
         self.last_beat = None
         self.last_ms = 0.0
+        self.dev_ms = 0.0                        # the K2's clock as its other kinds last told it (this boot)
         self.unwrap = self._fresh_unwrap()
         self.closed_stats = None
         self.rows_written = 0
@@ -246,9 +253,18 @@ class Session:
         if ms < last or (ms == last and key in keys):
             self.dups[kind] += 1
             return True
+        self._saw(kind, ms, key)
+        return False
+
+    def _saw(self, kind, ms, key):
+        last, keys = self.seen[kind]
         self.seen[kind] = (ms, keys if ms == last else set())
         self.seen[kind][1].add(key)
-        return False
+
+    def trace_ms(self, ms):
+        """A trace stamp on the K2's clock. The trace ring counts microseconds in 32 bits (71.6 min) and a stream knows only the
+        wraps it saw itself, so a K2 that runs longer needs the rest from the other kinds' clock (a Beat comes every second)."""
+        return ms + max(0, (self.dev_ms + TRACE_AHEAD_MS - ms) // TRACE_WRAP_MS) * TRACE_WRAP_MS
 
     @staticmethod
     def _fresh_unwrap():
@@ -258,6 +274,8 @@ class Session:
     def _row(self, kind, row):
         row = dict(row, kind=kind, boot_index=self.boot_index)
         if kind != "gap":              # gap rows reuse last_ms, which is already on the recording's clock
+            if kind != "trace":
+                self.dev_ms = max(self.dev_ms, row["t_ms"])
             row["t_ms"] = row["t_ms"] + self.t_off
         row["wall"] = round(self.wall(), 3)
         self.last_ms = max(self.last_ms, row["t_ms"])
@@ -341,6 +359,7 @@ class Session:
         self.boot_index += 1
         self.boot_id = self.reset_flags = None
         self.seen = self._fresh_seen()
+        self.dev_ms = 0.0
         self._row("boot", {"t_ms": 0.0, "marker": "boot_boundary",
                            "text": f"BOOT BOUNDARY: the K2 restarted ({why}); its clock restarts here, rows below belong to boot {self.boot_index} of this recording"})
 

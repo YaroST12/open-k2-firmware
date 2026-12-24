@@ -217,6 +217,37 @@ class TestKinds(unittest.TestCase):
             g = rows(t, "gaps")
             self.assertTrue(any("device lost 4 records" in x["text"] for x in g))
 
+    def test_trace_stamps_follow_the_clock_of_a_k2_up_for_hours(self):
+        # the ring stamps in 32-bit us: at 7,342,452 ms (2 h) a stream that starts there reads 3,047,485 ms
+        with tempfile.TemporaryDirectory() as t:
+            s = new_session(t)
+            us = lambda ms: ms * 1000 % (1 << 32)
+            s.feed(hello(ms=7_342_000))
+            s.feed(frame(1, bytes([0]) + struct.pack("<III", 0, 0, 0)))
+            s.feed(frame(2, struct.pack("<I", 0) + trace_rec(1, us(7_342_452)) + trace_rec(1, us(7_343_000))))
+            s.feed(beat(10_000_000))   # a quiet port over the next wrap
+            s.feed(frame(2, struct.pack("<I", 2) + trace_rec(1, us(10_000_900))))
+            s.close()
+            got = [x["t_ms"] for x in rows(t, "trace") if "type" in x]
+            for g, want in zip(got, (7_342_452, 7_343_000, 10_000_900), strict=True):
+                self.assertAlmostEqual(g, want, delta=1)
+
+    def test_a_link_loss_after_hours_drops_no_trace_record(self):
+        with tempfile.TemporaryDirectory() as t:
+            s = new_session(t)
+            us = lambda ms: ms * 1000 % (1 << 32)
+            sync = frame(1, bytes([0]) + struct.pack("<III", 0, 0, 0))
+            s.feed(hello(ms=4_200_000) + bootf(4, POR) + sync)
+            s.feed(frame(2, struct.pack("<I", 0) + trace_rec(1, us(4_200_100))) + beat(4_300_000))
+            s.feed(frame(2, struct.pack("<I", 1) + trace_rec(1, us(4_300_100))))   # past the wrap
+            s.link_lost("gone")
+            s.reconnected("/dev/ttyACM0", 3.0)
+            s.feed(hello(ms=4_303_500) + bootf(4, POR) + sync)
+            s.feed(frame(2, struct.pack("<I", 0) + trace_rec(1, us(4_303_600))))
+            s.close()
+            self.assertEqual(len([x for x in rows(t, "trace") if "type" in x]), 3)
+            self.assertEqual(s.dups["trace"], 0)
+
     def test_frames_split_across_reads_and_noise_between_them(self):
         s = new_session()
         blob = b"\r\nnoise" + hello() + b"junk" + run(1, 1, 1, 1) + beat(5)
