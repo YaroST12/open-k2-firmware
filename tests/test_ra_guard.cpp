@@ -115,6 +115,10 @@ int main() {
     RpTrace wrap;
     for (std::uint32_t t = 0; t < 2000; t += 20) wrap.add(t, t >= 1200);   // Rp only from t=1200 on
     CHECK(wrap.classify(1999, false) == WaitKind::ChargerWaiting);         // 799 ms of steady Rp inside the window
+    // ... and a slot used again carries the new level only.
+    for (std::uint32_t t = 2000; t < 4000; t += 20) wrap.add(t, t < 3200);
+    CHECK(wrap.classify(3999, false) == WaitKind::NoSource);
+    static_assert(sizeof(RpTrace) <= 4 * RpTrace::kSamples + 8);
 
     std::printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;

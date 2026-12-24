@@ -84,11 +84,12 @@ constexpr uint32_t kLoopMs = 20;          // service period for the FUSB302 / po
 constexpr uint32_t kHeartbeatMs = 2000;
 
 struct QueuedButton {
+    uint32_t now = 0;
     Button button = Button::Back;
     ButtonEvent ev = ButtonEvent::None;
-    uint32_t now = 0;
     bool remote = false;
 };
+static_assert(sizeof(QueuedButton) == 8);
 constexpr int kBtnQueueCap = 16;
 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
@@ -124,7 +125,7 @@ inline bool raw_down(Button b) {
 
 void push_btn(Button b, ButtonEvent ev, uint32_t now, bool remote) {
     if (ev == ButtonEvent::None || g_st.btn_count >= kBtnQueueCap) return;
-    g_st.btn_q[g_st.btn_tail] = {b, ev, now, remote};
+    g_st.btn_q[g_st.btn_tail] = {now, b, ev, remote};
     g_st.btn_tail = static_cast<uint8_t>((g_st.btn_tail + 1) % kBtnQueueCap);
     g_st.btn_count++;
 }

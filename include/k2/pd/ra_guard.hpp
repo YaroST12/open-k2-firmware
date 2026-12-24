@@ -118,8 +118,11 @@ public:
 
     void clear() { n_ = 0; head_ = 0; }
     void add(std::uint32_t now_ms, bool rp_present) {
-        s_[head_] = {now_ms, rp_present};
-        head_ = (head_ + 1) % kSamples;
+        t_[head_] = now_ms;
+        const std::uint8_t bit = static_cast<std::uint8_t>(1u << (head_ % 8));
+        std::uint8_t &b = rp_[head_ / 8];
+        b = static_cast<std::uint8_t>(rp_present ? b | bit : b & ~bit);
+        head_ = static_cast<std::uint8_t>((head_ + 1) % kSamples);
         if (n_ < kSamples) ++n_;
     }
     std::size_t count() const { return n_; }
@@ -128,39 +131,41 @@ public:
     // (a source already feeds something: the lines are no longer an idle source's advertisement).
     WaitKind classify(std::uint32_t now_ms, bool vbus_up) const {
         if (vbus_up || n_ == 0) return WaitKind::Unknown;
-        // The window, oldest first (the ring is in time order: head_ is the oldest slot once full).
-        std::array<S, kSamples> w{};
-        std::size_t m = 0;
-        const std::size_t oldest = (head_ + kSamples - n_) % kSamples;
+        // The window, oldest first, read in place: the ring is in time order (head_ is the oldest slot once full), so the
+        // samples inside the window are one run of m from `first`.
+        const std::size_t oldest = head_ + kSamples - n_;
+        std::size_t first = 0, m = 0;
         for (std::size_t i = 0; i < n_; ++i) {
-            const S& s = s_[(oldest + i) % kSamples];
-            if (s.t <= now_ms && s.t + kWindowMs > now_ms) w[m++] = s;
+            const std::uint32_t t = t_[(oldest + i) % kSamples];
+            if (t <= now_ms && t + kWindowMs > now_ms && m++ == 0) first = oldest + i;
         }
-        if (m == 0 || w[m - 1].t - w[0].t < kSteadyMs) return WaitKind::Unknown;   // not enough history yet
+        const auto t = [&](std::size_t i) { return t_[(first + i) % kSamples]; };
+        const auto rp = [&](std::size_t i) { return (rp_[(first + i) % kSamples / 8] >> ((first + i) % kSamples % 8) & 1u) != 0; };
+        if (m == 0 || t(m - 1) - t(0) < kSteadyMs) return WaitKind::Unknown;   // not enough history yet
         // Steady suffix: the oldest sample from which every sample still carries Rp.
         std::size_t i0 = 0;
-        for (std::size_t i = m; i-- > 0;) if (!w[i].rp) { i0 = i + 1; break; }
-        if (i0 < m && w[m - 1].t - w[i0].t >= kSteadyMs) return WaitKind::ChargerWaiting;
+        for (std::size_t i = m; i-- > 0;) if (!rp(i)) { i0 = i + 1; break; }
+        if (i0 < m && t(m - 1) - t(i0) >= kSteadyMs) return WaitKind::ChargerWaiting;
         // Toggling: part of the window carries Rp and the line flips often enough (an unplug is a single edge).
         bool any_rp = false, all_rp = true;
         unsigned edges = 0;
         for (std::size_t i = 0; i < m; ++i) {
-            any_rp = any_rp || w[i].rp;
-            all_rp = all_rp && w[i].rp;
-            if (i > 0 && w[i].t + kToggleMs > now_ms && w[i].rp != w[i - 1].rp) ++edges;
+            any_rp = any_rp || rp(i);
+            all_rp = all_rp && rp(i);
+            if (i > 0 && t(i) + kToggleMs > now_ms && rp(i) != rp(i - 1)) ++edges;
         }
         if (any_rp && !all_rp && edges >= kToggleEdges) return WaitKind::DualRolePort;
         // No Rp in the recent steady span: nothing waits.
         bool rp_recent = false;
-        for (std::size_t i = 0; i < m; ++i) if (w[i].t + kSteadyMs > now_ms && w[i].rp) rp_recent = true;
+        for (std::size_t i = 0; i < m; ++i) if (t(i) + kSteadyMs > now_ms && rp(i)) rp_recent = true;
         if (!rp_recent) return WaitKind::NoSource;
         return WaitKind::Unknown;   // Rp seen recently but neither steady nor toggling: no verdict yet
     }
 
 private:
-    struct S { std::uint32_t t; bool rp; };
-    std::array<S, kSamples> s_ K2_BSS_ZERO;
-    std::size_t n_ K2_BSS_INIT(0), head_ K2_BSS_INIT(0);
+    std::uint8_t n_ K2_BSS_INIT(0), head_ K2_BSS_INIT(0);
+    std::array<std::uint8_t, kSamples / 8> rp_ K2_BSS_ZERO;   // a bit per sample: an Rp on the line
+    std::array<std::uint32_t, kSamples> t_ K2_BSS_ZERO;       // its time
 };
 
 // ---- the slow dual-role toggle detector -----------------------------------------------------------
@@ -183,8 +188,9 @@ public:
         if (level_mv >= kHighMv) high_ = true;
         else if (level_mv < kLowMv) high_ = false;
         if (have_ && high_ != was_high_) {
-            e_[head_] = {now_ms, high_};
-            head_ = (head_ + 1) % kMaxEdges;
+            t_[head_] = now_ms;
+            rising_[head_] = high_;
+            head_ = static_cast<std::uint8_t>((head_ + 1) % kMaxEdges);
             if (n_ < kMaxEdges) ++n_;
         }
         was_high_ = high_;
@@ -196,17 +202,17 @@ public:
         unsigned rising = 0, falling = 0;
         const std::size_t oldest = (head_ + kMaxEdges - n_) % kMaxEdges;
         for (std::size_t i = 0; i < n_; ++i) {
-            const E& e = e_[(oldest + i) % kMaxEdges];
-            if (e.t <= now_ms && e.t + kWindowMs > now_ms) { if (e.rising) ++rising; else ++falling; }
+            const std::size_t e = (oldest + i) % kMaxEdges;
+            if (t_[e] <= now_ms && t_[e] + kWindowMs > now_ms) { if (rising_[e]) ++rising; else ++falling; }
         }
         return rising >= kMinRising && falling >= kMinFalling;
     }
 
 private:
-    struct E { std::uint32_t t; bool rising; };   // rising = the level after the edge is high
-    std::array<E, kMaxEdges> e_ K2_BSS_ZERO;
-    std::size_t n_ K2_BSS_INIT(0), head_ K2_BSS_INIT(0);
+    std::uint8_t n_ K2_BSS_INIT(0), head_ K2_BSS_INIT(0);
     bool have_ K2_BSS_INIT(false), high_ K2_BSS_INIT(false), was_high_ K2_BSS_INIT(false);
+    std::array<bool, kMaxEdges> rising_ K2_BSS_ZERO;          // the level after the edge is high
+    std::array<std::uint32_t, kMaxEdges> t_ K2_BSS_ZERO;      // the edge's time
 };
 
 // The refusal the dialog shows, one row per line (no wrapping inside a row).
