@@ -121,7 +121,7 @@ constexpr int kStartRow = 0;
 constexpr auto kPresetNames = strpack::texts<"All tests", "PD only", "Legacy only", "Vendor modes">;
 // The 12 px note under the focused row (x28 .. 202, 29 chars): the protocols the preset covers.
 constexpr auto kPresetNotes = strpack::texts<"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
-                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo">;
+                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo", "OPPO, OnePlus, vivo">;
 static_assert(all_fit_p(kPresetNotes, kLabelAdv, kit::kNoteMaxPx), "a preset note is wider than the row note");
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider than its row");
 // The count is a byte (ev8 clamps at 255): its three digits fit beside the widest name.
@@ -2445,7 +2445,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.state = p + 1 == preset_row_of(s_.options_.selected);
             strpack::assign_sv(out.text, kPresetNames[p]);
             row_tail_.put_u32(s_.preset_n_[p]);
-            note = kPresetNotes[p];
+            note = kPresetNotes[p == 3 && legacy_hidden() ? kPresets : p];   // the last one: Vendor modes without Huawei and Samsung
         } else if (index == kCustomRow) {
             const bool custom = preset_row_of(s_.options_.selected) == 0;
             out.marker = kit::Marker::Radio;

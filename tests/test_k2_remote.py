@@ -3285,6 +3285,29 @@ class SettingsCommand(unittest.TestCase):
         self.assertIn("Sweep step", out)
         self.assertIn("replug to apply", out)
 
+    def test_the_retired_screenshot_row_is_gone(self):
+        # Screenshots are always allowed since 2026-12-05: the K2 keeps the wire id (the ids after it stand) and drops the row
+        a = kr.build_parser().parse_args(["settings"])
+        link = self.link([])
+        r = kr.COMMANDS["settings"](link, a)   # build byte 7: an older firmware that still has the row lists it
+        self.assertIn("screenshot", [x["key"] for x in r["settings"]])
+        now = kr.decode_settings(self.reply(self.VALUES, build=6))
+        self.assertNotIn("screenshot", [x["key"] for x in now["settings"]])
+        self.assertEqual({x["key"]: x["text"] for x in now["settings"]}["smoothing"], "Medium")
+        out = kr.render("settings", now)
+        self.assertNotIn("Screenshot", out)
+        self.assertNotIn("not in this build", out)
+
+    def test_a_retired_row_is_refused_by_name(self):
+        class Link:
+            def call(self, cmd, payload=b""):
+                if payload:
+                    raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+                return kr.parse_response(rsp(cmd, 1, 0, SettingsCommand.reply(SettingsCommand.VALUES, build=6)))
+        for words in (["get", "screenshot"], ["set", "screenshot", "on"], ["get", "spec_after"], ["set", "spec_after", "on"]):
+            with self.assertRaisesRegex(kr.FrameError, "was retired on 2026-12-"):
+                kr.COMMANDS["settings"](Link(), kr.build_parser().parse_args(["settings", *words]))
+
     def test_cards_steps_names_the_dropped_rows(self):
         # a card whose plan passed the step table (steps blob format 4): the plain render warns with the count
         r = {"cards": "steps", "no": 3, "steps": [], "dropped": 9}

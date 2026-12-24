@@ -926,7 +926,7 @@ var K2Proto = (function () {
     { key: "autorotate", label: "Autorotate", kind: "pick", min: 0, max: 4,
       choices: ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"] },
     { key: "rotate_buttons", label: "Rotate buttons", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },   // retired 2026-12-05: present only on older firmware (build bit 0)
     { key: "smoothing", label: "Smoothing", kind: "pick", min: 0, max: 3, choices: ["Off", "Low", "Medium", "High"] },
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
@@ -971,9 +971,9 @@ var K2Proto = (function () {
     var rows = [];
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
-      if (s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;   // Then PD Spec, retired 2026-12-19: only older firmware lists it
-      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
+      // the retired rows keep their wire ids; only older firmware lists them
+      if (s.key === "screenshot" && !(build & SETTINGS_BUILD.screenshot) || s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;
+      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v), present: true });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),

@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
+  `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
+  "Huawei, Samsung, OPPO, vivo" with Settings > Huawei/Samsung off, where the preset runs OPPO, OnePlus and vivo only. Fixed on k2/qafix-1224: the shell and the web list
+  no Screenshot row (the shell still shows it on an older firmware that has it; `settings get` or `set screenshot` says when it was retired), and the note follows the switch. The web's
+  `Vendor modes` option keeps its text: it sends the units by name, Huawei and Samsung included. **not verified on hardware**. Validate: `settings` has no Screenshot line;
+  Charger test > Vendor modes focused reads "OPPO, OnePlus, vivo", with `settings set legacy_units on` "Huawei, Samsung, OPPO, vivo".
 - ~~**`pd request 9` on a charger without EPR costs the contract**~~ (2026-12-24, 1.4.3-419, 48 V K2, UGREEN 65W, 7 PDOs, no EPR bit): the K2 sent
   EPR_Mode Enter, the charger never answered, the request ended "timeout" and the port fell back to 5 V. `Sink::trigger` treated every position from 8
   up, and 0 (the EPR list alone), as "enter EPR first" without looking at the EPR bit of PDO 1. Fixed on k2/qafix-1224: such a request is refused at

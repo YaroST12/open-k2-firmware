@@ -8295,6 +8295,13 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
         char t[8]; std::snprintf(t, sizeof t, "%u", ct::planned_tests(g_stub.caps, p, in));
         check_text_at(kSmall, wizard_text_y(kAllRow + r, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     }
+    // The Vendor modes note names only what the preset runs; it follows the switch at once.
+    top(ui); move(ui, kAllRow + 3); ui.tick(1212); settle(ui, 1212);
+    check_row_note(kAllRow + 3, "OPPO, OnePlus, vivo");
+    uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed(); ui.tick(1700); settle(ui, 1700);
+    check_row_note(kAllRow + 3, "Huawei, Samsung, OPPO, vivo");
+    uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed(); ui.tick(2200); settle(ui, 2200);
+    check_row_note(kAllRow + 3, "OPPO, OnePlus, vivo");
     for (int r = 0; r < 4; ++r) {   // a pick selects the stripped set
         top(ui); move(ui, kAllRow + r); press(ui, Button::Ok); settle(ui);
         CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(algos(ui), masks[r]);

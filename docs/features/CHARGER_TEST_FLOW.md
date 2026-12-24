@@ -597,7 +597,8 @@ the pick that was made.
    - The solid square (hollow when not picked) marks the preset matching the mask (on `Custom...` when the mask matches no preset).
      OK on a preset selects it and goes to Cable.
    - Each preset carries a note on the focused row: `All tests` = "PD, QC, UFCS, vendor modes", `PD only` = "PD fixed, PPS, EPR,
-     Xiaomi", `Legacy only` = "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo".
+     Xiaomi", `Legacy only` = "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo"
+     ("OPPO, OnePlus, vivo" with Settings > Huawei/Samsung off).
    - One label names a step, `<protocol> <V> <A>` (`PPS 20V 5A`, `PPS 11→8V`, `QC3 12V`, `Mi 55W`), the same on rows, details,
      chips, summary and report card text.
    - `Custom...` opens the per-family list (stage 14, "Custom tests"): the six families in run order with `ON` / `OFF` / `PART`

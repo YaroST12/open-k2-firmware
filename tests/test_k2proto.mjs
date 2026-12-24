@@ -2756,7 +2756,10 @@ test("settings: read decodes every row, write packs [1, id, value, flags], 0x38"
   assert.equal(r.settings[8].text, "20mV");
   assert.equal(r.settings[13].text, "80%");
   assert.equal(r.settings[15].text, "5 min");
-  assert.equal(r.settings[3].present, true);
+  assert.equal(r.settings[3].key, "screenshot");   // an older firmware (build bit 0) still has the row
+  const now = P.decodeSettings(Uint8Array.from([reply[0], 4, ...reply.slice(2)])).settings;
+  assert.equal(now.some((s) => s.key === "screenshot"), false, "retired 2026-12-05: the wire id stays, the row is gone");
+  assert.equal(now.find((s) => s.key === "smoothing").text, r.settings[4].text);
   assert.equal(r.build.net, false);
   assert.throws(() => P.decodeSettings(Uint8Array.from(reply).slice(0, 10)), P.FrameError);
   // the retired Then PD Spec row (id 16): listed only when an older firmware sets build bit 3

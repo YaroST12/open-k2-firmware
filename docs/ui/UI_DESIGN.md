@@ -402,7 +402,7 @@ Tests step:
 - Each preset row carries a one-line note.
   - `PD only` reads "PD fixed, PPS, EPR, Xiaomi".
   - `Legacy only` reads "QC, UFCS, vendor modes". The Xiaomi rows belong to the PD set, and every D+/D- family belongs to the legacy set.
-  - `Vendor modes` reads "Huawei, Samsung, OPPO, vivo".
+  - `Vendor modes` reads "Huawei, Samsung, OPPO, vivo", and "OPPO, OnePlus, vivo" with Settings > Huawei/Samsung off (it names what runs).
   - `All tests` reads "PD, QC, UFCS, vendor modes".
 - `Custom...` opens the family list. Rows 0..5 are the families in run order: Huawei / Honor, Samsung, OPPO / OnePlus / vivo, Xiaomi / Redmi (mirrors USB PD, not toggleable), USB PD, QC / UFCS (Class B 20 V included).
   - A short OK toggles the family. A long OK opens its Group page, where a short OK toggles a row.

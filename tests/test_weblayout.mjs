@@ -165,9 +165,10 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.eval("document.querySelector('[data-seg=\"bright:50\"]').click()");
     await page.until("document.querySelector('[data-seg=\"bright:50\"]').getAttribute('aria-pressed') === 'true' && /Brightness 50%/.test(" + t("k-foot") + ")", 4000, "a brightness write");
     // every K2 row is on the list; a pick writes the saved setting through SETTINGS
-    for (const k of ["usb_link", "autorotate", "rotate_buttons", "screenshot", "smoothing", "wake_port", "test_level", "legacy_units", "sweep_resolution", "long_back", "home_boxes", "display", "state", "boot"])
+    for (const k of ["usb_link", "autorotate", "rotate_buttons", "smoothing", "wake_port", "test_level", "legacy_units", "sweep_resolution", "long_back", "home_boxes", "display", "state", "boot"])
       assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:" + k + "\"]')"), true, "row " + k);
-    // Then PD Spec is retired (2026-12-19): no row, whatever the K2 answers
+    // Screenshot (2026-12-05) and Then PD Spec (2026-12-19) are retired: no row, whatever the K2 answers
+    assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:screenshot\"]')"), false, "no Screenshot row");
     assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:spec_after\"]')"), false, "no Then PD Spec row");
     await page.eval("document.querySelector('[data-item=\"set:test_level\"]').click()");
     await page.until("!!document.querySelector('[data-item=\"pick:sw:test_level:2\"]')", 4000, "the Test level picker");

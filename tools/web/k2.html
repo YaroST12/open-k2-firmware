@@ -2171,7 +2171,7 @@ var K2Proto = (function () {
     { key: "autorotate", label: "Autorotate", kind: "pick", min: 0, max: 4,
       choices: ["Auto", "Manual 0 deg", "Manual 90 deg", "Manual 180 deg", "Manual 270 deg"] },
     { key: "rotate_buttons", label: "Rotate buttons", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
+    { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },   // retired 2026-12-05: present only on older firmware (build bit 0)
     { key: "smoothing", label: "Smoothing", kind: "pick", min: 0, max: 3, choices: ["Off", "Low", "Medium", "High"] },
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
@@ -2216,9 +2216,9 @@ var K2Proto = (function () {
     var rows = [];
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
-      if (s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;   // Then PD Spec, retired 2026-12-19: only older firmware lists it
-      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
+      // the retired rows keep their wire ids; only older firmware lists them
+      if (s.key === "screenshot" && !(build & SETTINGS_BUILD.screenshot) || s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;
+      rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v), present: true });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
@@ -16189,17 +16189,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function setRow(key) { var s = K.settings; return s ? s.settings.filter(function (r) { return r.key === key; })[0] || null : null; }
   function setDef(key) { return P.SETTINGS.filter(function (s) { return s.key === key; })[0]; }
   function setTail(key) { var r = setRow(key); return r ? r.text : K.setOk === false ? "not on fw" : "not read"; }
-  var SET_TOGGLE_ROWS = ["rotate_buttons", "screenshot", "wake_port", "legacy_units"];
+  var SET_TOGGLE_ROWS = ["rotate_buttons", "wake_port", "legacy_units"];
   function settingRows() {
     var w = K.power, m = S.mem, st = S.st, s = K.settings, usb = setRow("usb_link"), rot = setRow("autorotate"), dsp = setRow("dim_after");
     var dimS = dsp ? dsp.value : w ? w.dim_after_s : null;
     var dimT = dimS === null ? "not read" : dimS ? "dim " + (DIMS.filter(function (d) { return d[0] === dimS; })[0] || [0, dimS + " s"])[1] : "dim never";
     var boxes = ["home_box_1", "home_box_2", "home_box_3"].filter(function (k) { var r = setRow(k); return r && r.text !== "Off"; }).length;
-    var rows = [
+    return [
       { k: "usb_link", label: "USB Link", tail: usb ? usb.text + (s.usb_now_flags !== usb.value ? ", replug" : "") : setTail("usb_link") },
       { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
       { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
-      { k: "screenshot", label: "Screenshot", tail: setTail("screenshot") },
       { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
       { k: "wake_port", label: "Wake port", tail: setTail("wake_port") },
       { k: "test_level", label: "Test level", tail: setTail("test_level") },
@@ -16214,8 +16213,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
       { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
-    var shot = setRow("screenshot");
-    return rows.filter(function (r) { return r.k !== "screenshot" || !shot || shot.present; });
   }
   // One row's choices as a pick list; the armed USB mode (NEED_CONFIRM answered) reads CONFIRM until the second press.
   function setPickHtml(key, title, sub, tails) {
@@ -16297,7 +16294,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The K2 Settings page's row notes.
   var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
-                    screenshot: "Remote and web capture", smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
+                    smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
                     test_level: "What " + KK.TEST_NAMES.chg + " runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
                     long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
                     state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",
