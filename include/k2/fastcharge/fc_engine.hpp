@@ -12,6 +12,7 @@
 //  - abort and stop() send both data lines to 0 V (charger falls back to 5 V), then the idle state.
 #pragma once
 #include "k2/core/bss_zero.hpp"
+#include "k2/core/build_config.h"
 #include <cstdint>
 #include <span>
 
@@ -145,7 +146,9 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
     K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
+#if K2_LAB
     K2_FC_ENV_VIRTUAL void log_qc35(int /*tier_w*/, int /*step_mv*/, bool /*ok*/) {}   // the tier query's result
+#endif
     K2_FC_ENV_VIRTUAL void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
@@ -226,7 +229,9 @@ struct HwEnv final {
     void log_qc3_rest(int level_mv, int target_mv);
     void log_qc3_coarse(int step_mv);
     void log_plus_coarse(int step_mv);
+#if K2_LAB
     void log_qc35(int tier_w, int step_mv, bool ok);
+#endif
     void log_scp_floor(int floor_mv, int target_mv);
     void log_scp_join(bool fell_back, int vbus_mv);
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
@@ -281,9 +286,11 @@ public:
     Fail join_scp(int target_mv, int scp_ma);
     // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
     Fail join_qc3(Proto p, int target_mv);
+#if K2_LAB
     // The QC3+ / QC3.5 tier query (qc35.hpp) on a live QC3 or QC3+ session at 5.5 to 6.4 V; asked for by the lab only. Ends the
     // session whatever the answer: 5 V and the lines released, the result in one log line.
     Fail probe_qc35();
+#endif
     // Leave the session and go Idle. A running UFCS session first sends Exit_UFCS_Mode and keeps the UART (D- idle high)
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
@@ -353,7 +360,10 @@ private:
         RedetectHold,                                             // lines at 0 V until the charger's 500 ms re-detection hold is over
         HsDischarge, HsFloatDp, HsBias, HsSample, HsWaitDrop,     // HVDCP handshake
         Qc2Settle,
-        Qc3Enter, Qc3Loop, Qc35,
+        Qc3Enter, Qc3Loop,
+#if K2_LAB
+        Qc35,
+#endif
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,
@@ -511,7 +521,9 @@ private:
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
     void qc3_name_floor(int vbus);
     int qc3plus_down(int vbus, int total);
+#if K2_LAB
     void qc35_poll(std::uint32_t now, int vbus);
+#endif
     void plus_coarse(int mv);
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
@@ -519,7 +531,9 @@ private:
     std::array<std::uint8_t, 14> utx_ K2_BSS_ZERO;         // the message sent last that is still waiting for its ACK (kept for the retransmit; a Request is the longest, 14 bytes)
     ufcs::Pick upk_ K2_BSS_ZERO;                           // the Request (re)sent by the engine
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
+#if K2_LAB
     qc35::Auth qc35_;
+#endif
     std::array<std::uint8_t, ufcs::kFrameMax> ux_ K2_BSS_ZERO;          // UFCS receive accumulator
     Caps caps_ K2_BSS_ZERO;                                // what the adapter / source said about itself (see caps())
     std::array<Action, 24> script_ K2_BSS_ZERO;

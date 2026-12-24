@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The QC3+ / QC3.5 (HVDCP 3.5) tier query: pulses on a live QC3 session at about 6 V, answered with a level that names the power
 // (7 V = 18 W, 8 V = 27 W, 9 V = 40 W), then a switch to 20 mV steps, proved by two of them. Pure logic, host-tested in
-// tests/test_qc35.cpp; fc::Engine::probe_qc35 runs it, for the lab command `qc3+ tier` only. Not verified on hardware.
+// tests/test_qc35.cpp; fc::Engine::probe_qc35 runs it, for the lab command `qc3+ tier` only (K2_LAB=1
+// builds). Not verified on hardware.
 #pragma once
 
 #include <cstdint>

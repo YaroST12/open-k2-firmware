@@ -303,7 +303,9 @@ void HwEnv::log_qc3_coarse(int step_mv) {
     K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
 }
 void HwEnv::log_plus_coarse(int step_mv) { K2LOG("[QC3+] steps %d mV, not 20 mV\n", step_mv); }
+#if K2_LAB
 void HwEnv::log_qc35(int tier_w, int step_mv, bool ok) { K2LOG("[QC3+] tier query: %s (named %d W, two steps %d mV)\n", ok ? K2_P("20 mV steps") : K2_P("no QC3.5"), tier_w, step_mv); }
+#endif
 void HwEnv::log_scp_floor(int floor_mv, int target_mv) {
     K2LOG("[FC] SCP floor %d mV: VBUS held above the %d mV set\n", floor_mv, target_mv);
 }
@@ -451,7 +453,9 @@ struct HwEnv final : fc::Env {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
     }
     void log_plus_coarse(int step_mv) override { K2LOG("[QC3+] steps %d mV, not 20 mV\n", step_mv); }
+#if K2_LAB
     void log_qc35(int tier_w, int step_mv, bool ok) override { K2LOG("[QC3+] tier query: %s (named %d W, two steps %d mV)\n", ok ? K2_P("20 mV steps") : K2_P("no QC3.5"), tier_w, step_mv); }
+#endif
     void log_scp_floor(int floor_mv, int target_mv) override {
         K2LOG("[FC] SCP floor %d mV: VBUS held above the %d mV set\n", floor_mv, target_mv);
     }
@@ -743,7 +747,9 @@ Fail join_qc3(Proto p, int target_mv) {
     return f;
 }
 
+#if K2_LAB
 Fail probe_qc35() { return g_engine.probe_qc35(); }
+#endif
 
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
     const Fail f = g_engine.set_target(target_mv, confirmed, ufcs_ma, scp_ma);

@@ -984,6 +984,7 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     return Fail::None;
 }
 
+#if K2_LAB
 Fail Engine::probe_qc35() {
     if (busy_ || (proto_ != Proto::Qc3 && proto_ != Proto::Qc3Plus) || state_ != State::Active || phase_ != Phase::Qc3Loop) return Fail::Unsupported;
     if (env_.inline_reason() != link::Reason::None) return Fail::Inline;
@@ -1013,6 +1014,7 @@ Fail Engine::probe_qc35() {
     env_.log_qc35(qc35_.tier(), qc35_.step_mv(), qc35_.ok());
     stop_now();
 }
+#endif   // K2_LAB
 
 // A joined session the charger did not take: what start(Scp) does, from the lines at 0 V (they stay there for the strict
 // handshake's own reset time, so no separate D+/D- reset), with the session's answers forgotten.
@@ -1042,10 +1044,12 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     if (phase_ == Phase::RedetectHold || phase_ == Phase::HsDischarge || phase_ == Phase::HsFloatDp || phase_ == Phase::HsBias ||
         phase_ == Phase::HsSample || phase_ == Phase::HsWaitDrop || phase_ == Phase::UfcsOpen ||
         phase_ == Phase::UfcsPing || phase_ == Phase::UfcsCaps || phase_ == Phase::UfcsRequest ||
-        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin ||
-        phase_ == Phase::Qc35) {
+        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin) {
         return Fail::Busy;
     }
+#if K2_LAB
+    if (phase_ == Phase::Qc35) return Fail::Busy;
+#endif
     const int new_ma = proto_ == Proto::Scp && scp_ma >= 0 ? scp_ma : scp_ma_;
     if (proto_ == Proto::Scp && new_ma <= 0) return Fail::Unsupported;   // a detect-only level has nothing to retarget (its registers are read)
     const Fail f = validate(proto_, target_mv, confirmed);
@@ -1688,7 +1692,9 @@ void Engine::poll_step() {
     case Phase::Qc3Loop:
         if (qc3_poll(now, vbus, rests_at_5v)) return;
         break;
+#if K2_LAB
     case Phase::Qc35: return qc35_poll(now, vbus);
+#endif
     case Phase::HsbReset: case Phase::HsbBias: case Phase::HsbWake: case Phase::HsbWaitLow: case Phase::HsbFinish:
         return hsb_poll(now);
     case Phase::Script:
