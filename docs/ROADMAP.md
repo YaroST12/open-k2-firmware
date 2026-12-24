@@ -2180,7 +2180,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
   on the focused row; Tools > Trigger with a contract: the offer in use wears a green dot.
 - **More vendor protocols: Motorola, Richtek, QC3.5, vendor names** (merged as dde92467, then 743f5e40, aa3b7a15, f44fa731, 2026-12-24;
   review faults fixed in 76fc8f4a, e3035a2e, 19e2a9ea, f7f9041f and ca621440;
-  host tests; **verified on hardware** 2026-12-24, 1.4.3-457-48f16c63, 48 V K2 Q7.03, UGREEN 65W (6 attaches): no `[PD] SVID` line, no 22B8 / 29CF message, the PD messages of an attach the same as on 1.4.3-434, 5 V held; `qc3+ tier` on it (lab build, 8 runs): "no QC3.5", VBUS never above 6.0 V. **Not verified on hardware**: no charger that lists 0x22B8 or 0x29CF, and no QC3.5 charger, has been on the bench).
+  host tests; **verified on hardware** 2026-12-24, 1.4.3-457-48f16c63, 48 V K2 Q7.03, UGREEN 65W (3 recorded attaches): no `[PD] SVID` line, no 22B8 / 29CF message, the PD messages of an attach the same as on 1.4.3-434, 5 V held; `qc3+ tier` on it (lab build, 8 runs): "no QC3.5", VBUS never above 6.0 V. **Not verified on hardware**: no charger that lists 0x22B8 or 0x29CF, and no QC3.5 charger, has been on the bench).
   - **When a charger is asked**: only one that lists the SVID in its own Discover SVIDs answer, only by a K2 that is the line's only sink on its own
     contract, after the attach's auto read, once per attach, and never beside a charger test, PD Spec, a tool, an asked level, a re-read, or a charger
     that is reading an armed cable identity (`survey::poll`, `vauth::Chain`). No answer in 500 ms, a refusal, a wrong answer or a Hard Reset ends it
