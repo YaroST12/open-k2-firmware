@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**A refused question took the asked level with it**~~ (found by review 2026-12-24): a level asked while the K2's EPR_Get_Source_Cap was out waits
+  for the answer; a Reject was then counted as the Request's, so the level was never sent and the K2 stayed on its old contract; a Wait started the
+  Request's retry, a Not_Supported was dropped and cost up to 1.5 s. Get_PPS_Status and Get_Source_Cap had it for the moment a Request is
+  held for SinkTxOK (50 ms at most) or queued. Fixed on k2/mp-merge (47cdda37): such an answer ends the question and the Request goes out. Once the
+  Request is on the wire nothing changed. Host tests; **not verified on hardware**. Validate: a charger that refuses EPR_Get_Source_Cap;
+  `pd attach`, then `pd request 2` inside the auto read: 9 V comes and no "rejected".
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
