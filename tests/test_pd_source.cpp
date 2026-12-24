@@ -28,6 +28,15 @@ static void test_generator() {
     CHECK_EQ(c.num_pdos, 11);
     CHECK_EQ(c.pdos[9].max_mv, 48000);
     CHECK_EQ(c.pdos[10].type, pd::PdoType::Avs);
+    const auto is = [&](int i, int lo, int hi, int ma) {
+        CHECK_EQ(c.pdos[i].min_mv, lo);
+        CHECK_EQ(c.pdos[i].max_mv, hi);
+        CHECK_EQ(c.pdos[i].max_ma, ma);
+        CHECK_EQ(c.pdos[i].max_mw, static_cast<uint32_t>(hi) * ma / 1000);
+    };
+    is(3, 20000, 20000, 5000);                         // every field, not only the top: a swapped one compiles
+    is(5, 3300, 21000, 5000);
+    is(10, 15000, 48000, 5000);
     pd::fake_fill(c, 2);
     CHECK_EQ(c.num_pdos, 2);
     pd::fake_fill(c, 99);                              // clamped to pd::kMaxPdos

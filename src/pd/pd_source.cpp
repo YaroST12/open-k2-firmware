@@ -40,7 +40,8 @@ void fake_fill(SourceCaps& out, unsigned n) {
     out.spec_rev = 2;
     for (unsigned i = 0; i < n; i++) {
         const Fake& f = kFakes[i];
-        out.pdos[i] = {f.type, 0, f.min_mv, f.max_mv, f.ma, static_cast<std::uint32_t>(f.max_mv) * f.ma / 1000};
+        out.pdos[i] = {.type = f.type, .min_mv = f.min_mv, .max_mv = f.max_mv, .max_ma = f.ma,
+                       .max_mw = static_cast<std::uint32_t>(f.max_mv) * f.ma / 1000};
     }
 }
 
