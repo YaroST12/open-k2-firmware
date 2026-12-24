@@ -21,6 +21,7 @@
 uint16_t g_panel[LCD_WIDTH * LCD_HEIGHT];
 unsigned g_lcd_windows;
 unsigned g_lcd_pixels;
+unsigned long g_lcd_render_px;
 unsigned g_lcd_pumps;
 uint16_t g_pump_panel[LCD_WIDTH * LCD_HEIGHT];
 bool g_pump_snap_armed;
@@ -349,6 +350,7 @@ void stream_pixels(std::span<const std::uint16_t> px) {
         g_sink->pixels(px.data(), static_cast<std::uint32_t>(px.size()));
         return;
     }
+    g_lcd_render_px += px.size();
     if (g_lcd_timing) t_spend(static_cast<double>(px.size()) * g_lcd_timing->px_cpu_us);   // the caller rendered them, sent or not
     pill_hold.put(PanelDown{}, px.data(), 0, static_cast<std::uint32_t>(px.size()));
 }
@@ -360,6 +362,7 @@ void stream_fill(std::uint16_t color, std::uint32_t count) {
         g_sink->fill(color, count);
         return;
     }
+    g_lcd_render_px += count;
     pill_hold.put(PanelDown{}, nullptr, color, count);
 }
 

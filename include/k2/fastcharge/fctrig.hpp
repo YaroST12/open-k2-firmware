@@ -23,8 +23,9 @@ using fc::State;
 
 // A PD contract or a load behind the K2 (k2::link) refuses with Fail::Inline; `allow_inline` is the
 // explicit override and never stands in for `confirmed` (needed above 5 V). When the contract is the K2's own PD session and nothing
-// else (fc::own_pd_only) the request is accepted and leaves that session first (k2/fastcharge/pd_exit.hpp: Rd off until VBUS is dark, a
-// PD-silent attach, the settle), then the handshake goes; status() reads Negotiating meanwhile, scan_running() true for a scan.
+// else (fc::line_refusal) the request is accepted and leaves that session first (k2/fastcharge/pd_exit.hpp: Rd off until VBUS is dark, a
+// PD-silent attach, the settle), then the handshake goes; status() reads Negotiating meanwhile, scan_running() true for a scan. A dark
+// charger is woken the same way when the K2 is alone with it and presents nothing (fc::way); without VBUS the reason is Fail::NoVbus.
 Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline = false, int scp_ma = accp::kScpInitMa, int ufcs_ma = 0);
 // scp_ma >= 0 retargets an SCP session with that current limit (the rows of one charger-test unit share the session).
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);

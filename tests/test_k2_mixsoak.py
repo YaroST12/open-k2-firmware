@@ -287,6 +287,49 @@ class BaselineTest(unittest.TestCase):
         self.assertTrue(b["ok"], b["failed"])
         self.assertIn(("pd", "attach"), k2.calls)
 
+    def fc_released(self, dark_after_s):
+        """After an SCP trigger: no contract, the K2's Rd off, VBUS still up and gone dark_after_s later (None: it stays, a USB-A port)."""
+        k2 = FakeK2()
+        k2.contract, k2.vbus, k2.busy = None, 5103, ["fc-release"] * 2
+        t0 = k2.t
+        state = {}
+
+        def read(k):
+            if dark_after_s is not None and not state.get("woke") and k.t - t0 >= dark_after_s:
+                k.vbus = 43
+            return ms.Reply(0, {"vbus_mv": k.vbus, "inline": False, "busy": k.busy.pop(0) if k.busy else "none",
+                                "survey": {"running": False, "due": False}, "reset_cause": "power-on"})
+
+        def attach(k):
+            state["woke"] = state["busy_at_wake"] = True
+            k.vbus, k.contract = 5050, {"mv": 5000, "ma": 3000}
+            return ms.Reply(0, {"state": "ready", "result": "ok"})
+        k2.script[("state",)] = read
+        k2.script[("pd", "attach")] = attach
+        return k2
+
+    def test_a_charger_going_dark_after_a_release_is_woken(self):
+        # soak 2026-12-24, tests 57 and 132: VBUS read 5103 and 5006 mV right after the release, the charger went dark a second later and the
+        # next trigger ran on 43 and 37 mV
+        for after in (1.0, 5.0, 8.0):
+            k2 = self.fc_released(after)
+            b = bstate(k2)
+            self.assertTrue(b["ok"], b["failed"])
+            self.assertTrue(b["woke"], after)
+            self.assertEqual(k2.vbus, 5050)
+
+    def test_a_port_that_stays_up_without_a_contract_is_not_woken(self):   # USB-A
+        k2 = self.fc_released(None)
+        b = bstate(k2)
+        self.assertTrue(b["ok"], b["failed"])
+        self.assertFalse(b["woke"])
+        self.assertNotIn(("pd", "attach"), k2.calls)
+
+    def test_a_held_contract_costs_no_extra_wait(self):
+        k2 = FakeK2()
+        bstate(k2)
+        self.assertEqual(len([c for c in k2.calls if c == ("state",)]), 1)
+
     def test_a_woken_charger_waits_for_the_attach_auto_read(self):
         # the read is due right after the wake's contract and runs a moment later: the next test must not land inside it
         k2 = FakeK2()
@@ -803,6 +846,25 @@ class FcScanTest(unittest.TestCase):
         self.assertEqual(out["items"]["fcscan:release"], "5V")
         self.assertIn(("fc", "reset"), k2.calls)
         self.assertGreaterEqual(len(reads), 3)
+
+    def test_a_scan_that_never_started_ends_with_its_reason(self):
+        # a dark port: the K2 waits for VBUS first (scan running), then gives up; done never comes
+        k2 = FakeK2()
+        reads = []
+
+        def status(k):
+            reads.append(1)
+            up = len(reads) < 5
+            return ms.Reply(0, {"state": "negotiating" if up else "idle", "vbus_mv": 20, "fail": "none" if up else "no VBUS",
+                                "scan": {"running": up, "done": False, "step": 0, "results": []}})
+        k2.script[("fc", "status")] = status
+        k2.script[("fc", "scan")] = ms.Reply(0, {"fc_cmd": "scan"})
+        t0 = k2.t
+        with tempfile.TemporaryDirectory() as d:
+            out = ms.t_fc_scan(k2, {}, d, None)
+        self.assertEqual(out["verdict"], "failed: no VBUS")
+        self.assertEqual(out["items"]["fcscan:start"], "failed: no VBUS")
+        self.assertLess(k2.t - t0, 30)
 
 
 if __name__ == "__main__":

@@ -1136,6 +1136,9 @@
   "1139": "[PD] run Rd to CC%u: an open Rp shows there\n",
   "1140": "[BOOT] the last reset was a CPU fault:\n",
   "1141": "[FAULT] %s PC=%08X LR=%08X CFSR=%08X BFAR=%08X\n",
-  "1142": "[FAULT] HFSR=%08X MMFAR=%08X SP=%08X PSR=%08X\n"
+  "1142": "[FAULT] HFSR=%08X MMFAR=%08X SP=%08X PSR=%08X\n",
+  "1143": "[FC] PD exit: the charger is dark (VBUS %d mV), waking it\n",
+  "1144": "[FC] start %s %dmV confirmed=%d -> %s (line kept)\n",
+  "1145": "[FC] scan start confirmed=%d -> %s (line kept)\n"
  }
 }
