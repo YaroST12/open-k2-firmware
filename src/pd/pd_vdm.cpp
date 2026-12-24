@@ -8,7 +8,6 @@
 #include "k2/core/hot.h"
 #include "k2/pd/moto_auth.hpp"
 #include "k2/pd/pd.hpp"
-#include "k2/pd/rtdc_auth.hpp"
 
 namespace k2::pd {
 
@@ -85,7 +84,6 @@ void on_identity(VdmInfo& info, std::span<const std::uint32_t> v) {
     }
     id.num_vdos = std::uint8_t(std::min(v.size(), id.vdos.size()));
     std::copy_n(v.begin(), id.num_vdos, id.vdos.begin());
-    info.vendor_svids |= svid_bit(id.vid);
     info.identity = id;
 }
 
@@ -94,7 +92,6 @@ void on_svids(VdmInfo& info, std::span<const std::uint32_t> v) {
     for (std::size_t i = 1; i < v.size(); i++) {
         for (const std::uint16_t s : {std::uint16_t(v[i] >> 16), std::uint16_t(v[i] & 0xFFFF)}) {
             if (s == 0) return;  // a zero SVID ends the list
-            info.vendor_svids |= svid_bit(s);
             if (info.num_svids < kMaxSvids) info.svids[info.num_svids++] = s;
         }
     }
@@ -117,36 +114,6 @@ const char* apple_model(std::uint16_t pid) {
     return find(kApple, pid);
 }
 
-namespace {
-
-[[gnu::noipa]] void on_vendor_vdm(VdmInfo& info, std::span<const std::uint32_t> vdos) {
-    const std::uint32_t hdr = vdos[0];
-    const std::uint16_t svid = hdr >> 16;
-    const bool structured = (hdr >> 15) & 1u;
-    const unsigned cmd = hdr & 0x1Fu;
-    info.vendor_svids |= svid_bit(svid);
-    if (svid == moto::kSvid && !structured && vdos.size() >= 3 && vdos[0] == moto::kCapAck &&
-        vdos[1] == moto::kMotoMagic) {
-        info.moto = true;
-        info.moto_rating_raw = vdos[2];
-    }
-    if (svid == rtdc::kSvid && (hdr == rtdc::kPd2RxHdr || rtdc::is_pd3_rx_hdr(hdr))) info.rtdc = true;
-    if (svid == 0x22D9) {
-        if (!structured && hdr == 0x22D90001u && vdos.size() >= 2 && vdos[1] != 0) {
-            info.oppo_vdm = true;
-            info.oppo_imax_ma = std::uint16_t((vdos[1] & 0xFFu) * 50u);
-            info.oppo_vmax_mv = std::uint16_t(((vdos[1] >> 16) & 0xFFFFu) * 10u);
-        } else if (!structured && hdr == 0x22D90002u && vdos.size() >= 2 && vdos[1] != 0) {
-            info.oppo_vdm = true;
-            info.oppo_extra_pps = ((vdos[1] >> 30) & 3u) == 1u && ((vdos[1] >> 24) & 0x1Fu) == 7u;
-        } else if (structured && cmd == 0x1Fu) {
-            info.oppo_vdm = true;
-        }
-    }
-}
-
-}  // namespace
-
 void parse_vdm(VdmInfo& info, std::span<const std::uint8_t> payload) {
     if (payload.size() < 4) return;
     std::array<std::uint32_t, 7> v{};
@@ -164,7 +131,12 @@ void parse_vdm(VdmInfo& info, std::span<const std::uint8_t> payload) {
         info.xiaomi_cmd = std::uint8_t(cmd);
     }
     if (svid == 0x2E87 && n >= 3 && v[1] == 0x30383041 && v[2] == 0x424E0000) info.cuktech = true;
-    on_vendor_vdm(info, vdos);
+    // What the charger says about its power, asked by the K2 or by a phone behind it. OPPO: volts x 10 mV << 16 | amps x 50 mA; the
+    // same header with a zero word is the phone's question.
+    if (std::uint32_t r = 0; moto::capacity_word(vdos, r) || (hdr == 0x22D90001u && n >= 2 && (r = v[1]) != 0)) {
+        info.rating = r;
+        info.rating_svid = svid;
+    }
 
     if (!structured) return;
     if (cmd_type == 0) {  // REQ from the source: count it, we do not reply
@@ -176,10 +148,6 @@ void parse_vdm(VdmInfo& info, std::span<const std::uint8_t> payload) {
             info.modes_svid = svid;
             info.num_modes = std::uint8_t(std::min(n - 1, info.modes.size()));
             std::copy_n(vdos.begin() + 1, info.num_modes, info.modes.begin());
-            if (svid == rtdc::kSvid) {
-                for (unsigned i = 0; i < info.num_modes; i++)
-                    if (info.modes[i] == rtdc::kModeVal) info.rtdc = true;
-            }
         }
         return;
     }

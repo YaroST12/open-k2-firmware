@@ -12,7 +12,6 @@
 #include "k2/pd/pd_held.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_reply.hpp"
-#include "k2/pd/pd_vdm.hpp"
 #include "k2/pd/xiaomi_auth.hpp"
 
 namespace k2::pd {
@@ -42,6 +41,16 @@ constexpr std::uint32_t build_vdm_header(std::uint16_t svid, bool structured, st
     for (unsigned i = 0; i < v.n; i++)
         k2::le::put32(&m.data[4 * i], v.w[i]);
     return m;
+}
+
+// The words of a received VDM: the header's object count, or fewer when the payload is shorter.
+AppleVdm vdm_words(std::span<const std::uint8_t> payload, unsigned num_do) {
+    AppleVdm v;
+    while (v.n < std::min<std::size_t>(num_do, v.w.size()) && v.n * 4u + 3u < payload.size()) {
+        v.w[v.n] = k2::le::get32(&payload[v.n * 4u]);
+        v.n++;
+    }
+    return v;
 }
 
 // PDO1 (the 5 V fixed supply) of a PD 3.x source carries "EPR Mode Capable" in bit 23 (reserved in PD 2.0).
@@ -385,7 +394,7 @@ void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     discover_svids_pending_ = false;
     xm_ = {};
     ap_.reset();   // the lab-only Apple readout belongs to the attach that just ended
-    vendor_reset();
+    vc_.end(vauth::End::Reset);   // and not asked again on this attach
 #if K2_OPPO_PROBE
     link_reset(oppo::End::HardReset, wire);   // nothing on the wire (self-powered): the partner still has the roles we swapped
 #endif
@@ -426,7 +435,7 @@ void Sink::on_hard_reset_rx(std::uint32_t) {
     discover_svids_pending_ = false;
     xm_ = {};
     ap_.reset();
-    vendor_reset();
+    vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
     link_reset(oppo::End::HardReset, true);   // both ends are back to their default roles
 #endif
@@ -468,7 +477,10 @@ void Sink::detach() {
     discover_svids_pending_ = false;
     xm_ = {};
     ap_.reset();
-    vendor_reset();
+    vc_.end(vauth::End::Reset);
+    vc_ = {};
+    vendor_listed_ = vauth::Kind::None;
+    vendor_free_ = false;
     txok_.reset();   // a new source: it has not shown SinkTxOK yet
 #if K2_OPPO_PROBE
     link_reset(oppo::End::Detach, true);
@@ -511,118 +523,19 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
     return xiaomi_opener_pending_ || now - chain_at_ < kXiaomiChainQuietMs;
 }
 
-bool Sink::vendor_chain_active(std::uint32_t now) const {
-    const bool act = (vendor_kind_ == VendorKind::Moto && vendor_.moto.active()) ||
-                     (vendor_kind_ == VendorKind::Rtdc && vendor_.rtdc.active());
-    return act && now - vendor_chain_start_ < 3000u;
-}
-
-void Sink::sync_vendor_status() {
-    st_.moto_detected = vendor_kind_ == VendorKind::Moto && vendor_.moto.detected();
-    st_.moto_authed = vendor_kind_ == VendorKind::Moto && vendor_.moto.authed();
-    st_.rtdc_detected = vendor_kind_ == VendorKind::Rtdc && vendor_.rtdc.detected();
-    st_.rtdc_authed = vendor_kind_ == VendorKind::Rtdc && vendor_.rtdc.authed();
-}
-
-void Sink::vendor_reset() {
-    vendor_.moto.reset();
-    vendor_kind_ = VendorKind::None;
-    vendor_chain_start_ = 0;
-    st_.vendor_svids = 0;
-    sync_vendor_status();
-}
-
-[[gnu::noinline]] void Sink::vendor_svids_rx(std::uint16_t svid) {
-    st_.vendor_svids |= svid_bit(svid);
-    if (svid == 0x22D9) st_.oppo_svid = true;
-}
-
-[[gnu::noinline]] void Sink::vendor_start_after_svids(bool saw_moto, bool saw_rtdc, std::uint32_t now) {
-    if (!contract_ || source_has_xiaomi_svid_ || vendor_kind_ != VendorKind::None) return;
-    if (saw_moto) {
-        vendor_kind_ = VendorKind::Moto;
-        vendor_.moto.start(now);
-        vendor_chain_start_ = now;
-    } else if (saw_rtdc) {
-        vendor_kind_ = VendorKind::Rtdc;
-        vendor_.rtdc.start(rev_, now);
-        vendor_chain_start_ = now;
-    }
-}
-
-[[gnu::noinline]] bool Sink::vendor_vdm_rx(std::uint16_t svid, std::span<const std::uint8_t> payload, unsigned num_do,
-                                           std::uint32_t now) {
-    const bool want_moto = vendor_kind_ == VendorKind::Moto && svid == moto::kSvid && vendor_.moto.awaiting();
-    const bool want_rtdc = vendor_kind_ == VendorKind::Rtdc && svid == rtdc::kSvid && vendor_.rtdc.awaiting();
-    if (!want_moto && !want_rtdc) return false;
-    std::array<std::uint32_t, 5> w{};
-    const std::size_t max_n = std::min({std::size_t(num_do), w.size(), payload.size() / 4});
-    for (std::size_t i = 0; i < max_n; i++) w[i] = k2::le::get32(&payload[4 * i]);
-    const std::span<const std::uint32_t> view(w.data(), max_n);
-    const bool ok = want_moto ? vendor_.moto.on_vdm(view, now) : vendor_.rtdc.on_vdm(view, now);
-    sync_vendor_status();
-    return ok;
-}
-
-[[gnu::noinline]] bool Sink::vendor_refused(std::uint32_t now) {
-    if (vendor_kind_ == VendorKind::Moto && vendor_.moto.awaiting()) {
-        vendor_.moto.on_refused();
-        sync_vendor_status();
-        return true;
-    }
-    if (vendor_kind_ == VendorKind::Rtdc && vendor_.rtdc.awaiting()) {
-        vendor_.rtdc.on_refused(now);
-        sync_vendor_status();
-        return true;
-    }
-    return false;
-}
-
+// The vendor question's next step: started on a charger that listed the SVID, by a live sink that is the line's only one, and never
+// beside Xiaomi's chain. ask_gate() is the gate of every sink-initiated question (Ready, nothing of ours open, SinkTxOK).
 [[gnu::noinline]] bool Sink::vendor_tick(std::uint32_t now) {
-    const bool base_idle = st_.state == SinkState::Ready && contract_ && !st_.epr_mode && !tx_pending_ && !retx_pending_ &&
-                           !ans_pending_ && !ams_open() && !xiaomi_chain_active(now);
-    if (vendor_kind_ == VendorKind::Moto && vendor_.moto.active()) {
-        const bool idle = base_idle && vendor_.moto.ready_to_send(now) && !txok_.hold(rev_, now);
-        const moto::Action a = vendor_.moto.tick(now, idle);
-        sync_vendor_status();
-        if (a.want == moto::Want::Vdm) {
-            TxMsg m;
-            m.header = make_header(kMsgVendorDefined, a.n, rev_);
-            m.len = std::uint8_t(4 * a.n);
-            for (unsigned i = 0; i < a.n; i++) k2::le::put32(&m.data[4 * i], a.w[i]);
-            queue(m);
-            txok_.sent();
-            return true;
-        }
-        if (a.want == moto::Want::GetCaps) {
-            send_ctl(kCtlGetSourceCap);
-            get_cap_sent_ = true;
-            txok_.sent();
-            return true;
-        }
-        return false;
+    if (vc_.kind() == vauth::Kind::None) {
+        if (!vendor_free_ || !contract_ || st_.epr_mode || source_has_xiaomi_svid_ || !answers_requests()) return false;
+        vc_.start(vendor_listed_, rev_, now);
     }
-    if (vendor_kind_ == VendorKind::Rtdc && vendor_.rtdc.active()) {
-        const bool idle = base_idle && vendor_.rtdc.ready_to_send(now) && !txok_.hold(rev_, now);
-        const rtdc::Action a = vendor_.rtdc.tick(now, idle);
-        sync_vendor_status();
-        if (a.want == rtdc::Want::Vdm) {
-            TxMsg m;
-            m.header = make_header(kMsgVendorDefined, a.n, rev_);
-            m.len = std::uint8_t(4 * a.n);
-            for (unsigned i = 0; i < a.n; i++) k2::le::put32(&m.data[4 * i], a.w[i]);
-            queue(m);
-            txok_.sent();
-            return true;
-        }
-        if (a.want == rtdc::Want::GetCaps) {
-            send_ctl(kCtlGetSourceCap);
-            get_cap_sent_ = true;
-            txok_.sent();
-            return true;
-        }
-    }
-    return false;
+    vc_.tick(now);
+    if (!vc_.due(now) || !vendor_free_ || st_.epr_mode || ask_gate(now) != Err::Ok) return false;
+    AppleVdm m;
+    if (vc_.next(m, now)) queue(vdm_txmsg(m, rev_));
+    else queue_get_caps(now);   // the login is done: the charger's new list, answered like a Refresh's
+    return true;
 }
 
 void Sink::note_xiaomi_svid(std::uint32_t now) {
@@ -638,7 +551,7 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
     // Also behind our own informational EPR_Get_Source_Cap until its list is in, and behind a message of ours still queued: a
     // chunk request queued after the Request overwrote it in the one TX slot, and the Accept timer then sent our Hard Reset.
     const bool chain = may_defer && xiaomi_chain_active(now);
-    if (chain || (may_defer && (vendor_chain_active(now) || own_ams_open() || txok_.hold(rev_, now)))) {
+    if (chain || (may_defer && (own_ams_open() || txok_.hold(rev_, now)))) {
         deferred_ = Deferred::Request;
         if (chain) xm_.req_held = true;
         retry_pending_ = false;
@@ -668,7 +581,7 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
 }
 
 void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
-    if (may_defer && (chain_active(now) || own_ams_open() || txok_.hold(rev_, now))) {
+    if (may_defer && (xiaomi_chain_active(now) || own_ams_open() || txok_.hold(rev_, now))) {
         deferred_ = Deferred::EprEnter;
         st_.epr_fail = 0;
         st_.state = SinkState::EprEntering;
@@ -780,7 +693,7 @@ Err Sink::arm_apple_read(std::uint32_t now) {
     // never transmit inline / to a source that is not our partner, and never without a contract.
     if (!answers_sop_) return Err::Inline;
     if (!contract_) return Err::NoCaps;
-    if (st_.state != SinkState::Ready || tx_pending_ || retx_pending_ || xiaomi_chain_active(now)) return Err::Busy;
+    if (st_.state != SinkState::Ready || tx_pending_ || retx_pending_ || chain_active(now)) return Err::Busy;
     ap_.arm(now);
     // Arming triggers a re-request of the CURRENT contract (Get_Source_Cap): the source re-announces
     // its caps and runs its 0x05AC discovery ~1.4 s later. Never a different voltage.
@@ -1337,7 +1250,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::NotSupported, now); break; }
             if (op_.on_not_supported(now)) break;   // the answer to the lab probe's VDM
 #endif
-            if (vendor_refused(now)) break;
+            if (vc_.awaiting() && st_.state == SinkState::Ready) { vc_.end(vauth::End::Refused); break; }
             if (pps_.ask == PpsAsk::Pending) {
                 pps_.rx_us = edge_us;
                 pps_.ask = PpsAsk::NotSupported;
@@ -1351,7 +1264,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Rejected, now); break; }   // no Request was refused: not counted
 #endif
-            if (vendor_refused(now)) break;
+            if (vc_.awaiting() && st_.state == SinkState::Ready) { vc_.end(vauth::End::Refused); break; }
             bump(st_.rejects_rx);
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) {
                 st_.epr_info = EprInfo::Refused;
@@ -1418,6 +1331,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             xiaomi_opener_pending_ = false;
             xiaomi_opener_sent_ = false;
             discover_svids_pending_ = false;
+            vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
             link_reset(oppo::End::SoftReset, false);   // the data role stays (USB PD: a Soft Reset changes no role)
 #endif
@@ -1584,7 +1498,7 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
             return;
         }
     }
-    if (vendor_kind_ != VendorKind::None && vendor_tick(now)) return;
+    if (vendor_listed_ != vauth::Kind::None && vendor_tick(now)) return;
     auto due = [now](std::uint32_t t) { return std::int32_t(now - t) >= 0; };
     if (sr_wait_ && !tx_pending_ && due(sr_at_)) {   // the source is silent after our Soft_Reset: ask for its caps once
         sr_wait_ = false;
@@ -1604,7 +1518,7 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
             xm_.req_held = false;
         } else {
             // The state timers (Accept, EPR enter) start when the message goes out: nothing below runs meanwhile.
-            if (!own_ams_open() && !chain_active(now) && !txok_.hold(rev_, now)) {
+            if (!own_ams_open() && !xiaomi_chain_active(now) && !txok_.hold(rev_, now)) {
                 const Deferred d = deferred_;
                 deferred_ = Deferred::None;
                 if (d == Deferred::Request) send_request(now);
@@ -1734,22 +1648,16 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         return;
     }
 
-    // Discover SVIDs ACK from the source (answering our own Discover SVIDs): note 0x2717, Moto, RTDC and passive vendor SVIDs
+    // Discover SVIDs ACK from the source (answering our own Discover SVIDs): note 0x2717 and a vendor login we know
     if (svid == 0xFF00 && structured && cmd_type == 1 && cmd == 2) {
         bool xiaomi_listed = false;
-        bool saw_moto = false;
-        bool saw_rtdc = false;
         for (std::size_t i = 1; i < num_do && i * 4 + 3 < payload.size(); i++) {
             const std::uint32_t svid_vdo = k2::le::get32(&payload[i * 4]);
-            const std::uint16_t hi = std::uint16_t(svid_vdo >> 16);
-            const std::uint16_t lo = std::uint16_t(svid_vdo & 0xFFFFu);
-            for (const std::uint16_t s : {hi, lo}) {
-                if (!s) continue;
-                vendor_svids_rx(s);
-                if (s == moto::kSvid) saw_moto = true;
-                if (s == rtdc::kSvid) saw_rtdc = true;
+            for (const std::uint16_t s : {std::uint16_t(svid_vdo >> 16), std::uint16_t(svid_vdo)}) {   // a word carries two SVIDs
+                if (s == 0x22D9) st_.oppo_svid = true;   // only recorded (a passive note: nothing is sent to it)
+                if (vendor_listed_ == vauth::Kind::None) vendor_listed_ = vauth::kind_of(s);   // asked when the link is free (vendor_tick)
             }
-            if (hi == 0x2717 && !xiaomi_listed) {
+            if (svid_vdo >> 16 == 0x2717 && !xiaomi_listed) {
                 xiaomi_listed = true;   // the first listing acts once; the scan goes on for the other notes
                 note_xiaomi_svid(now);
                 // The sink opens the auth chain (the CUKTECH C1 deadlock in
@@ -1757,7 +1665,6 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
                 if (contract_ && !xiaomi_opener_sent_) { xiaomi_opener_pending_ = true; xiaomi_opener_at_ = now + kXiaomiOpenerMs; }
             }
         }
-        if (saw_moto || saw_rtdc) vendor_start_after_svids(saw_moto, saw_rtdc, now);
         return;
     }
 
@@ -1766,20 +1673,18 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     // state machine), its replies go out through the same single tx gate. Unarmed 0x05AC VDMs fall
     // through and are ignored, exactly like any other foreign SVID.
     if (svid == kAppleSvid && ap_.armed()) {
-        AppleVdm rx;
-        const unsigned n = num_do < rx.w.size() ? num_do : unsigned(rx.w.size());
-        unsigned got = 0;
-        for (unsigned i = 0; i < n && i * 4 + 3 < payload.size(); i++) {
-            rx.w[i] = k2::le::get32(&payload[i * 4]);
-            got++;
-        }
-        rx.n = std::uint8_t(got);
-        const AppleVdm tx = ap_.on_vdm(rx, now);
+        const AppleVdm tx = ap_.on_vdm(vdm_words(payload, num_do), now);
         if (tx.n && !tx_pending_) queue(vdm_txmsg(tx, rev_));
         return;
     }
 
-    if (vendor_vdm_rx(svid, payload, num_do, now)) return;
+    // The charger's side of our vendor question, a late answer too (refusing it would be a message nobody asked for). Its requests
+    // are refused below like any other.
+    if (vc_.kind() != vauth::Kind::None && svid == vauth::svid_of(vc_.kind()) && (!structured || cmd_type != 0)) {
+        const AppleVdm rx = vdm_words(payload, num_do);
+        vc_.on_vdm({rx.w.data(), rx.n}, now);
+        return;
+    }
 
     // Every structured request the cases above did not take is NAKed (USB PD R3.2 6.4.4.2), never left to the source's
     // timer: Discover Modes for an SVID we do not list or have no modes for, Enter / Exit Mode, SVID-specific commands,

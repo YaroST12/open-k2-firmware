@@ -29,8 +29,9 @@ void on_link_reset();
 bool user_asked();
 // Main loop. `charger_test`: a charger test owns the line (a run in progress is abandoned, never sent over it). `block` is the
 // auto read's gate (Ui::auto_read_block): Inline or a tool on the link stops a running auto read at once (the open fields read
-// "Blocked") and keeps a new one from starting; None = free.
-void poll(bool charger_test, pd::SvWhy block);
+// "Blocked") and keeps a new one from starting; None = free. `level_asked`: somebody waits for a level (core/attach_wait.hpp). A
+// charger that lists Motorola's or Richtek's SVID is asked its question (pd/vendor_auth.hpp) after the read, under the same gates.
+void poll(bool charger_test, pd::SvWhy block, bool level_asked = false);
 // The charger has sent no SOP' message to the armed spoof for pd::kSopQuietMs (always true with no spoof): a survey question
 // waits for it, and so does the Link's presented read before its Refresh (rev-fw finding 1: one transmitter).
 bool sop_quiet();

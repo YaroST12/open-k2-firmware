@@ -204,8 +204,11 @@ bool full_reply() {
     return true;
 }
 
+// Every message the K2 starts, for the cases that look at a whole attach's traffic.
+struct Rec { bool on = false; std::vector<std::pair<std::uint32_t, std::vector<std::uint8_t>>> tx; } g_rec;
 // What the cable does when TX_START is written.
 void tx_start() {
+    if (g_rec.on) g_rec.tx.emplace_back(g_ms, g_txfifo);
     if ((g_src.gcrc_rx || g_src.lead_only) && g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && g_txfifo[3] == 0x13) {
         const unsigned id = (g_txfifo[6] >> 1) & 7u;   // header bits 11..9
         if (g_src.lead_only) push_frame(0xE0, g_src.lead, {});
@@ -2366,7 +2369,7 @@ void test_reread_waits_out_the_xiaomi_chain_before_its_first_message() {
         g_txfifo.clear();
         if (i == 40) push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6) | ((id++ & 7u) << 9)), {0x0801912Cu});   // the re-announce, ~200 ms on
         g_ms += 5; fusb302::poll(); fusb302::service();
-        const bool chain = fusb302::xiaomi_chain_active();
+        const bool chain = fusb302::vdm_chain_active();
         if (g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && (g_txfifo[5] & 0x1F) == 2 && !request_at) request_at = g_ms - t0;   // Request
         if (chain) chain_last_at = g_ms - t0;
         const bool ext = g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && g_txfifo[3] == 0x13 && (g_txfifo[5] & 0x1F) == 0x11 && (g_txfifo[6] & 0xF1) == 0;   // type 17, no data objects (the id bits vary)
@@ -9596,6 +9599,173 @@ void test_port_cable_is_dropped_on_a_one_wire_cable() {
     port_end();
 }
 
+// ---- A whole attach's traffic, and the vendor question (k2/pd/vendor_auth.hpp) in it ------------------------------------------
+struct Charger {
+    std::vector<std::uint32_t> pdos;
+    std::vector<std::uint32_t> identity, svids;   // the ACKs' words after the header; empty = Not_Supported
+    std::uint32_t moto_word = 0;                  // the rating it answers Motorola's query with
+    bool hard_resets = false;                     // its answer to that query is a Hard Reset
+    unsigned id = 0;
+    std::size_t seen = 0;
+};
+Charger g_chg;
+void chg_send(unsigned type, const std::vector<std::uint32_t>& w) {
+    push_frame(0xE0, std::uint16_t(0x0100 | type | (2u << 6) | ((g_chg.id++ & 7u) << 9) | (unsigned(w.size()) << 12)), w);
+}
+// The charger's answers to what the K2 sent since the last call.
+void chg_step() {
+    for (; g_chg.seen < g_rec.tx.size(); g_chg.seen++) {
+        const std::vector<std::uint8_t> f = g_rec.tx[g_chg.seen].second;
+        if (f.size() < 7 || f[0] != 0x12 || f[3] != 0x13) continue;   // SOP only
+        const unsigned type = f[5] & 0x1F, n = (f[6] >> 4) & 7;
+        const std::uint32_t w = n ? f[7] | (f[8] << 8) | (f[9] << 16) | (std::uint32_t(f[10]) << 24) : 0;
+        const auto vdm = [](std::uint32_t head, std::vector<std::uint32_t> v) { v.insert(v.begin(), head); chg_send(0x0F, v); };
+        if (n && type == 2) { chg_send(3, {}); chg_send(6, {}); }                          // Request: Accept, PS_RDY
+        else if (!n && type == 7) chg_send(1, g_chg.pdos);                                 // Get_Source_Cap
+        else if (n && type == 0x0F && (w & 0xFFFF001Fu) == 0xFF000001u && !g_chg.identity.empty()) vdm(0xFF00A041u, g_chg.identity);
+        else if (n && type == 0x0F && (w & 0xFFFF001Fu) == 0xFF000002u && !g_chg.svids.empty()) vdm(0xFF00A042u, g_chg.svids);
+        else if (n && w == 0x22B80101u && g_chg.hard_resets) g_reg[0x3E] |= 0x01;          // I_HARDRST
+        else if (n && w == 0x22B80101u && g_chg.moto_word) vdm(0x22B80201u, {0x4D4F544Fu, g_chg.moto_word});
+        else if (type != 1 || (f[6] & 0x80)) chg_send(16, {});                             // Not_Supported, GoodCRC aside
+    }
+}
+void chg_loop(unsigned ms, bool test = false, pd::SvWhy why = pd::SvWhy::None) {
+    for (unsigned i = 0; i < ms; i += 2) {
+        g_ms += 2;
+        fusb302::poll();
+        fusb302::service();
+        g_reg[0x3E] = 0x00;
+        chg_step();
+        if (i % 10 == 0) survey::poll(test, why);
+    }
+}
+void chg_attach() {
+    g_reg[0x40] = 0x20;
+    fusb302::sink_cc(1600, 1600);
+    fusb302::sink_vbus(5000);
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    chg_send(1, g_chg.pdos);
+}
+void chg_world(Charger c) {
+    reset_world();
+    fusb302::init();
+    fusb302::set_proactive_discover(true);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    survey::poll(false, pd::SvWhy::None);
+    g_src.gcrc_rx = true;
+    g_chg = std::move(c);
+    g_rec = {true, {}};
+    g_usb.clear();
+    chg_attach();
+}
+void chg_end() {
+    g_rec = {};
+    fusb302::set_proactive_discover(false);
+    cmd_end_case();
+}
+unsigned rec_count(std::uint32_t vdm) {   // the K2's VDMs with this header
+    unsigned n = 0;
+    for (const auto& [ms, f] : g_rec.tx)
+        n += f.size() > 10 && (f[5] & 0x1F) == 0x0F && (f[7] | (f[8] << 8) | (f[9] << 16) | (std::uint32_t(f[10]) << 24)) == vdm;
+    return n;
+}
+// The traffic as text: ms since the first message, then the bytes from the header on.
+std::string rec_text() {
+    std::string s;
+    char b[16];
+    for (const auto& [ms, f] : g_rec.tx) {
+        std::snprintf(b, sizeof b, "%u:", unsigned(ms - g_rec.tx[0].first));
+        s += b;
+        for (std::size_t i = 5; i < f.size(); i++) { std::snprintf(b, sizeof b, "%02X", f[i]); s += b; }
+        s += '\n';
+    }
+    return s;
+}
+const Charger kUgreen65{.pdos = {0x0801912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x00064145u, 0xC1A4213Cu}, .identity = {}, .svids = {}};
+const Charger kBaseus140{.pdos = {0x0881912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x000641F4u}, .identity = {0x6C002B01u, 0, 0x00010001u}, .svids = {0xFF0105ACu}};
+// A charger that lists none of our vendor protocols sees the traffic it saw before the vendor question existed, to the byte and the ms.
+void test_other_chargers_see_no_vendor_traffic() {
+    chg_world(kUgreen65);
+    chg_loop(12000);
+    CHECK_STR(rec_text().c_str(), "0:82102CB10413FF14FE\n224:8F12028000FFFF14FE\n816:8F1401A000FFFF14FE\n1040:8F1602A000FFFF14FE\n"
+                                  "1264:9108FF14FE\n1488:869A02800000FF14FE\n");
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    chg_end();
+    chg_world(kBaseus140);
+    chg_loop(12000);
+    CHECK_STR(rec_text().c_str(), "0:82102CB14413FF14FE\n224:8F12028000FFFF14FE\n816:8F1401A000FFFF14FE\n1040:8F1602A000FFFF14FE\n"
+                                  "1264:8F1803A001FFFF14FE\n1488:8F1A03A0AC05FF14FE\n1712:910CFF14FE\n1936:869E02800000FF14FE\n"
+                                  "2168:909002800100FF14FE\n");
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    chg_end();
+}
+
+const Charger kMotorola{.pdos = {0x0801912Cu, 0x0002D12Cu}, .identity = {0x6C0022B8u, 0, 0x00010001u}, .svids = {0x22B80000u}, .moto_word = 0x30363841u};
+
+void test_the_vendor_question_follows_the_auto_read() {
+    chg_world(kMotorola);
+    for (int i = 0; i < 5000 && !usb_has("[SURVEY] done"); i++) chg_loop(2);
+    CHECK_EQ(usb_has("[SURVEY] done"), true);
+    CHECK_EQ(rec_count(0x22B80101u), 0u);
+    chg_loop(1000);
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    CHECK_EQ(fusb302::vdm().rating, 0x30363841u);
+    const auto end = fusb302::vendor_login().result();
+    CHECK_EQ(end != pd::vauth::End::None && end != pd::vauth::End::Running, true);
+    chg_loop(10000);
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    chg_end();
+    Charger mute = kMotorola;                       // answers Not_Supported: one line in the log, nothing more on the wire
+    mute.moto_word = 0;
+    chg_world(mute);
+    chg_loop(12000);
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    CHECK_EQ(rec_count(0x22B80102u), 0u);
+    CHECK_EQ(usb_has("[PD] SVID 22B8: refused"), true);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    chg_end();
+}
+
+// A charger test, a tool or a sink inline (the block), an asked level: the question waits for all of them.
+void test_the_vendor_question_waits() {
+    for (int why = 0; why < 3; why++) {
+        chg_world(kMotorola);
+        for (int i = 0; i < 5000 && !usb_has("[SURVEY] done"); i++) chg_loop(2);
+        CHECK_EQ(usb_has("[SURVEY] done"), true);
+        for (unsigned i = 0; i < 3000; i += 10) {
+            survey::poll(why == 0, why == 1 ? pd::SvWhy::ChargerTest : pd::SvWhy::None, why == 2);
+            g_ms += 10;
+            fusb302::poll();
+            fusb302::service();
+            chg_step();
+        }
+        CHECK_EQ(rec_count(0x22B80101u), 0u);
+        chg_loop(3000);
+        CHECK_EQ(rec_count(0x22B80101u), 1u);        // and is asked once they are gone
+        chg_end();
+    }
+}
+
+// The charger's answer to the question is a Hard Reset: the 5 V contract comes back and the attach is not asked again, nor is the
+// one a power cycle makes right after; a later replug is.
+void test_a_hard_reset_on_the_vendor_question() {
+    Charger c = kMotorola;
+    c.hard_resets = true;
+    chg_world(c);
+    for (int i = 0; i < 1000 && rec_count(0x22B80101u) == 0; i++) chg_loop(10);
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    chg_loop(200);
+    CHECK_EQ(usb_has("[PD] SVID 22B8: link reset"), true);
+    chg_send(1, g_chg.pdos);
+    chg_loop(12000);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    chg_end();
+}
+
 // The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
 void port_survey_loop(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 10) {
@@ -10130,6 +10300,10 @@ int main() {
     test_port_cable_none_disarms_and_attaches_without_the_ra();
     test_port_cable_leaves_a_spoof_the_user_armed();
     test_port_cable_the_auto_read_runs_after_the_chargers_cable_question();
+    test_other_chargers_see_no_vendor_traffic();
+    test_the_vendor_question_follows_the_auto_read();
+    test_the_vendor_question_waits();
+    test_a_hard_reset_on_the_vendor_question();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();
     test_port_cable_is_dropped_on_a_one_wire_cable(); test_port_cable_is_dropped_on_a_port_left_empty();

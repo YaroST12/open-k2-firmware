@@ -185,16 +185,6 @@ std::uint16_t current_limit_ma(const Pdo& p, std::uint16_t mv) {
     return p.max_ma;
 }
 
-bool has_over5a_pdo(const SourceCaps& caps) {
-    if (!caps.valid) return false;
-    const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
-    for (std::size_t i = 0; i < n; ++i) {
-        const Pdo& p = caps.pdos[i];
-        if ((p.type == PdoType::Fixed || p.type == PdoType::Pps) && p.max_ma > 5000) return true;
-    }
-    return false;
-}
-
 const char* wire_revision_name(std::uint8_t rev) {
     constexpr const char* names[] = {"unknown", "PD2.0", "PD3.x", "reserved"};   // k2-plain: tests compare the view
     return rev < 4 ? names[rev] : "unknown";   // k2-plain: tests compare the view

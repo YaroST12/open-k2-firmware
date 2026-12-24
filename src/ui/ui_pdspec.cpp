@@ -164,7 +164,7 @@ bool PdSpecSession::caps_gated() {
 }
 bool PdSpecSession::cable_quiet() { return survey::sop_quiet(); }
 // The K2's own traffic that re-announces a source's list: the sink's vendor auth chain (to its re-announce) and a survey read.
-bool PdSpecSession::settle_busy() { return fusb302::xiaomi_chain_active() || survey::running(); }
+bool PdSpecSession::settle_busy() { return fusb302::vdm_chain_active() || survey::running(); }
 // The list a window closed on, by its signature, and how long it waited for the K2's own traffic (0 = none).
 void PdSpecSession::on_settled(const pd::SourceCaps& list, std::uint16_t busy_ms) {
     K2LOG("[PDSPEC] settled list: %u PDOs, sig=%08x, waited %u ms for the K2's own reads\n", unsigned(list.num_pdos),

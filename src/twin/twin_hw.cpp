@@ -194,7 +194,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.facts = facts_now();
     in.cap_mv = c.cap_mv;
     in.self_powered = fusb302::self_powered() || power_source::bus_powered();   // as the charger test judges it
-    in.chain_busy = fusb302::xiaomi_chain_active();
+    in.chain_busy = fusb302::vdm_chain_active();
     in.busy = c.busy || loopguard::locked();   // the HID-cable loop 5 V lock: refused to start (Busy), a run is cancelled to 5 V
     in.inline_link = c.inline_link;
     in.wakeable = !pd::is_fake() && twin::live::may_wake(fusb302::wait_kind(), c.vbus_fast_mv, c.inline_link);

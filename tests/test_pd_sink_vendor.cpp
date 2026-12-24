@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host integration tests for vendor PD SVID detection and active unlock in Sink:
-// Motorola 0x22B8, Richtek 0x29CF (PD 3.0 & PD 2.0), and passive-only Dell/Lenovo/ASUS/Apple.
+// Host tests for the vendor question inside the PD sink: who is asked and when, what ends it, and what it never holds back.
 #include <array>
 #include <cstdint>
 #include <vector>
 
 #include "k2/chargertest/le_bytes.hpp"
-#include "k2/pd/moto_auth.hpp"
 #include "k2/pd/pd_sink.hpp"
-#include "k2/pd/pd_vdm.hpp"
-#include "k2/pd/rtdc_auth.hpp"
 #include "test_util.h"
 
 using namespace k2::pd;
@@ -72,119 +68,175 @@ struct Rig {
     }
 };
 
-static void test_moto_svid_flow() {
-    Rig r(2);
-    const std::uint32_t svids[2] = {0xFF00A042u, 0x22B80000u};
+const std::array<std::uint32_t, 2> kMotoList = {0xFF00A042u, 0x22B80000u}, kRtdcList = {0xFF00A042u, 0x29CF0000u};
+
+void list(Rig& r, std::span<const std::uint32_t> svids, bool free = true) {
     send_vdm(r.sink, svids, r.now);
-    CHECK_EQ((r.sink.status().vendor_svids & kSvidBitMoto) != 0, true);
-    CHECK_EQ(r.sink.vendor_chain_active(r.now), true);
-
-    // Chain guard defers a sink-initiated Request while Moto runs.
-    CHECK_EQ(int(r.sink.request_source_caps(r.now)), int(Err::Busy));
-
-    r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(1));
-    CHECK_EQ(tx_word(r.sent[0], 0), moto::kCapReq);
-
-    const std::uint32_t cap_rx[3] = {moto::kCapAck, moto::kMotoMagic, 0x30363841u};
-    send_vdm(r.sink, cap_rx, r.now);
-    CHECK_EQ(r.sink.status().moto_detected, true);
-    CHECK_STR(r.sink.moto_rating(), "068A");
-
-#if __has_include("moto_keys_priv.h") || __has_include("../priv/moto_keys_priv.h")
-    r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(2));
-    CHECK_EQ(tx_word(r.sent[1], 0), moto::kAuthReq);
-    std::uint32_t d[4] = {};
-    moto::auth_digest(moto::kChallenge, d);
-    const std::uint32_t auth_rx[5] = {moto::kAuthAck, d[0], d[1], d[2], d[3]};
-    send_vdm(r.sink, auth_rx, r.now);
-
-    r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(3));
-    CHECK_EQ(tx_word(r.sent[2], 0), moto::kVerifyReq);
-    const std::uint32_t ver_rx[2] = {moto::kVerifyAck, 1u};
-    send_vdm(r.sink, ver_rx, r.now);
-    CHECK_EQ(r.sink.status().moto_authed, true);
-
-    r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(4));
-    CHECK_EQ(r.sent[3].header & 0x1Fu, kCtlGetSourceCap);
-#else
-    r.run(120);
-    CHECK_EQ(r.sent.size(), std::size_t(1));  // zero-stub build stops after read-only cap query
-#endif
-
-    // Hard reset clears Moto state cleanly.
-    r.sink.on_hard_reset_rx(r.now);
-    CHECK_EQ(r.sink.status().moto_detected, false);
-    CHECK_EQ(r.sink.status().moto_authed, false);
-    CHECK_EQ(r.sink.status().vendor_svids, 0);
+    r.sink.set_vendor_free(free);
 }
+bool sent(const Rig& r, std::size_t i, std::uint32_t word) {
+    return i < r.sent.size() && (r.sent[i].header & 0x1F) == kMsgVendorDefined && tx_word(r.sent[i], 0) == word;
+}
+bool requested(const Rig& r) {
+    for (const TxMsg& m : r.sent) if ((m.header & 0x1F) == kDataRequest && m.len) return true;
+    return false;
+}
+vauth::End result(const Rig& r) { return r.sink.vendor().result(); }
 
-static void test_rtdc_pd3_flow() {
-    Rig r(2);
-    const std::uint32_t svids[2] = {0xFF00A042u, 0x29CF0000u};
-    send_vdm(r.sink, svids, r.now);
-    CHECK_EQ((r.sink.status().vendor_svids & kSvidBitRtdc) != 0, true);
-    CHECK_EQ(r.sink.vendor_chain_active(r.now), true);
-
+void test_login_then_a_fresh_list() {
+    Rig r;
+    list(r, kRtdcList);
     r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(1));
-    CHECK_EQ(tx_word(r.sent[0], 0), 0x29CFA003u);
-
-    const std::uint32_t dm_rx[2] = {0x29CFA043u, rtdc::kModeVal};
-    send_vdm(r.sink, dm_rx, r.now);
-    CHECK_EQ(r.sink.status().rtdc_detected, true);
-
+    CHECK_EQ(sent(r, 0, 0x29CFA003u), true);
+    send_vdm(r.sink, std::array{0x29CFA043u, rtdc::kModeVal}, r.now);
     r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(2));
-    CHECK_EQ(tx_word(r.sent[1], 0), 0x29CFA104u);
-
-    const std::uint32_t em_rx[1] = {0x29CFA144u};
-    send_vdm(r.sink, em_rx, r.now);
-
+    CHECK_EQ(sent(r, 1, 0x29CFA104u), true);
+    send_vdm(r.sink, std::array{0x29CFA144u}, r.now);
     r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(3));
-    CHECK_EQ(tx_word(r.sent[2], 0), rtdc::kPd3TxHdr);
-
-    const std::uint32_t r1_rx[3] = {0x29CF8050u, rtdc::auth_code(rtdc::round1_input(rtdc::kRn0, rtdc::kRn1)), 0x55667788u};
-    send_vdm(r.sink, r1_rx, r.now);
-
+    send_vdm(r.sink, std::array{0x29CF8050u, rtdc::auth_code(rtdc::round1_input(rtdc::kRn0, rtdc::kRn1)), 0x55667788u}, r.now);
     r.run(60);
-    CHECK_EQ(r.sent.size(), std::size_t(4));
-    CHECK_EQ(tx_word(r.sent[3], 0), rtdc::kPd3TxHdr);
-    CHECK_EQ(tx_word(r.sent[3], 1), rtdc::auth_code(0x55667788u));
-
-    const std::uint32_t r2_rx[2] = {0x29CF8050u, rtdc::kUnlockOk};
-    send_vdm(r.sink, r2_rx, r.now);
-    CHECK_EQ(r.sink.status().rtdc_authed, true);
-
+    CHECK_EQ(sent(r, 3, rtdc::kPd3TxHdr), true);
+    send_vdm(r.sink, std::array{0x29CF8050u, rtdc::kUnlockOk}, r.now);
     r.run(60);
     CHECK_EQ(r.sent.size(), std::size_t(5));
     CHECK_EQ(r.sent[4].header & 0x1Fu, kCtlGetSourceCap);
-
-    r.sink.on_hard_reset_rx(r.now);
-    CHECK_EQ(r.sink.status().rtdc_detected, false);
-    CHECK_EQ(r.sink.status().rtdc_authed, false);
+    CHECK_EQ(int(result(r)), int(vauth::End::Unlocked));
+    r.run(3000);                                                  // a charger that never sends the list: the window ends
+    CHECK_EQ(int(r.sink.request_source_caps(r.now)), int(Err::Ok));
 }
 
-static void test_passive_vendors_send_no_vdms() {
-    Rig r(2);
-    const std::uint32_t svids[3] = {0xFF00A042u, 0x413C17EFu, 0x0B0505ACu};
-    send_vdm(r.sink, svids, r.now);
-    const std::uint8_t want = kSvidBitDell | kSvidBitLenovo | kSvidBitAsus | kSvidBitApple;
-    CHECK_EQ(r.sink.status().vendor_svids, want);
-    CHECK_EQ(r.sink.vendor_chain_active(r.now), false);
-    r.run(1000);
+void test_motorola_rating() {
+    Rig r;
+    list(r, kMotoList);
+    r.run(60);
+    CHECK_EQ(sent(r, 0, moto::kCapReq), true);
+    send_vdm(r.sink, std::array{moto::kCapAck, moto::kMotoMagic, 0x30363841u}, r.now);
+    r.run(200);
+    CHECK_EQ(r.sent.size(), std::size_t(moto::kHasPrivKeys ? 2 : 1));   // no key in the build: the rating and nothing more
+    if (!moto::kHasPrivKeys) CHECK_EQ(int(result(r)), int(vauth::End::ReadOnly));
+}
+
+void test_only_when_free_and_ours() {
+    Rig held;
+    list(held, kMotoList, false);
+    held.run(1000);
+    CHECK_EQ(held.sent.size(), std::size_t(0));
+    Rig inl;                                                      // a sink behind the K2, or a passive one
+    inl.sink.set_gives_sink_cap(false);
+    inl.sink.set_answers_sop(false);
+    list(inl, kMotoList);
+    inl.run(1000);
+    CHECK_EQ(inl.sent.size(), std::size_t(0));
+    Rig mi;                                                       // Xiaomi's own chain goes alone
+    list(mi, std::array{0xFF00A042u, 0x271722B8u});
+    mi.run(3000);
+    CHECK_EQ(int(mi.sink.vendor().kind()), int(vauth::Kind::None));
+    Rig other;                                                    // names on the Link page, nothing on the wire
+    list(other, std::array{0xFF00A042u, 0x413C17EFu, 0x0B0505ACu, 0x22D9FF01u});
+    other.run(1000);
+    CHECK_EQ(other.sent.size(), std::size_t(0));
+}
+
+// Every way a charger says no: one message, no Hard Reset, the 5 V contract stands, no second question.
+void test_a_no_is_a_no() {
+    for (int how = 0; how < 5; how++) {
+        Rig r;
+        list(r, how == 4 ? std::span<const std::uint32_t>(kRtdcList) : std::span<const std::uint32_t>(kMotoList));
+        r.run(60);
+        CHECK_EQ(r.sent.size(), std::size_t(1));
+        if (how == 1) r.ctl(kCtlNotSupported);
+        if (how == 2) r.ctl(kCtlReject);
+        if (how == 3) send_vdm(r.sink, std::array{0x22B8A081u}, r.now);
+        if (how == 4) send_vdm(r.sink, std::array{0x29CFA083u}, r.now);
+        CHECK_EQ(int(result(r)), int(how ? vauth::End::Refused : vauth::End::Running));
+        CHECK_EQ(r.sink.status().rejects_rx, std::uint16_t(0));   // no Request was refused
+        r.run(1000);
+        if (how == 0) CHECK_EQ(int(result(r)), int(vauth::End::NoAnswer));
+        list(r, kMotoList);
+        list(r, kRtdcList);
+        r.run(5000);
+        CHECK_EQ(r.sent.size(), std::size_t(1));
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(r.sink.status().hard_resets, std::uint16_t(0));
+        if (how == 0) {   // the answer comes after all: not refused with a message of ours, and nothing goes on
+            send_vdm(r.sink, std::array{moto::kCapAck, moto::kMotoMagic, 0x30363841u}, r.now);
+            r.run(200);
+            CHECK_EQ(r.sent.size(), std::size_t(1));
+        }
+    }
+}
+
+void test_a_hard_reset_ends_it_for_the_attach() {
+    Rig r;
+    list(r, kMotoList);
+    r.run(60);
+    r.sink.on_hard_reset_rx(r.now);
+    CHECK_EQ(int(result(r)), int(vauth::End::Reset));
+    r.sent.clear();
+    CHECK_EQ(r.sink.take_resume(), true);                         // the driver asks for 5 V again on the next list
+    CHECK_EQ(int(r.sink.trigger({1, 0, 0}, r.now)), int(Err::Ok));
+    r.pump();
+    CHECK_EQ(requested(r), true);
+    r.ctl(kCtlAccept);
+    r.ctl(kCtlPsRdy);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    r.sent.clear();
+    list(r, kMotoList);
+    r.run(4000);
     CHECK_EQ(r.sent.size(), std::size_t(0));
+    r.sink.detach();
+    CHECK_EQ(int(r.sink.vendor().kind()), int(vauth::Kind::None));   // the next charger is asked
+}
+
+// A Request waits only for an answer that is out, never for the whole chain; the chain waits while it is negotiated.
+void test_a_request_is_not_held_by_the_chain() {
+    Rig r;
+    list(r, kRtdcList);
+    r.run(60);
+    CHECK_EQ(r.sink.chain_active(r.now), true);
+    CHECK_EQ(int(r.sink.trigger({2, 9000, 0}, r.now)), int(Err::Ok));
+    r.run(100);
+    CHECK_EQ(requested(r), false);                                // the answer is still out
+    send_vdm(r.sink, std::array{0x29CFA043u, rtdc::kModeVal}, r.now);
+    r.run(20);
+    CHECK_EQ(requested(r), true);
+    const std::size_t n = r.sent.size();
+    r.run(60);
+    CHECK_EQ(r.sent.size(), n);
+    r.ctl(kCtlAccept);
+    r.run(200);
+    CHECK_EQ(r.sent.size(), n);
+    r.ctl(kCtlPsRdy);
+    r.run(60);
+    CHECK_EQ(sent(r, n, 0x29CFA104u), true);
+    Rig s;                                                        // no answer at all: the window's end lets it go
+    list(s, kMotoList);
+    s.run(60);
+    CHECK_EQ(int(s.sink.trigger({2, 9000, 0}, s.now)), int(Err::Ok));
+    s.run(vauth::kAnswerMs + 20);
+    CHECK_EQ(requested(s), true);
+}
+
+// The charger's own re-announce is answered at once, a question out or not (tSenderResponse).
+void test_a_reannounce_is_answered_at_once() {
+    Rig r;
+    list(r, kMotoList);
+    r.run(60);
+    r.sent.clear();
+    r.sink.on_message(Sop::Sop, make_header(kDataSourceCap, 1, 2) | (1u << 8), std::array<std::uint8_t, 4>{0x2C, 0x91, 0x01, 0x08}, r.now);
+    r.pump();
+    CHECK_EQ(requested(r), true);
 }
 
 }  // namespace
 
 int main() {
-    test_moto_svid_flow();
-    test_rtdc_pd3_flow();
-    test_passive_vendors_send_no_vdms();
+    test_login_then_a_fresh_list();
+    test_motorola_rating();
+    test_only_when_free_and_ours();
+    test_a_no_is_a_no();
+    test_a_hard_reset_ends_it_for_the_attach();
+    test_a_request_is_not_held_by_the_chain();
+    test_a_reannounce_is_answered_at_once();
     return test_report("test_pd_sink_vendor");
 }

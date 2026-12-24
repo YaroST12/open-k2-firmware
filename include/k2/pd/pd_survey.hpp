@@ -161,4 +161,22 @@ private:
     bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false, asked_ = false, owed_ = false;
 };
 
+// Whether this attach may be asked the vendor question (vendor_auth.hpp): not when the one before went away within kAutoLostMs of
+// its own question. A charger that power-cycles or drops its Rp on it comes back as a new attach and would be asked for ever.
+class VendorOnce {
+public:
+    bool may(std::uint32_t session, bool running, std::uint32_t now) {
+        if (session != session_) {
+            barred_ = ran_ && now - ran_at_ < kAutoLostMs;
+            session_ = session;
+            ran_ = false;
+        }
+        if (running) { ran_ = true; ran_at_ = now; }
+        return !barred_;
+    }
+private:
+    std::uint32_t session_ = 0, ran_at_ = 0;
+    bool ran_ = false, barred_ = false;
+};
+
 }  // namespace k2::pd

@@ -1211,8 +1211,8 @@ static void downstream_edge() {
     }
     if (sent || !sink_quiet || !line_idle(now)) return;
 
-    // Not while the Xiaomi auth chain runs: a Get_Source_Cap of ours in the middle of it kills the chain; it stays armed.
-    if (g_st.getcap_armed && std::int32_t(now - g_st.getcap_at) >= 0 && !sink().xiaomi_chain_active(now)) {
+    // Not inside a vendor exchange (Sink::chain_active): a Get_Source_Cap of ours in the middle of it kills the chain; it stays armed.
+    if (g_st.getcap_armed && std::int32_t(now - g_st.getcap_at) >= 0 && !sink().chain_active(now)) {
         g_st.getcap_armed = false;
         if (g_st.getcap_force || !g_st.engine.caps.valid) {  // forced, or nothing arrived by itself
             g_st.getcap_force = false;

@@ -231,7 +231,8 @@ void run_left_mark() { g_stub.run_left = true; }
 void set_force_line(std::uint8_t line) { g_stub.force_line = line; }
 void set_idle_wake(bool on) { g_stub.idle_wake = on; }
 bool idle_wake() { return g_stub.idle_wake; }
-bool xiaomi_chain_active() { return g_stub.xiaomi_chain; }
+bool vdm_chain_active() { return g_stub.xiaomi_chain; }
+const pd::vauth::Chain& vendor_login() { static const pd::vauth::Chain none; return none; }
 void set_run_owner(bool on) { g_stub.run_owner = on; }
 bool run_owner() { return g_stub.run_owner; }
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {

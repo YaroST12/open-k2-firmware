@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for Motorola TurboPower (SVID 0x22B8) detection and auth sequencer.
+// Host tests for Motorola TurboPower (SVID 0x22B8) words and login digest (the chain: test_vendor_auth.cpp).
 // Expected HMAC vectors live in the gitignored priv/moto_vectors_priv.h when present.
 #include <array>
 #include <cstdint>
@@ -57,129 +57,20 @@ static void test_digest_and_vectors() {
 #endif
 }
 
-static void test_decode_capacity() {
-    char rating[5] = {};
-    const std::uint32_t ok68[3] = {moto::kCapAck, moto::kMotoMagic, 0x30363841u};  // "068A"
-    CHECK_EQ(moto::decode_capacity(ok68, rating), true);
-    CHECK_STR(rating, "068A");
-
-    const std::uint32_t ok125[3] = {moto::kCapAck, moto::kMotoMagic, 0x31323541u};  // "125A"
-    CHECK_EQ(moto::decode_capacity(ok125, rating), true);
-    CHECK_STR(rating, "125A");
-
-    const std::uint32_t nonprint[3] = {moto::kCapAck, moto::kMotoMagic, 0x30007F41u};
-    CHECK_EQ(moto::decode_capacity(nonprint, rating), true);
-    CHECK_STR(rating, "0??A");
-
-    const std::uint32_t bad_magic[3] = {moto::kCapAck, 0x12345678u, 0x30363841u};
-    CHECK_EQ(moto::decode_capacity(bad_magic, rating), false);
-
-    const std::uint32_t short_msg[2] = {moto::kCapAck, moto::kMotoMagic};
-    CHECK_EQ(moto::decode_capacity(short_msg, rating), false);
-}
-
-static void test_engine_happy_path() {
-    moto::Engine eng;
-    eng.start(1000, /*try_auth=*/true);
-    CHECK_EQ(eng.active(), true);
-    CHECK_EQ(eng.tick(1020, true).want == moto::Want::None, true);
-
-    const moto::Action cap = eng.tick(1050, true);
-    CHECK_EQ(cap.want == moto::Want::Vdm, true);
-    CHECK_EQ(cap.n, 1);
-    CHECK_EQ(cap.w[0], moto::kCapReq);
-    CHECK_EQ(eng.awaiting(), true);
-
-    const std::uint32_t cap_rx[3] = {moto::kCapAck, moto::kMotoMagic, 0x30363841u};
-    CHECK_EQ(eng.on_vdm(cap_rx, 1080), true);
-    CHECK_EQ(eng.detected(), true);
-    CHECK_STR(eng.rating(), "068A");
-    CHECK_EQ(eng.authed(), false);
-
-    const moto::Action auth = eng.tick(1130, true);
-    CHECK_EQ(auth.want == moto::Want::Vdm, true);
-    CHECK_EQ(auth.n, 5);
-    CHECK_EQ(auth.w[0], moto::kAuthReq);
-    for (unsigned i = 0; i < 4; i++) CHECK_EQ(auth.w[1 + i], moto::kChallenge[i]);
-
-    std::uint32_t digest[4] = {};
-    moto::auth_digest(moto::kChallenge, digest);
-    const std::uint32_t auth_rx[5] = {moto::kAuthAck, digest[0], digest[1], digest[2], digest[3]};
-    CHECK_EQ(eng.on_vdm(auth_rx, 1200), true);
-
-    const moto::Action ver = eng.tick(1250, true);
-    CHECK_EQ(ver.want == moto::Want::Vdm, true);
-    CHECK_EQ(ver.n, 1);
-    CHECK_EQ(ver.w[0], moto::kVerifyReq);
-
-    const std::uint32_t ver_rx[2] = {moto::kVerifyAck, 1u};
-    CHECK_EQ(eng.on_vdm(ver_rx, 1280), true);
-    CHECK_EQ(eng.authed(), true);
-
-    const moto::Action caps = eng.tick(1330, true);
-    CHECK_EQ(caps.want == moto::Want::GetCaps, true);
-    CHECK_EQ(eng.active(), false);
-    CHECK_EQ(eng.detected(), true);
-    CHECK_EQ(eng.authed(), true);
-}
-
-static void test_engine_readonly_and_errors() {
-    // Read-only mode stops after capacity ACK without sending Auth.
-    moto::Engine ro;
-    ro.start(0, /*try_auth=*/false);
-    CHECK_EQ(ro.tick(50, true).w[0], moto::kCapReq);
-    const std::uint32_t cap_rx[3] = {moto::kCapAck, moto::kMotoMagic, 0x31323541u};
-    CHECK_EQ(ro.on_vdm(cap_rx, 80), true);
-    CHECK_EQ(ro.active(), false);
-    CHECK_EQ(ro.detected(), true);
-    CHECK_EQ(ro.authed(), false);
-    CHECK_STR(ro.rating(), "125A");
-
-    // HMAC mismatch must NOT send Verify (0x22B80204).
-    moto::Engine bad;
-    bad.start(0, /*try_auth=*/true);
-    (void)bad.tick(50, true);
-    CHECK_EQ(bad.on_vdm(cap_rx, 80), true);
-    CHECK_EQ(bad.tick(130, true).w[0], moto::kAuthReq);
-    std::uint32_t digest[4] = {};
-    moto::auth_digest(moto::kChallenge, digest);
-    digest[3] ^= 0xFFu;
-    const std::uint32_t bad_rx[5] = {moto::kAuthAck, digest[0], digest[1], digest[2], digest[3]};
-    CHECK_EQ(bad.on_vdm(bad_rx, 160), true);
-    CHECK_EQ(bad.active(), false);
-    CHECK_EQ(bad.detected(), true);
-    CHECK_EQ(bad.authed(), false);
-    CHECK_EQ(bad.tick(300, true).want == moto::Want::None, true);
-
-    // Timeout after 500 ms.
-    moto::Engine to;
-    to.start(0, true);
-    (void)to.tick(50, true);
-    CHECK_EQ(to.awaiting(), true);
-    (void)to.tick(549, true);
-    CHECK_EQ(to.active(), true);
-    (void)to.tick(550, true);
-    CHECK_EQ(to.active(), false);
-    CHECK_EQ(to.detected(), false);
-
-    // Refusal after Cap keeps detected + rating.
-    moto::Engine ref;
-    ref.start(0, true);
-    (void)ref.tick(50, true);
-    CHECK_EQ(ref.on_vdm(cap_rx, 80), true);
-    CHECK_EQ(ref.tick(130, true).w[0], moto::kAuthReq);
-    ref.on_refused();
-    CHECK_EQ(ref.active(), false);
-    CHECK_EQ(ref.detected(), true);
-    CHECK_STR(ref.rating(), "125A");
-    CHECK_EQ(ref.authed(), false);
+static void test_capacity_word() {
+    std::uint32_t r = 0;
+    CHECK_EQ(moto::capacity_word(std::array{moto::kCapAck, moto::kMotoMagic, 0x30363841u}, r), true);   // "068A"
+    CHECK_EQ(r, 0x30363841u);
+    r = 7;
+    CHECK_EQ(moto::capacity_word(std::array{moto::kCapAck, 0x12345678u, 0x30363841u}, r), false);
+    CHECK_EQ(moto::capacity_word(std::array{moto::kCapReq, moto::kMotoMagic, 0x30363841u}, r), false);
+    CHECK_EQ(moto::capacity_word(std::array{moto::kCapAck, moto::kMotoMagic}, r), false);
+    CHECK_EQ(r, 7u);
 }
 
 int main() {
     test_constants_and_headers();
     test_digest_and_vectors();
-    test_decode_capacity();
-    test_engine_happy_path();
-    test_engine_readonly_and_errors();
+    test_capacity_word();
     return test_report("moto_auth");
 }

@@ -559,8 +559,12 @@ bool survey_wire_start(std::uint8_t mask, bool auto_read = false);
 // Ends the survey's wire run now (the auto read lost the link to a load or a tool): the next message is not sent. Sends nothing,
 // touches no Rd and no contract (the survey never made any), and is safe when no run is going.
 void survey_wire_abort();
-// A Xiaomi 0x2717 auth chain is in progress (the sink holds its own Request back; so does the survey).
-bool xiaomi_chain_active();
+// A vendor exchange is in progress (Sink::chain_active: Xiaomi's 0x2717 chain, or a Motorola / Richtek answer still out): the sink
+// holds its own Request back; so does the survey.
+bool vdm_chain_active();
+// The Motorola / Richtek question (Sink::set_vendor_free, core/survey.cpp drives it) and how this attach's went.
+void set_vendor_free(bool free);
+const pd::vauth::Chain& vendor_login();
 // Debug option for the next re-read (pd-reread --line N): the attach scan may take only CC line N (1/2); 0 = normal.
 // With another line already taken (and no contract) the run forgets it first. It stays for every later attach scan (a
 // charger test START as well) until reread_abort() or set_force_line(0) or a reboot: RAM only.

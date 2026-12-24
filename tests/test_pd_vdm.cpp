@@ -216,45 +216,23 @@ static void test_sink_answers_stay_on_the_sink_side() {
     CHECK_EQ(e.sink_vdm.identity.valid, false);
 }
 
-static void test_vendor_protocols_and_svids() {
-    // Motorola 0x22B8 capacity ACK ("MOTO" + "068A")
+static void test_vendor_rating() {
     Engine m;
-    std::uint32_t m_cap[3] = {0x22B80201u, 0x4D4F544Fu, 0x30363841u};
-    vdm(m, m_cap, 3);
-    CHECK_EQ(m.vdm.moto, true);
-    char rbuf[5] = {};
-    m.vdm.moto_rating_str(rbuf);
-    CHECK_STR(rbuf, "068A");
-    CHECK_EQ((m.vdm.vendor_svids & kSvidBitMoto) != 0, true);
-
-    // Richtek 0x29CF Discover Modes ACK with mode 0x01 and PD2/PD3 auth ACKs
-    Engine r;
-    std::uint32_t r_modes[2] = {0x29CFA043u, 0x00000001u};
-    vdm(r, r_modes, 2);
-    CHECK_EQ(r.vdm.rtdc, true);
-    CHECK_EQ((r.vdm.vendor_svids & kSvidBitRtdc) != 0, true);
-
-    // OPPO 0x22D9 POWER and EXAPDO responses
+    std::uint32_t cap[3] = {0x22B80201u, 0x4D4F544Fu, 0x30363841u};   // Motorola: "MOTO" "068A"
+    vdm(m, cap, 3);
+    CHECK_EQ(m.vdm.rating, 0x30363841u);
+    CHECK_EQ(m.vdm.rating_svid, 0x22B8);
     Engine o;
-    std::uint32_t o_pwr[2] = {0x22D90001u, (1100u << 16) | 200u};  // 11 V, 10 A
-    vdm(o, o_pwr, 2);
-    CHECK_EQ(o.vdm.oppo_vdm, true);
-    CHECK_EQ(o.vdm.oppo_vmax_mv, 11000);
-    CHECK_EQ(o.vdm.oppo_imax_ma, 10000);
-    std::uint32_t o_ex[2] = {0x22D90002u, (1u << 30) | (7u << 24)};
-    vdm(o, o_ex, 2);
-    CHECK_EQ(o.vdm.oppo_extra_pps, true);
-
-    // Passive SVID tagging for Dell, Lenovo, ASUS, Apple
-    Engine p;
-    std::uint32_t sv[3] = {0xFF008042u, 0x413C17EFu, 0x0B0505ACu};
-    vdm(p, sv, 3);
-    CHECK_EQ((p.vdm.vendor_svids & kSvidBitDell) != 0, true);
-    CHECK_EQ((p.vdm.vendor_svids & kSvidBitLenovo) != 0, true);
-    CHECK_EQ((p.vdm.vendor_svids & kSvidBitAsus) != 0, true);
-    CHECK_EQ((p.vdm.vendor_svids & kSvidBitApple) != 0, true);
-    CHECK_EQ(p.vdm.moto, false);
-    CHECK_EQ(p.vdm.rtdc, false);
+    std::uint32_t ask[2] = {0x22D90001u, 0};                          // OPPO: the phone's question carries a zero word
+    vdm(o, ask, 2);
+    CHECK_EQ(o.vdm.rating_svid, 0);
+    std::uint32_t pwr[2] = {0x22D90001u, (1100u << 16) | 200u};       // 11 V 10 A
+    vdm(o, pwr, 2);
+    CHECK_EQ(o.vdm.rating, pwr[1]);
+    CHECK_EQ(o.vdm.rating_svid, 0x22D9);
+    std::uint32_t other[3] = {0x29CFA043u, 1, 2};
+    vdm(o, other, 3);
+    CHECK_EQ(o.vdm.rating_svid, 0x22D9);
 }
 
 int main() {
@@ -268,7 +246,7 @@ int main() {
     test_svids();
     test_modes();
     test_cuktech_and_xiaomi();
-    test_vendor_protocols_and_svids();
+    test_vendor_rating();
     test_other_sop_ignored();
     return test_report("test_pd_vdm");
 }

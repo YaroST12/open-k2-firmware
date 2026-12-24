@@ -1142,6 +1142,7 @@
   "1145": "[FC] scan start confirmed=%d -> %s (line kept)\n",
   "1146": "[PD] new list: asking %u mV again at pos %u: %s\n",
   "1147": "[PD] asked %u mV, not given: %s\n",
-  "1148": "[PD] asked %u mV: PDO%u %s\n"
+  "1148": "[PD] asked %u mV: PDO%u %s\n",
+  "1149": "[PD] SVID %04X: %s (step %u, rating %08lX)\n"
  }
 }

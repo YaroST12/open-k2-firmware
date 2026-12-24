@@ -30,6 +30,7 @@ struct ModuleState {
     std::uint8_t gen = 0;           // fusb302::source_gen() of the view
     pd::Survey s{};
     pd::AutoRead auto_{};
+    pd::VendorOnce vendor{};
     pd::SopQuiet sopp{};            // the charger's SOP' talk to an armed spoof
     std::uint32_t act_at = 0;       // when the action in flight began
 };
@@ -58,10 +59,11 @@ void fill_caps_facts(pd::SvCtx& c) {
 }
 
 // The K2's own Ready contract of this attach: it sent the Request, the offers it answered are held. A passive link, a sink inline
-// and a Xiaomi chain still on its way (the sink holds its Request back) are not one yet.
+// and a Xiaomi chain still on its way (the sink holds its Request back) are not one yet. The vendor question runs on such a contract.
 bool owns_contract() {
     return fusb302::sink_status().state == pd::SinkState::Ready && fusb302::caps().valid && fusb302::caps_this_attach() &&
-           !fusb302::inline_mode() && !fusb302::sink_downstream() && !fusb302::xiaomi_chain_active();
+           !fusb302::inline_mode() && !fusb302::sink_downstream() &&
+           (!fusb302::vdm_chain_active() || fusb302::vendor_login().awaiting());
 }
 
 void begin(SvAct a, std::uint32_t now) {
@@ -140,7 +142,7 @@ void on_refresh(rescan::Result r, bool charger_test) {
     // sink's gate) is asked. A CC cycle or a PD-silent session leaves every field NotAsked.
     c.contract = c.inline_sink || (r == rescan::Result::Asked && ss.state == pd::SinkState::Ready && caps.valid);
     c.charger_test = charger_test;
-    c.xiaomi_chain = fusb302::xiaomi_chain_active();
+    c.xiaomi_chain = fusb302::vdm_chain_active();
     fill_caps_facts(c);
     g_st.auto_.refresh(g_st.session, c.contract);   // a Refresh that asks is the question; one that asked nothing leaves the auto read owed
     g_st.s.start(c, now);
@@ -180,7 +182,7 @@ void start_auto(std::uint32_t now) {
     K2LOG("[SURVEY] auto read: pd20=%d epr=%d planned=%u\n", int(c.pd20), int(c.epr_capable), g_st.s.planned());
 }
 
-void poll(bool charger_test, pd::SvWhy block) {
+static void read_poll(bool charger_test, pd::SvWhy block) {
     const std::uint32_t now = systick::millis();
     g_st.sopp.see(emk_spoof::frames(), now);
     // `pd detach` took the attach: the read ends here (the driver already aborted its wire run) and leaves no memory, so the next
@@ -228,7 +230,7 @@ void poll(bool charger_test, pd::SvWhy block) {
             g_st.s.block_open(pd::SvWhy::ChargerTest);
         } else {
             const pd::SinkStatus& ss = fusb302::sink_status();
-            const bool quiet = ss.state == pd::SinkState::Ready && !fusb302::xiaomi_chain_active();
+            const bool quiet = ss.state == pd::SinkState::Ready && !fusb302::vdm_chain_active();
             const SvAct a = g_st.s.poll(now, quiet, sop_quiet());   // the wire's own idle-line gate is the Reread's; this one is the spoof's
             if (a == SvAct::Abort) g_st.wire_started = false;   // the bound ended the run; the Reread has its own bound
             else if (a != SvAct::None) begin(a, now);
@@ -239,6 +241,16 @@ void poll(bool charger_test, pd::SvWhy block) {
         g_st.unlogged = false;
         K2LOG("[SURVEY] done: %u got, %u not supported, %u no answer, %u blocked\n", g_st.s.got(), g_st.s.refused(), g_st.s.silent(), g_st.s.blocked());
     }
+}
+
+// The vendor question comes after the attach's read and yields to everything the read yields to, and to an asked level.
+void poll(bool charger_test, pd::SvWhy block, bool level_asked) {
+    read_poll(charger_test, block);
+    const bool asking = fusb302::vendor_login().running();
+    const bool may = g_st.vendor.may(fusb302::session(), asking, systick::millis());
+    fusb302::set_vendor_free(may && !charger_test && !level_asked && block == pd::SvWhy::None && (asking || g_st.s.ran()) && !g_st.s.running() &&
+                             !g_st.auto_.due() && owns_contract() && fusb302::reread_status().state != pd::RereadState::Running &&
+                             fusb302::busy_why() == pd::BusyWhy::None && sop_quiet());
 }
 
 bool user_asked() { return g_st.auto_.asked(); }
