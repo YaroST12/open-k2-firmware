@@ -88,7 +88,8 @@ struct TxMsg {
     bool restart_id = false;   // set the driver's MessageID counter to 0 before stamping (after a Soft_Reset)
     // An inline interrogation question (pd_interrogate.hpp): the header already carries its MessageID and roles (the driver
     // neither stamps nor counts it), and the chip sends it once, without its automatic retries, with Auto-CRC off.
-    bool inline_tx = false;
+    bool inline_tx : 1 = false;
+    bool repeat : 1 = false;   // the sink sends its last Request / EPR_Mode again, unchanged: the MessageID of the failed try stays
 };
 // One data object after the header (a VDM header, an RMDO, or a short extended request behind its chunked ext header);
 // `type` with kObjExt set is an extended message type. m.sop and the flags are the caller's.
@@ -613,6 +614,8 @@ private:
     // Its own slot, sent before tx_: the source waits 15 ms for it, and a Request of ours follows a pass later. A second request of the
     // source's before the first is answered gave the first up: only the last answer goes.
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
+    // The source answered: it had heard the try whose GoodCRC was lost.
+    void cancel_repeat() { retx_pending_ = false; if (tx_.repeat) tx_pending_ = false; }
     void answer_ctl(std::uint8_t type);     // 0 = nothing
     void send_ctl(std::uint8_t type);       // queue a control message of our own
     void queue_get_caps(std::uint32_t now);   // the Get_Source_Cap of request_source_caps, past its gate

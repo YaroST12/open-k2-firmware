@@ -392,6 +392,8 @@ bool transmit_inline(const pd::TxMsg& m) {
     return ok;
 }
 
+constexpr std::uint8_t kIdFailed = 8;   // in msg_id beside the 3-bit id, so every reset of the id to 0 clears it
+
 bool transmit(const pd::TxMsg& m) {
     g_st.tx_timed_out = false;
     if (!g_st.tx_allowed) {
@@ -415,6 +417,9 @@ bool transmit(const pd::TxMsg& m) {
     }
     if (m.inline_tx) return transmit_inline(m);
     if (m.restart_id) g_st.msg_id = 0;
+    // The last send failed (kIdFailed). USB PD: the counter advances once the tries have run out, for the partner may have heard the
+    // message and drops the next one with its id as a retry. Only the sink's repeat of that very message keeps the id, to be dropped so.
+    if ((g_st.msg_id & kIdFailed) && !(m.repeat && m.header == g_st.failed_header)) g_st.msg_id = (g_st.msg_id + 1) & 7;
     std::uint16_t header = pd::with_msg_id(m.header, g_st.msg_id);
 #if K2_OPPO_PROBE
     if (dfp_now() && m.sop == pd::Sop::Sop) header = std::uint16_t(header | 0x20);   // Host report or a DR_Swap: the K2 is DFP
@@ -454,9 +459,9 @@ bool transmit(const pd::TxMsg& m) {
     g_st.tx_timed_out = res == pdtrace::TxResult::Timeout;
     if (g_st.tx_timed_out) g_st.err.tx_timeout();
     // A timeout (neither TXSENT nor RETRYFAIL seen) is ambiguous: the source may have GoodCRC'd it (the black box showed
-    // exactly that after a Get_Source_Cap_Extended). Reusing the id then makes the source drop our next message as a
-    // retransmission (GoodCRC, no Accept), so only a RETRYFAIL keeps the id.
+    // exactly that after a Get_Source_Cap_Extended): the id is spent. After a RETRYFAIL the next message decides (above).
     if (ok || g_st.tx_timed_out) g_st.msg_id = (g_st.msg_id + 1) & 7;
+    else { g_st.msg_id |= kIdFailed; g_st.failed_header = m.header; }
     // Failed: one INTERRUPT read, on this path only, tells a frame the chip never sent (I_COLLISION: CC was busy) from one that
     // went out unacknowledged. The trace says so; the id rule and the caller's result stay as they were.
     if (!ok && !(last_ia & kIntHardRst)) {

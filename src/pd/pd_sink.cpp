@@ -332,7 +332,7 @@ K2_COLD [[gnu::noinline]] void Sink::fail(SinkResult r, SinkState to) {
     st_.auto_hold = false;
     st_.state = to;
     retry_pending_ = false;
-    retx_pending_ = false;
+    cancel_repeat();
     deferred_ = Deferred::None;
     release_pending_ = false;   // whatever ended the attempt also ends the wish and the VBUS check that hung on it
     verify_ = false;
@@ -1242,6 +1242,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             const std::uint8_t action = payload[3];
             if (action == kEprExit) { st_.epr_mode = false; return; }
             if (st_.state != SinkState::EprEntering) return;
+            cancel_repeat();
             if (action == kEprAck) {
                 deadline_ = now + kEprEnterMs;
             } else if (action == kEprSucceeded) {
@@ -1268,6 +1269,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
             if (answers_question(type, edge_us)) break;
+            cancel_repeat();
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
                 st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
@@ -1332,6 +1334,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #endif
             if (answers_question(type, edge_us)) break;
             bump(st_.waits_rx);
+            cancel_repeat();
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Wait; xm_.answer_at = now;
                 if (wait_retries_ >= kMaxWaitRetries) {
@@ -1420,7 +1423,9 @@ void Sink::on_tx_result(bool ok, std::uint32_t now) {
     const bool critical = !ext && (type == kDataRequest || type == kDataEprRequest || type == kDataEprMode);
     if (ok) {
         if (critical) tx_retries_ = 0;   // not for an answer sent between two tries
-        if (!ext && (type == kDataRequest || type == kDataEprRequest)) { st_.req_us = start_us; st_.accept_us = 0; st_.ps_rdy_us = 0; }
+        if (!ext && (type == kDataRequest || type == kDataEprRequest)) {
+            st_.req_us = start_us; st_.accept_us = 0; st_.ps_rdy_us = 0;
+        }
         if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
         return;
@@ -1502,7 +1507,7 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
 [[gnu::noinline]] void Sink::tick(std::uint32_t now) {
     if (retx_pending_ && now >= retx_at_ && !tx_pending_) {
         retx_pending_ = false;
-        tx_pending_ = true;   // still in tx_: an answer sent meanwhile has its own slot, a question of ours waits (slot_free())
+        tx_pending_ = tx_.repeat = true;   // still in tx_: an answer sent meanwhile has its own slot, a question of ours waits (slot_free())
         return;
     }
 #if K2_OPPO_PROBE

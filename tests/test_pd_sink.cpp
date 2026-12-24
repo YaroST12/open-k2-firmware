@@ -714,6 +714,50 @@ static void an_answer_between_the_tries_keeps_the_retransmission() {
     r.sink.tick(r.now);                                // the repeat is queued, not sent
     put_msg(r, kCtlAccept, {});                        // the first try had arrived after all
     CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
+    CHECK_EQ(r.sink.take_tx(m), false);
+}
+
+// The charger heard the Request and only its GoodCRC was lost: its answer cancels the repeat, still waiting or queued. A repeat after the
+// Accept would be a second Request in the power transition.
+static void an_answer_cancels_the_repeat() {
+    for (const std::uint8_t answer : {kCtlAccept, kCtlReject, kCtlWait})
+        for (const bool releasing : {false, true})
+            for (const std::uint32_t vdm : {0u, 0xFF00A001u})
+                for (const bool queued : {false, true}) {
+                    if (releasing && answer != kCtlAccept) continue;   // a refused release ends in our Hard Reset
+                    Rig r;
+                    r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+                    if (releasing) r.sink.release(r.now);
+                    else r.sink.trigger({3, 0, 0}, r.now);
+                    TxMsg m;
+                    CHECK_EQ(r.sink.take_tx(m), true);
+                    r.sink.on_tx_result(false, r.now);
+                    const std::size_t n0 = r.sent.size();
+                    if (vdm) { put_msg(r, kMsgVendorDefined, {vdm}); r.pump(); }
+                    r.now += queued ? 50 : 10;
+                    if (queued) r.sink.tick(r.now);
+                    put_msg(r, answer, {});
+                    r.pump();
+                    for (int i = 0; i < 7; i++) { r.now += 10; r.sink.tick(r.now); r.pump(); }
+                    CHECK_EQ(count_type(r, n0, kDataRequest), 0u);
+                    if (answer == kCtlAccept) r.ctl(kCtlPsRdy);
+                    settle(r, 1000);
+                    CHECK_EQ(int(r.sink.status().pos), releasing ? 1 : answer == kCtlReject ? 2 : 3);
+                }
+    {   // the EPR entry: its Enter Acknowledged
+        Rig r;
+        r.caps = make_caps(true);
+        r.sink.on_rp(kRpTxOk, r.now);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.trigger({9, 21700, 5000}, r.now);
+        TxMsg m;
+        CHECK_EQ(r.sink.take_tx(m), true);
+        r.sink.on_tx_result(false, r.now);
+        const std::size_t n0 = r.sent.size();
+        put_msg(r, kDataEprMode, {std::uint32_t(kEprAck) << 24});
+        r.run(100);
+        CHECK_EQ(r.sent.size(), n0);
+    }
 }
 
 // The end of the 0x2717 chain asks for the new list; with our Request still queued it waits until that is through.
@@ -2849,6 +2893,7 @@ int main() {
     a_vdm_beside_our_own_request_costs_neither();
     nothing_replaces_an_unsent_reset();
     an_answer_between_the_tries_keeps_the_retransmission();
+    an_answer_cancels_the_repeat();
     the_chains_get_source_cap_waits_behind_a_request();
     a_chunked_list_supersedes_the_unsent_epr_request();
     return test_report("test_pd_sink");

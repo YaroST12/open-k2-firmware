@@ -9942,6 +9942,50 @@ void test_a_vdm_request_beside_the_caps() {
         }
 }
 
+// The MessageID after a send whose tries ran out: the charger may have heard it (its GoodCRC was lost), so only the repeat of that very
+// message keeps the id; anything else with it would be dropped as a repeat.
+void test_the_message_id_after_a_failed_send() {
+    enum What { Repeat, Answer, AnswerFails, NewList, SoftReset };
+    for (const int what : {Repeat, Answer, AnswerFails, NewList, SoftReset}) {
+        chg_world(kUgreen65);
+        chg_loop(12000);
+        const auto id = [](std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[6] >> 1) & 7 : -1; };
+        const auto type = [](std::size_t i) { return i < g_rec.tx.size() ? g_rec.tx[i].second[5] & 0x1F : -1; };
+        const auto hears = [](bool on) { g_src.gcrc_rx = on; g_retryfail = !on; };
+        const auto pass = [](unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; fusb302::service(); } };
+        const std::size_t n0 = g_rec.tx.size();
+        hears(false);
+        CHECK_EQ(int(fusb302::sink_request({2, 0, 0}, true)), int(pd::Err::Ok));
+        for (int i = 0; i < 100 && g_rec.tx.size() == n0; i++) pass(1);
+        CHECK_EQ(type(n0), int(pd::kDataRequest));
+        const int first = id(n0);
+        hears(true);
+        switch (what) {
+            case Repeat: break;
+            case Answer: chg_send(0x0F, {0xFF00A001u}); break;
+            case AnswerFails: hears(false); chg_send(0x0F, {0xFF00A001u}); pass(2); hears(true); break;
+            case NewList: chg_send(pd::kDataSourceCap, g_chg.pdos); break;   // the same Request, yet a new message
+            case SoftReset: chg_send(pd::kCtlSoftReset, {}); break;
+            default: break;
+        }
+        pass(70);
+        if (what == Repeat || what == NewList) {
+            CHECK_EQ(type(n0 + 1), int(pd::kDataRequest));
+            CHECK_EQ(id(n0 + 1), what == Repeat ? first : (first + 1) & 7);
+        } else if (what == SoftReset) {
+            CHECK_EQ(type(n0 + 1), int(pd::kCtlAccept));
+            CHECK_EQ(id(n0 + 1), 0);
+        } else {
+            CHECK_EQ(type(n0 + 1), 0x0F);
+            CHECK_EQ(id(n0 + 1), (first + 1) & 7);
+            CHECK_EQ(type(n0 + 2), int(pd::kDataRequest));
+            CHECK_EQ(id(n0 + 2), (first + 2) & 7);
+        }
+        g_retryfail = false;
+        chg_end();
+    }
+}
+
 // The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
 void port_survey_loop(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 10) {
@@ -10485,6 +10529,7 @@ int main() {
     test_a_reset_of_our_own_does_not_bar_the_charger();
     test_a_vdm_request_beside_the_accept();
     test_a_vdm_request_beside_the_caps();
+    test_the_message_id_after_a_failed_send();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
     test_port_cable_stays_over_a_release();

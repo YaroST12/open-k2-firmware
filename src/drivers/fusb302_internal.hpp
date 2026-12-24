@@ -329,7 +329,8 @@ struct State {
     emkra::Refuse ra_refused = emkra::Refuse::None;
     bool cable_asked = false;   // SOP' from the source reached the armed identity on this attach
     std::uint8_t wire = 0;   // ra-on-the-cable-cc: the one-wire cable's CC line found under this arming (fusb302::ra_one_wire)
-    std::uint8_t msg_id{};
+    std::uint8_t msg_id{};             // bits 2:0 the next id; bit 3: the last send failed (transmit())
+    std::uint16_t failed_header{};     // that send's header
     bool getcap_force = false;
     bool getcap_armed = false;
     std::uint8_t initial_pin_rd = 0;
