@@ -88,7 +88,8 @@ struct TxMsg {
     bool restart_id = false;   // set the driver's MessageID counter to 0 before stamping (after a Soft_Reset)
     // An inline interrogation question (pd_interrogate.hpp): the header already carries its MessageID and roles (the driver
     // neither stamps nor counts it), and the chip sends it once, without its automatic retries, with Auto-CRC off.
-    bool inline_tx = false;
+    bool inline_tx : 1 = false;
+    bool repeat : 1 = false;   // the sink sends its last Request / EPR_Mode again, unchanged: the MessageID of the failed try stays
 };
 // One data object after the header (a VDM header, an RMDO, or a short extended request behind its chunked ext header);
 // `type` with kObjExt set is an extended message type. m.sop and the flags are the caller's.
@@ -553,6 +554,7 @@ public:
     std::uint8_t mi_key() const { return mi_key_; }
 
     bool take_tx(TxMsg& out);  // next message to send, if any
+    bool request_in_slot() const;   // a Request or EPR entry that never went out is the next one: it need not wait for another pass
     // Our Soft_Reset is out and the caps it asks for have not come: the wait for the re-announce (400 ms), then the one
     // Get_Source_Cap that follows a silent source, inside its kGetCapAnswerMs window. The sink is Idle and not held all that
     // time, so the driver counts this as a negotiation in flight: the line (Rd, Auto-CRC, TX) stays up for the answer.
@@ -604,11 +606,17 @@ private:
     bool vendor_tick(std::uint32_t now);    // true = a message of the vendor chain was queued
     // true = this Accept / Reject / Wait / Not_Supported is not the Request's: it answered a question of ours, which is over
     bool answers_question(std::uint8_t type, std::uint32_t edge_us);
-    bool request_in_slot() const;
+    bool reset_in_slot() const { return tx_pending_ && (tx_.hard_reset || tx_.restart_id); }   // our Hard Reset or Soft_Reset, not sent yet
+    bool slot_free() const { return !tx_pending_ && !retx_pending_ && !ans_pending_; }          // for a question of ours
     void pps_refused(std::uint32_t edge_us);
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }
-    void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
+    // Its own slot, sent before tx_: the source waits 15 ms for it, and a Request of ours follows a pass later. A second request of the
+    // source's before the first is answered gave the first up: only the last answer goes.
+    // Only the Accept to a Soft_Reset stays: nothing is answered before it.
+    void answer(const TxMsg& m);
+    // The source answered: it had heard the try whose GoodCRC was lost.
+    void cancel_repeat() { retx_pending_ = false; if (tx_.repeat) tx_pending_ = false; }
     void answer_ctl(std::uint8_t type);     // 0 = nothing
     void send_ctl(std::uint8_t type);       // queue a control message of our own
     void queue_get_caps(std::uint32_t now);   // the Get_Source_Cap of request_source_caps, past its gate
@@ -649,7 +657,7 @@ private:
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
     bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
     bool contract_ = false;     // a PS_RDY was seen for plan_
-    bool sr_wait_ = false;      // a Soft_Reset is out: ask for the caps at sr_at_ if the source has not sent them
+    bool sr_wait_ = false;      // a Soft_Reset is out (or a Request that came before the chain's question): ask for the caps at sr_at_ if none came
     SinkResult abort_result_ = SinkResult::Ok;
     bool accepted_ = false;      // Accept seen for the abort request
     bool release_pending_ = false;

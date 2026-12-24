@@ -299,9 +299,20 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   **not verified on hardware**. Validate: a PD-only run on a charger without EPR and not Xiaomi: Review says "N run, 1 skip" (the Xiaomi chain), and
   Results' head shows 1 skip.
 - ~~**Link > Charger: the header says "ID not supported" over a row that reads 2FE6:0000**~~ (2026-12-24, 1.4.3-419 and -429, 48 V K2, UGREEN 65W). The header read Discover Identity only; the ID row also takes the VID of Manufacturer_Info and Source_Capabilities_Extended. **Fixed** (`test_ui_connection_page`; **verified on hardware** 2026-12-24, 1.4.3-434-1e359665, 48 V K2 Q7.03, UGREEN 65W, no load: the header reads "7 offers, ID 2FE6:0000"): both use `pd::resolve_vid_pid`. Validate: Link > Charger on the UGREEN: "7 offers, ID 2FE6:0000 ISMARTWARE" above, the same ID in the row.
-- **Our reply to a VDM can overwrite our own queued Request** (host fuzz of the sink, 2026-12-24; older than k2/mp-merge; open): the sink has one TX slot.
-  A Discover Identity, Discover SVIDs or 0x2717 request of the charger's that comes between queuing the Request and the driver taking it puts the
-  reply in its place: no Request goes out and the 300 ms Accept timer sends our Hard Reset. Not seen on hardware.
+- ~~**Our reply to a VDM can overwrite our own queued Request**~~ (host fuzz of the sink, 2026-12-24; older than k2/mp-merge): the sink had one TX slot for
+  both. A Discover Identity, Discover SVIDs or 0x2717 request of the charger's beside its caps, or beside our own trigger, put the reply in the Request's
+  place: no Request went out and the 300 ms Accept timer sent our Hard Reset; caps after the VDM replaced the reply. An answer sent in the 50 ms before a
+  Request is repeated (no GoodCRC) was repeated in its place. Fixed on k2/txslot-1224 (bd464cce): every answer has the answer slot and leaves first, then
+  the Request; nothing replaces an unsent reset. Fuzz, Hard Resets per Request: 1.970 % to 0 with VDM requests, 0.1668 % before and after with refusals
+  alone (a late Reject of a question, taken as the Request's). Host tests; **not verified on hardware**. Validate: Baseus 140W, UGREEN 65W and a charger that asks
+  for our identity: `pd attach` and Link Reset & re-read x3, no `Hard reset sent`; a 0x2717 charger still ends its chain with the new list.
+- ~~**A Request whose GoodCRC is lost can be sent twice, and the message after a failed send can be dropped**~~ (found by review 2026-12-24, simulated charger):
+  the charger's Accept did not cancel the repeat 50 ms later, so with an answer of ours in between a second Request came in the power transition, a Hard
+  Reset. After a failed send the next message, whatever it was, kept the MessageID, and a charger that had heard the first dropped it as a retry. Fixed on
+  k2/txslot-1224 (22c99dcc): an answer cancels the repeat, only the repeat of the failed message keeps the id. With 1620bc23 the 300 ms Accept timer starts
+  with the send, the Request leaves in the same pass as the answer before it, and the Accept to a Soft_Reset goes first. Simulation (about 0.3 M Requests a
+  case), our Hard Resets: 2 % loss 313 to 0, with VDMs 1412 to 0; 10 % loss 1635 to 0, with VDMs 4491 to 0. Host tests; **not verified on hardware**.
+  Validate: the same runs as the entry above; in a trace with a RETRYFAIL the next new message has the next id.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
