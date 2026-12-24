@@ -78,8 +78,12 @@ void init() {
 
 void report_last(bool warm) {
     if (!g_kept.take(warm)) return;
+    const auto u = [](std::uint32_t v) { return static_cast<unsigned>(v); };
+    const Info& i = g_kept.info;
+    // By number like every boot line, so that a recorder has them; the handler's own lines are plain text.
     K2LOG("[BOOT] the last reset was a CPU fault:\n");
-    log_lines(g_kept.info);
+    K2LOG("[FAULT] %s PC=%08X LR=%08X CFSR=%08X BFAR=%08X\n", detail::kind_tag(i.kind), u(i.pc), u(i.lr), u(i.cfsr), u(i.bfar));
+    K2LOG("[FAULT] HFSR=%08X MMFAR=%08X SP=%08X PSR=%08X\n", u(i.hfsr), u(i.mmfar), u(i.sp), u(i.xpsr));
 }
 
 namespace {
