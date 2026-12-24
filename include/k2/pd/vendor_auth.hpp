@@ -75,7 +75,7 @@ private:
     Kind kind_ = Kind::None;
     End end_ = End::None;
     Step step_ = Step::Capacity;
-    std::uint8_t rev_ = 2;
+    std::uint8_t rev_ = 0;       // set by start(); all zeros here keep a reset of the chain a plain clear
     std::uint8_t mode_ = 0;      // the Richtek mode's object position
     bool waiting_ = false;
     bool login_ = false;

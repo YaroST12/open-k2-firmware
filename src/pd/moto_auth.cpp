@@ -7,21 +7,24 @@
 
 namespace k2::pd::moto {
 
-void auth_digest(const std::uint32_t challenge[4], std::uint32_t out[4]) {
+namespace {
+void digest_of(const std::uint32_t challenge[4], std::uint8_t digest[32]) {
     std::uint8_t msg[16];
-    for (unsigned w = 0; w < 4; w++)
-        for (unsigned b = 0; b < 4; b++) msg[4 * w + b] = std::uint8_t(challenge[w] >> (24 - 8 * b));
-    std::uint8_t digest[32];
+    mi::be_words(challenge, 4, msg);
     mi::hmac_sha256(kSecret, kSecretLen, msg, sizeof(msg), digest);
+}
+}  // namespace
+
+void auth_digest(const std::uint32_t challenge[4], std::uint32_t out[4]) {
+    std::uint8_t digest[32];
+    digest_of(challenge, digest);
     for (unsigned i = 0; i < 4; i++) out[i] = mi::digest_word(digest, i);
 }
 
 bool verify_auth(const std::uint32_t challenge[4], const std::uint32_t rx[4]) {
-    std::uint32_t expected[4];
-    auth_digest(challenge, expected);
-    std::uint32_t diff = 0;
-    for (unsigned i = 0; i < 4; i++) diff |= expected[i] ^ rx[i];
-    return diff == 0;
+    std::uint8_t digest[32];
+    digest_of(challenge, digest);
+    return mi::digest_is(digest, rx);
 }
 
 }  // namespace k2::pd::moto

@@ -32,5 +32,10 @@ inline std::uint32_t digest_word(const std::uint8_t* digest, unsigned i) {
     return (std::uint32_t(digest[4 * i]) << 24) | (std::uint32_t(digest[4 * i + 1]) << 16) |
            (std::uint32_t(digest[4 * i + 2]) << 8) | std::uint32_t(digest[4 * i + 3]);
 }
+// The digest's first 16 bytes are these four VDO words.
+bool digest_is(const std::uint8_t* digest, const std::uint32_t w[4]);
+
+// The bytes a digest covers: `n` words, big-endian.
+void be_words(const std::uint32_t* w, unsigned n, std::uint8_t* out);
 
 }  // namespace k2::pd::mi

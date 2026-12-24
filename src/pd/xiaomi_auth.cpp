@@ -90,11 +90,21 @@ struct Sha256 {
         le::put32(buf + 56, __builtin_bswap32(total >> 29));
         le::put32(buf + 60, __builtin_bswap32(total << 3));
         block();
-        for (unsigned i = 0; i < 8; i++) le::put32(out + 4 * i, __builtin_bswap32(h[i]));
+        be_words(h, 8, out);
     }
 };
 
 }  // namespace
+
+void be_words(const std::uint32_t* w, unsigned n, std::uint8_t* out) {
+    for (; n > 0; n--, out += 4) le::put32(out, __builtin_bswap32(*w++));
+}
+
+bool digest_is(const std::uint8_t* digest, const std::uint32_t w[4]) {
+    std::uint32_t diff = 0;
+    for (unsigned i = 0; i < 4; i++) diff |= digest_word(digest, i) ^ w[i];
+    return diff == 0;
+}
 
 void sha256(const std::uint8_t* data, std::size_t len, std::uint8_t out[32]) {
     Sha256 s;
@@ -124,9 +134,8 @@ void hmac_sha256(const std::uint8_t* key, std::size_t key_len, const std::uint8_
 
 void auth_digest(unsigned idx, const std::uint32_t challenge[4], std::uint32_t adapter_id, std::uint8_t out[32]) {
     std::uint8_t msg[20];
-    for (unsigned w = 0; w < 4; w++)
-        for (unsigned b = 0; b < 4; b++) msg[4 * w + b] = std::uint8_t(challenge[w] >> (24 - 8 * b));
-    for (unsigned b = 0; b < 4; b++) msg[16 + b] = std::uint8_t(adapter_id >> (24 - 8 * b));
+    be_words(challenge, 4, msg);
+    be_words(&adapter_id, 1, msg + 16);
     const unsigned i = idx < kKeyCount ? idx : 0;
     hmac_sha256(kSecret[i], 32, msg, sizeof(msg), out);
 }

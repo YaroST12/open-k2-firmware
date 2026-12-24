@@ -11,6 +11,7 @@ namespace k2::pd::vauth {
 namespace {
 
 constexpr std::uint8_t kDiscoverModes = 3, kEnterMode = 4;
+constexpr std::uint32_t kRound1Code = rtdc::auth_code(rtdc::round1_input(rtdc::kRn0, rtdc::kRn1));   // the charger's answer to our two words
 
 const char* end_text(End e) {
     switch (e) {
@@ -130,7 +131,7 @@ void Chain::on_rtdc(std::span<const std::uint32_t> w, std::uint32_t now) {
             return;
         case Step::Round1:
             if (!login_ack) return;
-            if (w.size() < 3 || w[1] != rtdc::auth_code(rtdc::round1_input(rtdc::kRn0, rtdc::kRn1))) return end(End::BadAnswer);
+            if (w.size() < 3 || w[1] != kRound1Code) return end(End::BadAnswer);
             rn_ = w[2];
             return go(Step::Round2, now);
         default:

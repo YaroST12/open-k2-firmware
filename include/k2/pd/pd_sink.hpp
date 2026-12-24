@@ -589,6 +589,8 @@ private:
     void queue(const TxMsg& m);
     void fail(SinkResult r, SinkState to);
     void do_hard_reset(SinkResult r, SinkState to, bool forced = false);
+    void forget_contract();
+    void forget_link();
     void proceed_after_epr_caps(std::uint32_t now, bool answer);   // answer: the source's EPR_Source_Capabilities is being answered
     Plan plan_for(Choice c, bool epr_mode) const;   // plan_request with the 5 V lock applied
     void queue_epr_control(std::uint8_t kind);
@@ -603,7 +605,6 @@ private:
     void answer_reannounce(std::uint32_t now);
     void update_rev();
     void on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now);
-    void send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now);
     bool vendor_tick(std::uint32_t now);    // true = a message of the vendor chain was queued
     // true = this Accept / Reject / Wait / Not_Supported is not the Request's: it answered a question of ours, which is over
     bool answers_question(std::uint8_t type, std::uint32_t edge_us);
@@ -628,7 +629,9 @@ private:
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
     void answer_epr_sink_caps(unsigned chunk = 0);
     void answer_revision();
+    Err line_gate(std::uint32_t now);       // may a message of our own go now: nothing open or queued, SinkTxOK
     Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
+    Err ask_pd3(std::uint8_t type, std::uint32_t now);
     // A sink-initiated Request / EPR entry / release must wait: a message of ours is still queued (one TX slot), or our informational
     // EPR_Get_Source_Cap is being answered (a Request between its chunks, or its chunk request over the queued Request), or the
     // vendor chain's last message is.

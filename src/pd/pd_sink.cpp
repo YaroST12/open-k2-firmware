@@ -264,6 +264,9 @@ void Sink::update_rev() {
 bool Sink::take_tx(TxMsg& out) {
     const bool hard = tx_pending_ && tx_.hard_reset;
     const bool reset_first = hard || (ans_pending_ && ans_.restart_id);
+#if K2_OPPO_PROBE
+    TxOwner owner = TxOwner::Sink;
+#endif
     if (sink_cap_pending_ && !reset_first) {   // tSenderResponse: the answer goes first
         sink_cap_pending_ = false;
         update_rev();
@@ -274,16 +277,7 @@ bool Sink::take_tx(TxMsg& out) {
         out.len = std::uint8_t(4 * nw);
         for (int w = 0; w < nw; w++)
             k2::le::put32(&out.data[4 * w], words[w]);
-#if K2_OPPO_PROBE
-        with_role(out, dfp_);
-        last_tx_ = out;
-        last_owner_ = TxOwner::Sink;
-#else
-        last_tx_ = out;
-#endif
-        return true;
-    }
-    if (sink_cap_ext_pending_ && !reset_first) {
+    } else if (sink_cap_ext_pending_ && !reset_first) {
         sink_cap_ext_pending_ = false;
         update_rev();
         out = TxMsg{};
@@ -298,37 +292,23 @@ bool Sink::take_tx(TxMsg& out) {
         } else {
             out.header = make_header(kCtlNotSupported, 0, rev_);
         }
-#if K2_OPPO_PROBE
-        with_role(out, dfp_);
-        last_tx_ = out;
-        last_owner_ = TxOwner::Sink;
-#else
-        last_tx_ = out;
-#endif
-        return true;
-    }
-    if (ans_pending_ && !hard) {   // the answer to a request: also tSenderResponse
+    } else if (ans_pending_ && !hard) {   // the answer to a request: also tSenderResponse
         out = ans_;
         ans_pending_ = false;
+    } else if (tx_pending_) {
+        out = tx_;
+        tx_pending_ = false;
 #if K2_OPPO_PROBE
-        with_role(out, dfp_);
-        last_tx_ = out;
-        last_owner_ = TxOwner::Sink;
-#else
-        last_tx_ = out;
+        owner = tx_owner_;
 #endif
-        return true;
+    } else {
+        return false;
     }
-    if (!tx_pending_) return false;
-    out = tx_;
 #if K2_OPPO_PROBE
     with_role(out, dfp_);
-    last_tx_ = out;
-    last_owner_ = tx_owner_;
-#else
-    last_tx_ = tx_;
+    last_owner_ = owner;
 #endif
-    tx_pending_ = false;
+    last_tx_ = out;
     return true;
 }
 
@@ -358,6 +338,43 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     settle_release(now);
 }
 
+// The contract is gone (a Soft_Reset either way, and forget_link()): what waited for an answer in it, and the Xiaomi opener and the
+// SVID discovery, which belong to the next one. Never inlined, as forget_link(): pinned by name (tools/zw_hot.txt).
+[[gnu::noinline]] void Sink::forget_contract() {
+    sink_cap_pending_ = false;
+    sink_cap_ext_pending_ = false;
+    ans_pending_ = false;
+    get_cap_sent_ = false;
+    refresh_pending_ = false;
+    st_.epr_mode = false;
+    contract_ = false;
+    st_.pos = 0;
+    xiaomi_opener_pending_ = false;
+    xiaomi_opener_sent_ = false;
+    discover_svids_pending_ = false;
+    vc_.end(vauth::End::Reset);   // and not asked again on this attach
+}
+
+// A Hard Reset either way or a detach: also what the source told us, and whatever is queued.
+[[gnu::noinline]] void Sink::forget_link() {
+    forget_contract();
+    tx_pending_ = false;
+    sr_wait_ = false;
+    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
+    ka_silence_ = KaSilence::Off;
+    xiaomi_authed_ = false;
+    st_.xiaomi_authed = false;
+    source_has_xiaomi_svid_ = false;
+    st_.xiaomi_svid = false;
+    st_.oppo_svid = false;
+    xiaomi_cmd_ = 0;
+    source_asked_identity_ = false;
+    xiaomi_adapter_id_ = 0;
+    discover_svids_sent_ = false;
+    xm_ = {};
+    ap_.reset();   // the lab-only Apple readout belongs to the attach that just ended
+}
+
 void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     // A self-powered K2 lives on the source's VBUS: its own timeouts, aborts and over-cap guards end the attempt but never put
     // a Hard Reset on the wire (the source cuts VBUS for ~650 ms and the K2 dies). Only the explicit tool (`forced`) does.
@@ -373,39 +390,12 @@ void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
         K2LOG("[PD] release: %s\n", wire ? K2_P("hard reset") : K2_P("gave up, no hard reset"));
     TxMsg m;
     m.hard_reset = true;
-    tx_pending_ = false;  // nothing else matters after a hard reset
-    sink_cap_pending_ = false;
-    sink_cap_ext_pending_ = false;
-    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
-    ans_pending_ = false;
-    get_cap_sent_ = false;
-    refresh_pending_ = false;
-    sr_wait_ = false;
+    forget_link();   // nothing else matters after a hard reset
     if (wire) {
         queue(m);
         st_.hard_resets++;
     }
     resume_ = resume_ || owned;
-    st_.epr_mode = false;
-    contract_ = false;
-    st_.pos = 0;
-    ka_silence_ = KaSilence::Off;
-    // Reset Xiaomi auth state
-    xiaomi_authed_ = false;
-    st_.xiaomi_authed = false;
-    source_has_xiaomi_svid_ = false;
-    st_.xiaomi_svid = false;
-    st_.oppo_svid = false;
-    xiaomi_cmd_ = 0;
-    source_asked_identity_ = false;
-    xiaomi_adapter_id_ = 0;
-    discover_svids_sent_ = false;
-    xiaomi_opener_pending_ = false;
-    xiaomi_opener_sent_ = false;
-    discover_svids_pending_ = false;
-    xm_ = {};
-    ap_.reset();   // the lab-only Apple readout belongs to the attach that just ended
-    vc_.end(vauth::End::Reset);   // and not asked again on this attach
 #if K2_OPPO_PROBE
     link_reset(oppo::End::HardReset, wire);   // nothing on the wire (self-powered): the partner still has the roles we swapped
 #endif
@@ -425,73 +415,19 @@ void Sink::on_hard_reset_rx(std::uint32_t) {
                        st_.state == SinkState::Requesting || st_.state == SinkState::Transition || st_.state == SinkState::Aborting ||
                        st_.state == SinkState::EprEntering || st_.state == SinkState::EprWaitCaps;
     st_.source_hard_resets++;   // apart from hard_resets (the K2's own): the charger test reads the sum as "the link was reset"
-    tx_pending_ = false;
-    sink_cap_pending_ = false;
-    sink_cap_ext_pending_ = false;
-    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
-    ans_pending_ = false;
-    st_.epr_mode = false;
-    contract_ = false;
-    st_.pos = 0;
-    ka_silence_ = KaSilence::Off;
-    // Reset Xiaomi auth state
-    xiaomi_authed_ = false;
-    st_.xiaomi_authed = false;
-    source_has_xiaomi_svid_ = false;
-    st_.xiaomi_svid = false;
-    st_.oppo_svid = false;
-    xiaomi_cmd_ = 0;
-    source_asked_identity_ = false;
-    xiaomi_adapter_id_ = 0;
-    discover_svids_sent_ = false;
-    xiaomi_opener_pending_ = false;
-    xiaomi_opener_sent_ = false;
-    discover_svids_pending_ = false;
-    xm_ = {};
-    ap_.reset();
-    vc_.end(vauth::End::Reset);
+    forget_link();
 #if K2_OPPO_PROBE
     link_reset(oppo::End::HardReset, true);   // both ends are back to their default roles
 #endif
     resume_ = resume_ || owned;   // a second Hard Reset right behind the first finds the sink already idle: keep the flag
-    get_cap_sent_ = false;
-    refresh_pending_ = false;
-    sr_wait_ = false;
     rev_ = 2;   // headers stay PD3.x until the re-announced Source_Capabilities say otherwise (EPR needs PD3)
     fail(SinkResult::HardReset, SinkState::Idle);
 }
 
 void Sink::detach() {
     resume_ = false;
-    get_cap_sent_ = false;
-    refresh_pending_ = false;
-    sr_wait_ = false;
     st_.epr_info = EprInfo::None;   // asked once per attach
-    tx_pending_ = false;
-    sink_cap_pending_ = false;
-    sink_cap_ext_pending_ = false;
-    skedb_sent_ = caps_after_skedb_ = false;   // the next source state learns our SKEDB afresh
-    ans_pending_ = false;
-    st_.epr_mode = false;
-    contract_ = false;
-    st_.pos = 0;
-    ka_silence_ = KaSilence::Off;
-    // Reset Xiaomi auth state
-    xiaomi_authed_ = false;
-    st_.xiaomi_authed = false;
-    source_has_xiaomi_svid_ = false;
-    st_.xiaomi_svid = false;
-    st_.oppo_svid = false;
-    xiaomi_cmd_ = 0;
-    source_asked_identity_ = false;
-    xiaomi_adapter_id_ = 0;
-    discover_svids_sent_ = false;
-    xiaomi_opener_pending_ = false;
-    xiaomi_opener_sent_ = false;
-    discover_svids_pending_ = false;
-    xm_ = {};
-    ap_.reset();
-    vc_.end(vauth::End::Reset);
+    forget_link();
     vc_ = {};
     vendor_listed_ = vauth::Kind::None;
     vendor_free_ = early_list_ = false;
@@ -504,27 +440,15 @@ void Sink::detach() {
 
 K2_COLD void Sink::soft_reset(std::uint32_t now) {
     ++tool_resets_;
-    sink_cap_pending_ = false;
-    sink_cap_ext_pending_ = false;
-    ans_pending_ = false;
-    get_cap_sent_ = false;
-    refresh_pending_ = false;
+    forget_contract();
     TxMsg m;
     m.header = make_header(kCtlSoftReset, 0, rev_);
     m.restart_id = true;   // the MessageID counters restart on both sides
     queue(m);
-    st_.epr_mode = false;
-    contract_ = false;
-    st_.pos = 0;
     ka_silence_ = KaSilence::Off;
-    // The contract is gone: the Xiaomi opener and the SVID discovery belong to the next one
-    xiaomi_opener_pending_ = false;
-    xiaomi_opener_sent_ = false;
-    discover_svids_pending_ = false;
     sr_wait_ = true;
     sr_at_ = now + kSrCapsWaitMs;
     ap_.reset();
-    vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
     link_reset(oppo::End::SoftReset, false);   // a Soft Reset keeps the data role
 #endif
@@ -671,17 +595,23 @@ Err Sink::request_epr_info(std::uint32_t now, bool force) {
 }
 
 Err Sink::request_source_caps(std::uint32_t now) {
+    if (caps_ && st_.epr_mode) return Err::Busy;   // an unsolicited Source_Capabilities there is a Hard Reset
+    if (const Err e = line_gate(now); e != Err::Ok) return e;
+    queue_get_caps(now);
+    return Err::Ok;
+}
+
+// One negotiation in flight: Ready only (no Request, Accept wait or PS_RDY outstanding), nothing of ours queued or being
+// retransmitted, no release / abort / VBUS check hanging on a Request, no Xiaomi chain (it holds our own Request back too), and
+// not still inside the last ask's answer window. Ok = a sink-initiated message may go now.
+Err Sink::line_gate(std::uint32_t now) {
     if (!caps_) return Err::NoCaps;
-    // One negotiation in flight: Ready only (no Request, Accept wait or PS_RDY outstanding), nothing of ours queued or being
-    // retransmitted, no release / abort / VBUS check hanging on a Request, no Xiaomi chain (it holds our own Request back too), and
-    // not still inside the last ask's answer window. EPR mode: an unsolicited Source_Capabilities there is a Hard Reset.
-    if (st_.state != SinkState::Ready || st_.epr_mode || !contract_ || tx_pending_ || retx_pending_ || release_pending_ || verify_ ||
+    if (st_.state != SinkState::Ready || !contract_ || tx_pending_ || retx_pending_ || release_pending_ || verify_ ||
         deferred_ != Deferred::None || sr_wait_ || get_cap_sent_ || st_.epr_info == EprInfo::Pending || chain_active(now) ||
         ams_open())
         return Err::Busy;
-    if (txok_.hold(rev_, now)) return Err::Busy;   // a sink-initiated message: SinkTxNG (1.5 A) means the source asks us to wait
+    if (txok_.hold(rev_, now)) return Err::Busy;   // SinkTxNG (1.5 A) means the source asks us to wait
     txok_.sent();
-    queue_get_caps(now);
     return Err::Ok;
 }
 
@@ -698,34 +628,29 @@ void Sink::queue_get_caps(std::uint32_t now) {
     refresh_deadline_ = now + kGetCapAnswerMs;
 }
 
-// The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): one negotiation at a time and SinkTxOK. Ok = it may go now.
+// The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): also not beside an open Get_PPS_Status. Ok = it may go now.
 Err Sink::ask_gate(std::uint32_t now) {
-    if (!caps_) return Err::NoCaps;
-    if (st_.state != SinkState::Ready || !contract_ || tx_pending_ || retx_pending_ || release_pending_ || verify_ ||
-        deferred_ != Deferred::None || sr_wait_ || get_cap_sent_ || st_.epr_info == EprInfo::Pending || pps_.ask == PpsAsk::Pending ||
-        chain_active(now) || ams_open())
-        return Err::Busy;
-    if (txok_.hold(rev_, now)) return Err::Busy;
-    txok_.sent();
-    sce_ask_ = false;
+    if (caps_ && pps_.ask == PpsAsk::Pending) return Err::Busy;
+    const Err e = line_gate(now);
+    if (e == Err::Ok) sce_ask_ = false;
+    return e;
+}
+
+// A question that is a PD 3 message.
+Err Sink::ask_pd3(std::uint8_t type, std::uint32_t now) {
+    update_rev();
+    if (caps_ && rev_ < 2) return Err::BadChoice;
+    if (const Err e = ask_gate(now); e != Err::Ok) return e;
+    send_ctl(type);
     return Err::Ok;
 }
 
-Err Sink::request_revision(std::uint32_t now) {
-    update_rev();
-    if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Revision is a PD 3 message
-    if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    send_ctl(kCtlGetRevision);
-    return Err::Ok;
-}
+Err Sink::request_revision(std::uint32_t now) { return ask_pd3(kCtlGetRevision, now); }
 
 Err Sink::request_source_cap_ext(std::uint32_t now) {
-    update_rev();
-    if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Source_Cap_Extended is a PD 3 message
-    if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    send_ctl(kCtlGetSourceCapExt);
-    sce_ask_ = true;
-    return Err::Ok;
+    const Err e = ask_pd3(kCtlGetSourceCapExt, now);
+    if (e == Err::Ok) sce_ask_ = true;
+    return e;
 }
 
 Err Sink::request_pps_status(std::uint32_t now) {
@@ -1110,9 +1035,7 @@ void Sink::on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> 
     const std::uint8_t ecdb = payload.size() > 2 ? payload[2] : 0;
     if (type == kExtControl && ecdb == kEprGetSinkCap && eh.chunk_number == 0) { answer_epr_sink_caps(); return; }
     const std::uint8_t refusal = refusal_for(header, ecdb, rev_);
-    if (refusal == 0) return;
-    TxMsg m;
-    if (next_chunk_request(header, payload, rev_, m)) { answer(m); return; }   // refused after its last chunk
+    if (refusal == 0 || request_chunk(header, payload)) return;   // refused after its last chunk
     answer_ctl(refusal);
 }
 
@@ -1378,11 +1301,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
         }
         case kCtlSoftReset: {
             bump(st_.soft_resets_rx);
-            sink_cap_pending_ = false;
-            sink_cap_ext_pending_ = false;
-            ans_pending_ = false;
-            get_cap_sent_ = false;
-            refresh_pending_ = false;
+            forget_contract();
             sr_wait_ = false;
             if (answers_sop_) {   // a far sink's Soft_Reset is not ours to Accept
                 TxMsg m;
@@ -1391,14 +1310,6 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
                 tx_pending_ = false;   // void with the old state; the Accept goes before a Request for the caps that follow
                 answer(m);
             }
-            st_.epr_mode = false;
-            contract_ = false;
-            st_.pos = 0;
-            // The contract is gone: the opener belongs to the next one
-            xiaomi_opener_pending_ = false;
-            xiaomi_opener_sent_ = false;
-            discover_svids_pending_ = false;
-            vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
             link_reset(oppo::End::SoftReset, false);   // the data role stays (USB PD: a Soft Reset changes no role)
 #endif
@@ -1538,9 +1449,8 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
         xiaomi_opener_pending_ = false;
         xiaomi_opener_sent_ = true;
         xm_.opener_sent = true;
-        const std::array<std::uint32_t, 1> vdos = {kXiaomiOpenerVdo};
-        // 1-DO Vendor_Defined on SOP (TxMsg.sop defaults there; the driver sends sink messages on SOP only)
-        send_xiaomi_vdm_reply(0, std::span<const std::uint32_t>(vdos), now);
+        note_xiaomi_exchange(now);
+        answer_vdm(kXiaomiOpenerVdo);   // on SOP (TxMsg.sop defaults there; the driver sends sink messages on SOP only)
         return;
     }
     // The paced proactive Discover-SVIDs REQ (on SOP, like every sink TX). Only in Ready: between a Request's Accept and its
@@ -1685,18 +1595,10 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     // the sink identity is a foreign VID (0x0716); Mi Turbo Charge targets Xiaomi devices.
     if (svid == 0xFF00 && structured && cmd_type == 0 && cmd == 1) {
         source_asked_identity_ = true;   // our ACK's product VDO becomes the auth digest's adapter_id
-        TxMsg m;
-        m.header = make_header(kMsgVendorDefined, 4, rev_);
-        m.len = 16;
         // Identity ACK: the VDM header with bit 13 set, the Xiaomi ID header VDO, Cert Stat 0 and the
         // product VDO (kXiaomiProductVdo). The constants live in pd_sink.hpp.
-        const std::uint32_t vdos[4] = {kXiaomiIdentityAckHeader,
-                                       kXiaomiIdHeaderVdo,
-                                       0x00000000u,
-                                       kXiaomiProductVdo};
-        for (int w = 0; w < 4; w++)
-            k2::le::put32(&m.data[4 * w], vdos[w]);
-        answer(m);
+        static constexpr AppleVdm kAck{{kXiaomiIdentityAckHeader, kXiaomiIdHeaderVdo, 0x00000000u, kXiaomiProductVdo}, 4};
+        answer(vdm_txmsg(kAck, rev_));
         return;
     }
 
@@ -1715,8 +1617,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         if (contract_ && !xiaomi_opener_sent_) { xiaomi_opener_pending_ = true; xiaomi_opener_at_ = now + kXiaomiOpenerMs; }
         // Unarmed the SVIDs ACK stays exactly [0x2717] (the Xiaomi chain is untouched); armed by the
         // lab-only apple-read op it lists [0x2717, 0x05AC] packed in one word.
-        const std::array<std::uint32_t, 2> vdos = {build_vdm_header(0xFF00, true, 1, 2), ap_.svid_ack_word()};
-        send_xiaomi_vdm_reply(0, std::span<const std::uint32_t>(vdos), now);
+        answer(vdm_txmsg({{build_vdm_header(0xFF00, true, 1, 2), ap_.svid_ack_word()}, 2}, rev_));
         return;
     }
 
@@ -1785,36 +1686,25 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     xm_.own_at = now;   // the K2 takes part: the list in force at its first answer is the offer to a device without the chain
     if (!xm_.n_opened) xm_.n_opened = offer_words(caps_, xm_.opened);
 
+    // Our answer to step 0x2717020N is step 0x2717010(N+1), after 08 it is 0A; most carry one word more, a 1.
+    AppleVdm reply{{0x27170101u + cmd, 0x00000001u}, 1};
+    static_assert(kXiaomiStep1ReplyVdo == 0x27170102u);   // H3, step 1: 02 runs the full chain, 06 does not unlock
+    const auto four = [&reply](const std::uint32_t* w) {
+        for (unsigned i = 0; i < 4; i++) reply.w[1 + i] = w[i];
+        reply.n = 5;
+    };
     switch (cmd) {
-        case 1: {
-            // H3, step 1: RX 0x27170201 -> TX kXiaomiStep1ReplyVdo (0x27170102 runs the full chain, 0x27170106
-            // does not unlock).
-            const std::array<std::uint32_t, 1> vdos = {kXiaomiStep1ReplyVdo};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+        case 1:   // RX 0x27170201 -> TX kXiaomiStep1ReplyVdo
+        case 2:   // RX 0x27170202 -> TX 0x27170103
             break;
-        }
-        case 2: {
-            // RX 0x27170202 -> TX 0x27170103
-            TxMsg m;
-            set_object(m, kMsgVendorDefined, rev_, 0x27170103u);
-            answer(m);
-            break;
-        }
-        case 3: {
+        case 3:
             // RX 0x27170203 -> TX 5-DO: 0x27170104 + the active session seed (the key table lives in
             // the gitignored priv/, referenced here by variable name only)
-            const std::uint32_t* seed = mi::kSessionSeed[mi_key_];
-            const std::array<std::uint32_t, 5> vdos = {0x27170104u, seed[0], seed[1], seed[2], seed[3]};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+            four(mi::kSessionSeed[mi_key_]);
             break;
-        }
-        case 4: {
-            // RX 0x27170204 -> TX 5-DO: 0x27170105 + the fixed challenge (the digest's nonce)
-            const std::array<std::uint32_t, 5> vdos = {0x27170105u, mi::kChallenge[0], mi::kChallenge[1],
-                                                       mi::kChallenge[2], mi::kChallenge[3]};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+        case 4:   // RX 0x27170204 -> TX 5-DO: 0x27170105 + the fixed challenge (the digest's nonce)
+            four(mi::kChallenge);
             break;
-        }
         case 5: {
             // RX 0x27170205 (the charger's HMAC[0..15]) -> TX 0x27170106 VERIFIED.
             // The digest's adapter_id is our identity ACK's product VDO when the source asked for our
@@ -1822,49 +1712,38 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             // HMAC with adapter_id 0). Pick the candidate whose digest matches the charger's answer.
             const std::uint32_t ack_id = kXiaomiProductVdo & 0xFFFFu;
             const std::uint32_t primary = source_asked_identity_ ? ack_id : 0u;
-            const std::uint32_t candidates[3] = {primary, 0u, ack_id};
+            const std::uint32_t candidates[2] = {primary, primary ^ ack_id};   // the other one is 0 or our identity's
             std::uint32_t rx[4] = {0, 0, 0, 0};
-            const bool have_rx = num_do >= 5 && payload.size() >= 20;
-            if (have_rx)
-                for (unsigned w = 0; w < 4; w++)
-                    rx[w] = k2::le::get32(&payload[4 + 4 * w]);
-            std::uint8_t digest[32];
             std::uint32_t chosen = primary;
             bool matched = false;
-            for (unsigned c = 0; c < 3 && !matched; c++) {
-                bool dup = false;
-                for (unsigned p = 0; p < c; p++) dup = dup || candidates[c] == candidates[p];
-                if (dup) continue;
-                mi::auth_digest(mi_key_, mi::kChallenge, candidates[c], digest);
-                matched = have_rx && mi::digest_word(digest, 0) == rx[0] && mi::digest_word(digest, 1) == rx[1] &&
-                          mi::digest_word(digest, 2) == rx[2] && mi::digest_word(digest, 3) == rx[3];
-                if (matched) chosen = candidates[c];
+            if (num_do >= 5 && payload.size() >= 20) {
+                for (unsigned w = 0; w < 4; w++)
+                    rx[w] = k2::le::get32(&payload[4 + 4 * w]);
+                for (const std::uint32_t id : candidates) {
+                    std::uint8_t digest[32];
+                    mi::auth_digest(mi_key_, mi::kChallenge, id, digest);
+                    matched = mi::digest_is(digest, rx);
+                    if (matched) { chosen = id; break; }
+                }
             }
-            if (!matched) mi::auth_digest(mi_key_, mi::kChallenge, primary, digest);
             xiaomi_adapter_id_ = chosen;
             K2LOG("[MI] 0205 %s adapter=0x%04X rx=%08X %08X %08X %08X\n", matched ? K2_P("match") : K2_P("no-match"),
                   unsigned(chosen), unsigned(rx[0]), unsigned(rx[1]), unsigned(rx[2]), unsigned(rx[3]));
             // VERIFIED is 1: the observed chargers gate the unlock on the 0x27170108 half, not on
             // this word, and the known-good flow always sent 1.
-            const std::array<std::uint32_t, 2> vdos = {0x27170106u, 0x00000001u};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+            reply.n = 2;
             break;
         }
-        case 6: {
-            // RX 0x27170206 -> TX 2-DO: 0x27170107, 0x00000001
-            constexpr std::array<std::uint32_t, 2> vdos = {0x27170107u, 0x00000001u};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+        case 6:   // RX 0x27170206 -> TX 2-DO: 0x27170107, 0x00000001
+            reply.n = 2;
             break;
-        }
         case 7: {
             // RX 0x27170207 -> TX 5-DO: 0x27170108 + HMAC[16..31] for the adapter_id chosen at
             // 0x27170205 (the reverse-auth half of the same digest the charger answered with)
             std::uint8_t digest[32];
             mi::auth_digest(mi_key_, mi::kChallenge, xiaomi_adapter_id_, digest);
-            const std::array<std::uint32_t, 5> vdos = {0x27170108u, mi::digest_word(digest + 16, 0),
-                                                       mi::digest_word(digest + 16, 1), mi::digest_word(digest + 16, 2),
-                                                       mi::digest_word(digest + 16, 3)};
-            send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+            for (unsigned i = 0; i < 4; i++) reply.w[1 + i] = mi::digest_word(digest + 16, i);
+            reply.n = 5;
             break;
         }
         case 8: {
@@ -1880,22 +1759,22 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
                 w8 = k2::le::get32(&payload[4]);
             if (w8 == 1) {
                 xiaomi_finish(0x08, cmd, now);
-            } else {
-                const std::array<std::uint32_t, 2> vdos = {0x2717010Au, 0x00000001u};
-                send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
+                return;
             }
+            reply.w[0] = 0x2717010Au;
+            reply.n = 2;
             break;
         }
-        case 0x0A: {
+        case 0x0A:
             // RX 0x2717020A (the CUKTECH-style finish after our 0x2717010A): mark authed and fetch
             // the re-announced caps. Idempotent with a 0x27170208-payload-1 finish: the authed chain
             // already asked for the caps, a second Get_Source_Cap could land inside that AMS.
             if (!xiaomi_authed_) xiaomi_finish(0x0A, cmd, now);
-            break;
-        }
+            return;
         default:
-            break;
+            return;
     }
+    answer(vdm_txmsg(reply, rev_));
 }
 
 // The chain finished at `step`: keep the SPR list in force now, the offer before the source's re-announce (diagnostics and the
@@ -1925,22 +1804,6 @@ void Sink::note_relist(std::uint32_t now) {
     is[0] &= ~kPdo1VolatileMask;
     if (n == xm_.n_opened && is == was) xm_.relisted = false;
     else if (n && now - xm_.own_at < kXiaomiRelistMs) xm_.relisted = true;
-}
-
-void Sink::send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now) {
-    (void)cmd;
-    note_xiaomi_exchange(now);
-    TxMsg m;
-    m.header = make_header(kMsgVendorDefined, std::uint8_t(vdos.size()), rev_);
-    m.len = std::uint8_t(vdos.size() * 4);
-    for (std::size_t i = 0; i < vdos.size(); i++) {
-        const std::uint32_t v = vdos[i];
-        m.data[i * 4 + 0] = std::uint8_t(v);
-        m.data[i * 4 + 1] = std::uint8_t(v >> 8);
-        m.data[i * 4 + 2] = std::uint8_t(v >> 16);
-        m.data[i * 4 + 3] = std::uint8_t(v >> 24);
-    }
-    answer(m);
 }
 
 #if K2_OPPO_PROBE

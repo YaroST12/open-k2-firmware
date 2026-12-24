@@ -31,7 +31,8 @@ P 0.0 252 _ZN2k22pd4Sink12send_requestEmb
 P 0.0 204 _ZN2k22pd4Sink13do_hard_resetENS0_10SinkResultENS0_9SinkStateEb
 P 0.0 64 _ZN2k22pd4Sink17queue_epr_controlEh
 P 0.0 124 _ZN2k22pd4Sink13xiaomi_finishEhhm
-P 0.0 104 _ZN2k22pd4Sink21send_xiaomi_vdm_replyEhSt4spanIKmLj4294967295EEm
+P 0.0 60 _ZN2k22pd4Sink15forget_contractEv
+P 0.0 70 _ZN2k22pd4Sink11forget_linkEv
 P 0.0 416 _ZN2k22pd4Sink22proceed_after_epr_capsEmb
 P 24.0 1100 _ZN2k22pd4Sink4tickEm
 P 0.0 30 _ZN2k22pd4Sink5queueERKNS0_5TxMsgE
