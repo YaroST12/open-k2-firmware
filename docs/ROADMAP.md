@@ -272,7 +272,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 ## Current bugs
 
 - ~~**`fc trigger` on a dark charger negotiates into nothing**~~ (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV): `fc trigger scp --volts 5` answered "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason was wrong: the charger was asleep. With a live contract the same trigger worked 13 of 13.
-  **Fixed** on `k2/fcdark-1224` (`test_fc_pd_exit`, `test_ui_pages`, `test_fusb302_scan`; **not verified on hardware**): with VBUS under 0.8 V a trigger or a
+  **Fixed** on `k2/fcdark-1224` (`test_fc_pd_exit`, `test_ui_pages`, `test_fusb302_scan`; **verified on hardware** 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W: from 3 to 22 mV SCP 5 V, QC2, AFC and FCP 9 V go active and `fc scan` accepts FCP, SCP, AFC, QC2, QC3): with VBUS under 0.8 V a trigger or a
   scan (page, remote, shell, web) goes through the PD exit: PD-silent Rd attach, vSafe5V for 1 s, then the handshake. The other CC line gets its try, so
   the wait is 8 s. It ends "no VBUS" when nothing comes, and at once, with no Rd of the K2's, when the K2 already presents an Rd or a cable, is fed by this
   port, has seen another device, or a re-read or listen runs. With a sink inline the link guard refuses first, as before; a charger-test run keeps its own
@@ -287,6 +287,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   reached. **Fixed** on `k2/fcdark-1224`: `tools/k2_mixsoak.py` watches VBUS for 5 s when there is no contract and wakes a charger that went dark
   (`test_k2_mixsoak`), a USB-A port that stays up passes; and the K2 wakes a dark charger itself (the entry above). **Not verified on hardware**:
   repeat the soak with seed 1231, tests 57 to 58 and 132 to 133.
+  Confirmed by a recorded repeat (1.4.3-392, same seed): tests 58 and 133 fail the same way, started at 113 mV while the release was still ending.
 - **`emarker spoof status` unanswered once after a fast-charge scan** (2026-12-24, same soak, test 45; ping answered, the next poll was fine; no recording; open).
 - ~~**Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row**~~ (2026-12-24, 1.4.3-392): the row's lowest pixels showed under it (pill rows 4 to 19, the
   words 10 to 21). The "Press again to start" pill repainted 36,990 px when it went. **Fixed** on `k2/fcdark-1224` (`test_ui_charger_test`, `test_ui_perf`; **not
@@ -2045,7 +2046,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 ### Entries
 
 - **`make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392** (2026-12-24, `k2/perf-1224`; ARM builds, host tests and
-  the CPU model only; **not verified on hardware**). Readings against 1.4.3-358: +19235, +27262 and +5852 cycles.
+  the CPU model only; **verified on hardware** 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W: text_aa 394766, text_big 630929 and result_rows 66707 cycles, 38.5, 35.3 and 9.9 % under the baseline, much of it the check's own loop moving; baseline taken again). Readings against 1.4.3-358: +19235, +27262 and +5852 cycles.
   Text, the code part (model +4.4k and +9.6k): `render_rows_fast` is inlined into `stream_text` since the redraw pass and
   spilled the colour table's pointer, read again for each background pixel; `emit_lcd_slice` was not in `tools/zw_hot.txt`
   (`emit_lcd_row`, which it replaced, was). The background is a fill with a local now and the function is listed: `stream_text`

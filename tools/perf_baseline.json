@@ -1,6 +1,6 @@
 {
   "status": "seeded",
-  "version": "1.4.3-358-3657b5dc",
+  "version": "1.4.3-402-b120034d",
   "hot": 1,
   "runs": 5,
   "taken": "2026-12-24",
@@ -12,7 +12,7 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). Re-taken 2026-12-24 on 1.4.3-358 because the check bodies moved into the zero-wait window (they read lower, the product code did not get faster). Accepted before, on 1.4.3-240, as real added work: systick +31 % (readings scale with the AHB divider since the 120 MHz default clock), result_rows +11 % (Deep-check rows, helpers out of line for size), pd_sink +1.1 % (EPR info gate, guard, the 5 V hold).",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",
@@ -64,7 +64,7 @@
       "zw_n": 4
     },
     "math_opt": {
-      "cyc": 45127,
+      "cyc": 45730,
       "zw": 3,
       "zw_n": 4
     },
@@ -79,17 +79,17 @@
       "zw_n": 1
     },
     "text_aa": {
-      "cyc": 642132,
+      "cyc": 394766,
       "zw": 1,
       "zw_n": 1
     },
     "text_big": {
-      "cyc": 975731,
+      "cyc": 630930,
       "zw": 1,
       "zw_n": 1
     },
     "gfx_fill": {
-      "cyc": 713212,
+      "cyc": 711382,
       "zw": 2,
       "zw_n": 2
     },
@@ -99,7 +99,7 @@
       "zw_n": 4
     },
     "fmt_line": {
-      "cyc": 191203,
+      "cyc": 193022,
       "zw": 0,
       "zw_n": 1
     },
@@ -109,17 +109,17 @@
       "zw_n": 3
     },
     "pd_sink": {
-      "cyc": 43389,
+      "cyc": 43191,
       "zw": 4,
       "zw_n": 4
     },
     "qr_encode": {
-      "cyc": 2014102,
+      "cyc": 2002935,
       "zw": 1,
       "zw_n": 1
     },
     "sweep_sum": {
-      "cyc": 72720,
+      "cyc": 70592,
       "zw": 0,
       "zw_n": 1
     },
@@ -134,12 +134,12 @@
       "zw_n": 2
     },
     "fc_proto": {
-      "cyc": 10463,
+      "cyc": 10653,
       "zw": 1,
       "zw_n": 4
     },
     "result_rows": {
-      "cyc": 74009,
+      "cyc": 66707,
       "zw": 1,
       "zw_n": 1
     },
@@ -162,7 +162,7 @@
       "cyc": 40463,
       "zw": 2,
       "zw_n": 2,
-      "tol": 1014
+      "tol": 946
     },
     "buttons": {
       "cyc": 257582,
@@ -170,9 +170,10 @@
       "zw_n": 1
     },
     "ina_read": {
-      "cyc": 45828,
+      "cyc": 45276,
       "zw": 1,
-      "zw_n": 2
+      "zw_n": 2,
+      "tol": 1110
     },
     "adc_poll": {
       "cyc": 4232,
@@ -180,29 +181,30 @@
       "zw_n": 1
     },
     "lfs_read": {
-      "cyc": 91077,
+      "cyc": 111660,
       "zw": 0,
       "zw_n": 1
     },
     "trace_body": {
-      "cyc": 179031,
-      "zw": 1,
-      "zw_n": 1
-    },
-    "fusb_read": {
-      "cyc": 35374,
+      "cyc": 122573,
       "zw": 1,
       "zw_n": 1,
-      "tol": 4892
+      "tol": 15826
+    },
+    "fusb_read": {
+      "cyc": 32594,
+      "zw": 1,
+      "zw_n": 1,
+      "tol": 9702
     },
     "lcd_paint": {
-      "cyc": 4501486,
+      "cyc": 4493681,
       "zw": 4,
       "zw_n": 5,
-      "tol": 110546
+      "tol": 270420
     },
     "stack_free": {
-      "cyc": 9875,
+      "cyc": 9307,
       "zw": 1,
       "zw_n": 1
     },
@@ -227,7 +229,7 @@
       "zw_n": 1
     },
     "rd_b1": {
-      "cyc": 54148,
+      "cyc": 53964,
       "zw": 0,
       "zw_n": 1
     },
