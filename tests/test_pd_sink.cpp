@@ -760,6 +760,51 @@ static void an_answer_cancels_the_repeat() {
     }
 }
 
+// The Accept timer runs from the Request on the wire, not from its queueing: a stall before the send costs no Hard Reset.
+static void the_accept_timer_starts_with_the_send() {
+    for (const bool releasing : {false, true}) {
+        Rig r;
+        r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        if (releasing) r.sink.release(r.now);
+        else r.sink.trigger({3, 0, 0}, r.now);
+        r.now += kAcceptMs + 10;
+        r.sink.tick(r.now);
+        r.pump();
+        for (std::uint32_t ms = 1; ms < kAcceptMs; ms++) { r.now++; r.sink.tick(r.now); }
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+        r.now++;
+        r.sink.tick(r.now);
+        CHECK_EQ(int(r.sink.status().hard_resets), 1);   // no Accept came
+    }
+    Rig r;                                               // the EPR entry too
+    r.caps = make_caps(true);
+    r.sink.on_rp(kRpTxOk, r.now);
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.sink.trigger({9, 21700, 5000}, r.now);
+    r.now += 3000;
+    r.sink.tick(r.now);
+    r.pump();
+    CHECK_EQ(is_type(r.sent.back(), kDataEprMode, true), true);
+    r.now++;
+    r.sink.tick(r.now);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::EprEntering));
+}
+
+// The Accept to the source's Soft_Reset goes first and is never replaced: what follows it in the same drain is answered after it or not at all.
+static void nothing_replaces_the_accept_of_a_soft_reset() {
+    for (const int next : {0, 1, 2, 3}) {
+        Rig r;
+        r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        const std::size_t n0 = r.sent.size();
+        put_msg(r, kCtlSoftReset, {});
+        if (next == 0) put_msg(r, kMsgVendorDefined, {0xFF00A001u});
+        else put_msg(r, next == 1 ? kCtlDrSwap : next == 2 ? kCtlGetSinkCap : kCtlGetSinkCapExt, {});
+        r.pump();
+        CHECK_EQ(sent_is(r, n0, kCtlAccept, false), true);
+        CHECK_EQ(r.sent.size() > n0 && r.sent[n0].restart_id, true);
+    }
+}
+
 // The end of the 0x2717 chain asks for the new list; with our Request still queued it waits until that is through.
 static void the_chains_get_source_cap_waits_behind_a_request() {
     Rig r;
@@ -2894,6 +2939,8 @@ int main() {
     nothing_replaces_an_unsent_reset();
     an_answer_between_the_tries_keeps_the_retransmission();
     an_answer_cancels_the_repeat();
+    the_accept_timer_starts_with_the_send();
+    nothing_replaces_the_accept_of_a_soft_reset();
     the_chains_get_source_cap_waits_behind_a_request();
     a_chunked_list_supersedes_the_unsent_epr_request();
     return test_report("test_pd_sink");

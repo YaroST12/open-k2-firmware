@@ -1130,7 +1130,7 @@ static void downstream_edge() {
     }
     pd::TxMsg m;
     bool sent = false;
-    if (sink().take_tx(m)) {
+    while (sink().take_tx(m)) {
         const bool tool_hr = m.hard_reset && g_st.hr_tool_armed;
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
@@ -1149,7 +1149,9 @@ static void downstream_edge() {
         }
         sync_role();
         sent = true;
-    } else if (g_st.vconn.take_tx(m, sink().rev())) {
+        if (g_st.hr_latched || !sink().request_in_slot()) break;   // after an answer the Request goes at once: the caps started its timer
+    }
+    if (!sent && g_st.vconn.take_tx(m, sink().rev())) {
         // A frame queued before the K2 knew it sat inline is dropped, never sent: inline only the run transmits.
         const bool ok = sole_sink() && transmit(m);
         K2LOG("[VCONN] TX type %u: %s\n", unsigned(m.header & 0x1F), !sole_sink() ? "dropped inline" : ok ? "GoodCRC" : "no GoodCRC");   // k2-plain: hot path

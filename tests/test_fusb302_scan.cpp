@@ -9928,7 +9928,7 @@ void test_a_vdm_request_beside_the_caps() {
             chg_send(pd::kDataSourceCap, g_chg.pdos);
             if (!vdm_first) chg_send(0x0F, {vdm});
             const std::uint32_t t0 = g_ms;
-            for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+            fusb302::service();                          // one pass: a stalled main loop costs the Request nothing
             CHECK_EQ(g_rec.tx.size() - n0, 2u);
             if (g_rec.tx.size() == n0 + 2) {
                 CHECK_EQ(g_rec.tx[n0].second[5] & 0x1F, 0x0F);

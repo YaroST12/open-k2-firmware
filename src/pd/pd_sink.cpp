@@ -255,8 +255,16 @@ void Sink::update_rev() {
 #endif
 }
 
+[[gnu::noinline]] void Sink::answer(const TxMsg& m) {
+    if (ans_pending_ && ans_.restart_id) return;
+    ans_ = m;
+    ans_pending_ = true;
+}
+
 bool Sink::take_tx(TxMsg& out) {
-    if (sink_cap_pending_ && !(tx_pending_ && tx_.hard_reset)) {   // tSenderResponse: the answer goes first
+    const bool hard = tx_pending_ && tx_.hard_reset;
+    const bool reset_first = hard || (ans_pending_ && ans_.restart_id);
+    if (sink_cap_pending_ && !reset_first) {   // tSenderResponse: the answer goes first
         sink_cap_pending_ = false;
         update_rev();
         out = TxMsg{};
@@ -275,7 +283,7 @@ bool Sink::take_tx(TxMsg& out) {
 #endif
         return true;
     }
-    if (sink_cap_ext_pending_ && !(tx_pending_ && tx_.hard_reset)) {
+    if (sink_cap_ext_pending_ && !reset_first) {
         sink_cap_ext_pending_ = false;
         update_rev();
         out = TxMsg{};
@@ -299,7 +307,7 @@ bool Sink::take_tx(TxMsg& out) {
 #endif
         return true;
     }
-    if (ans_pending_ && !(tx_pending_ && tx_.hard_reset)) {   // the answer to a request: also tSenderResponse
+    if (ans_pending_ && !hard) {   // the answer to a request: also tSenderResponse
         out = ans_;
         ans_pending_ = false;
 #if K2_OPPO_PROBE
@@ -1425,6 +1433,9 @@ void Sink::on_tx_result(bool ok, std::uint32_t now) {
         if (critical) tx_retries_ = 0;   // not for an answer sent between two tries
         if (!ext && (type == kDataRequest || type == kDataEprRequest)) {
             st_.req_us = start_us; st_.accept_us = 0; st_.ps_rdy_us = 0;
+            deadline_ = now + kAcceptMs;   // from the send, not from the queueing: the main loop may have stalled between the two
+        } else if (critical && st_.state == SinkState::EprEntering) {
+            deadline_ = now + kEprEnterMs;
         }
         if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
@@ -1587,7 +1598,7 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     }
     switch (st_.state) {
         case SinkState::EprEntering:
-            if (due(deadline_)) fail(SinkResult::Timeout, SinkState::Idle);
+            if (!retx_pending_ && !tx_pending_ && due(deadline_)) fail(SinkResult::Timeout, SinkState::Idle);
             break;
         case SinkState::EprWaitCaps:
             if (!epr_get_sent_ && !epr_caps_seen_ && due(get_cap_at_) && !tx_pending_) {
