@@ -274,8 +274,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 - ~~**A refused question took the asked level with it**~~ (found by review 2026-12-24): a level asked while the K2's EPR_Get_Source_Cap was out waits
   for the answer; a Reject was then counted as the Request's, so the level was never sent and the K2 stayed on its old contract; a Wait started the
   Request's retry, a Not_Supported was dropped and cost up to 1.5 s. Get_PPS_Status and Get_Source_Cap had it for the moment a Request is
-  held for SinkTxOK (50 ms at most) or queued. Fixed on k2/mp-merge (47cdda37): such an answer ends the question and the Request goes out. Once the
-  Request is on the wire nothing changed. Host tests; **not verified on hardware**. Validate: a charger that refuses EPR_Get_Source_Cap;
+  held for SinkTxOK (50 ms at most) or queued. Fixed on k2/mp-merge (47cdda37, 8e4bae0f): such an answer ends the question and the Request goes out.
+  Once the Request is on the wire the answer is the Request's, also with our reply to a VDM of the charger's in the TX slot: 47cdda37 alone dropped
+  that Accept and sent a Hard Reset 300 ms later. Host tests; **not verified on hardware**. Validate: a charger that refuses EPR_Get_Source_Cap;
   `pd attach`, then `pd request 2` inside the auto read: 9 V comes and no "rejected".
 - ~~**Results says AVS passed and AVS is not offered**~~ (2026-12-24, 1.4.3-429, 48 V K2, UGREEN 65W: SPR AVS, no EPR): the AVS row passed, the None row
   below it read "EPR AVS", two words, "EPR" and "AVS", and its Steps page had an "AVS" step, "Not offered". Both AVS kinds share the word "AVS", and the one
@@ -297,6 +298,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   **not verified on hardware**. Validate: a PD-only run on a charger without EPR and not Xiaomi: Review says "N run, 1 skip" (the Xiaomi chain), and
   Results' head shows 1 skip.
 - ~~**Link > Charger: the header says "ID not supported" over a row that reads 2FE6:0000**~~ (2026-12-24, 1.4.3-419 and -429, 48 V K2, UGREEN 65W). The header read Discover Identity only; the ID row also takes the VID of Manufacturer_Info and Source_Capabilities_Extended. **Fixed** (`test_ui_connection_page`; **not verified on hardware**): both use `pd::resolve_vid_pid`. Validate: Link > Charger on the UGREEN: "7 offers, ID 2FE6:0000 ISMARTWARE" above, the same ID in the row.
+- **Our reply to a VDM can overwrite our own queued Request** (host fuzz of the sink, 2026-12-24; older than k2/mp-merge; open): the sink has one TX slot.
+  A Discover Identity, Discover SVIDs or 0x2717 request of the charger's that comes between queuing the Request and the driver taking it puts the
+  reply in its place: no Request goes out and the 300 ms Accept timer sends our Hard Reset. Not seen on hardware.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
@@ -2182,7 +2186,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     with one line, `[PD] SVID 22B8: ...`. A Request waits for an answer that is out, 500 ms at most; a control answer that comes while it waits is the
     question's. The SVID list counts only from the source itself (its power role) and only on the K2's own contract.
   - **Never asked again**: a charger that loses its contract within 5 s of the question (`pd::VendorOnce`), until another charger is seen (both
-    VID:PIDs known and different) or the port had no source for 30 s on end. RAM only, so a K2 that runs on the charger (a pinned or inherited Rd, or
+    VID:PIDs known and different) or the port had no source for 30 s on end. A Hard or Soft Reset that a tool of the K2 sends does not count. RAM only, so a K2 that runs on the charger (a pinned or inherited Rd, or
     no USB host) never asks. The log and `k2_remote identity` say "not asked" and why.
   - **Motorola (0x22B8)**: the rating query, then a login, then the list again. A build without the private key reads the rating only and says so.
   - **Richtek Direct Charge (0x29CF)**: Discover Modes, Enter Mode, two login rounds, then the list again. It needs no key. The contract's PD revision
