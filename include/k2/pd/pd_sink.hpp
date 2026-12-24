@@ -603,6 +603,7 @@ private:
     bool vendor_tick(std::uint32_t now);    // true = a message of the vendor chain was queued
     // true = this Accept / Reject / Wait / Not_Supported is not the Request's: it answered a question of ours, which is over
     bool answers_question(std::uint8_t type, std::uint32_t edge_us);
+    bool request_in_slot() const;
     void pps_refused(std::uint32_t edge_us);
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }

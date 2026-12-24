@@ -9856,6 +9856,37 @@ void test_a_replug_is_asked_again() {
     chg_end();
 }
 
+// A VDM request of the charger's and the Accept of our own Request in one FIFO drain: the reply waits in the slot, the Accept is still the Request's.
+void test_a_vdm_request_beside_the_accept() {
+    for (const std::uint32_t vdm : {0u, 0xFF00A001u, 0xFF008002u, 0x27170201u}) {
+        chg_world(kMotorola);
+        chg_loop(15000);
+        const std::size_t n0 = g_rec.tx.size();
+        const auto resets = fusb302::sink_status().hard_resets;
+        CHECK_EQ(int(fusb302::sink_request({1, 0, 0}, true)), int(pd::Err::Ok));
+        const auto request_out = [&] {
+            for (std::size_t k = n0; k < g_rec.tx.size(); k++) {
+                const auto& f = g_rec.tx[k].second;
+                if (f.size() > 10 && (f[5] & 0x1F) == pd::kDataRequest && ((f[6] >> 4) & 7)) return true;
+            }
+            return false;
+        };
+        for (int i = 0; i < 100 && !request_out(); i++) { g_ms += 1; fusb302::service(); }
+        CHECK_EQ(request_out(), true);
+        if (vdm) chg_send(0x0F, {vdm});
+        chg_send(pd::kCtlAccept, {});
+        chg_send(pd::kCtlPsRdy, {});
+        g_ms += 5;
+        fusb302::service();
+        g_chg.seen = g_rec.tx.size();                    // answered above
+        chg_loop(1500);
+        CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+        CHECK_EQ(int(fusb302::sink_status().result), int(pd::SinkResult::Ok));
+        CHECK_EQ(int(fusb302::sink_status().hard_resets), int(resets));
+        chg_end();
+    }
+}
+
 // The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
 void port_survey_loop(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 10) {
@@ -10395,6 +10426,7 @@ int main() {
     test_the_vendor_question_waits();
     test_a_hard_reset_on_the_vendor_question();
     test_a_charger_that_power_cycles_on_the_vendor_question();
+    test_a_vdm_request_beside_the_accept();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
     test_port_cable_stays_over_a_release();

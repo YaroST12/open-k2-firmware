@@ -543,10 +543,18 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
     return true;
 }
 
-// A Request (or EPR entry) that waits (deferred_), or that the driver has not taken yet, is not on the wire: a control answer that
-// comes now is never the Request's. It ends the question that is open, the last asked first.
+// The TX slot holds our Request or EPR entry and the driver has not taken it. Any other message there (the reply to a VDM that came in
+// one drain with the Accept) says nothing about a Request, which may be on the wire.
+bool Sink::request_in_slot() const {
+    const unsigned type = tx_.header & 0x1F;
+    return tx_pending_ && !tx_.hard_reset && tx_retries_ == 0 && !(tx_.header >> 15) && ((tx_.header >> 12) & 7) &&
+           (type == kDataRequest || type == kDataEprRequest || (type == kDataEprMode && st_.state == SinkState::EprEntering));
+}
+
+// A Request (or EPR entry) that waits (deferred_) or is still in the slot is not on the wire: a control answer that comes now is never
+// the Request's. It ends the question that is open, the last asked first.
 [[gnu::noinline]] bool Sink::answers_question(std::uint8_t type, std::uint32_t edge_us) {
-    const bool unsent = deferred_ != Deferred::None || (st_.state == SinkState::Requesting && tx_pending_ && tx_retries_ == 0);
+    const bool unsent = deferred_ != Deferred::None || request_in_slot();
     if (vc_.awaiting() && (unsent || st_.state == SinkState::Ready)) {
         vc_.end(vauth::End::Refused);
         return true;

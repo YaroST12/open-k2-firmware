@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include <vector>
 
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "test_util.h"
 
@@ -505,6 +506,60 @@ static void an_answer_before_the_request_is_out_is_the_questions() {
     r.ctl(kCtlReject);
     CHECK_EQ(int(r.sink.status().result), int(SinkResult::Rejected));
     CHECK_EQ(int(r.sink.status().rejects_rx), 1);
+}
+
+// Our Request (EPR Request, EPR entry) is on the wire, and the source's VDM request comes in one drain with its answer: the reply to the
+// VDM waits in the TX slot when the answer is read. The answer is the Request's all the same: the run ends as it does with no VDM.
+static void a_vdm_reply_in_the_slot_does_not_hide_the_answer() {
+    enum What { Request, EprRequest, EprEntry };
+    for (const int what : {Request, EprRequest, EprEntry})
+        for (const std::uint8_t answer : {kCtlAccept, kCtlReject, kCtlWait})
+            for (const std::uint32_t vdm : {0u, 0xFF00A001u, 0xFF008002u, 0x27170201u}) {
+                Rig r;
+                r.caps = make_caps(true);
+                r.sink.on_rp(kRpTxOk, r.now);
+                r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+                CHECK_EQ(int(r.sink.trigger(what == Request ? Choice{2, 0, 0} : Choice{9, 21700, 5000}, r.now)), int(Err::Ok));
+                r.pump();
+                const auto ack = [&](std::uint8_t a) {
+                    const std::uint8_t b[4] = {0, 0, 0, std::uint8_t(a)};
+                    r.sink.on_message(Sop::Sop, make_header(kDataEprMode, 1, 2) | (1u << 8), b, r.now);
+                };
+                if (what == EprRequest) { ack(kEprAck); ack(kEprSucceeded); r.epr_caps_done(); }
+                CHECK_EQ(int(r.last_type()), int(what == Request ? kDataRequest : what == EprRequest ? kDataEprRequest : kDataEprMode));
+                const std::size_t n0 = r.sent.size();
+                r.now += 3;
+                if (vdm) {
+                    std::uint8_t b[4];
+                    k2::le::put32(b, vdm);
+                    r.sink.on_message(Sop::Sop, make_header(kMsgVendorDefined, 1, 2) | (1u << 8), b, r.now);
+                }
+                const SinkStatus& st = r.sink.status();
+                if (what == EprEntry) {   // answered with EPR_Mode; a Reject or Wait is no answer to it
+                    if (answer == kCtlAccept) { ack(kEprAck); ack(kEprSucceeded); }
+                    else r.sink.on_message(Sop::Sop, make_header(answer, 0, 2) | (1u << 8), {}, r.now);
+                    CHECK_EQ(int(st.state), int(answer == kCtlAccept ? SinkState::EprWaitCaps : SinkState::EprEntering));
+                    CHECK_EQ(int(st.rejects_rx), answer == kCtlReject ? 1 : 0);
+                    r.pump();
+                    CHECK_EQ(int(st.hard_resets), 0);
+                    continue;
+                }
+                r.sink.on_message(Sop::Sop, make_header(answer, 0, 2) | (1u << 8), {}, r.now);
+                CHECK_EQ(int(st.state), int(answer == kCtlAccept ? SinkState::Transition : answer == kCtlReject ? SinkState::Ready : SinkState::Requesting));
+                CHECK_EQ(int(st.rejects_rx), answer == kCtlReject ? 1 : 0);
+                CHECK_EQ(int(st.waits_rx), answer == kCtlWait ? 1 : 0);
+                r.pump();
+                CHECK_EQ(r.sent.size() > n0, vdm != 0);           // the VDM is answered too
+                if (answer == kCtlAccept) r.ctl(kCtlPsRdy);
+                for (int ms = 0; ms < 3000; ms += 10) {           // a Request that follows the Wait is taken
+                    const std::size_t n = r.sent.size();
+                    r.run(10);
+                    if (r.sent.size() > n && (r.last_type() == kDataRequest || r.last_type() == kDataEprRequest)) r.accept_and_ready();
+                }
+                CHECK_EQ(int(st.state), int(SinkState::Ready));
+                CHECK_EQ(int(st.result), int(answer == kCtlReject ? SinkResult::Rejected : SinkResult::Ok));
+                CHECK_EQ(int(st.hard_resets), 0);
+            }
 }
 
 // A sink-initiated Request (or a release) asked while our informational EPR_Get_Source_Cap is answered waits for the whole list:
@@ -2588,5 +2643,6 @@ int main() {
         CHECK_EQ((r.sent.back().header >> 6) & 3u, 2u);
     }
     an_answer_before_the_request_is_out_is_the_questions();
+    a_vdm_reply_in_the_slot_does_not_hide_the_answer();
     return test_report("test_pd_sink");
 }
