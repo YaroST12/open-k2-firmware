@@ -2926,10 +2926,7 @@ void ChargerTestPage::paint_review() {
     if (!review_kv(4, K2_P("Power"), self_supplied() ? K2_PSV("From the charger") : K2_PSV("K2 on USB"), kText)) return;
 
     if (s_.confirming_) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(s_.confirm_until_ - ctx_.now));
-        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        buf.set<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
-        action_.draw_armed(K2_PSV("START?"), buf.view(), permille, pbg);
+        pg::draw_countdown(action_, K2_PSV("START?"), s_.confirm_until_, ctx_.now, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
                           K2_PSV("Other port must be empty"), pbg, s_.selection_ == 0);

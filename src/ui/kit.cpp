@@ -796,10 +796,11 @@ void draw_alert_band(const Surface &s, int16_t y, bool error, std::string_view w
 bool ActionCell::draw_ticket(uint32_t tag, std::string_view head, std::string_view sub,
                              uint16_t fill, uint16_t ink, uint16_t frame, bool armed, PaintBudget *bg) {
     uint32_t sig = mix_u32(tag);
-    sig = mix(mix(sig, head), sub);
+    sig = mix(mix(sig, head), armed ? sub.substr(0, sub.size() - 2) : sub);
     const int16_t w = static_cast<int16_t>(surf_.w - 2 * kTicketInset);
     return e_.paint_budgeted(sig, bg, static_cast<int>(surf_.w) * h_, [&] {
         bar_px_ = -1;
+        if (armed) tick_ = sub[sub.size() - 2];
         const int gap = armed ? 4 : 6;
         const int content = kMid.height + (armed || !sub.empty() ? gap + kLabelFont.height : 0);
         const int16_t top = static_cast<int16_t>(y_ + (h_ - (armed ? kBarH : 0) - content) / 2);
@@ -826,7 +827,14 @@ bool ActionCell::draw_ticket(uint32_t tag, std::string_view head, std::string_vi
 }
 
 bool ActionCell::draw_armed(std::string_view word, std::string_view sub, int left_permille, PaintBudget *bg) {
-    if (!draw_ticket(1, word, sub, kCaution, kSpotInk, 0, true, bg)) return false;
+    if (!draw_ticket(static_cast<uint8_t>(sub.back()), word, sub, kCaution, kSpotInk, 0, true, bg)) return false;
+    const std::size_t at = sub.size() - 2;
+    if (tick_ != sub[at]) {   // draw_ticket's line, that one cell
+        const int16_t ly = static_cast<int16_t>(y_ + (h_ - kBarH - (kMid.height + 4 + kLabelFont.height)) / 2 + kMid.height + 4);
+        gfx_text_change(surf_, kLabelFont, static_cast<int16_t>((surf_.w - text_width(kLabelFont, sub)) / 2), ly, {&tick_, 1}, sub.substr(at, 1),
+                        kSpotInk, kCaution, false, TextDir::Ccw, static_cast<int16_t>(at * kLabelFont.adv));
+        tick_ = sub[at];
+    }
     const int16_t w = static_cast<int16_t>(surf_.w - 2 * kTicketInset);
     if (left_permille < 0) left_permille = 0;
     if (left_permille > 1000) left_permille = 1000;

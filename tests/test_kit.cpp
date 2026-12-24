@@ -925,6 +925,33 @@ static void test_action_cell() {
     CHECK_EQ(px(13, 160), kTicket);
 }
 
+// A second of the confirm window: the digit goes out, not the cell, and the panel holds what a whole paint gives.
+static void test_armed_seconds_send_their_digit() {
+    const Surface s{0, 0, 208, 240};
+    for (const Rect at : {Rect{16, 0, 208, 240}, Rect{0, 16, 240, 208}}) {
+        ContentViewport viewport(at, 208, 240);
+        lcd::fill(kBase);
+        kit::ActionCell a;
+        a.init(s, 156, 64);
+        a.draw_armed("PROVE?", "closes in 5s", 1000);
+        int left = 1000;
+        for (const char *sub : {"closes in 4s", "closes in 3s", "closes in 2s", "closes in 1s", "closes in 0s"}) {
+            const unsigned before = g_lcd_pixels;
+            a.draw_armed("PROVE?", sub, left -= 100);
+            CHECK_COND(g_lcd_pixels - before <= 6 * 12 + 25 * 4);   // one cell of font 12 and the bar's step
+            const std::vector<uint16_t> live = snap();
+            a.invalidate();
+            a.draw_armed("PROVE?", sub, left);
+            CHECK_EQ(changed_in(live, snap(), 0, 240), 0);
+        }
+        a.draw_armed("DELETE?", "closes in 3s", left);   // another word is another cell
+        const std::vector<uint16_t> live = snap();
+        a.invalidate();
+        a.draw_armed("DELETE?", "closes in 3s", left);
+        CHECK_EQ(changed_in(live, snap(), 0, 240), 0);
+    }
+}
+
 static void test_progress_bar() {
     kit::ProgressBar p;
     p.init(kSurf, 10, 100, 100);
@@ -2238,6 +2265,7 @@ static void test_last_row_clears_a_lasting_pill() {
 }
 
 int main() {
+    test_armed_seconds_send_their_digit();
     test_tail_after_a_long_text();
     test_tail_units_repaint();
     test_last_row_clears_a_lasting_pill();

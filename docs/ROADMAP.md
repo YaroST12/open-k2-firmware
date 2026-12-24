@@ -299,6 +299,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   1.5 A ("Load attached. Unplug it"), the wake scene has a load and no charger ("No charger to run against"). **Fixed** on `k2/review-1224`:
   they are `refused.load`, `.load.live`, `.list` and `.nocharger` now, budgets unchanged; `proof.closes`, `proof.run` and `proof.wake` do arm and
   prove. Every scene states how many proofs it starts, and the two armed ones check that the amber cell is up. No K2 check applies.
+- ~~**An armed cell repainted whole each second**~~ (2026-12-24, host: 12300 px for the new digit of "closes in Ns", on every page with a two-press
+  confirm). **Fixed** on `k2/review-1224` (`test_kit`, `test_ui_redraw`; **not verified on hardware**): `kit::ActionCell` sends what the changed digit
+  moved, under 72 px. An armed Prove live goes from 26090 to 7650 B/s, the charger test's Review from 13000 to 4000 (budgets). Validate: arm START
+  in the charger test's Review and Prove live on a sink, in portrait and landscape: the seconds count 5 to 1 cleanly, the bar drains, no flicker.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under

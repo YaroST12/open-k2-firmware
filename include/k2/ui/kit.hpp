@@ -588,7 +588,8 @@ public:
     // `focused` false: the cell is not under the cursor (another row of the page is): plain ground, a 2 px kRule outline and
     // the verb and hint in kInk2, so the focus is never on two things at once.
     bool draw_idle(std::string_view verb, std::string_view hint, PaintBudget *bg = nullptr, bool focused = true);
-    // `left_permille` 1000..0: the share of the window still left; `sub` is the line under the word.
+    // `left_permille` 1000..0: the share of the window still left; `sub` is the line under the word, plain text of 2 characters
+    // or more. When only the last but one changed ("closes in Ns"), only that digit is sent.
     bool draw_armed(std::string_view word, std::string_view sub, int left_permille, PaintBudget *bg = nullptr);
     void invalidate() { e_.invalidate(); bar_px_ = -1; }
 
@@ -599,6 +600,7 @@ private:
     int16_t y_ = 0, h_ = 0;
     Elem e_;
     int16_t bar_px_ = -1;   // bar width drawn so far
+    char tick_ = 0;         // the armed line's last character but one on the panel
 };
 
 // ---- ProgressBar ---------------------------------------------------------------------------------------------------------

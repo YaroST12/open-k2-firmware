@@ -545,11 +545,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
     put_kv(kReviewKv, 4, 4, t.view(), !ctx_.pm_online ? kDim : ma > ps::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
 
     if (confirm_until_ != 0) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
-        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        StrBuf<24> sub;
-        sub.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
-        action_.draw_armed("START?", sub.view(), permille);
+        pg::draw_countdown(action_, K2_PSV("START?"), confirm_until_, now_ms);
     } else {
         action_.draw_idle("START", kHint);
     }

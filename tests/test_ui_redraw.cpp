@@ -644,7 +644,7 @@ const Scene kScenes[] = {
     {"pdspec.run", pdspec_run, 14500, 10500, 500},
     {"pdspec.results", pdspec_results, 18500, 10500, 100},
     {"ct.setup", ct_setup, 34500, 8500, 100},
-    {"ct.review", ct_review, 13000, 10000, 1100},
+    {"ct.review", ct_review, 4000, 1500, 300},
     {"ct.waiting", ct_waiting, 6000, 2500, 700},
     {"ct.running", ct_running, 13000, 7000, 600},
     {"ct.results", ct_results, 1500, 1000, 0},
@@ -658,7 +658,7 @@ const Scene kScenes[] = {
     {"refused.load.live", prove_run, 4500, 1500, 500},
     {"refused.nocharger", prove_wake, 3000, 2000, 400},
     {"refused.list", prove_list, 3500, 1000, 0},
-    {"proof.closes", proof_closes, 28500, 21500, 1200, true},
+    {"proof.closes", proof_closes, 8500, 2000, 700, true},
     {"proof.run", prove_run, 10500, 5500, 100, true, 1},
     {"proof.wake", prove_wake, 8500, 5500, 100, true, 1},
 };

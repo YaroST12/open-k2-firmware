@@ -187,11 +187,11 @@ kit::OppRailSpec PageBase::opp_rail() const {
 }
 
 
-void pg::draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now) {
+void pg::draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now, PaintBudget *bg) {
     const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(until - now));
     StrBuf<24> sub;
     sub.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
-    cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
+    cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000), bg);
 }
 
 bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
