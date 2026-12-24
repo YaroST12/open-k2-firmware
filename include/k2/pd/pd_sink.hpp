@@ -605,9 +605,13 @@ private:
     // true = this Accept / Reject / Wait / Not_Supported is not the Request's: it answered a question of ours, which is over
     bool answers_question(std::uint8_t type, std::uint32_t edge_us);
     bool request_in_slot() const;
+    bool reset_in_slot() const { return tx_pending_ && (tx_.hard_reset || tx_.restart_id); }   // our Hard Reset or Soft_Reset, not sent yet
+    bool slot_free() const { return !tx_pending_ && !retx_pending_ && !ans_pending_; }          // for a question of ours
     void pps_refused(std::uint32_t edge_us);
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }
+    // Its own slot, sent before tx_: the source waits 15 ms for it, and a Request of ours follows a pass later. A second request of the
+    // source's before the first is answered gave the first up: only the last answer goes.
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
     void answer_ctl(std::uint8_t type);     // 0 = nothing
     void send_ctl(std::uint8_t type);       // queue a control message of our own
@@ -649,7 +653,7 @@ private:
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
     bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
     bool contract_ = false;     // a PS_RDY was seen for plan_
-    bool sr_wait_ = false;      // a Soft_Reset is out: ask for the caps at sr_at_ if the source has not sent them
+    bool sr_wait_ = false;      // a Soft_Reset is out (or a Request that came before the chain's question): ask for the caps at sr_at_ if none came
     SinkResult abort_result_ = SinkResult::Ok;
     bool accepted_ = false;      // Accept seen for the abort request
     bool release_pending_ = false;

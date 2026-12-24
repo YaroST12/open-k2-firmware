@@ -22,6 +22,7 @@ namespace {
 constexpr std::uint32_t kRdoNoSuspend = 3u << 24, kRdoEpr = 1u << 22;
 constexpr std::uint32_t kAbortHardResetMs = 500;  // still above the cap this long after the 5 V request
 constexpr std::uint32_t kTxRetryMs = 50;
+constexpr std::uint32_t kSrCapsWaitMs = 400;   // our own Get_Source_Cap this long after a reset or a Request that should bring the caps
 constexpr std::uint16_t kReleaseMaxMa = 3000;
 
 std::uint32_t pos_bits(std::uint8_t pos) { return std::uint32_t(pos & 0xF) << 28; }
@@ -244,6 +245,8 @@ void Sink::update_rev() {
     k2::le::put32(&m.data[0], word);
 }
 
+// What the K2 starts: tx_ takes it over whatever waits there, so a caller looks first (own_ams_open(), ask_gate()) or means it (a reset,
+// a Request for a newer list). An answer goes through answer() into its own slot and leaves first.
 [[gnu::noinline]] void Sink::queue(const TxMsg& m) {
     tx_ = m;
     tx_pending_ = true;
@@ -511,7 +514,7 @@ K2_COLD void Sink::soft_reset(std::uint32_t now) {
     xiaomi_opener_sent_ = false;
     discover_svids_pending_ = false;
     sr_wait_ = true;
-    sr_at_ = now + 400;
+    sr_at_ = now + kSrCapsWaitMs;
     ap_.reset();
     vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
@@ -790,6 +793,7 @@ Err Sink::trigger(Choice c, std::uint32_t now) {
 }
 
 Err Sink::answer_caps(Choice c, std::uint32_t now) {
+    if (reset_in_slot()) return Err::Busy;   // the list is void with our reset; the source sends another
     answering_ = true;
     const Err e = trigger(c, now);
     answering_ = false;
@@ -1078,7 +1082,7 @@ void Sink::answer_reannounce(std::uint32_t now) {
 bool Sink::request_chunk(std::uint16_t header, std::span<const std::uint8_t> payload) {
     TxMsg m;
     if (!next_chunk_request(header, payload, rev_, m)) return false;
-    queue(m);
+    answer(m);
     return true;
 }
 
@@ -1161,6 +1165,8 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     const std::uint8_t type = header & 0x1F;
     const unsigned num_do = (header >> 12) & 7;
     const bool ext = (header >> 15) & 1;
+    // Our reset voids what the source sent before it. Its own Soft_Reset is Accepted all the same, in place of ours.
+    if (reset_in_slot() && (tx_.hard_reset || ext || num_do != 0 || type != kCtlSoftReset)) return;
 
     // Handle Vendor Defined Messages (VDM) - Xiaomi Mi Turbo Charge auth (SVID 0x2717)
     if (!ext && type == kMsgVendorDefined && num_do > 0) {
@@ -1189,7 +1195,12 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             return;
         }
         epr_caps_seen_ = true;
-        if (request_chunk(header, payload)) return;   // more chunks to come
+        if (request_chunk(header, payload)) {   // more chunks to come
+            // An EPR_Request not sent yet, or to be repeated, was for the old list and would cut into this one: the last chunk is
+            // answered with a fresh one.
+            if (st_.epr_mode) tx_pending_ = retx_pending_ = false;
+            return;
+        }
         if (st_.state == SinkState::EprWaitCaps && !tx_pending_ && caps_ && caps_->epr && !caps_->epr_partial) {
             proceed_after_epr_caps(now, true);
         } else if (st_.epr_mode && st_.state != SinkState::EprWaitCaps && caps_ && caps_->epr && !caps_->epr_partial) {
@@ -1363,7 +1374,8 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
                 TxMsg m;
                 m.header = make_header(kCtlAccept, 0, rev_);
                 m.restart_id = true;
-                queue(m);
+                tx_pending_ = false;   // void with the old state; the Accept goes before a Request for the caps that follow
+                answer(m);
             }
             st_.epr_mode = false;
             contract_ = false;
@@ -1405,14 +1417,14 @@ void Sink::on_tx_result(bool ok, std::uint32_t now) {
 #endif
     const std::uint8_t type = last_tx_.header & 0x1F;
     const bool ext = (last_tx_.header >> 15) & 1;
+    const bool critical = !ext && (type == kDataRequest || type == kDataEprRequest || type == kDataEprMode);
     if (ok) {
-        tx_retries_ = 0;
+        if (critical) tx_retries_ = 0;   // not for an answer sent between two tries
         if (!ext && (type == kDataRequest || type == kDataEprRequest)) { st_.req_us = start_us; st_.accept_us = 0; st_.ps_rdy_us = 0; }
         if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
         return;
     }
-    const bool critical = !ext && (type == kDataRequest || type == kDataEprRequest || type == kDataEprMode);
     if (!critical) return;  // keep-alives and chunk requests are simply sent again by their timers
     if (tx_retries_ < kMaxTxRetries) {
         tx_retries_++;
@@ -1490,7 +1502,7 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
 [[gnu::noinline]] void Sink::tick(std::uint32_t now) {
     if (retx_pending_ && now >= retx_at_ && !tx_pending_) {
         retx_pending_ = false;
-        queue(last_tx_);
+        tx_pending_ = true;   // still in tx_: an answer sent meanwhile has its own slot, a question of ours waits (slot_free())
         return;
     }
 #if K2_OPPO_PROBE
@@ -1500,9 +1512,9 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     // Sink-initiated Xiaomi chain opener: fire after the pacing delay once the SVIDs exchange
     // showed 0x2717 and a contract is live (the VDM conversation dies with the contract).
 #if K2_OPPO_PROBE
-    if (xiaomi_opener_pending_ && !tx_pending_ && contract_ && !ams_open() && std::int32_t(now - xiaomi_opener_at_) >= 0) {
+    if (xiaomi_opener_pending_ && slot_free() && contract_ && !ams_open() && std::int32_t(now - xiaomi_opener_at_) >= 0) {
 #else
-    if (xiaomi_opener_pending_ && !tx_pending_ && contract_ && std::int32_t(now - xiaomi_opener_at_) >= 0) {
+    if (xiaomi_opener_pending_ && slot_free() && contract_ && std::int32_t(now - xiaomi_opener_at_) >= 0) {
 #endif
         xiaomi_opener_pending_ = false;
         xiaomi_opener_sent_ = true;
@@ -1515,10 +1527,10 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     // The paced proactive Discover-SVIDs REQ (on SOP, like every sink TX). Only in Ready: between a Request's Accept and its
     // PS_RDY the source is in its power transition and answers any message with a Hard Reset (Anker IQ4, hardware 2026-11-14).
 #if K2_OPPO_PROBE
-    if (discover_svids_pending_ && !tx_pending_ && st_.state == SinkState::Ready && contract_ && !ams_open() &&
+    if (discover_svids_pending_ && slot_free() && st_.state == SinkState::Ready && contract_ && !ams_open() &&
         std::int32_t(now - discover_svids_at_) >= 0) {
 #else
-    if (discover_svids_pending_ && !tx_pending_ && st_.state == SinkState::Ready && contract_ &&
+    if (discover_svids_pending_ && slot_free() && st_.state == SinkState::Ready && contract_ &&
         std::int32_t(now - discover_svids_at_) >= 0) {
 #endif
         discover_svids_pending_ = false;
@@ -1534,14 +1546,14 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     if (ap_.armed()) {
 #endif
         const AppleVdm tx = ap_.tick(now);
-        if (tx.n && !tx_pending_) {
+        if (tx.n && slot_free()) {
             queue(vdm_txmsg(tx, rev_));
             return;
         }
     }
     if (vendor_listed_ != vauth::Kind::None && vendor_tick(now)) return;
     auto due = [now](std::uint32_t t) { return std::int32_t(now - t) >= 0; };
-    if (sr_wait_ && !tx_pending_ && due(sr_at_)) {   // the source is silent after our Soft_Reset: ask for its caps once
+    if (sr_wait_ && slot_free() && due(sr_at_) && (st_.state == SinkState::Idle || st_.state == SinkState::Ready)) {   // no caps came: ask once
         sr_wait_ = false;
         queue_get_caps(now);   // the same answer window as a Refresh: soft_reset_pending() ends with it
         return;
@@ -1665,7 +1677,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
                                        kXiaomiProductVdo};
         for (int w = 0; w < 4; w++)
             k2::le::put32(&m.data[4 * w], vdos[w]);
-        queue(m);
+        answer(m);
         return;
     }
 
@@ -1717,7 +1729,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     // through and are ignored, exactly like any other foreign SVID.
     if (svid == kAppleSvid && ap_.armed()) {
         const AppleVdm tx = ap_.on_vdm(vdm_words(payload, num_do), now);
-        if (tx.n && !tx_pending_) queue(vdm_txmsg(tx, rev_));
+        if (tx.n) answer(vdm_txmsg(tx, rev_));
         return;
     }
 
@@ -1766,7 +1778,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             // RX 0x27170202 -> TX 0x27170103
             TxMsg m;
             set_object(m, kMsgVendorDefined, rev_, 0x27170103u);
-            queue(m);
+            answer(m);
             break;
         }
         case 3: {
@@ -1874,8 +1886,13 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     st_.xiaomi_authed = true;
     xiaomi_cmd_ = cmd;
     xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
-    send_ctl(kCtlGetSourceCap);
-    get_cap_sent_ = true;
+    if (tx_pending_ || retx_pending_) {   // a Request of ours goes first; tick() asks once it is through and no new list came
+        sr_wait_ = true;
+        sr_at_ = now + kSrCapsWaitMs;
+    } else {
+        send_ctl(kCtlGetSourceCap);
+        get_cap_sent_ = true;
+    }
     xm_.finish = step;
     xm_.pre = {};
     xm_.n_pre = offer_words(caps_, xm_.pre);
@@ -1904,7 +1921,7 @@ void Sink::send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t
         m.data[i * 4 + 2] = std::uint8_t(v >> 16);
         m.data[i * 4 + 3] = std::uint8_t(v >> 24);
     }
-    queue(m);
+    answer(m);
 }
 
 #if K2_OPPO_PROBE

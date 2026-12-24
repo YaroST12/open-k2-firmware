@@ -562,6 +562,207 @@ static void a_vdm_reply_in_the_slot_does_not_hide_the_answer() {
             }
 }
 
+// One TX slot for what the K2 starts, one for its answers: neither replaces the other, and the answer goes first (it is ~2 ms of wire,
+// the Request has 24 ms after the caps, and an answer behind the Request would land in the source's power transition).
+static constexpr std::uint32_t kAskVdms[] = {0xFF00A001u, 0xFF008002u, 0x27170201u};
+static void put_msg(Rig& r, std::uint8_t type, std::vector<std::uint32_t> w) {   // received, nothing sent yet
+    std::uint8_t b[28] = {};
+    for (std::size_t i = 0; i < w.size(); i++) k2::le::put32(&b[4 * i], w[i]);
+    r.sink.on_message(Sop::Sop, make_header(type, std::uint8_t(w.size()), 2) | (1u << 8), {b, 4 * w.size()}, r.now);
+}
+static bool is_type(const TxMsg& m, std::uint8_t type, bool data) {
+    return !m.hard_reset && !(m.header >> 15) && (m.header & 0x1F) == type && (((m.header >> 12) & 7) != 0) == data;
+}
+static bool sent_is(const Rig& r, std::size_t i, std::uint8_t type, bool data) { return i < r.sent.size() && is_type(r.sent[i], type, data); }
+static unsigned count_type(const Rig& r, std::size_t from, std::uint8_t type) {
+    unsigned n = 0;
+    for (std::size_t i = from; i < r.sent.size(); i++) n += is_type(r.sent[i], type, true);
+    return n;
+}
+// Runs the link on, every Request accepted, and expects it Ready with no Hard Reset.
+static void settle(Rig& r, std::uint32_t ms = 4000) {
+    for (std::uint32_t t = 0; t < ms; t += 10) {
+        const std::size_t n = r.sent.size();
+        r.run(10);
+        if (r.sent.size() > n && (is_type(r.sent.back(), kDataRequest, true) || is_type(r.sent.back(), kDataEprRequest, true))) r.accept_and_ready();
+    }
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().hard_resets), 0);
+}
+static void enter_epr(Rig& r) {
+    r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
+    r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+    r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+    r.epr_caps_done();
+    r.accept_and_ready();
+}
+
+static void a_vdm_beside_the_caps_costs_no_request() {
+    for (const std::uint32_t vdm : kAskVdms)
+        for (const bool vdm_first : {true, false})
+            for (const bool held : {false, true}) {   // the attach's first caps; a re-announce under a held 9 V
+                Rig r;
+                if (held) { r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready(); }
+                const std::size_t n0 = r.sent.size();
+                if (vdm_first) put_msg(r, kMsgVendorDefined, {vdm});
+                put_msg(r, kDataSourceCap, {0x0001912Cu});
+                if (!held) CHECK_EQ(int(r.sink.answer_5v(0, r.now)), int(Err::Ok));
+                if (!vdm_first) put_msg(r, kMsgVendorDefined, {vdm});
+                r.pump();
+                CHECK_EQ(r.sent.size() - n0, 2u);
+                CHECK_EQ(sent_is(r, n0, kMsgVendorDefined, true), true);
+                CHECK_EQ(sent_is(r, r.sent.size() - 1, kDataRequest, true), true);
+                r.accept_and_ready();
+                settle(r);
+                CHECK_EQ(int(r.sink.status().pos), held ? 2 : 1);
+                CHECK_EQ(count_type(r, n0, kDataRequest), 1u);
+            }
+}
+
+static void a_vdm_beside_our_own_request_costs_neither() {
+    enum What { Request, EprRequest, EprEntry };
+    for (const int what : {Request, EprRequest, EprEntry})
+        for (const std::uint32_t vdm : kAskVdms)
+            for (const bool vdm_first : {true, false}) {
+                Rig r;
+                r.caps = make_caps(true);
+                r.sink.on_rp(kRpTxOk, r.now);
+                r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+                if (what == EprRequest) enter_epr(r);
+                const std::uint8_t type = what == Request ? kDataRequest : what == EprRequest ? kDataEprRequest : kDataEprMode;
+                const std::size_t n0 = r.sent.size();
+                if (vdm_first) put_msg(r, kMsgVendorDefined, {vdm});
+                CHECK_EQ(int(r.sink.trigger(what == Request ? Choice{2, 0, 0} : what == EprRequest ? Choice{1, 0, 0} : Choice{9, 21700, 5000}, r.now)), int(Err::Ok));
+                if (!vdm_first) put_msg(r, kMsgVendorDefined, {vdm});
+                r.pump();
+                CHECK_EQ(sent_is(r, n0, kMsgVendorDefined, true), true);
+                for (int i = 0; i < 400 && count_type(r, n0, type) == 0; i++) r.run(10);   // behind a VDM of 0x2717 it waits for the chain
+                CHECK_EQ(count_type(r, n0, type), 1u);
+                if (!vdm_first) CHECK_EQ(sent_is(r, n0 + 1, type, true), true);
+                CHECK_EQ(int(r.sink.status().hard_resets), 0);
+                if (what == EprEntry) continue;
+                r.accept_and_ready();
+                settle(r, 1000);
+                CHECK_EQ(int(r.sink.status().pos), what == Request ? 2 : 1);
+            }
+}
+
+static void nothing_replaces_an_unsent_reset() {
+    for (const bool hard : {true, false})
+        for (const std::uint32_t vdm : kAskVdms) {
+            Rig r;
+            r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+            const std::size_t n0 = r.sent.size();
+            if (hard) r.sink.hard_reset(r.now);
+            else r.sink.soft_reset(r.now);
+            put_msg(r, kMsgVendorDefined, {vdm});
+            put_msg(r, kDataSourceCap, {0x0001912Cu});
+            put_msg(r, kCtlDrSwap, {});
+            CHECK_EQ(int(r.sink.answer_5v(0, r.now)), int(Err::Busy));
+            r.pump();
+            CHECK_EQ(r.sent.size() - n0, 1u);          // what came before the reset is void: no answer follows it
+            CHECK_EQ(r.sent[n0].hard_reset, hard);
+            if (!hard) CHECK_EQ(sent_is(r, n0, kCtlSoftReset, false), true);
+            CHECK_EQ(int(r.sink.answer_5v(0, r.now)), int(Err::Ok));   // the list after it is answered
+        }
+    {   // the source's Soft_Reset: our Request for the old state is void, the Accept goes before the answer to the new caps
+        Rig r;
+        r.sink.trigger({2, 0, 0}, r.now);
+        put_msg(r, kCtlSoftReset, {});
+        put_msg(r, kDataSourceCap, {0x0001912Cu});
+        CHECK_EQ(int(r.sink.answer_5v(0, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ(r.sent.size(), 2u);
+        CHECK_EQ(sent_is(r, 0, kCtlAccept, false), true);
+        CHECK_EQ(r.sent[0].restart_id, true);
+        CHECK_EQ(sent_is(r, 1, kDataRequest, true), true);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 3000, 3000, false));
+    }
+}
+
+// The Request got no GoodCRC and goes again 50 ms later; the answer sent meanwhile is not what goes again, nor does its GoodCRC make
+// the repeated Request a new one (its Accept counts even before the repeat is out).
+static void an_answer_between_the_tries_keeps_the_retransmission() {
+    for (const std::uint32_t vdm : kAskVdms)
+        for (const bool late : {false, true}) {   // the VDM in the pause, or beside the repeat
+            Rig r;
+            r.sink.trigger({2, 0, 0}, r.now);
+            TxMsg m;
+            CHECK_EQ(r.sink.take_tx(m), true);
+            const auto first = m;
+            r.sink.on_tx_result(false, r.now);
+            r.now += late ? 50 : 10;
+            if (late) r.sink.tick(r.now);
+            put_msg(r, kMsgVendorDefined, {vdm});
+            r.pump();
+            CHECK_EQ(sent_is(r, 0, kMsgVendorDefined, true), true);
+            if (!late) { r.now += 50; r.sink.tick(r.now); r.pump(); }
+            CHECK_EQ(r.sent.size(), 2u);
+            CHECK_EQ(r.sent.back().header, first.header);
+            CHECK_EQ(r.sent.back().data == first.data, true);
+            r.accept_and_ready();
+            CHECK_EQ(int(r.sink.status().pos), 2);
+        }
+    Rig r;
+    r.sink.trigger({2, 0, 0}, r.now);
+    TxMsg m;
+    r.sink.take_tx(m);
+    r.sink.on_tx_result(false, r.now);
+    put_msg(r, kMsgVendorDefined, {kAskVdms[0]});
+    r.pump();                                          // GoodCRC'd
+    r.now += 50;
+    r.sink.tick(r.now);                                // the repeat is queued, not sent
+    put_msg(r, kCtlAccept, {});                        // the first try had arrived after all
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
+}
+
+// The end of the 0x2717 chain asks for the new list; with our Request still queued it waits until that is through.
+static void the_chains_get_source_cap_waits_behind_a_request() {
+    Rig r;
+    r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.data(kMsgVendorDefined, 0x27170201u);
+    const std::size_t n0 = r.sent.size();
+    put_msg(r, kDataSourceCap, {0x0001912Cu});
+    put_msg(r, kMsgVendorDefined, {0x27170208u, 1u});
+    r.pump();
+    CHECK_EQ(r.sent.size() - n0, 1u);
+    CHECK_EQ(sent_is(r, r.sent.size() - 1, kDataRequest, true), true);
+    r.accept_and_ready();
+    r.run(1000);
+    CHECK_EQ(r.sent.size() - n0, 2u);
+    CHECK_EQ(sent_is(r, r.sent.size() - 1, kCtlGetSourceCap, false), true);
+    CHECK_EQ(int(r.sink.status().hard_resets), 0);
+}
+
+// EPR: a new list in chunks beside our unsent EPR_Request, or its repeat. The Request was for the old list and would cut into the
+// chunks: the chunk request goes alone and the last chunk is answered with one fresh Request.
+static void a_chunked_list_supersedes_the_unsent_epr_request() {
+    for (const bool repeat : {false, true}) {
+        Rig r;
+        r.caps = make_caps(true);
+        r.sink.on_rp(kRpTxOk, r.now);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        enter_epr(r);
+        CHECK_EQ(int(r.sink.trigger({1, 0, 0}, r.now)), int(Err::Ok));
+        if (repeat) { TxMsg m; r.sink.take_tx(m); r.sink.on_tx_result(false, r.now); }
+        const std::size_t n0 = r.sent.size();
+        std::uint8_t chunk[28] = {};
+        k2::le::put16(chunk, std::uint16_t((1u << 15) | 40));
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 7, 2, true) | (1u << 8), chunk, r.now);
+        r.pump();
+        r.run(100);
+        CHECK_EQ(r.sent.size() - n0, 1u);
+        CHECK_EQ(r.sent.back().header >> 15, 1);
+        k2::le::put16(chunk, std::uint16_t((1u << 15) | (1u << 11) | 40));
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 4, 2, true) | (1u << 8), std::span<const std::uint8_t>(chunk, 16), r.now);
+        r.pump();
+        CHECK_EQ(r.sent.size() - n0, 2u);
+        CHECK_EQ(sent_is(r, r.sent.size() - 1, kDataEprRequest, true), true);
+        r.accept_and_ready();
+        settle(r, 300);
+    }
+}
+
 // A sink-initiated Request (or a release) asked while our informational EPR_Get_Source_Cap is answered waits for the whole list:
 // queued at once, the next chunk request overwrote it in the one TX slot and the Accept timer ended in our Hard Reset
 // (Baseus 140W, `pd attach` 2 s after a wake, soak 2026-12-19). Answers to caps never wait (CHARGER_QUIRKS row 1).
@@ -2644,5 +2845,11 @@ int main() {
     }
     an_answer_before_the_request_is_out_is_the_questions();
     a_vdm_reply_in_the_slot_does_not_hide_the_answer();
+    a_vdm_beside_the_caps_costs_no_request();
+    a_vdm_beside_our_own_request_costs_neither();
+    nothing_replaces_an_unsent_reset();
+    an_answer_between_the_tries_keeps_the_retransmission();
+    the_chains_get_source_cap_waits_behind_a_request();
+    a_chunked_list_supersedes_the_unsent_epr_request();
     return test_report("test_pd_sink");
 }

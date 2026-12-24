@@ -9916,6 +9916,32 @@ void test_a_vdm_request_beside_the_accept() {
     }
 }
 
+// A VDM request beside a new list in one FIFO drain: both are answered, the VDM first, and the Request still leaves in time.
+void test_a_vdm_request_beside_the_caps() {
+    for (const std::uint32_t vdm : {0xFF00A001u, 0xFF008002u, 0x27170201u})
+        for (const bool vdm_first : {true, false}) {
+            chg_world(kUgreen65);
+            chg_loop(12000);
+            const std::size_t n0 = g_rec.tx.size();
+            const auto resets = fusb302::sink_status().hard_resets;
+            if (vdm_first) chg_send(0x0F, {vdm});
+            chg_send(pd::kDataSourceCap, g_chg.pdos);
+            if (!vdm_first) chg_send(0x0F, {vdm});
+            const std::uint32_t t0 = g_ms;
+            for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+            CHECK_EQ(g_rec.tx.size() - n0, 2u);
+            if (g_rec.tx.size() == n0 + 2) {
+                CHECK_EQ(g_rec.tx[n0].second[5] & 0x1F, 0x0F);
+                CHECK_EQ(g_rec.tx[n0 + 1].second[5] & 0x1F, int(pd::kDataRequest));
+                CHECK_EQ(g_rec.tx[n0 + 1].first - t0 <= 5, true);
+            }
+            chg_loop(1500);
+            CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+            CHECK_EQ(int(fusb302::sink_status().hard_resets), int(resets));
+            chg_end();
+        }
+}
+
 // The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
 void port_survey_loop(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 10) {
@@ -10458,6 +10484,7 @@ int main() {
     test_a_charger_that_power_cycles_on_the_vendor_question();
     test_a_reset_of_our_own_does_not_bar_the_charger();
     test_a_vdm_request_beside_the_accept();
+    test_a_vdm_request_beside_the_caps();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
     test_port_cable_stays_over_a_release();
