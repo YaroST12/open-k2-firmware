@@ -371,6 +371,9 @@ constexpr bool spoof_demand(bool hook, bool inline_now, bool window, bool own_rd
 // the source sees the detach. Held contracts, negotiations in flight, Identify, Get_Source_Cap, a prepare and a run's own
 // Rd are all "engaged" and never time out. Before this the Ready contract kept Rd and Auto-CRC until a reboot.
 inline constexpr std::uint32_t kSinkIdleLingerMs = 30000;
+// A charger may list in two steps (`two-step-list`: a UGREEN 65W adds its AVS offer about 0.4 s after the attach): a list that
+// has stood this long is the whole one (the twin live proof, a followed request).
+inline constexpr std::uint32_t kListGrowMs = 500;
 // A page with a PD stage open on the contract (Trigger's Value / Confirm / Live) touches it on every update: while fresh the
 // contract counts as engaged, so the linger cannot drop Rd under the user (hw-1205: the woken list aged out at Confirm).
 inline constexpr std::uint32_t kInUseMs = 1000;   // a few page ticks: a page that stops updating lets the linger run again

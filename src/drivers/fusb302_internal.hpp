@@ -158,6 +158,7 @@ void reset_contract_linger();
 void detach_reset(std::uint8_t status0);
 bool idle_owner_free();
 pd::Err request_inner(const pd::Choice& c, bool over_load);
+pd::Err answer_prepared(std::uint32_t now);   // the prepare's caps are in: the offer by what it is, not by where it was
 
 // A frame transmit() read out of the RX FIFO while looking for its GoodCRC that was not that GoodCRC. service() delivers
 // it before it reads the FIFO again, so the order holds; flush_rx() drops it with the FIFO.
@@ -241,6 +242,7 @@ struct State {
     // the scan's choice, run_line_ms since when, run_line_sig moved there by an open Rp; scan_high: lines the scan read at VCONN level.
     std::uint8_t run_line{}, scan_high{};
     bool run_line_sig{};
+    pd::PdoType prep_type{};   // prep_choice's: with its mv it finds the offer in the caps the prepare brings
     std::uint32_t run_line_ms{};
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,

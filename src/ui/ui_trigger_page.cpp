@@ -130,7 +130,7 @@ bool TriggerPage::scan_view() const {
 
 bool TriggerPage::fc_open() const { return model_.stage() != trig::Stage::Pick || run() != trig::Run::Idle; }
 
-bool TriggerPage::pd_held() const { return fusb302::sink_status().held; }
+bool TriggerPage::pd_held() const { return fusb302::sink_status().held || ctx_.ui->asked().pending(); }
 
 int TriggerPage::pdos() const {
     const pd::SourceCaps &caps = pd::active_caps();
@@ -258,7 +258,9 @@ void TriggerPage::leave() {
     was_running_ = false;
     ctx_.trig_armed = false;
     pd_ = pd_retarget_ = false;
-    if (pd_held()) {
+    const bool held = pd_held();
+    ctx_.ui->asked().drop();
+    if (held) {
         fusb302::sink_release();
         K2LOG("[UI] pd trigger left, released to 5V\n");
     }
@@ -318,7 +320,7 @@ bool TriggerPage::pd_event(Event e) {
     if (step && press) {
         if (wiz_.step == WizStep::Live) {
             // Retarget a held PPS / AVS contract: the Value step again, pre-stepped; Confirm sends (never a navigation key).
-            if (!held || !wiz_.adj || e.press != Press::Short) return true;
+            if (!held || !wiz_.adj || e.press != Press::Short || ctx_.ui->asked().pending()) return true;
             pd_retarget_ = true;
             wiz_.step = WizStep::Voltage;
         }
@@ -401,7 +403,7 @@ bool TriggerPage::on_event(Event e) {
         consumed = e.button != Button::Back;
         if ((e.button == Button::Plus || e.button == Button::Minus) && e.press == Press::Short) move(e.button == Button::Plus ? 1 : -1);
         else if (e.button == Button::Ok && e.press == Press::Short) list_ok();
-        if (consumed) { refused_ = fc::Fail::None; show_scan_ = false; }
+        if (consumed) { refused_ = fc::Fail::None; show_scan_ = false; ctx_.ui->asked().drop(); }
     }
     if (consumed) {
         sample();
@@ -484,7 +486,11 @@ void TriggerPage::update(uint32_t now_ms) {
     }
     if (pd_) {
         // The offers went away, or a live sink appeared: back to the list (a held contract is released).
-        const bool gone = n == 0 || wiz_.cursor >= n;
+        // A level that waits for the next list keeps its screen; the list may bring the offer at another place.
+        const auto &asked = ctx_.ui->asked();
+        const pd::SinkStatus &st = fusb302::sink_status();
+        if (pd_sent_ && !pd_retarget_ && !asked.pending() && pd::user_hold(st) && st.state == pd::SinkState::Ready && st.pos) wiz_.cursor = static_cast<uint8_t>(st.pos - 1);
+        const bool gone = !(pd_sent_ && asked.pending()) && (n == 0 || wiz_.cursor >= n || asked.why() == pd::SinkResult::BadChoice);
         if (gone || (load_ && wiz_.step != WizStep::Live) || (link.inline_mode() && wiz_.step == WizStep::Live)) {
             if (pd_held() && pd_sent_) fusb302::sink_release();
             pd_ = pd_sent_ = pd_retarget_ = false;
@@ -532,6 +538,8 @@ void TriggerPage::update(uint32_t now_ms) {
         t.fmt<"%s%s">(kRefusedPrefix, err_short(send_err_));
         toast = t.c_str();
     }
+    if (const pd::SinkResult why = ctx_.ui->asked().why(); !pd_ && why != pd::SinkResult::None)
+        toast = why == pd::SinkResult::BadChoice ? K2_P("Refused. Not offered now") : K2_P("Not given. Ask again");
     if (toast) ctx_.toast.show(tone, toast, ctx_.now);
 }
 
@@ -629,6 +637,10 @@ void TriggerPage::hero(int32_t milli, char unit, uint16_t col, int16_t y, bool s
 }
 
 void TriggerPage::offer_text(StrBufBase &s) const {
+    if (pd_ && (wiz_.cursor >= pdos() || (wiz_.step == WizStep::Live && ctx_.ui->asked().unlisted()))) {   // no list has it
+        s.put("n/a");
+        return;
+    }
     if (pd_) {
         PdoLine l;
         pdo_line(pd::active_caps().pdos[wiz_.cursor], l);
@@ -766,7 +778,13 @@ void TriggerPage::paint_live() {
         r[1].val.fmt<"%s %s">(s.volts.c_str(), s.amps.c_str());
         r[3].val.put_u32(st.hard_resets);
         if (st.hard_resets) r[3].ink = kCaution;
-        const LiveState ls = pd_sent_ ? live_state(st) : LiveState::PsRdy;
+        const auto &asked = ctx_.ui->asked();
+        if (pd_sent_ && asked.unlisted()) {
+            r[1].val.clear();
+            r[1].val.fmt<"%2V">(asked.mv());
+        }
+        LiveState ls = !pd_sent_ ? LiveState::PsRdy : asked.pending() ? LiveState::Requesting : live_state(st);
+        if (asked.why() != pd::SinkResult::None && !live_bad(ls)) ls = LiveState::Failed;   // the attach's own 5 V stands instead
         r[4].val.put(trigger_state_word(ls));
         if (live_bad(ls)) r[4].ink = kError;
     } else {

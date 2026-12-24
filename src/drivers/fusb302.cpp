@@ -795,7 +795,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap && sink().take_resume() && !downstream_now() && g_st.active_cc != 0 &&
             !g_st.legacy_only) {
             // After a source hard reset the contract is gone: ask for PDO 1 (5 V) again on our own.
-            const pd::Err e = sink().answer_5v({1, 0, 0}, now);
+            const pd::Err e = sink().answer_5v(0, now);
             requested_now = true;
             K2LOG("[PD] auto re-request after hard reset: err=%u\n", unsigned(e));
         }
@@ -805,7 +805,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
             const std::uint8_t why = pd::start_request_blockers(inline_now(), g_st.active_cc, sink().status().state == pd::SinkState::Idle, g_st.start_requested, g_st.legacy_only);
             if (why == 0) {
                 g_st.start_requested = true;
-                const pd::Err e = sink().answer_5v({1, 0, 0}, now);
+                const pd::Err e = sink().answer_5v(0, now);
                 requested_now = true;
                 pdtrace::mark(pdtrace::kMarkAutoReq, std::uint16_t(e));   // the black box has no K2LOG: it shows the decision
                 K2LOG("[PD] run start: request PDO 1 err=%u (auto-crc %s)\n", unsigned(e), g_st.crc_on ? "on" : "OFF");
@@ -828,7 +828,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
             if ((!g_st.ident_alone_hold || g_st.reread_owns_rd || g_st.reread_made_contract) &&
                 pd::acked_caps_need_request(g_st.caps_acked, downstream_now(), g_st.active_cc, g_st.legacy_only, sink_idle, g_st.prep.active(),
                                             requested_now)) {
-                const pd::Err e = sink().answer_5v({1, 0, hold ? pd::kSelfHoldMa : std::uint16_t(0)}, now);
+                const pd::Err e = sink().answer_5v(hold ? pd::kSelfHoldMa : std::uint16_t(0), now);
                 pdtrace::mark(pdtrace::kMarkAutoReq, std::uint16_t((hold ? 0x300 : 0x200) | unsigned(e)));
                 K2LOG("[PD] acked caps: request PDO 1 err=%u\n", unsigned(e));
                 if (hold) K2LOG("[PD] self-power hold: 5 V contract asked at %u mA\n", unsigned(pd::kSelfHoldMa));
@@ -931,7 +931,7 @@ void prep_tick(std::uint32_t now) {
                             unsigned(now), unsigned(g_st.session.id()));
                 break;
             }
-            const pd::Err e = act == pd::TriggerPrep::Act::Answer ? sink().answer_caps(g_st.prep_choice, now) : sink().trigger(g_st.prep_choice, now);
+            const pd::Err e = act == pd::TriggerPrep::Act::Answer ? detail::answer_prepared(now) : sink().trigger(g_st.prep_choice, now);
             detail::log_trigger(g_st.prep_choice, e);
             break;
         }

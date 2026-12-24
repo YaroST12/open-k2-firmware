@@ -60,6 +60,7 @@
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/pd_passive.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/ra_guard.hpp"
 #include "k2/twin/library.hpp"
@@ -75,7 +76,7 @@ inline constexpr std::uint32_t kDarkMs = pd::kDetachDarkMs, kDarkHoldMs = pd::kD
 inline constexpr std::uint32_t kCapsMs = 8000;      // attach -> the list and the 5 V contract
 inline constexpr std::uint32_t kWakeMs = 8000;      // Rd presented to a silent charger -> its list and the 5 V contract
 inline constexpr std::uint32_t kEprListMs = 1500;   // attach -> the charger's EPR list (EPR_Get_Source_Cap), when a twin needs it
-inline constexpr std::uint32_t kListSettleMs = 500; // a list other than the one the run knows -> planned on (a charger may add offers ~0.4 s after the attach)
+inline constexpr std::uint32_t kListSettleMs = pd::kListGrowMs; // a list other than the one the run knows -> planned on (a charger may add offers ~0.4 s after the attach)
 inline constexpr std::uint32_t kRequestMs = 5000;   // Request -> PS_RDY (the engine's own limits are shorter; this is the backstop)
 inline constexpr std::uint32_t kHoldMs = 1000;      // in band for this long = granted
 inline constexpr std::uint32_t kBandWaitMs = 4000;  // PS_RDY -> in band
