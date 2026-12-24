@@ -660,10 +660,12 @@ std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid) {
     }
     return 0;
 }
-twin::Result twin_save(const twin::Twin& in) {
+twin::Result twin_save(const twin::Twin& in) {   // a new twin takes the lowest free number (twin::Library::next_seq)
     g_stub.twin_gen++;
-    const std::uint8_t seq = static_cast<std::uint8_t>(g_stub.twins.empty() ? 1 : g_stub.twins.back().first + 1);
-    g_stub.twins.emplace_back(seq, in);
+    std::uint8_t seq = 1;
+    auto at = g_stub.twins.begin();
+    for (; at != g_stub.twins.end() && at->first == seq; ++at) seq++;
+    g_stub.twins.insert(at, {seq, in});
     twin::Result r;
     r.seq = seq;
     return r;
@@ -724,6 +726,7 @@ struct StubTwinEnv final : twin::live::Env {
     void set_rd(bool on) {
         if (g_stub.rd_run != on) { g_stub.rd_run = on; g_stub.rd_run_changes++; }
     }
+    void rd_back() { set_rd(false); run.rd_released(); }
     bool wake() override {
         if (g_stub.inl) return false;
         set_rd(true);
@@ -736,13 +739,13 @@ struct StubTwinEnv final : twin::live::Env {
         woke = false;
         ev = Ev::None;
         g_stub.twin_unwakes++;
-        set_rd(false);
+        rd_back();
     }
     void finished(twin::live::Reason why) override {
         if (!woke) return;
         woke = false;
         if (keep && (why == twin::live::Reason::Done || why == twin::live::Reason::Cancelled)) { held = true; return; }
-        set_rd(false);
+        rd_back();
     }
     bool load(std::uint8_t n, twin::Twin& out) override { return storage::twin_get(n, out); }
     void impersonate(const twin::Twin*) override {}
@@ -766,8 +769,10 @@ struct StubTwinEnv final : twin::live::Env {
         const Ev e = ev;
         ev = Ev::None;
         switch (e) {
-        case Ev::Dark: vbus = 0; break;
-        case Ev::Attach:   // a new attach with the K2's chain off: the source lists what it listed before the chain
+        case Ev::Dark: vbus = 0; ++g_stub.session; break;
+        case Ev::Attach:   // (the session moves on every detach and every attach, as the driver's)
+            ++g_stub.session;
+            // a new attach with the K2's chain off: the source lists what it listed before the chain
             if (const auto before = g_stub.xm.replaced(); !before.empty()) {
                 g_stub.caps.num_pdos = static_cast<std::uint8_t>(before.size());
                 g_stub.caps.pdos = {};
@@ -802,6 +807,7 @@ struct StubTwinEnv final : twin::live::Env {
         in.epr = g_stub.epr_info_caps.valid ? &g_stub.epr_info_caps : nullptr;
         in.facts = stub_facts();
         in.caps_seq = seq;
+        in.session = g_stub.session;
         in.sink = sink;
         in.cap_mv = 36000;
         in.busy = c.busy;
@@ -837,7 +843,7 @@ void wake_release() {
     if (!g_sim.held) return;
     g_sim.held = false;
     g_stub.twin_wake_releases++;
-    g_sim.set_rd(false);
+    g_sim.rd_back();
 }
 twin::live::Refusal live_start(std::span<const std::uint8_t> seqs, bool confirmed, const LiveCtx& ctx, bool keep_wake) {
     if (g_stub.twin_refusal != twin::live::Refusal::None) return g_stub.twin_refusal;
@@ -858,6 +864,7 @@ void live_poll(const LiveCtx& ctx) {
     g_sim.fire(ctx.now);
     g_sim.run.poll(g_sim.input(ctx));
 }
+void live_idle() { g_sim.run.attach_now(g_stub.session, g_stub.caps.valid); }
 void live_cancel() {
     if (!g_sim.run.running()) return;
     g_stub.twin_cancels++;

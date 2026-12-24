@@ -37,6 +37,15 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 
+twin::live::Runner& run_obj();
+
+// The Rd a run presented to a silent charger goes back.
+void rd_back() {
+    fusb302::rd_for_run(false);
+    run_obj().rd_released();
+    K2LOG("[TWIN] wake: Rd released\n");
+}
+
 #ifdef __arm__
 }  // namespace
 
@@ -75,8 +84,7 @@ bool HwEnv::wake() {
 void HwEnv::unwake() {
     if (!woke_) return;
     woke_ = false;
-    fusb302::rd_for_run(false);
-    K2LOG("[TWIN] wake: Rd released\n");
+    rd_back();
 }
 
 void HwEnv::finished(twin::live::Reason why) {
@@ -89,8 +97,7 @@ void HwEnv::finished(twin::live::Reason why) {
         held_ = true;   // the page keeps the list on screen until wake_release()
         return;
     }
-    fusb302::rd_for_run(false);
-    K2LOG("[TWIN] wake: Rd released\n");
+    rd_back();
 }
 
 namespace {
@@ -136,8 +143,7 @@ public:
     void unwake() override {
         if (!woke_) return;
         woke_ = false;
-        fusb302::rd_for_run(false);
-        K2LOG("[TWIN] wake: Rd released\n");
+        rd_back();
     }
 
     void finished(twin::live::Reason why) override {
@@ -150,8 +156,7 @@ public:
             held_ = true;   // the page keeps the list on screen until wake_release()
             return;
         }
-        fusb302::rd_for_run(false);
-        K2LOG("[TWIN] wake: Rd released\n");
+        rd_back();
     }
 
     void keep_wake(bool keep) { keep_wake_ = keep; }
@@ -277,8 +282,7 @@ bool can_wake(const LiveCtx& ctx) {
 void wake_release() {
     if (!g_env.held()) return;
     g_env.drop_held();
-    fusb302::rd_for_run(false);
-    K2LOG("[TWIN] wake: Rd released\n");
+    rd_back();
 }
 
 twin::live::Refusal live_start(std::span<const std::uint8_t> seqs, bool confirmed, const LiveCtx& ctx, bool keep_wake) {
@@ -300,6 +304,10 @@ void live_poll(const LiveCtx& ctx) {
 
 void live_cancel() {
     if (g_st.run_inited && run_obj().running()) run_obj().cancel();
+}
+
+void live_idle() {
+    if (g_st.run_inited) run_obj().attach_now(fusb302::session(), fusb302::caps().valid && fusb302::caps_this_attach());
 }
 
 bool live_running() { return g_st.run_inited && run_obj().running(); }

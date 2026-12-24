@@ -667,6 +667,38 @@ void test_prove_passes_are_bounded() {
     }
 }
 
+// The page is not the owner of that fact: the charger is swapped while another page is up. The runner's slots ("twin result") go too.
+void test_result_does_not_follow_to_another_charger() {
+    reset();
+    stub_twin_add("Pixel 9", {0x3601912C, 0x0002D12C, 0xC0DC323C});
+    Ui &ui = open_page();
+    const auto away = [&] { ui.goto_page(uint8_t(Page::Home), g_t + 10); step(ui, 50); };
+    const auto back = [&] { ui.goto_page(uint8_t(Page::Lines), g_t + 10); ui.push_menu(Menu::Twin, g_t + 20); step(ui, 50); step(ui, 50); };
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    away();
+    back();   // the same attach: the result is still about this charger
+    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Pass));
+    CHECK_STR(note_of(ui, 0).c_str(), "proved 33W");
+    CHECK_STR(footer_of(ui).c_str(), "1 of 1 proved");
+    away();
+    g_stub.session++;
+    g_stub.caps = {};
+    step(ui, 100);
+    g_stub.session++;
+    list_of(g_stub.caps, {0x0A01912Cu, 0x0002D12Cu});   // 5 V and 9 V, 3 A
+    step(ui, 100);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::None));
+    back();
+    CHECK_EQ(int(spec_of(ui, 0).marker), int(kit::Marker::Icon));
+    CHECK_STR(note_of(ui, 0).c_str(), "gets 27 of 33W, charger");
+    CHECK_STR(footer_of(ui).c_str(), "PD 9V 3A: 0 of 1 full");
+    open_twin(ui, 0);
+    CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 0);
+}
+
 // The run asked PPS 11 V 3 A (no AVS level listed yet), the prediction on the longer list says AVS 15 V 2 A: the result is what was granted.
 void test_proved_says_what_was_granted() {
     ugreen(true);
@@ -1604,6 +1636,7 @@ int main() {
     test_arm_confirm_run();
     test_result_stays_until_another_charger();
     test_prove_passes_are_bounded();
+    test_result_does_not_follow_to_another_charger();
     test_proved_says_what_was_granted();
     test_skipped_says_so();
     test_reject_is_a_fail();

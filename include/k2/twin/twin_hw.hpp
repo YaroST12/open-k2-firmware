@@ -56,6 +56,7 @@ bool can_wake(const LiveCtx& ctx);
 // Gives back the Rd a finished run left to the caller (leaving the page). Nothing to do when none is held.
 void wake_release();
 void live_poll(const LiveCtx& ctx);
+void live_idle();                  // no run: tells the runner the attach its verdicts hold on may be over (Runner::attach_now)
 void live_cancel();                // BACK and `stop`: 5 V asked, the K2's own Sink_Capabilities back, the run over
 bool live_running();
 const twin::live::Runner& live();  // slots, current, counts, reason

@@ -1337,7 +1337,7 @@ y239 +--------------------------------------------------------+
 | No charger | no marker; note `no charger to predict from` **(system default)** |
 | After a live proof on this charger | a kit VerdictCell: pass (`kOkT`, check), fail (`kError`, cross), stopped and skipped (dim dash); the note names the reason |
 | Another sink proved on the same attach | each row keeps its own verdict (2026-12-24) |
-| Another charger attached | the proofs no longer apply; markers return to shapes (today's `hide_proof_`) |
+| Another charger attached | the proofs no longer apply; markers return to shapes (`live::Runner::attach_now`) |
 | Kit change | one new marker, `Marker::Level` with state 0 hollow, 1 half, 2 solid. Every state rewrites the 12 x 12 box |
 
 Focused row, 40 px, note in font 12 `kDim` at x28:
@@ -1556,8 +1556,9 @@ y222 | Proved 36 W at 12.0V                                   |  Footer, Ok
 
 - The measured volts in the note and footer are **(system default)**; the list note stays the decided
   `proved 36 W`.
-- The result stays until another charger is attached: another list on a new attach. An offer the charger adds, or its power claim read
-  again, on the same attach moves the prediction and keeps the result. Back on the list, the twin's marker is the VerdictCell.
+- The result holds on the attach the run ended on, whatever page is up; the runner owns that for the page, the list and `twin status` /
+  `twin result`. An offer the charger adds, or its power claim read again, on the same attach moves the prediction and keeps the result.
+  A detach ends it. When the K2 itself gave back the Rd of a charger it woke, the result stays until a charger lists on another attach. Back on the list, the twin's marker is the VerdictCell.
 - `Proved` and the notes show the level the run asked for, which can differ from the prediction on a longer list.
 
 ### 9.6 Delete twin: confirm

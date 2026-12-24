@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**A sink proved on one charger still read "Pass" on the next**~~ (review of 10243dd6, 2026-12-24; seen in `test_ui_twin`). Prove a sink on charger
+  A, leave the page, swap to charger B, open the page: the row had the check, "proved 33W" and "1 of 1 proved"; `twin result` too. The page took the
+  attach it was opened on for the proof's. **Fixed** on `k2/review-1224` (`test_ui_twin`, `test_twin_live`; **not verified on hardware**): the runner drops
+  its verdicts when the attach its run ended on is over, for the page, the list, `twin status` and `twin result`. Validate: Sink library > a sink >
+  Prove live on a UGREEN 65W, go Home, unplug, plug another charger, open the Sink library: no check, no "proved"; the same with `pd detach` +
+  `pd attach`; `pd release` + `pd attach` keeps it. On a sleeping charger `k2_remote.py twin run --confirm` still prints its verdicts at the end.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under

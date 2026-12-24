@@ -1212,6 +1212,49 @@ static void test_a_second_proof_keeps_the_first_verdict() {
     CHECK_EQ(int(s.r.slot(2).verdict), int(Verdict::None));
 }
 
+// Without a run the runner is told the attach there is now: the verdicts are about the charger on the attach the run ended on.
+static void test_verdicts_go_with_the_attach() {
+    const auto verdict = [](const Sim& s, int seq) { return s.r.slot(std::uint8_t(seq)).verdict; };
+    {
+        Sim s;
+        s.start({1});
+        s.run();
+        s.r.attach_now(s.session, true);
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::Granted));
+        s.r.attach_now(s.session + 1, false);   // the charger left
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::None));
+    }
+    {   // a woken charger whose Rd went back is detached by the K2: the verdict stays readable until a charger lists on another attach
+        Sim s;
+        s.waiting();
+        s.start({1});
+        s.run();
+        s.r.rd_released();
+        s.r.attach_now(s.session, true);       // the driver has not seen the detach yet
+        s.r.attach_now(s.session + 1, false);
+        s.r.attach_now(s.session + 2, false);   // its Rp alone
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::Granted));
+        s.r.attach_now(s.session + 2, true);
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::None));
+    }
+    {   // stopped in the detach gap: the run's own attach comes after its end, what it proved before stays
+        Sim s;
+        s.start({1, 3});
+        while (s.r.running() && s.r.current() != 3) s.step();
+        CHECK_COND(s.log.back() == "detach");
+        s.r.cancel();
+        const std::uint32_t own = s.session + 2;
+        s.r.attach_now(s.session, false);
+        s.r.attach_now(own, false);
+        s.r.attach_now(own, true);
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::Granted));
+        CHECK_EQ(int(verdict(s, 3)), int(Verdict::Cancelled));
+        s.r.attach_now(own + 2, true);
+        CHECK_EQ(int(verdict(s, 1)), int(Verdict::None));
+        CHECK_EQ(int(verdict(s, 3)), int(Verdict::None));
+    }
+}
+
 // A UGREEN 65W lists its fixed and PPS offers at the attach and adds the AVS one about 0.4 s later: the plan waits for it, on a list
 // in hand, after a wake, and for every twin of the run; a charger that lists all at once costs no wait.
 static void test_the_plan_waits_for_a_list_that_comes_in_two_steps() {
@@ -1261,6 +1304,7 @@ static void test_the_plan_waits_for_a_list_that_comes_in_two_steps() {
 int main() {
     test_the_plan_waits_for_a_list_that_comes_in_two_steps();
     test_a_second_proof_keeps_the_first_verdict();
+    test_verdicts_go_with_the_attach();
     test_a_twin_is_planned_on_the_list_from_before_the_chain();
     test_claim_comes_back_after_the_proof();
     test_epr_list_comes_back_after_the_proof();
