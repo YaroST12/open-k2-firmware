@@ -285,7 +285,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   **not verified on hardware**. Validate: `pd detach`, `pd attach`, 10 s: the log says "2 got, 3 not supported, 0 no answer, 2 blocked"; Link > Charger,
   Modes: "no SVIDs"; its Log: "2 ok, 3 unsup". On a charger with SVIDs the Modes row is as before.
 - ~~**Review counts steps the charger never offers as skips**~~ (2026-12-24, 1.4.3-429, 48 V K2, UGREEN 65W: SPR AVS, no EPR): "N run, M skip" on Review, in `k2_remote charger-test view` and on the web had the EPR, PPS and
-  AVS rows of kinds not offered in M; Results leaves them out ("None" row). The plan knows them before START. Fixed on k2/labels-1224 (HASH3): one rule,
+  AVS rows of kinds not offered in M; Results leaves them out ("None" row). The plan knows them before START. Fixed on k2/labels-1224 (dc26c1ff): one rule,
   `counts_as_skip`, for the preview and for Results: a kind never offered and an offer a Light run lists are no skips, so N and M can add up to less
   than the plan's rows. A unit that will not answer is only known at the end, so Results can still show more skips than Review.
   **not verified on hardware**. Validate: a PD-only run on a charger without EPR and not Xiaomi: Review says "N run, 1 skip" (the Xiaomi chain), and
