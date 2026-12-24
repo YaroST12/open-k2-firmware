@@ -1070,8 +1070,9 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     const pd::SourceCaps& caps = pd::active_caps();
 
     bool raised = false;
-    // After `pd detach`, or with the Rd gone after an unused contract, any list still in memory is an old one: start at the Rd.
-    if (fusb302::cmd_detached() || fusb302::list_left() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
+    // After `pd detach` any list still in memory is an old one: start at the Rd. With the Rd gone after an unused contract the list
+    // still says which charger is asked: attach_select() keeps the level for its next list (the guard's own ask does not wait).
+    if (fusb302::cmd_detached() || (own && fusb302::list_left()) || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
         ui_.present_for_list();
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
         raised = keep();

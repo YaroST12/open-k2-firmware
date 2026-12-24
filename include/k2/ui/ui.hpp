@@ -810,7 +810,6 @@ private:
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
-    uint32_t present_kept_ K2_BSS_INIT(0);      // the attach session cable_kept_3a() holds for (0: none)
     int hold_px_ K2_BSS_INIT(-1);               // progress fill drawn so far
     int hold_left_ K2_BSS_INIT(-1);             // countdown drawn so far
     int16_t clear_y_ K2_BSS_INIT(0);
@@ -901,6 +900,7 @@ private:
 #endif
     ShareRecord share_rec_;                     // the record the Share view shows: filled by the opener before the page exists
     ChargerTestSession charger_test_;
+    uint32_t present_kept_ K2_BSS_INIT(0);      // the attach session cable_kept_3a() holds for (0: none); here it fills a hole
 #if K2_PDSTRESS
     PdStressSession pdstress_;                  // after the charger test: it borrows that session's sweep buffer for its record
 #endif

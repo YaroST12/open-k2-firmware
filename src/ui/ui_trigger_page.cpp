@@ -186,6 +186,7 @@ bool TriggerPage::row_blocked(trig::Pick p) const {
 void TriggerPage::enter() {
     const pd::Link &link = ctx_.ui->link();
     ctx_.trig_armed = false;
+    if (!ctx_.ui->asked().pending()) ctx_.ui->asked().drop();   // an earlier command's end is not this page's news
     send_err_ = pd::Err::Ok;
     pd_ = pd_sent_ = pd_retarget_ = false;
     view_ = View::None;
@@ -486,7 +487,7 @@ void TriggerPage::update(uint32_t now_ms) {
     }
     if (pd_) {
         // The offers went away, or a live sink appeared: back to the list (a held contract is released).
-        // A level that waits for the next list keeps its screen; the list may bring the offer at another place.
+        // A level that waits for the next list keeps its screen.
         const auto &asked = ctx_.ui->asked();
         const pd::SinkStatus &st = fusb302::sink_status();
         if (pd_sent_ && !pd_retarget_ && !asked.pending() && pd::user_hold(st) && st.state == pd::SinkState::Ready && st.pos) wiz_.cursor = static_cast<uint8_t>(st.pos - 1);
@@ -539,7 +540,7 @@ void TriggerPage::update(uint32_t now_ms) {
         toast = t.c_str();
     }
     if (const pd::SinkResult why = ctx_.ui->asked().why(); !pd_ && why != pd::SinkResult::None)
-        toast = why == pd::SinkResult::BadChoice ? K2_P("Refused. Not offered now") : K2_P("Not given. Ask again");
+        toast = why == pd::SinkResult::BadChoice ? K2_P("List changed. Ask again") : K2_P("Not given. Ask again");
     if (toast) ctx_.toast.show(tone, toast, ctx_.now);
 }
 

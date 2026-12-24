@@ -6888,6 +6888,7 @@ void test_stress_soft_reset_goes_out_and_keeps_rd_when_the_source_answers();
 void test_stress_soft_reset_to_a_silent_source_asks_for_the_caps_with_rd_kept();
 void test_the_list_is_left_once_the_unused_contract_took_the_rd_off();
 void test_the_prepared_request_is_matched_by_offer();
+void test_the_prepared_request_keeps_its_offer();
 void test_a_request_is_answered_in_the_service_pass_that_reads_it();
 void test_listen_attach_hears_every_frame_and_transmits_nothing();
 void test_listen_attach_ends_by_timeout_stop_or_another_owner_and_leaves_rd_off();
@@ -10018,6 +10019,7 @@ int main() {
     test_collision_and_rx_full_are_counted();                         // ends with a detach
     test_the_list_is_left_once_the_unused_contract_took_the_rd_off();   // both end with a detach
     test_the_prepared_request_is_matched_by_offer();
+    test_the_prepared_request_keeps_its_offer();
     test_bus_check_keeps_the_fast_timing();
     test_bus_check_falls_back_on_a_nak();
     test_bus_check_falls_back_on_a_readback_mismatch();
@@ -10684,6 +10686,43 @@ void test_the_prepared_request_is_matched_by_offer() {
         CHECK_EQ(int(fusb302::sink_status().pos), pos ? pos : 1);
         CHECK_EQ(int(fusb302::sink_status().mv), pos ? 9000 : 5000);
         CHECK_EQ(fusb302::sink_status().auto_hold, pos == 0);
+        clean_up_rd_tests();
+    }
+}
+
+// Two ranges hold the asked voltage: the prepare's answer keeps the asked offer, never the first range that fits. With the offer gone,
+// only one with the asked current will do.
+void test_the_prepared_request_keeps_its_offer() {
+    constexpr std::uint32_t k5v = 0x0801912Cu, k9v = 0x0002D12Cu;
+    const auto pps = [](unsigned hi, unsigned ma) { return 0xC0000000u | (hi / 100) << 17 | (3300 / 100) << 8 | ma / 50; };
+    const std::uint32_t weak = pps(5900, 3000), strong = pps(11000, 5000);
+    struct { std::uint32_t list[3]; int pos; } const k[] = {
+        {{k5v, weak, strong}, 3},             // unchanged: position 3
+        {{k5v, strong, weak}, 2},             // moved
+        {{k5v, weak, pps(16000, 5000)}, 3},   // another offer with the current
+        {{k5v, weak, k9v}, 1},                // 3 A is not the 5 A asked: the K2's own 5 V
+    };
+    for (const auto& c : k) {
+        passive_attach();
+        const auto feed = [&](const std::uint32_t (&l)[3], unsigned id) {
+            push_frame(0xE0, std::uint16_t(0x3001 | (2u << 6) | (id << 9)), {l[0], l[1], l[2]});
+        };
+        feed(k[0].list, 0);
+        service_ms(5);
+        fusb302::sink_set_cap(20000);
+        g_txfifo.clear();
+        CHECK_EQ(int(fusb302::sink_request({3, 5500, 5000}, true)), int(pd::Err::Ok));
+        bool refed = false;
+        for (int i = 0; i < 300 && !request_on_the_wire(); i++) {
+            g_ms += 1;
+            fusb302::poll();
+            fusb302::service();
+            if (!refed && usb_has("CC closed")) { refed = true; feed(c.list, 1); }
+        }
+        CHECK_EQ(request_on_the_wire(), true);
+        const std::uint32_t rdo = request_rdo();
+        CHECK_EQ(int(rdo >> 28 & 7), c.pos);
+        if (c.pos != 1) CHECK_EQ(int(rdo & 0x7F) * 50, 5000);
         clean_up_rd_tests();
     }
 }

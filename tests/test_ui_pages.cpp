@@ -1764,8 +1764,12 @@ static void open_pd_trigger(Ui &ui, uint32_t t) {
 }
 
 // Hardware 2026-12-24 (UGREEN 65W, AVS 10.5 V): the Request met a new attach, the K2 took its own 5 V and said "ok".
-static void request_lost_to_a_new_attach(Ui &ui, uint32_t &t, bool old_list) {
+static void fill_raw_pdos() {   // the K2 knows the charger again by its offers
     fill_pdos(7);
+    for (int i = 0; i < 7; i++) g_stub.caps.pdos[i].raw = 0x1000u + unsigned(i);
+}
+static void request_lost_to_a_new_attach(Ui &ui, uint32_t &t, bool old_list) {
+    fill_raw_pdos();
     g_stub.cc = 1;
     g_stub.pm = {}; g_stub.pm.vbus_mv = 5100;
     g_stub.sink = {};
@@ -1805,13 +1809,12 @@ static void test_pd_trigger_asks_again_on_the_new_list() {
         uint32_t t = 50000;
         request_lost_to_a_new_attach(ui, t, old_list);
         const pd::Pdo want = g_stub.caps.pdos[1];
-        fill_pdos(7); g_stub.caps.rx_count += 2;
-        std::swap(g_stub.caps.pdos[1], g_stub.caps.pdos[2]);      // the offer moved
+        fill_raw_pdos(); g_stub.caps.rx_count += 2;
         ui.request_tick();
         CHECK_EQ(g_stub.requests, 1);
-        CHECK_EQ(g_stub.last_choice.pos, 3);
+        CHECK_EQ(g_stub.last_choice.pos, 2);
         CHECK_EQ(g_stub.last_choice.mv, want.max_mv);
-        g_stub.sink.auto_hold = false; g_stub.sink.pos = 3; g_stub.sink.mv = want.max_mv;
+        g_stub.sink.auto_hold = false; g_stub.sink.pos = 2; g_stub.sink.mv = want.max_mv;
         ui.request_tick();
         CHECK_EQ(ui.asked().pending(), false);
         CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::None));
@@ -1833,15 +1836,31 @@ static void test_pd_trigger_says_when_the_new_list_does_not_offer_it() {
     CHECK_EQ(g_stub.requests, 0);
     ui.tick(t += 300);
     t = settle(ui, t);
-    CHECK_STR(ui.context().toast.text, "Refused. Not offered now");
+    CHECK_STR(ui.context().toast.text, "List changed. Ask again");
     ui.pop_menu(t += 10);
     g_stub.rd_run = false;
+
+    // Another charger with the level, a list as long: not asked, and the page says why.
+    {
+        Ui &u3 = fresh_ui();
+        request_lost_to_a_new_attach(u3, t += 1000, true);
+        fill_raw_pdos(); g_stub.caps.rx_count++;
+        g_stub.caps.pdos[2].raw = 0x2222;
+        for (int i = 0; i < 700 && u3.asked().pending(); i++) u3.request_tick();
+        CHECK_EQ(u3.asked().pending(), false);
+        CHECK_EQ(g_stub.requests, 0);
+        u3.tick(t += 300);
+        t = settle(u3, t);
+        CHECK_STR(u3.context().toast.text, "List changed. Ask again");
+        u3.pop_menu(t += 10);
+        g_stub.rd_run = false;
+    }
 
     // Inline, a stop: nothing is asked later.
     for (const bool stop : {false, true}) {
         Ui &u2 = fresh_ui();
         request_lost_to_a_new_attach(u2, t += 1000, false);
-        fill_pdos(7); g_stub.caps.rx_count += 2;
+        fill_raw_pdos(); g_stub.caps.rx_count += 2;
         if (stop) u2.trigger_release(t); else g_stub.trig_refusal = pd::TriggerRefusal::Inline;
         u2.request_tick();
         CHECK_EQ(u2.asked().pending(), false);
@@ -1850,6 +1869,63 @@ static void test_pd_trigger_says_when_the_new_list_does_not_offer_it() {
         u2.pop_menu(t += 10);
         g_stub.rd_run = false;
     }
+}
+
+// A failed fast-charge trigger (or a "failed" adapter detection) is over: it neither stops the second ask nor turns a granted level
+// into "aborted".
+static void test_a_failed_fast_charge_does_not_end_a_request() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 50000;
+    request_lost_to_a_new_attach(ui, t, true);
+    g_stub.fc_state = int(fc::State::Failed);
+    fill_raw_pdos(); g_stub.caps.rx_count++;
+    ui.request_tick();
+    CHECK_EQ(g_stub.requests, 1);
+    g_stub.sink.auto_hold = false; g_stub.sink.pos = 2; g_stub.sink.mv = 9000;
+    ui.request_tick();
+    CHECK_EQ(ui.asked().pending(), false);
+    CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::None));
+    g_stub.fc_state = 0;
+    ui.pop_menu(t += 10);
+    g_stub.rd_run = false;
+}
+
+// A Hard Reset or a Reset & re-read from the K2 or the shell ends the level that waits for a list.
+static void test_a_reset_ends_a_waiting_request() {
+    for (const int how : {0, 1, 2}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        request_lost_to_a_new_attach(ui, t, true);
+        if (how == 0) ui.trigger_hard_reset(t, false);
+        else if (how == 1) (void)ui.link_reset(true, t);
+        else (void)ui.link_reset(true, t, false, true);   // the inline branch
+        CHECK_EQ(ui.asked().pending(), false);
+        CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::Aborted));
+        fill_raw_pdos(); g_stub.caps.rx_count++;
+        g_stub.requests = 0;
+        ui.request_tick();
+        CHECK_EQ(g_stub.requests, 0);
+        ui.pop_menu(t += 10);
+        for (int i = 0; i < 4; i++) ui.tick(t += 1000);   // the CC cycle's gap ends
+        g_stub.rd_run = false;
+    }
+}
+
+// What an earlier host command ended with is not this page's news.
+static void test_the_trigger_page_opens_without_an_old_refusal() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 50000;
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm = {}; g_stub.pm.vbus_mv = 5100;
+    g_stub.sink = {};
+    ui.asked().refuse(pd::SinkResult::Timeout);
+    open_pd_trigger(ui, t);
+    ui.tick(t += 300);
+    settle(ui, t);
+    CHECK_STR(ui.context().toast.text, "");
+    CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::None));
+    ui.pop_menu(t += 10);
 }
 
 // After a charger test the idle hold keeps 5 V with no contract: the held offers open the wizard via the page's own wake.
@@ -4534,6 +4610,9 @@ int main() {
     test_pd_trigger_detached_ok_attaches();
     test_pd_trigger_asks_again_on_the_new_list();
     test_pd_trigger_says_when_the_new_list_does_not_offer_it();
+    test_a_failed_fast_charge_does_not_end_a_request();
+    test_a_reset_ends_a_waiting_request();
+    test_the_trigger_page_opens_without_an_old_refusal();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_pd_trigger_wake_without_answer();

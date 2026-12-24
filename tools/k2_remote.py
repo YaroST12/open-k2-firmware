@@ -6495,7 +6495,7 @@ def cmd_pd(link, a):
 
 
 PD_OUTCOME_S = 14.0   # the K2 follows a level for 10 s at most (attach_wait::kWaitMs), then one more Request
-PD_WHY = {"bad-choice": "the charger attached anew and its list does not offer this level",
+PD_WHY = {"bad-choice": "the list after the new attach is not the one asked from, or does not offer this level",
           "timeout": "no answer or no offers in time", "aborted": "the charger went away, or the port is taken",
           "hard-reset": "a Hard Reset ended it (not asked again)", "tx-failed": "the charger did not acknowledge it"}
 

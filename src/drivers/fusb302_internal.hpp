@@ -242,7 +242,6 @@ struct State {
     // the scan's choice, run_line_ms since when, run_line_sig moved there by an open Rp; scan_high: lines the scan read at VCONN level.
     std::uint8_t run_line{}, scan_high{};
     bool run_line_sig{};
-    pd::PdoType prep_type{};   // prep_choice's: with its mv it finds the offer in the caps the prepare brings
     std::uint32_t run_line_ms{};
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
@@ -414,6 +413,7 @@ struct State {
     pd::AutoCrcGate rd_gate{};
     pd::Listen listen{};
     pd::Choice prep_choice{};
+    std::uint32_t prep_raw{};   // its offer, looked up in the caps the prepare brings
     pd::TriggerPrep prep{};
     // Explicit zeros: CableLimits{} is 20 V / 3 A and would move State to .data. Neither is read before it is written:
     // physical_cable behind physical_valid, scanned_cable behind scanned_valid.

@@ -11,7 +11,7 @@ using pd::SinkResult;
 using pd::SinkState;
 
 namespace {
-constexpr std::uint32_t fixed(unsigned mv) { return (mv / 50) << 10 | 300; }
+constexpr std::uint32_t fixed(unsigned mv, unsigned ma = 3000) { return (mv / 50) << 10 | ma / 10; }
 constexpr std::uint32_t pps(unsigned lo, unsigned hi) { return 0xC0000000u | (hi / 100) << 17 | (lo / 100) << 8 | 60; }
 
 struct World {
@@ -38,7 +38,7 @@ struct World {
     void own_5v() { s = {}; s.state = SinkState::Ready; s.result = SinkResult::Ok; s.held = s.auto_hold = true; s.pos = 1; s.mv = 5000; }
     void granted() { s.state = SinkState::Ready; s.result = SinkResult::Ok; s.held = true; s.auto_hold = false; }
     void sent() { s = {}; s.state = SinkState::Requesting; s.held = true; }
-    void follow(const pd::Choice& c, std::uint32_t now, bool old) { w.follow(caps.pdos[c.pos - 1], c, now, f.caps_seq, old); }
+    void follow(const pd::Choice& c, std::uint32_t now, bool old) { w.follow(caps, c, now, f.caps_seq, old); }
 };
 
 void the_level_is_asked_once_when_the_list_is_answered() {
@@ -135,32 +135,116 @@ void a_request_the_attach_lost_goes_out_when_the_second_list_offers_it() {
     CHECK_COND(x.at(1120) == Act::Wait);
     x.short_list(); x.own_5v();
     CHECK_COND(x.at(1400) == Act::Wait);                 // PPS holds 10.5 V too, but AVS was asked
-    x.short_list(); x.avs(5);                            // ... and it comes at another position
+    x.short_list(); x.avs(7);                            // the same list, whole
     x.s.state = SinkState::Requesting;
     CHECK_COND(x.at(1780) == Act::Wait);
     x.own_5v();
     CHECK_COND(x.at(1840) == Act::Ask);
-    CHECK_EQ(x.ask.pos, 5);
+    CHECK_EQ(x.ask.pos, 7);
     CHECK_EQ(x.ask.mv, 10500);
     CHECK_EQ(x.ask.ma, 1000);
 }
 
-void a_list_that_never_offers_it_ends_in_a_refusal() {
+// The level belongs to the charger it was asked of: another list is another charger, or no longer the offer that was asked.
+void only_the_asked_chargers_list_is_asked_again() {
+    struct { const char* what; std::initializer_list<std::uint32_t> list; bool ask; std::uint32_t after; } const k[] = {
+        {"the same", {fixed(5000), fixed(9000), fixed(15000), fixed(20000)}, true, 0},
+        {"one more at the end", {fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000)}, true, 0},
+        {"another charger, 20 V 0.5 A", {fixed(5000), fixed(20000, 500)}, false, pd::kListGrowMs},
+        {"another charger, as long", {fixed(5000), fixed(9000), fixed(12000), fixed(20000)}, false, pd::kListGrowMs},
+        {"less current", {fixed(5000), fixed(9000), fixed(15000), fixed(20000, 1500)}, false, pd::kListGrowMs},
+        {"the same offers moved", {fixed(5000), fixed(9000), fixed(20000), fixed(15000)}, false, pd::kListGrowMs},
+        {"a second list that stays short", {fixed(5000), fixed(9000), fixed(15000)}, false, pd::kListGrowMs},
+    };
+    for (const auto& c : k)
+        for (const bool old : {true, false}) {           // the list was old at the ask, or the Request was lost before VBUS fell
+            World x;
+            x.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
+            x.follow({4, 0, 0}, 1000, old);
+            if (!old) x.s.result = SinkResult::TxFailed;
+            x.f.vbus_mv = 4000;                          // the last attach's VBUS runs down: no departure
+            CHECK_COND(x.at(1010) == (old ? Act::Wait : Act::Listen));
+            x.f.vbus_mv = 300;
+            x.s = {};
+            CHECK_COND(x.at(1400) == Act::Wait);
+            x.list(c.list);
+            x.own_5v();
+            if (c.after) {
+                CHECK_COND(x.at(2000) == Act::Wait);
+                CHECK_COND(x.at(2000 + c.after - 1) == Act::Wait);
+            }
+            const Act a = x.at(2000 + c.after);
+            if (a != (c.ask ? Act::Ask : Act::Ended)) std::printf("  list: %s, old %d\n", c.what, old);
+            CHECK_COND(a == (c.ask ? Act::Ask : Act::Ended));
+            if (c.ask) CHECK_EQ(x.ask.pos, 4);
+            else CHECK_COND(x.w.why() == SinkResult::BadChoice);
+            CHECK_EQ(x.w.pending(), c.ask);
+        }
+}
+
+// Two chargers of one kind have the same list: the time without an Rp tells them apart.
+void a_charger_that_left_takes_its_level_with_it() {
+    for (const bool old : {true, false})
+        for (const std::uint32_t t0 : {1000u, 0xFFFFFF00u}) {
+            World x;
+            x.short_list();
+            x.follow({4, 0, 0}, t0, old);
+            if (!old) x.s.result = SinkResult::TxFailed;
+            x.at(t0 + 10);
+            x.f.vbus_mv = 0;
+            x.f.rp = false;                              // the K2's own detach: Rd off for its gap, then the scan
+            CHECK_COND(x.at(t0 + 500) == Act::Wait);
+            CHECK_COND(x.at(t0 + 500 + pd::kRdOffGapMs) == Act::Wait);
+            x.f.rp = true;                               // back in time: it starts over
+            CHECK_COND(x.at(t0 + 3000) == Act::Wait);
+            x.f.rp = false;
+            CHECK_COND(x.at(t0 + 3000 + attach_wait::kRpGoneMs - 1) == Act::Wait);
+            CHECK_COND(x.at(t0 + 3000 + attach_wait::kRpGoneMs) == Act::Ended);
+            CHECK_COND(x.w.why() == SinkResult::Aborted);
+            x.f.rp = true;
+            x.short_list(); x.own_5v();
+            CHECK_COND(x.at(t0 + 7000) == Act::None);
+        }
+    World x;                                             // no charger yet: nobody left
+    CHECK_COND(x.w.arm(9000, 0, 0));
+    x.f.rp = false;
+    CHECK_COND(x.at(100) == Act::Wait);
+    CHECK_COND(x.at(9000) == Act::Wait);
+}
+
+// An EPR list has the SPR offers, empty slots, then the EPR ones; a new attach starts with the SPR part.
+void an_spr_level_of_an_epr_list_is_asked_on_the_spr_list() {
+    for (const unsigned pos : {2u, 8u}) {
+        World x;
+        x.list({fixed(5000), fixed(9000), fixed(15000), 0, 0, 0, 0, fixed(28000)});
+        x.follow({std::uint8_t(pos), 0, 0}, 1000, true);
+        x.list({fixed(5000), fixed(9000), fixed(15000)}); x.own_5v();
+        CHECK_COND(x.at(1500) == (pos == 2 ? Act::Ask : Act::Wait));
+        if (pos == 8) CHECK_COND(x.at(1500 + pd::kListGrowMs) == Act::Ended);   // no EPR entry by itself
+    }
+}
+
+void a_level_on_the_output_is_never_refused() {
     World x;
-    x.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
-    x.follow({4, 0, 0}, 1000, true);                     // judged against the new list from the start
-    x.f.vbus_mv = 4000;                                  // the last attach's VBUS runs down: no departure
-    CHECK_COND(x.at(1010) == Act::Wait);
-    x.f.vbus_mv = 300;
-    x.s = {};
-    CHECK_COND(x.at(1400) == Act::Wait);
-    x.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000)});   // position 4 is 15 V now
-    x.own_5v();
-    CHECK_COND(x.at(2000) == Act::Wait);
-    CHECK_COND(x.at(2000 + pd::kListGrowMs - 1) == Act::Wait);
-    CHECK_COND(x.at(2000 + pd::kListGrowMs) == Act::Ended);
-    CHECK_COND(x.w.why() == SinkResult::BadChoice);
-    CHECK_COND(!x.w.pending());
+    x.short_list(); x.sent();
+    x.follow({2, 0, 0}, 1000, false);
+    x.granted(); x.s.pos = 2; x.s.mv = 9000;
+    x.f.blocked = true;                                  // something took the port in the same pass
+    CHECK_COND(x.at(1100) == Act::None);
+    CHECK_COND(x.w.why() == SinkResult::None);
+    x.follow({2, 0, 0}, 1200, false);
+    x.sent();
+    CHECK_COND(x.at(1210) == Act::Wait);                 // ... or while the source raises VBUS
+    x.granted();
+    CHECK_COND(x.at(1220) == Act::None);
+    CHECK_COND(x.w.why() == SinkResult::None);
+    x.f.blocked = false;
+    for (const std::uint16_t mv : {9000, 15000}) {       // asked elsewhere while it waits
+        x.follow({2, 0, 0}, 1300, true);
+        x.s.mv = mv;
+        CHECK_COND(x.at(1310) == Act::Ended);
+        CHECK_COND(x.w.why() == (mv == 9000 ? SinkResult::None : SinkResult::Aborted));
+    }
 }
 
 void an_attach_takes_the_nearest_offer_only_from_a_whole_list() {
@@ -261,7 +345,10 @@ int main() {
     blocked_ports_and_another_request_drop_it();
     a_stop_a_detach_or_another_command_drops_it();
     a_request_the_attach_lost_goes_out_when_the_second_list_offers_it();
-    a_list_that_never_offers_it_ends_in_a_refusal();
+    only_the_asked_chargers_list_is_asked_again();
+    a_charger_that_left_takes_its_level_with_it();
+    an_spr_level_of_an_epr_list_is_asked_on_the_spr_list();
+    a_level_on_the_output_is_never_refused();
     an_attach_takes_the_nearest_offer_only_from_a_whole_list();
     a_charger_with_5v_only_is_a_refusal();
     another_command_stops_the_second_ask_not_the_verdict();

@@ -1672,7 +1672,7 @@ pd::Err Ui::send_request(const pd::Choice &c, bool confirm, bool over_load) {
     const bool old_list = listed && fusb302::list_left();   // the last attach's: nobody hears a Request, the level waits for the next one
     if (!old_list)
         if (const pd::Err e = fusb302::sink_request(c, confirm, over_load); e != pd::Err::Ok || !listed) return e;
-    asked_.follow(caps.pdos[c.pos - 1u], c, systick::millis(), fusb302::caps_count(), old_list);
+    asked_.follow(caps, c, systick::millis(), fusb302::caps_count(), old_list);
     if (old_list) present_for_list();
     return pd::Err::Ok;
 }
@@ -1690,8 +1690,10 @@ void Ui::follow_request() {
     f.caps_seq = fusb302::caps_count();
     f.cap_mv = ctx_.cap_mv;
     f.preparing = fusb302::busy_why() == pd::BusyWhy::Prepare;
+    f.rp = fusb302::active_cc() != 0;
+    const fc::State fcs = fctrig::status().state;   // Failed is over (also a "failed" adapter detection)
     f.blocked = ports_busy() || link_.inline_mode() || fusb302::trigger_refusal() != pd::TriggerRefusal::None ||
-                fctrig::status().state != fc::State::Idle || fctrig::scan_running() || guard::hw::service().holds();
+                fcs == fc::State::Negotiating || fcs == fc::State::Active || fctrig::scan_running() || guard::hw::service().holds();
     pd::Choice c;
     switch (asked_.poll(f, sk, pd::active_caps(), c)) {
     case attach_wait::Act::None:
@@ -1770,6 +1772,7 @@ bool Ui::trigger_hard_reset(uint32_t now_ms, bool lab_inline) {
     cancel_twin();
     const bool ok = fusb302::sink_hard_reset(lab_inline);
     ctx_.trig_armed = false;
+    asked_.other_command();
     K2LOG("[UI] trigger hard reset%s: %s\n", lab_inline ? K2_P(" (lab inline)") : "", ok ? "sent" : K2_P("refused"));
     current().update(now_ms);
     return ok;
@@ -1796,6 +1799,7 @@ bool Ui::link_reset_inline() const {
 Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered, bool inline_known) {
     spoof_unshown_ = false;
     if (ports_busy() || reset_gap_) return LinkResetResult::Busy;
+    asked_.other_command();   // inline (its only refusals) no level waits either
     const bool inl = inline_known || link_reset_inline();
     if (inl) {
         if (!allow_bus_powered && (fusb302::self_powered() || power_source::bus_powered())) return LinkResetResult::SelfPowered;

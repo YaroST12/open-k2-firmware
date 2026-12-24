@@ -199,6 +199,17 @@ Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, P
     return c;   // pos 0: the list no longer offers the held level
 }
 
+std::uint8_t same_offer(const SourceCaps& caps, const Choice& c, std::uint32_t raw) {
+    const unsigned need = c.ma ? c.ma : decode_pdo(raw).max_ma;
+    std::uint8_t pos = 0, fits = 0;
+    for (const Pdo& d : caps.pdos) {   // an empty slot has no range
+        pos++;
+        if (d.raw == raw) return pos;
+        if (!fits && d.raw >> 28 == raw >> 28 && c.mv >= d.min_mv && c.mv <= d.max_mv && d.max_ma >= need) fits = pos;
+    }
+    return fits;
+}
+
 std::array<std::uint8_t, 24> make_skedb() {
     std::array<std::uint8_t, 24> s{};
     s[0] = 0x16; s[1] = 0x07;   // VID 0x0716

@@ -153,6 +153,10 @@ Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool e
 // list no longer offers the level: the caller then asks PDO 1 (5 V) and reports the hold lost.
 Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, PdoType type);
 
+// The offer `raw` was asked and the source listed again: the position where it stands now, else the first offer of its kind (raw bits
+// 31:28) with the voltage c.mv and enough current (c.ma, 0 = the asked offer's maximum); 0 = none.
+[[gnu::cold]] std::uint8_t same_offer(const SourceCaps& caps, const Choice& c, std::uint32_t raw);
+
 // Above what the 5 V lock allows: a fixed (battery, variable) level above vSafe5V's 5 V, a programmable (PPS / AVS) one above
 // vSafe5V's 5.5 V maximum.
 constexpr bool above_hv_lock(const Plan& p) {
