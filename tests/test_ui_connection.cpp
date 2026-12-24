@@ -703,7 +703,7 @@ static void test_no_pd_gate() {
 static void test_protocol() {
     CHECK_STR(protocol_name(0x2717), "Xiaomi PD");
     CHECK_STR(protocol_name(0x22D9), "OPPO PD");
-    CHECK_STR(protocol_name(0x22B8), "Moto PD");
+    CHECK_STR(protocol_name(0x22B8), "Motorola PD");
     CHECK_STR(protocol_name(0x29CF), "Richtek DC");
     CHECK_STR(protocol_name(0x413C), "Dell PD");
     CHECK_STR(protocol_name(0x17EF), "Lenovo PD");
@@ -720,6 +720,17 @@ static void test_protocol() {
     CHECK_EQ(protocol_text(some, s), true);
     CHECK_STR(s.c_str(), "Xiaomi PD, OPPO PD");                               // names only, once each, no hex
     CHECK_EQ(std::string(s.c_str()).find("0x") == std::string::npos, true);
+    k2::pd::VdmInfo v;
+    StrBuf<20> r;
+    conn::rating_text(v, r);
+    CHECK_STR(r.c_str(), "");
+    v.rating = 0x30360041; v.rating_svid = 0x22B8;
+    conn::rating_text(v, r);
+    CHECK_STR(r.c_str(), "06?A");
+    r.clear();
+    v.rating = (1100u << 16) | 130u; v.rating_svid = 0x22D9;
+    conn::rating_text(v, r);
+    CHECK_STR(r.c_str(), "11 V 6.50 A");
 }
 
 // The Sink tab's ID row: a sniffed identity is marked "sniff VID:PID" (an inline K2 never asks),

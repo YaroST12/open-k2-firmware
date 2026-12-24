@@ -565,7 +565,7 @@ constexpr const char *protocol_name(std::uint16_t svid) {
     switch (svid) {
     case 0x2717: return K2_P("Xiaomi PD");
     case 0x22D9: return K2_P("OPPO PD");
-    case 0x22B8: return K2_P("Moto PD");
+    case 0x22B8: return K2_P("Motorola PD");
     case 0x29CF: return K2_P("Richtek DC");
     case 0x12D1: return K2_P("Huawei PD");
     case 0x2D95: return K2_P("Vivo PD");
@@ -597,6 +597,22 @@ bool protocol_text(std::span<const std::uint16_t> svids, StrBuf<N> &out) {
         out.put(nm);
     }
     return !out.view().empty();
+}
+
+// The power a vendor protocol's charger named (VdmInfo::rating): Motorola's four characters as sent, OPPO's volts and amps. Left
+// empty when it named none.
+inline void rating_text(const pd::VdmInfo &v, StrBufBase &out) {
+    if (v.rating_svid == 0x22B8) {
+        char t[5] = {};
+        for (int i = 0; i < 4; i++) {
+            const char c = static_cast<char>(v.rating >> (24 - 8 * i));
+            t[i] = c >= 0x20 && c <= 0x7E ? c : '?';
+        }
+        out.put(t);
+    } else if (v.rating != 0) {
+        const unsigned ma = (v.rating & 0xFF) * 50;
+        out.fmt<"%u V %u.%u%u A">(unsigned(v.rating >> 16) / 100, ma / 1000, ma / 100 % 10, ma / 10 % 10);
+    }
 }
 
 // The ID row's value on the Sink tab: "VID:PID" always; the vendor name only when this session's

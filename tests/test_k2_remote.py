@@ -653,6 +653,15 @@ class Decoders(unittest.TestCase):
         self.assertEqual((i["vendor"], i["model"]), ("Apple", "iPad"))
         self.assertTrue(i["epr"] and i["cuktech"] and not i["xiaomi"])
         self.assertIn("iPad", kr.render("identity", i))
+        self.assertNotIn("login", kr.render("identity", i))
+
+    def test_identity_vendor_login(self):
+        # flags bits 4..7 = pd::vauth::End; the rating rides the model field when no model is known
+        i = kr.decode_identity(bytes([0x50, 0, 0, 0, 0, 0, 0, 0, 1, 0xB8, 0x22]) + b"\x00068A")
+        self.assertEqual((i["login"], i["model"], i["xiaomi"]), ("refused", "068A", False))
+        text = kr.render("identity", i)
+        self.assertIn("charger rating: 068A", text)
+        self.assertIn("vendor login: refused", text)
 
     def test_placeholder_vid_prints_no_ids(self):
         for vid in (0, 0xFFFF):

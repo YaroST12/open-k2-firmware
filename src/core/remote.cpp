@@ -544,7 +544,8 @@ remote::IdentitySnapshot Remote::identity() {
     const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
     const bool from_id = id.valid && pd::real_vid(id.vid);
     s.flags = (c.epr ? remote::kIdFlagEpr : 0) | (c.epr_partial ? remote::kIdFlagEprPartial : 0) |
-              (v.cuktech ? remote::kIdFlagCuktech : 0) | (v.xiaomi ? remote::kIdFlagXiaomi : 0);
+              (v.cuktech ? remote::kIdFlagCuktech : 0) | (v.xiaomi ? remote::kIdFlagXiaomi : 0) |
+              static_cast<uint8_t>(static_cast<unsigned>(fusb302::vendor_login().result()) << remote::kIdLoginShift);
     s.valid = vp.valid();
     s.vid = vp.vid;
     s.pid = vp.pid;
@@ -558,6 +559,12 @@ remote::IdentitySnapshot Remote::identity() {
         static pd::VendorName fallback_vendor;
         fallback_vendor = pd::vendor_find(vp.vid);
         s.vendor = fallback_vendor.view();
+    }
+    if (s.model.empty()) {   // no model known: the power its vendor protocol named
+        static StrBuf<20> rating;
+        rating.clear();
+        conn::rating_text(v, rating);
+        s.model = rating.view();
     }
     return s;
 }

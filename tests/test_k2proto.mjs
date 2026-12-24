@@ -1394,6 +1394,14 @@ test("identity decode: flags, ids, SVIDs, vendor and model", () => {
   assert.throws(() => P.decodeIdentity(u8(0, 1, 0, 0, 0, 0, 0, 0, 3, 1, 2)), P.FrameError);   // 3 SVIDs announced
 });
 
+test("identity decode: the vendor login in flags bits 4..7", () => {
+  const p = IDENT_PAYLOAD.slice();
+  assert.equal(P.decodeIdentity(u8(...p)).login, "");
+  p[0] |= 3 << 4;
+  assert.equal(P.decodeIdentity(u8(...p)).login, "rating only, no key in this build");
+  assert.equal(P.decodeIdentity(u8(...p)).epr, true);
+});
+
 test("identity request: command 0x24 without payload", async () => {
   const { link, sent } = rig((f) => [rsp(f[2], f[3], 0, IDENT_PAYLOAD)]);
   await new P.K2Remote(link).identity();

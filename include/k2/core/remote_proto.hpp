@@ -1625,6 +1625,7 @@ constexpr uint8_t kEmFlagTypeC = 1 << 0, kEmFlagVconn = 1 << 1, kEmFlagEpr = 1 <
 constexpr size_t kMaxIdSvids = 8;
 constexpr uint8_t kIdFlagEpr = 1 << 0, kIdFlagEprPartial = 1 << 1, kIdFlagCuktech = 1 << 2,
                   kIdFlagXiaomi = 1 << 3;
+constexpr unsigned kIdLoginShift = 4;   // flags bits 4..7: how the Motorola / Richtek question went (pd::vauth::End)
 
 struct IdentitySnapshot {
     uint8_t flags = 0, valid = 0;

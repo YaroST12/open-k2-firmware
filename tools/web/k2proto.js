@@ -541,6 +541,7 @@ var K2Proto = (function () {
   }
 
   // GET_IDENTITY (k2/pd-read): flags(1) valid(1) vid(2) pid(2) bcd(2) num_svids(1) svids(2 each) "vendor\0model"
+  var VENDOR_LOGINS = ["", "running", "ok", "rating only, no key in this build", "no answer", "refused", "wrong answer", "link reset", "stopped"];   // pd::vauth::End, flags bits 4..7
   function decodeIdentity(p) {
     need(p, 10, "identity");
     var v = dv(p), n = p[8];
@@ -548,7 +549,7 @@ var K2Proto = (function () {
     var svids = [], i;
     for (i = 0; i < n; i++) svids.push(v.getUint16(9 + 2 * i, true));
     var rest = p.subarray(9 + 2 * n), nul = rest.indexOf(0);
-    return { valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
+    return { login: VENDOR_LOGINS[p[0] >> 4] || "", valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
              vid: v.getUint16(2, true), pid: v.getUint16(4, true), bcd: v.getUint16(6, true), svids: svids,
              vendor: cstr(nul < 0 ? rest : rest.subarray(0, nul)), model: nul < 0 ? "" : cstr(rest.subarray(nul + 1)) };
   }

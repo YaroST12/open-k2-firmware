@@ -1236,13 +1236,19 @@ def decode_cable_full(p3, p4=None):
     return out
 
 
+# pd::vauth::End: how the Motorola (0x22B8) / Richtek (0x29CF) question of this attach went, GET_IDENTITY flags bits 4..7
+VENDOR_LOGINS = ("not asked", "running", "ok", "rating only, no key in this build", "no answer", "refused", "wrong answer",
+                 "link reset", "stopped")
+
+
 def decode_identity(p):
     _need(p, 10, "identity")
     u16 = lambda o: int.from_bytes(p[o:o + 2], "little")
     n = p[8]
     _need(p, 9 + 2 * n, "identity svids")
     vendor, _, model = p[9 + 2 * n:].partition(b"\x00")
-    return {"valid": bool(p[1]), "epr": bool(p[0] & 1), "epr_partial": bool(p[0] & 2),
+    # `model` is the power a Motorola or OPPO charger named ("068A", "11 V 6.50 A") when it gives no model
+    return {"login": _name_of(VENDOR_LOGINS, p[0] >> 4), "valid": bool(p[1]), "epr": bool(p[0] & 1), "epr_partial": bool(p[0] & 2),
             "cuktech": bool(p[0] & 4), "xiaomi": bool(p[0] & 8),
             "vid": u16(2), "pid": u16(4), "bcd": u16(6),
             "svids": [u16(9 + 2 * i) for i in range(n)],
@@ -7541,13 +7547,16 @@ def _render(name, r):
                 f"  {r['max_voltage_v']} V {r['max_current_a']} A {r['max_power_w']} W  VDOs: {vdos}"
                 + _emarker_detail_text(r))
     if name == "identity":
+        login = r.get("login", VENDOR_LOGINS[0])
+        login = f"\n  vendor login: {login}" if login != VENDOR_LOGINS[0] else ""
         if not r["valid"]:
-            return "no source identity (no Discover Identity ACK seen)"
+            return ("no source identity (no Discover Identity ACK seen)"
+                    + (f"\n  charger rating: {r['model']}" if r["model"] else "") + login)
         svids = " ".join(f"0x{s:04X}" for s in r["svids"]) or "none"
         flags = ",".join(k for k in ("epr", "epr_partial", "cuktech", "xiaomi") if r[k]) or "-"
         who = f"vid=0x{r['vid']:04X} ({r['vendor']}) pid=0x{r['pid']:04X}" if _real(r["vid"]) else "vid=none pid=none"
         return (f"source {who} bcd=0x{r['bcd']:04X}"
-                f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}"
+                f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}" + login
                 + "".join("\n" + line for line in _usb_lines(r)))
     if name == "adc-raw":
         lines = ["raw ADC channels (12 bit):" + ("" if r["ok"] else "  (sweep failed)")]

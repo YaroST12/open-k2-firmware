@@ -1332,8 +1332,11 @@ void link_rows(Rows &R, const TabData &d) {
 // "Proto Xiaomi PD": the vendor PROTOCOL one side lists by SVID (names only; the row is left out when there is none).
 // `vdm` is that side's own answers: the source's (fusb302::vdm) on the Source tab, the sink's (sink_vdm) on the Sink tab.
 void proto_row(Rows &R, const pd::VdmInfo &vdm) {
-    StrBuf<kValCells + 1> t;   // protocol_text keeps whole names within what it is given
-    if (conn::protocol_text(std::span<const uint16_t>(vdm.svids.data(), vdm.num_svids), t)) R.row<kEnergy, "%s">(K2_R("Proto"), t.view());
+    StrBuf<kValCells + 1> t, r;   // protocol_text keeps whole names within what it is given
+    if (!conn::protocol_text(std::span<const uint16_t>(vdm.svids.data(), vdm.num_svids), t)) return;
+    conn::rating_text(vdm, r);
+    if (!r.view().empty() && t.view().size() + 1 + r.view().size() <= kValCells) t.fmt<" %s">(r.c_str());
+    R.row<kEnergy, "%s">(K2_R("Proto"), t.view());
 }
 
 // One Line of the offer model as a row: volts in kVolt, the tail (a current, or the watts of an AVS) in its own colour.

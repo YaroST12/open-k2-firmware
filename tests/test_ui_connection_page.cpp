@@ -568,6 +568,18 @@ static void test_proto_row_survives_the_row_cap() {
     g_stub.vdm.num_svids = 1; g_stub.vdm.svids[0] = 0x2717;   // a vendor protocol SVID: the Proto row appears
     const auto with_proto = show(ui, 0, t);
     CHECK(with_proto != no_proto);
+    // The rating a Motorola charger names joins its row ("Motorola PD 068A"): a short list, scrolled to its end.
+    g_stub.caps.num_pdos = 1; g_stub.contract.pos = 1; g_stub.contract.mv = 5000;
+    g_stub.vdm.svids[0] = 0x22B8;
+    const auto shown = [&] {
+        (void)show(ui, 0, t);
+        for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+        for (int i = 0; i < 12 || ui.painting(); i++) ui.tick(t += 100);
+        return frame();
+    };
+    const auto named = shown();
+    g_stub.vdm.rating = 0x30363841; g_stub.vdm.rating_svid = 0x22B8;
+    CHECK(shown() != named);
     g_stub.vdm = {}; g_stub.contract = {}; g_stub.caps = {};
 }
 
