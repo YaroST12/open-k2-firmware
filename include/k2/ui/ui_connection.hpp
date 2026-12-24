@@ -565,9 +565,15 @@ constexpr const char *protocol_name(std::uint16_t svid) {
     switch (svid) {
     case 0x2717: return K2_P("Xiaomi PD");
     case 0x22D9: return K2_P("OPPO PD");
+    case 0x22B8: return K2_P("Moto PD");
+    case 0x29CF: return K2_P("Richtek DC");
     case 0x12D1: return K2_P("Huawei PD");
     case 0x2D95: return K2_P("Vivo PD");
     case 0x2E87: return K2_P("Injoinic PD");
+    case 0x413C: return K2_P("Dell PD");
+    case 0x17EF: return K2_P("Lenovo PD");
+    case 0x0B05: return K2_P("ASUS PD");
+    case 0x05AC: return K2_P("Apple PD");
     case 0x5FC9: return "UFCS";
     default:     return nullptr;
     }

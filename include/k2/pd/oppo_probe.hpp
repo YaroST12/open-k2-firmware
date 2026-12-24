@@ -26,6 +26,7 @@ inline constexpr std::uint16_t kSvid = 0x22D9;
 // The three commands as the phone puts them on the wire (inferred from the GPL kernel's tcpm header macros: the SVDM header gets
 // version 2.0 and object position 1 from the tcpm layer; the unstructured header is SVID << 16 | command).
 inline constexpr std::uint32_t kAuthHeader = 0x22D9A11F;    // structured REQ, cmd 31, + 4 challenge words (5 objects)
+inline constexpr std::uint32_t kAuthHeaderMtk = 0x22D9801F; // structured SVDM header (version 1.0, pos 0), cmd 31
 inline constexpr std::uint32_t kPowerHeader = 0x22D90001;   // unstructured cmd 1, + one zero word
 inline constexpr std::uint32_t kExapdoHeader = 0x22D90002;  // unstructured cmd 2, + one zero word
 
@@ -86,6 +87,7 @@ std::uint8_t caps_diff(std::span<const std::uint32_t> before, std::span<const st
 
 struct Config {
     std::array<std::uint32_t, 4> challenge{};   // the AUTH words (the host draws them, or --auth-words fixes them)
+    std::uint32_t auth_header = kAuthHeader;    // defaults to kAuthHeader; kAuthHeaderMtk selects the 0x22D9801F variant
     std::uint8_t steps = kStepsAll;
     bool skip_swap = false;
 };

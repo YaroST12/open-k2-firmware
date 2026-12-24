@@ -60,8 +60,7 @@ Sources are inline markdown links. Community/Reddit claims carry the mark *(comm
   - The brick also advertises PD on CC (capped at 65W: 20V/3.25A +
   PPS 5–21V/3.25A, oneplus.com, ChargerLAB teardown of OSABBCBBAC) and lists **SVID 0x22D9** on Discover SVIDs
   *(HW capture, OSABBCBBAE)*.
-  - **No public source documents a 0x22D9 VDM unlock.** realme's GPL kernel
-    (`oppo_vooc.c`) has no PD-VDM path, so treat 0x22D9 as discovery-only *(uncertain, open item §18.5)*.
+  - **0x22D9 PD-PPS unlock flow**: the charger also exposes a PD-VDM path on `SVID 0x22D9`: `DR_Swap` to DFP, structured SVDM auth request `0x22D9801F` (or `0x22D9A11F` depending on TCPM header version) with 4 challenge words (adapter answers 4 words verified with a dual-stage TEA cipher), unstructured power query `0x22D90001` (returns `imax = (w & 0xFF) * 50 mA`, `vmax = (w >> 16) * 10 mV`), unstructured extended-APDO enable `0x22D90002` (extra PPS ladder enabled when `bits[31:30] == 1 && bits[28:24] == 7`), `DR_Swap` back to UFP, and `Get_Source_Cap`. The TEA keys are not published; K2 supports passive decoding and the lab-only `oppo-probe` header option (`0x22D9801F` / `0x22D9A11F`).
 - **Cable e-marker**: C-to-C SuperVOOC cables carry an e-marker with **VID 0x22D9**; whatcable #525 shows the
   12A cable's Cable VDO 0x700A2E40 = standard **5A @ 50V** field, the "12A" is marketing/vendor handshake, there
   is no PD-standard >5A field. USB-A cables use an extra plug pin (USB3 GND_DRAIN) + TI single-wire auth IC.
@@ -152,6 +151,11 @@ Sources are inline markdown links. Community/Reddit claims carry the mark *(comm
   support it" *(community, r/UsbCHardware 10aeuo6)*. Third-party: TALIX Zeta 240W (MCZT240A2) and Lenovo Multi-Port
   100W GaN ("MOTO Max 105W", ChargerLAB) implement the MOTO mode ([tinkervault moto-turbopower](https://www.tinkervault.com/usb-fast-charging-protocols/moto-turbopower)).
   → **PD PPS + private >5A extension; 6.5A cable for full 125W.** Lenovo Legion Y90 phone is 68W-tier, not 100W.
+- **Motorola TurboPower UVDM (`SVID 0x22B8`)**: Unstructured VDM on SOP (`500 ms` timeout), header `((0x22B8) << 16) | (dir << 8) | cmd` (`dir = 0x01` request, `0x02` ACK). `CMD_CHARGER_CAPACITY` (`0x22B80101` -> `[0x22B80201, "MOTO", 4-byte ASCII rating]` such as `"068A"`) is read-only. `CMD_CHARGER_AUTHENTICATION` (`0x22B80102` + 4 challenge words -> `[0x22B80202, HMAC-SHA256[0..15]]` using a secret stored locally in gitignored `priv/`), followed by `CMD_CHARGER_VERIFY` (TX intentionally uses `dir = 0x02`: `0x22B80204` -> `[0x22B80204, 1]`), then `Get_Source_Cap` to read unlocked >5 A / high-power PPS profiles.
+- **Lenovo Legion / ThinkBook >5 A USB-C (`SVID 0x17EF`)**: bricks such as C135 (20 V / 6.75 A), C140 (20 V / 7 A), and C170 (20 V / 8.5 A) advertise standard PD up to 20 V / 5 A and `SVID 0x17EF`; proprietary >5 A unlock payloads are not publicly documented. K2 tags `0x17EF` passively and flags >5 A Fixed/PPS PDOs (`has_over5a_pdo()`).
+- **Dell 130 W USB-C (`SVID 0x413C`)**: bricks and docks advertise standard PD up to 90–100 W and `SVID 0x413C`; proprietary 20 V / 6.5 A VDM payloads are not publicly documented. K2 tags `0x413C` passively.
+- **Richtek Direct Charge (`SVID 0x29CF`)**: mutual CRC-32 challenge-response (non-standard polynomial `0x04C11DB6`, no secret key) after `Discover_Modes` (mode `0x01`) and `Enter_Mode`. PD 3.0 uses SVDM header `0x29CFA010` (ACK matches `(h & 0x80DF) == 0x8050`); PD 2.0 uses UVDM `0x29CF2024` / `0x29CF4024`. Round 1 input is `(rn0 & 0xFFFF) | (rn1 & 0xFFFF0000)`; Round 2 returns `auth_code(adapter_rn)` and expects `0x00000001`.
+- **Apple (`VID/SVID 0x05AC`)**: standard PD 2.0/3.0/3.1 EPR and PD 3.2 SPR AVS (no unlock VDM). K2 keeps `0x05AC` strictly read-only (`Discover_Identity`, `Discover_SVIDs`, `Discover_Modes`, `Get_Source_Cap_Extended` / `SCEDB`).
 - Lenovo laptop side: proprietary **slim-tip (rectangular yellow-tip) connector**, not USB-C PD, noted in the K2
   quirks log as `proprietary-power-path` (`docs/features/CHARGER_QUIRKS.md`). USB-C Lenovo laptops are plain PD.
 
@@ -360,7 +364,7 @@ version of the research brief; every claim was re-checked by a dedicated subagen
   - MiPPS digest keys are public in `ianchb/xiaomi-mipps-auth` (kernel itself closed).
   - whatcable "12A/6A" cable labels are marketing. The e-marker field stays 5A@50V.
 - **Open items**:
-  - OPPO 0x22D9 PD-VDM role (settle with a CC-line capture of a SuperVOOC session).
+  - OPPO 0x22D9 PD-VDM unlock confirmed in GPL kernel (`0x22D9801F` / `0x22D90001` / `0x22D90002`); TEA keys remain unpublished, and whether skipping phone-side verification still unlocks extended APDOs needs a real brick test.
   - vivo VFCP and RedMagic 165W wire formats (no public primary source; our [HW] RE is the only evidence).
   - USB-IF SVID registry check for 0x12D1/0x2D95/0x339B/0x19D2/0x22D9 (all evidence says USB VIDs only, except 0x2717).
 

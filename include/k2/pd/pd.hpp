@@ -127,6 +127,8 @@ Rdo decode_rdo(std::uint32_t raw, const Pdo* pdo);
 // Decode one 32-bit Power Data Object.
 Pdo decode_pdo(std::uint32_t raw);
 std::uint16_t current_limit_ma(const Pdo&, std::uint16_t mv);
+// True when any valid Fixed or PPS PDO advertises more than 5 A (private high-current profiles).
+bool has_over5a_pdo(const SourceCaps& caps);
 const char* wire_revision_name(std::uint8_t);
 
 // Fill `caps` from a Source_Capabilities message: header from the wire, `payload` the data

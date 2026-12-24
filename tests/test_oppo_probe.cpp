@@ -125,6 +125,31 @@ void test_pick_power() {
     e.pdos[6] = decode_pdo(0xD3C0968C);   // EPR AVS 15-48 V 140 W
     CHECK_EQ(pick_power(e, 28000, 5000).pos, 7);
     CHECK_EQ(pick_power(e, 28000, 5100).pos, 0);
+    // An SPR AVS slot: current splits at 15 V (3 A for 9-15 V, 2 A for 15-20 V)
+    SourceCaps s{};
+    s.valid = true;
+    s.spec_rev = 2;
+    s.num_pdos = 1;
+    s.pdos[0] = decode_pdo(0xE0000000u | (300u << 10) | 200u);
+    CHECK_EQ(pick_power(s, 12000, 3000).pos, 1);
+    CHECK_EQ(pick_power(s, 12000, 3100).pos, 0);
+    CHECK_EQ(pick_power(s, 18000, 2000).pos, 1);
+    CHECK_EQ(pick_power(s, 18000, 2100).pos, 0);
+}
+
+void test_auth_header_mtk() {
+    CHECK_EQ(kAuthHeaderMtk, 0x22D9801Fu);
+    Probe p;
+    Config cfg;
+    cfg.auth_header = kAuthHeaderMtk;
+    cfg.skip_swap = true;
+    cfg.steps = kStepAuth;
+    cfg.challenge = {1, 2, 3, 4};
+    p.start(cfg, {}, false, 0);
+    const Action a = p.next(100, true);
+    CHECK_EQ(int(a.want), int(Want::Vdm));
+    CHECK_EQ(a.vdm.n, 5);
+    CHECK_EQ(a.vdm.w[0], kAuthHeaderMtk);
 }
 
 }  // namespace
@@ -137,5 +162,6 @@ int main() {
     test_caps_diff();
     test_start_gate();
     test_pick_power();
+    test_auth_header_mtk();
     return test_report("test_oppo_probe");
 }

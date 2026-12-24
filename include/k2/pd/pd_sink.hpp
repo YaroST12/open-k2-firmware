@@ -21,6 +21,8 @@
 #include "k2/pd/pd_engine.hpp"
 #include "k2/pd/pd_txok.hpp"
 #include "k2/pd/apple_readout.hpp"
+#include "k2/pd/moto_auth.hpp"
+#include "k2/pd/rtdc_auth.hpp"
 #include "k2/pd/xiaomi_keys.hpp"
 #include "k2/core/build_config.h"
 #if K2_OPPO_PROBE
@@ -317,6 +319,11 @@ struct SinkStatus {
     bool xiaomi_svid = false;    // the source listed SVID 0x2717 this session (the auth chain is expected, ~0.7 s after the contract)
     bool xiaomi_authed = false;  // the SVID 0x2717 auth chain completed this session
     bool oppo_svid = false;      // the source listed SVID 0x22D9 (OPPO) in its Discover SVIDs ACK this session: a note only, no VDM is sent
+    std::uint8_t vendor_svids = 0;  // kSvidBit* flags seen in Discover SVIDs ACKs this session
+    bool moto_detected : 1 = false;
+    bool moto_authed : 1 = false;
+    bool rtdc_detected : 1 = false;
+    bool rtdc_authed : 1 = false;
 };
 
 // A hold somebody asked for (a trigger, `pd attach`, a run's step): held, and not the driver's own PDO 1 answer.
@@ -537,6 +544,8 @@ public:
     // after 0x27170208 until the re-announced caps arrive (kXiaomiCapsWaitMs at most). The sink holds its own Request /
     // EPR entry back meanwhile, and the driver holds its own Get_Source_Cap: any of them kills the chain.
     bool xiaomi_chain_active(std::uint32_t now) const;
+    bool vendor_chain_active(std::uint32_t now) const;
+    const char* moto_rating() const { return vendor_kind_ == VendorKind::Moto ? vendor_.moto.rating() : ""; }
     void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }
     std::uint8_t mi_key() const { return mi_key_; }
 
@@ -589,6 +598,14 @@ private:
     void update_rev();
     void on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now);
     void send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now);
+    void vendor_reset();
+    void vendor_svids_rx(std::uint16_t svid);
+    void vendor_start_after_svids(bool saw_moto, bool saw_rtdc, std::uint32_t now);
+    bool vendor_vdm_rx(std::uint16_t svid, std::span<const std::uint8_t> payload, unsigned num_do, std::uint32_t now);
+    bool vendor_refused(std::uint32_t now);
+    bool vendor_tick(std::uint32_t now);
+    bool chain_active(std::uint32_t now) const { return xiaomi_chain_active(now) || vendor_chain_active(now); }
+    void sync_vendor_status();
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
@@ -666,6 +683,7 @@ private:
     bool xiaomi_opener_pending_ = false;  // waiting for the pacing delay
     bool xiaomi_opener_sent_ = false;     // the opener went out this contract
     enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
+    enum class VendorKind : std::uint8_t { None, Moto, Rtdc } vendor_kind_ = VendorKind::None;
     bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
     std::array<std::uint8_t, 3> swaps_rx_{};
     const SourceCaps* caps_ = nullptr;
@@ -696,6 +714,7 @@ private:
     std::uint32_t chain_at_ = 0;      // the last 0x2717-session VDM exchange (either direction)
     std::uint32_t stamp_us_ = 0;           // set_stamp_us(), consumed by the next on_message / on_tx_result
     std::uint32_t discover_svids_at_ = 0;
+    std::uint32_t vendor_chain_start_ = 0;
     Choice want_;               // the held choice
     Plan plan_;                 // the request in flight / the contract
     Plan contract_plan_;        // the last accepted contract (PS_RDY): plan_ again when a new level is refused (fail_keep_release)
@@ -707,6 +726,11 @@ private:
     XiaomiTrace xm_;                  // what happened, for others to read: no decision of the sink rests on it
     SinkStatus st_;
     AppleReadout ap_;
+    union VendorEng {
+        moto::Engine moto;
+        rtdc::Engine rtdc;
+        constexpr VendorEng() : moto{} {}
+    } vendor_;
 #if K2_OPPO_PROBE
     // Sink-initiated DR_Swap and the data role (request_dr_swap), and the OPPO lab probe that drives it (oppo_start).
     bool dfp_ = false;

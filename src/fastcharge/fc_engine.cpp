@@ -984,6 +984,58 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     return Fail::None;
 }
 
+Fail Engine::probe_qc35(bool allow_inline) {
+    if (busy_) return Fail::Unsupported;
+    if (!allow_inline && env_.inline_reason() != link::Reason::None) return Fail::Inline;
+    const int ceil = env_.ceiling_mv();
+    if (ceil <= 0) return Fail::NoMonitor;
+    const int vbus = env_.vbus_mv();
+    if (vbus < 0) return Fail::NoMonitor;
+    if (env_.hv_locked()) return Fail::OverLimit;
+    held_ = keep_ = false;
+    inline_ok_ = allow_inline;
+    proto_ = Proto::Qc3Plus;
+    fail_ = Fail::None;
+    caps_.qc35_verified = false;
+    caps_.qc35_w = 0;
+    const int guard = std::min(ceil, 10000);
+    entry_mv_ = vbus;
+    target_mv_ = applied_mv_ = prev_mv_ = guard;
+    state_ = State::Negotiating;
+    qc35_.start(env_.now_ms());
+    go(Phase::Qc35Auth, 0);
+    return Fail::None;
+}
+
+[[gnu::noinline]] void Engine::qc35_poll(std::uint32_t now, int vbus) {
+    const auto act = qc35_.tick(now, vbus);
+    if (act == qc35::Auth::Action::Force5V) {
+        env_.set_dp(Drive::V0p6);
+        env_.set_dm(Drive::V0);
+        caps_.qc35_verified = false;
+        caps_.qc35_w = 0;
+        abort(Fail::NoResponse);
+        return;
+    }
+    if (act != qc35::Auth::Action::None) {
+        std::string_view pat = act == qc35::Auth::Action::SendQuery ? qc35::kPatternQuery
+                             : act == qc35::Auth::Action::SendEnter ? qc35::kPatternEnter20mV
+                                                                    : qc35::kPatternVerify;
+        StepList<12> list;
+        qc35::append_pattern(list, pat);
+        env_.play(list.span());
+        (void)qc35_.tick(now, vbus);  // transition Send* -> Wait*
+        return;
+    }
+    if (qc35_.verified()) {
+        caps_.qc35_verified = true;
+        caps_.qc35_w = qc35_.power_w();
+        state_ = State::Active;
+        phase_ = Phase::Off;
+        fail_ = Fail::None;
+    }
+}
+
 // A joined session the charger did not take: what start(Scp) does, from the lines at 0 V (they stay there for the strict
 // handshake's own reset time, so no separate D+/D- reset), with the session's answers forgotten.
 void Engine::scp_fresh_start() {
@@ -1657,6 +1709,8 @@ void Engine::poll_step() {
     case Phase::Qc3Loop:
         if (qc3_poll(now, vbus, rests_at_5v)) return;
         break;
+    case Phase::Qc35Auth:
+        return qc35_poll(now, vbus);
     case Phase::HsbReset: case Phase::HsbBias: case Phase::HsbWake: case Phase::HsbWaitLow: case Phase::HsbFinish:
         return hsb_poll(now);
     case Phase::Script:

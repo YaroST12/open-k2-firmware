@@ -11,9 +11,7 @@ implementation (2026-11-04). The comparison covers `docs/protocols/FASTCHARGE_PR
 
 Tags: "RE" = reverse-engineered sink behaviour; "inferred" = reasoning, not observed; "unknown" = not recovered.
 
-Scope limit: QC3 wire-level pulse timing was not recovered (a real sink generates the pulses autonomously in
-hardware), and nothing wire-level was found for QC3+/QC4/QC4+/QC5: no SVID, VDM, vendor VID or
-Source_Capabilities_Extended usage.
+Scope limit: QC3 wire-level pulse timing was not recovered from the original sink notes (a real sink generates the pulses autonomously in hardware). QC4/QC4+/QC5 carry no proprietary USB-PD SVID or VDM unlock — they build directly on standard USB-PD 3.0+ PPS. By contrast, **QC3+ / QC3.5** (`HVDCP 3.5`, 20 mV fine-step mode) does define an explicit D+/D- sequence (see §3a below).
 
 ## 1. HVDCP detection as a sink does it
 
@@ -58,6 +56,15 @@ timeout, not a settle, and is generous.
 | Entry signalling | D+0.6/D-3.3 (`qc.hpp`) | inferred |
 | Pulse width, minimum gap, max rate | unknown (hardware-generated in sinks) | - |
 | Step confirmation | sinks count 200 mV steps and wait for a "change done" status before the next decision | RE |
+
+## 3a. QC3+ / QC3.5 (`HVDCP 3.5`) D+/D- tier query and 20 mV verify
+
+Implemented in `include/k2/fastcharge/qc35.hpp` and `src/fastcharge/qc35.cpp` (5.0 ms inter-pulse spacing in QC3 continuous mode, D+ 0.6 V / D- 3.3 V rest):
+
+1. Initial QC3.5 detect window: `5.50 V <= VBUS <= 6.40 V` (outside -> abort to 5 V).
+2. Power-rating query: send `+-+-+-`, wait to settle, decode VBUS: `6.65-7.35 V` = 18 W, `7.60-8.40 V` = 27 W, `8.55-9.90 V` = 40 W (outside -> abort to 5 V).
+3. Enter 20 mV fine-step mode: send `++--`, record `old_VBUS`.
+4. Verify: send `++` and check `new_VBUS >= 4.50 V && new_VBUS < old_VBUS + 45 mV` (2 x 20 mV = +40 mV passes; plain QC3.0 2 x 200 mV = +400 mV fails and drops to 5 V).
 | Sink commands | single increment / single decrement of 200 mV, plus forced 5/9/12 V | RE |
 | Sink algorithms | a conservative one (targets about 3 A) and an optimising one (only the minimum voltage for the operating point) | RE |
 | Limit | above 9 V a sink OVLO near 10.2 V blocks increments and forces decrements below it | RE |

@@ -22,6 +22,7 @@
 #include "k2/fastcharge/fc_seq.hpp"
 #include "k2/pd/link_guard.hpp"
 #include "k2/fastcharge/qc.hpp"
+#include "k2/fastcharge/qc35.hpp"
 #include "k2/fastcharge/ufcs.hpp"
 #include "k2/fastcharge/ufcs_hs.hpp"
 #include "k2/fastcharge/vivo.hpp"
@@ -192,6 +193,8 @@ struct Caps {
     accp::ScpCaps scp K2_BSS_ZERO;
     std::array<ufcs::Cap, ufcs::kMaxCaps> ufcs K2_BSS_ZERO;
     std::uint8_t ufcs_n K2_BSS_INIT(0);
+    std::uint8_t qc35_w K2_BSS_INIT(0);
+    bool qc35_verified K2_BSS_INIT(false);
 };
 
 // RAM-only A/B knob of the ACCP exit (the charger test's legacy tune): 1 = the timeout exit (default), 0 = the 0 V bus reset.
@@ -278,6 +281,8 @@ public:
     Fail join_scp(int target_mv, int scp_ma);
     // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
     Fail join_qc3(Proto p, int target_mv);
+    // Run the QC3+ / QC3.5 (HVDCP 3.5) power-tier query and 20 mV verification probe.
+    Fail probe_qc35(bool allow_inline = false);
     // Leave the session and go Idle. A running UFCS session first sends Exit_UFCS_Mode and keeps the UART (D- idle high)
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
@@ -347,7 +352,7 @@ private:
         RedetectHold,                                             // lines at 0 V until the charger's 500 ms re-detection hold is over
         HsDischarge, HsFloatDp, HsBias, HsSample, HsWaitDrop,     // HVDCP handshake
         Qc2Settle,
-        Qc3Enter, Qc3Loop,
+        Qc3Enter, Qc3Loop, Qc35Auth,
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,
@@ -505,6 +510,7 @@ private:
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
     void qc3_name_floor(int vbus);
     int qc3plus_down(int vbus, int total);
+    void qc35_poll(std::uint32_t now, int vbus);
     void plus_coarse(int mv);
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
@@ -512,6 +518,7 @@ private:
     std::array<std::uint8_t, 14> utx_ K2_BSS_ZERO;         // the message sent last that is still waiting for its ACK (kept for the retransmit; a Request is the longest, 14 bytes)
     ufcs::Pick upk_ K2_BSS_ZERO;                           // the Request (re)sent by the engine
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
+    qc35::Auth qc35_;
     std::array<std::uint8_t, ufcs::kFrameMax> ux_ K2_BSS_ZERO;          // UFCS receive accumulator
     Caps caps_ K2_BSS_ZERO;                                // what the adapter / source said about itself (see caps())
     std::array<Action, 24> script_ K2_BSS_ZERO;
