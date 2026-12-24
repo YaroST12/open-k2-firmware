@@ -26,12 +26,23 @@ struct ModuleState {
     bool wire_started = false;
     bool unlogged = false;          // a finished run's result line is still to be logged
     bool auto_run = false;          // the run in flight is the attach's auto read (the link gate may stop it)
+    bool test_ran = false;          // a charger test had the line: the contract it leaves is read once the link is free
+    std::uint8_t gen = 0;           // fusb302::source_gen() of the view
     pd::Survey s{};
     pd::AutoRead auto_{};
     pd::SopQuiet sopp{};            // the charger's SOP' talk to an armed spoof
     std::uint32_t act_at = 0;       // when the action in flight began
 };
 constinit ModuleState g_st;
+
+// The view starts over for the source data and the attach held now.
+void forget_view() {
+    g_st.s.clear();
+    g_st.wire_started = false;
+    g_st.auto_run = false;
+    g_st.session = fusb302::session();
+    g_st.gen = fusb302::source_gen();
+}
 
 constexpr SvField kWireFields[] = {SvField::Identity, SvField::Svids, SvField::Modes, SvField::CapsExt, SvField::MfrInfo};
 
@@ -119,10 +130,7 @@ void service(std::uint32_t now) {
 void on_refresh(rescan::Result r, bool charger_test) {
     if (r == rescan::Result::Busy) return;   // nothing happened: keep what is shown
     const std::uint32_t now = systick::millis();
-    g_st.s.clear();
-    g_st.wire_started = false;
-    g_st.auto_run = false;
-    g_st.session = fusb302::session();
+    forget_view();
     g_st.caps_base = fusb302::caps_count();
     const pd::SinkStatus& ss = fusb302::sink_status();
     const pd::SourceCaps& caps = fusb302::caps();
@@ -147,27 +155,22 @@ bool cancel_for_start() {
     if (g_st.wire_started) fusb302::survey_wire_abort();
     g_st.wire_started = false;
     g_st.auto_run = false;
-    g_st.s.abandon();
+    g_st.s.block_open(pd::SvWhy::ChargerTest);   // cut, not unanswered
     return true;
 }
 
 void on_link_reset() {
     if (g_st.wire_started) fusb302::survey_wire_abort();   // what was read belongs to the source state the Hard Reset ended
-    g_st.s.clear();
-    g_st.wire_started = false;
-    g_st.auto_run = false;
+    forget_view();   // a Hard Reset keeps the attach session
     g_st.unlogged = false;
-    g_st.session = fusb302::session();   // a Hard Reset keeps the attach session
     g_st.auto_.rearm(g_st.session);
     K2LOG("[SURVEY] link reset: auto read re-armed\n");
 }
 
 // The attach's auto read: a Refresh's survey without the caps question and the cable, on the contract the K2 already holds.
 void start_auto(std::uint32_t now) {
-    g_st.s.clear();
-    g_st.session = fusb302::session();
+    forget_view();
     g_st.caps_base = fusb302::caps_count();
-    g_st.wire_started = false;
     g_st.auto_run = true;
     pd::SvCtx c;
     c.contract = true;
@@ -184,11 +187,16 @@ void poll(bool charger_test, pd::SvWhy block) {
     // attach is read as any other (a session change seen mid-run would skip it for kAutoLostMs).
     if (fusb302::cmd_detached()) {
         if (g_st.s.running()) K2LOG("[SURVEY] read stopped: pd detach\n");
-        g_st.s.clear();
-        g_st.wire_started = g_st.auto_run = g_st.unlogged = false;
-        g_st.session = fusb302::session();
+        forget_view();
+        g_st.unlogged = g_st.test_ran = false;
         g_st.auto_ = pd::AutoRead{};
         return;
+    }
+    if (charger_test) {
+        g_st.test_ran = true;
+    } else if (g_st.test_ran && block == pd::SvWhy::None) {
+        g_st.test_ran = false;
+        g_st.auto_.owe(fusb302::session());
     }
     pd::AutoIn in;
     in.session = fusb302::session();
@@ -198,12 +206,10 @@ void poll(bool charger_test, pd::SvWhy block) {
     in.reread_running = fusb302::reread_status().state == pd::RereadState::Running;
     in.negotiating = fusb302::busy_why() == pd::BusyWhy::Negotiating;
     const pd::AutoAct auto_act = g_st.auto_.step(in, now);   // before the view follows a changed session: a read cut by the link is noticed
-    if (fusb302::session() != g_st.session) {   // a detach or a new source: what was read belongs to the old one
+    // A detach, a new source or a charger test's unit gap (the same session): what was read belongs to the source data that went.
+    if (fusb302::session() != g_st.session || fusb302::source_gen() != g_st.gen) {
         if (g_st.s.planned() || g_st.s.blocked()) K2LOG("[SURVEY] attach changed: view cleared\n");
-        g_st.s.clear();
-        g_st.wire_started = false;
-        g_st.auto_run = false;
-        g_st.session = fusb302::session();
+        forget_view();
         g_st.unlogged = false;
         return;
     }
@@ -219,7 +225,7 @@ void poll(bool charger_test, pd::SvWhy block) {
     if (g_st.s.running()) {
         if (charger_test) {   // never over a charger test: end the run, keep what was read
             K2LOG("[SURVEY] charger test: run abandoned\n");
-            g_st.s.abandon();
+            g_st.s.block_open(pd::SvWhy::ChargerTest);
         } else {
             const pd::SinkStatus& ss = fusb302::sink_status();
             const bool quiet = ss.state == pd::SinkState::Ready && !fusb302::xiaomi_chain_active();

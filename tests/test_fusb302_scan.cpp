@@ -9249,6 +9249,70 @@ void test_cmd_detach_still_refuses_what_the_user_or_host_started() {
     cmd_end_case();
 }
 
+// A charger test on the read attach (hardware 2026-12-24, UGREEN 65W): its unit gap is too short for the driver to see a detach, so the
+// attach session stays, and a cancel leaves the run's 5 V contract on it. The gap forgets what the source said: the view goes with it, and
+// once the run is over the contract it left is read again.
+void svy_test_loop(unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 10) {
+        g_ms += 10;
+        fusb302::poll();
+        fusb302::service();
+        survey::poll(true, pd::SvWhy::ChargerTest);
+    }
+}
+void svy_unit() {
+    fusb302::unit_detach();
+    svy_test_loop(100);
+    svy_attach();
+    svy_test_loop(1500);
+}
+void test_a_charger_test_forgets_the_read_and_a_cancel_reads_it_again() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    g_txfifo.clear();
+    CHECK_EQ(svy_until([] { return !g_txfifo.empty(); }, 500), true);
+    for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(16, 3), {});          // Not_Supported to Discover Identity
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);
+    CHECK_EQ(int(survey::state().entry(pd::SvField::Identity).state), int(pd::SvState::NotSupported));
+    const std::uint32_t session = fusb302::session();
+    svy_unit();
+    CHECK_EQ(fusb302::session(), session);         // the premise: no new attach session
+    CHECK_EQ(int(survey::state().entry(pd::SvField::Identity).state), int(pd::SvState::NotAsked));
+    CHECK_EQ(int(survey::state().entry(pd::SvField::CapsExt).state), int(pd::SvState::NotAsked));
+    g_usb.clear(); g_txfifo.clear(); g_log.clear();
+    svy_test_loop(3000);
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), false);   // never beside the run
+    CHECK_EQ(sent_nothing(), true);
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);
+    g_usb.clear();
+    svy_loop(20000);
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), false);   // once
+    cmd_end_case();
+}
+// The run ends with the link not ours to ask (a device came inline, another tool): nothing is sent until it is free.
+void test_the_read_after_a_charger_test_waits_for_a_free_link() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);
+    svy_unit();
+    g_usb.clear(); g_txfifo.clear(); g_log.clear();
+    for (int i = 0; i < 500; i++) { g_ms += 10; fusb302::poll(); fusb302::service(); survey::poll(false, pd::SvWhy::Inline); }
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), false);
+    CHECK_EQ(sent_nothing(), true);
+    cmd_end_case();
+}
+// START in the middle of the read: the fields left open were not refused and not unanswered, the test took the line.
+void test_a_read_cut_by_start_does_not_say_no_answer() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    CHECK_EQ(survey::cancel_for_start(), true);
+    CHECK_EQ(survey::state().silent() + survey::state().refused(), 0u);
+    CHECK_EQ(int(survey::state().entry(pd::SvField::Identity).why), int(pd::SvWhy::ChargerTest));
+    CHECK_EQ(survey::running(), false);
+    cmd_end_case();
+}
+
 void test_cmd_detach_refuses_a_read_cable_in_steps() {
     svy_world();
     CHECK_EQ(fusb302::cable_scan_start(true), true);
@@ -10056,6 +10120,9 @@ int main() {
     test_cmd_detach_ends_the_auto_read_waiting_for_an_answer();
     test_cmd_detach_forgets_a_read_the_link_cut_before_it();
     test_cmd_detach_ends_the_auto_read_between_epr_chunks();
+    test_a_charger_test_forgets_the_read_and_a_cancel_reads_it_again();
+    test_the_read_after_a_charger_test_waits_for_a_free_link();
+    test_a_read_cut_by_start_does_not_say_no_answer();
     test_cmd_detach_still_refuses_what_the_user_or_host_started();
     test_cmd_detach_refuses_a_read_cable_in_steps();
     test_port_cable_on_an_attached_port_detaches_waits_and_attaches_with_the_ra_first();

@@ -271,6 +271,15 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**A cancelled charger test loses the charger's identity on Link**~~ (2026-12-24, 1.4.3-419-30b05689, 48 V K2, UGREEN 65W, 2 of 2): ID and Ext go from
+  2FE6:0000 to "not supported" and "n/a", and no auto read follows. The run's unit gap (Rd off for 340 ms) forgets what the source said but is too short to
+  count as a detach, so the attach session stayed. The Link view follows the session: it kept its old answers (this charger does refuse Discover Identity,
+  its VID comes from Get_Source_Cap_Extended) with the data gone, and the session's one auto read was spent. A run that ends normally is spared: it leaves
+  the port detached. A stop has the same fault, and so has a read the charger never answered: its "no answer" outlived the run. **Fixed** on
+  `k2/qafix-1224` (`test_fusb302_scan`; **not verified on hardware**): the view goes with the source data it was read from, and the 5 V contract a run
+  leaves is read once more when the K2 is the sink and the link is free, never inline. A read cut by START reads "protocol scan", not "no answer".
+  Validate: `pd detach`, `pd attach`, wait 5 s, `charger-test start --units pd --cable off`, wait 3 s, `charger-test cancel`, wait 8 s: a second
+  `[SURVEY] auto read` in the log, Link > Charger shows the same ID and Ext as before the run; the same with Back on Running.
 - **`pd attach 24000` on a charger that ends at 20 V answers ok at 20 V** (2026-12-24, 1.4.3-406, UGREEN 65W; open, a decision): from a dark port the nearest offer below is taken after 0.5 s and the status shows it; `pd request` refuses a level that is not offered. Keep "nearest" or refuse?
 - ~~**`fc trigger` on a dark charger negotiates into nothing**~~ (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV): `fc trigger scp --volts 5` answered "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason was wrong: the charger was asleep. With a live contract the same trigger worked 13 of 13.
   **Fixed** on `k2/fcdark-1224` (`test_fc_pd_exit`, `test_ui_pages`, `test_fusb302_scan`; **verified on hardware** 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W: from 3 to 22 mV SCP 5 V, QC2, AFC and FCP 9 V go active and `fc scan` accepts FCP, SCP, AFC, QC2, QC3): with VBUS under 0.8 V a trigger or a
