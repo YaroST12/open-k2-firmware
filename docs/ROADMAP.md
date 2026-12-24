@@ -277,6 +277,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   levels, "AVS" is SPR AVS and "EPR AVS" says so; a skipped EPR AVS range reads "EAVS 15-28V" on the PD Skipped line. What ran keeps the AVS badge.
   **not verified on hardware**. Validate: a PD run on a charger with SPR AVS and no EPR: Results, the None row reads EPR and EPR AVS (PPS too when
   it has none), its Steps "EPR AVS", "Not offered"; the same on the web card; the four rotations.
+- ~~**A question the survey never sent reads "no answer"**~~ (2026-12-24, 1.4.3-429, 48 V K2, UGREEN 65W: SPR AVS, no EPR): every attach logged "[SURVEY] done: 2 got, 3 not supported, 1 no answer, 1 blocked", and
+  Link > Charger's Modes row and Log said "no answer" for Discover Modes. The charger lists no SVIDs, so there is none to ask Discover Modes
+  about and nothing is sent. Fixed on k2/labels-1224 (HASH2): that row reads "no SVIDs" and counts as blocked; any other question the run ends
+  before (the link refused it, the time ran out, the source went silent) reads "not asked". "no answer" is left to questions that went out. The
+  shell and the web show only the counts of the read and never had the word.
+  **not verified on hardware**. Validate: `pd detach`, `pd attach`, 10 s: the log says "2 got, 3 not supported, 0 no answer, 2 blocked"; Link > Charger,
+  Modes: "no SVIDs"; its Log: "2 ok, 3 unsup". On a charger with SVIDs the Modes row is as before.
 - ~~**Link > Charger: the header says "ID not supported" over a row that reads 2FE6:0000**~~ (2026-12-24, 1.4.3-419 and -429, 48 V K2, UGREEN 65W). The header read Discover Identity only; the ID row also takes the VID of Manufacturer_Info and Source_Capabilities_Extended. **Fixed** (`test_ui_connection_page`; **not verified on hardware**): both use `pd::resolve_vid_pid`. Validate: Link > Charger on the UGREEN: "7 offers, ID 2FE6:0000 ISMARTWARE" above, the same ID in the row.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):

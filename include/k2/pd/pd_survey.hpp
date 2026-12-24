@@ -11,9 +11,9 @@
 //   Cable  the cable e-marker, checked from what was sniffed (no VCONN read is started from here)
 // Rules the plan keeps: one action in flight, a pause between two actions, the whole run bounded (kSurveyTotalMs), and an
 // action only goes out when the sink is quiet (Ready: no negotiation in progress) and the line idle. A field the survey
-// will not ask is Blocked with the reason (inline sink, charger test, Xiaomi chain, PD 2.0, no EPR bit), never a silent
-// gap. An answered field is Got; Not_Supported / Reject / NAK is NotSupported;
-// silence, BUSY or a failed transmit is NoAnswer. A started run always ends: fields still open at the bound become NoAnswer.
+// will not ask is Blocked with the reason (inline sink, charger test, Xiaomi chain, PD 2.0, no EPR bit, no SVIDs), never a
+// silent gap. An answered field is Got; Not_Supported / Reject / NAK is NotSupported; silence, BUSY or a failed transmit is
+// NoAnswer: only a question that went out. One the run ended before is NotAsked again. A started run always ends.
 #pragma once
 #include <cstdint>
 
@@ -24,9 +24,9 @@ namespace k2::pd {
 enum class SvField : std::uint8_t { Caps, Identity, Svids, Modes, CapsExt, MfrInfo, EprList, Cable };
 inline constexpr unsigned kSvFields = 8;
 enum class SvState : std::uint8_t { NotAsked, Pending, Got, NotSupported, NoAnswer, Blocked };
-enum class SvWhy : std::uint8_t { None, Inline, ChargerTest, XiaomiChain, Pd20, NoEpr };
+enum class SvWhy : std::uint8_t { None, Inline, ChargerTest, XiaomiChain, Pd20, NoEpr, NoSvids };
 enum class SvAct : std::uint8_t { None, Caps, Wire, Epr, Cable, Abort };
-enum class SvOutcome : std::uint8_t { Answered, Refused, Silent };
+enum class SvOutcome : std::uint8_t { Answered, Refused, Silent, NotAsked, NoSvids };
 
 inline constexpr std::uint32_t kSurveyPaceMs = 220;      // quiet time between two actions
 inline constexpr std::uint32_t kSurveyTotalMs = 12000;   // the whole survey, from Refresh
@@ -47,8 +47,8 @@ struct SvEntry {
     SvWhy why = SvWhy::None;
 };
 
-// How one Wire field ended, from the finished pd::Reread run: its step answered, refused (notsup_mask) or neither (silence, BUSY,
-// a failed transmit, a step that never ran). Fields that have no Reread step are Silent.
+// How one Wire field ended, from the pd::Reread run: its step answered, refused (notsup_mask), sent and neither (silence, BUSY, a
+// failed transmit), or never sent: NoSvids (Discover Modes with no SVID to name) or NotAsked. A field without a Reread step is NotAsked.
 SvOutcome wire_outcome(const RereadStatus& rs, SvField f);
 
 class Survey {
@@ -59,15 +59,17 @@ public:
     // contract came with (Got, no Get_Source_Cap), the cable is left NotAsked. ctx.contract is the K2's own Ready contract.
     void start_auto(const SvCtx& ctx, std::uint32_t now);
     void clear();   // forget the whole view (the source went away): every field NotAsked, not running
-    // End a run early (a charger test took the line, the source stopped answering): every Pending field becomes NoAnswer, the
-    // answers and the Blocked reasons stay, nothing more is handed out.
+    // End a run early (the source stopped answering): every Pending field goes back to NotAsked, the answers and the Blocked
+    // reasons stay, nothing more is handed out.
     void abandon();
     // End a run early because the link stopped being ours (load current, a foreign Request): answers stay, every Pending field
     // becomes Blocked with the reason, nothing more is handed out.
     void block_open(SvWhy why);
 
     // The next action to do, or None. Pass sink_quiet = the sink is Ready (no message of its own in flight) and
-    // line_idle = the CC line is idle. Abort once, when the whole-run bound hits while an action was in flight.
+    // line_idle = the CC line is idle. Abort once, when the whole-run bound hits while an action was in flight: its open fields
+    // become NoAnswer, those of the actions not handed out NotAsked.
+    bool overdue(std::uint32_t now) const { return running_ && std::int32_t(now - started_at_) >= std::int32_t(kSurveyTotalMs); }
     SvAct poll(std::uint32_t now, bool sink_quiet, bool line_idle);
     // The glue reports one field of the action in flight (Wire sets several); a resolved field is not rewritten.
     void set(SvField f, SvOutcome o);
@@ -91,7 +93,7 @@ public:
 
 private:
     unsigned count(SvState s) const;
-    void open_to_no_answer(SvAct a);
+    void close_open(SvAct a, SvState to);
     SvAct next_action() const;
     bool open(SvAct a) const;   // does the action have a Pending field
     void settle_running();

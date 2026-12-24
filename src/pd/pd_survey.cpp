@@ -33,10 +33,10 @@ constexpr SvAct kPlan[] = {SvAct::Caps, SvAct::Wire, SvAct::Epr, SvAct::Cable};
 
 SvOutcome wire_outcome(const RereadStatus& rs, SvField f) {
     const std::uint8_t bit = wire_bit(f);
-    if (bit == 0) return SvOutcome::Silent;
     if (rs.ok_mask & bit) return SvOutcome::Answered;
     if (rs.notsup_mask & bit) return SvOutcome::Refused;
-    return SvOutcome::Silent;
+    if (rs.sent_mask & bit) return SvOutcome::Silent;
+    return f == SvField::Modes && rs.no_svids ? SvOutcome::NoSvids : SvOutcome::NotAsked;
 }
 
 void Survey::clear() {
@@ -46,7 +46,7 @@ void Survey::clear() {
 }
 
 void Survey::abandon() {
-    open_to_no_answer(SvAct::None);
+    close_open(SvAct::None, SvState::NotAsked);
     act_ = SvAct::None;
     running_ = false;
 }
@@ -121,21 +121,28 @@ SvAct Survey::next_action() const {
 
 void Survey::settle_running() { running_ = started_ && count(SvState::Pending) > 0; }
 
-void Survey::open_to_no_answer(SvAct a) {
+// The Pending fields of action a (None: of every action) end as `to`.
+void Survey::close_open(SvAct a, SvState to) {
     for (unsigned i = 0; i < kSvFields; i++)
-        if (e_[i].state == SvState::Pending && (a == SvAct::None || action_of(SvField(i)) == a)) e_[i].state = SvState::NoAnswer;
+        if (e_[i].state == SvState::Pending && (a == SvAct::None || action_of(SvField(i)) == a)) e_[i].state = to;
 }
 
 void Survey::set(SvField f, SvOutcome o) {
     SvEntry& e = e_[unsigned(f)];
     if (e.state != SvState::Pending) return;
-    e.state = o == SvOutcome::Answered ? SvState::Got : o == SvOutcome::Refused ? SvState::NotSupported : SvState::NoAnswer;
+    switch (o) {
+        case SvOutcome::Answered: e.state = SvState::Got; break;
+        case SvOutcome::Refused: e.state = SvState::NotSupported; break;
+        case SvOutcome::Silent: e.state = SvState::NoAnswer; break;
+        case SvOutcome::NotAsked: e.state = SvState::NotAsked; break;
+        case SvOutcome::NoSvids: e = {SvState::Blocked, SvWhy::NoSvids}; break;
+    }
     settle_running();
 }
 
 void Survey::finish(std::uint32_t now) {
     if (act_ == SvAct::None) return;
-    open_to_no_answer(act_);
+    close_open(act_, SvState::NoAnswer);
     act_ = SvAct::None;
     not_before_ = now + kSurveyPaceMs;
     settle_running();
@@ -143,9 +150,10 @@ void Survey::finish(std::uint32_t now) {
 
 SvAct Survey::poll(std::uint32_t now, bool sink_quiet, bool line_idle) {
     if (!running_) return SvAct::None;
-    if (std::int32_t(now - started_at_) >= std::int32_t(kSurveyTotalMs)) {   // the whole run is bounded
+    if (overdue(now)) {   // the whole run is bounded
         const bool was_in_flight = act_ != SvAct::None;
-        open_to_no_answer(SvAct::None);
+        if (was_in_flight) close_open(act_, SvState::NoAnswer);
+        close_open(SvAct::None, SvState::NotAsked);
         act_ = SvAct::None;
         running_ = false;
         return was_in_flight ? SvAct::Abort : SvAct::None;

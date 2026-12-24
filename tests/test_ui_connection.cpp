@@ -568,6 +568,7 @@ static void test_survey_words() {
     using pd::SvState; using pd::SvWhy;
     CHECK_STR(sv_word({SvState::NotAsked, SvWhy::None}), "not asked");
     CHECK_STR(sv_word({SvState::Pending, SvWhy::None}), "asking...");
+    CHECK_STR(sv_word({SvState::Blocked, SvWhy::NoSvids}), "no SVIDs");
     CHECK_STR(sv_word({SvState::Got, SvWhy::None}), "");
     CHECK_STR(sv_word({SvState::NotSupported, SvWhy::None}), "not supported");
     CHECK_STR(sv_word({SvState::NoAnswer, SvWhy::None}), "no answer");
@@ -577,7 +578,7 @@ static void test_survey_words() {
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::Pd20}), "not in PD 2.0");
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::NoEpr}), "no EPR bit");
     for (unsigned st = 0; st <= unsigned(SvState::Blocked); st++)
-        for (unsigned w = 0; w <= unsigned(SvWhy::NoEpr); w++)
+        for (unsigned w = 0; w <= unsigned(SvWhy::NoSvids); w++)
             CHECK_EQ(std::strlen(sv_word({SvState(st), SvWhy(w)})) <= 19, 1);
     // Which fields a tab shows: Source everything the wire answers, Cable its own, Sink none.
     CHECK_EQ(tab_shows(Tab::Source, pd::SvField::MfrInfo), true);

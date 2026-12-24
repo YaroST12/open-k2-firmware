@@ -330,6 +330,8 @@ void test_modes_outcome_follows_the_svid_answers() {
         g.next(); modes_ack(g, 0xFF01, 2);       // NAK
         g.next(); modes_ack(g, 0x2717);
         CHECK_EQ(g.r.status().ok_mask, kRereadModes);
+        CHECK_EQ(g.r.status().sent_mask, kRereadModes);
+        CHECK_EQ(g.r.status().no_svids, false);
         CHECK_EQ(g.r.status().notsup_mask, 0);
     }
     {   // every SVID refused: NotSupported
@@ -362,6 +364,8 @@ void test_modes_outcome_follows_the_svid_answers() {
         CHECK_EQ(g.r.status().state == RereadState::Done, true);
         CHECK_EQ(g.r.status().notsup_mask, 0);
         CHECK_EQ(g.r.status().skipped_mask, kRereadModes);
+        CHECK_EQ(g.r.status().sent_mask, 0);
+        CHECK_EQ(g.r.status().no_svids, true);
     }
 }
 
