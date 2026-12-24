@@ -20,7 +20,9 @@ P 0.0 76 _ZN2k22pd2mi11auth_digestEjPKmmPh
 P 0.0 28 _ZN2k22pd2mi11digest_wordEPKhj
 P 0.0 164 _ZN2k22pd2mi11hmac_sha256EPKhjS3_jPh
 P 0.0 126 _ZN2k22pd2mi12_GLOBAL__N_16Sha2566finishEPh
-P 0.0 400 _ZN2k22pd2mi12_GLOBAL__N_16Sha2566updateEPKhj
+P 0.0 48 _ZN2k22pd2mi12_GLOBAL__N_16Sha2566updateEPKhj
+P 0.0 296 _ZN2k22pd2mi12_GLOBAL__N_16Sha2565blockEv
+P 0.0 82 _ZN2k22pd2mi12_GLOBAL__N_16Sha25610next_wordsEPm
 P 0.0 60 _ZN2k22pd4Sink10answer_ctlEh
 P 0.0 24 _ZN2k22pd4Sink10update_revEv
 P 0.0 32 _ZN2k22pd10set_objectERNS0_5TxMsgEhhm
