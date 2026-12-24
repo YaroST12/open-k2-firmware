@@ -310,7 +310,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   the charger's Accept did not cancel the repeat 50 ms later, so with an answer of ours in between a second Request came in the power transition, a Hard
   Reset. After a failed send the next message, whatever it was, kept the MessageID, and a charger that had heard the first dropped it as a retry. Fixed on
   k2/txslot-1224 (22c99dcc): an answer cancels the repeat, only the repeat of the failed message keeps the id. With 1620bc23 the 300 ms Accept timer starts
-  with the send, the Request leaves in the same pass as the answer before it, and the Accept to a Soft_Reset goes first. Simulation (about 0.3 M Requests a
+  with the send and the Accept to a Soft_Reset goes first. The Request that answers a list follows the answer before it at once, after RX was read again (f231a88d;
+  1620bc23 sent any Request so, RX unread: with a user Request, a VDM and caps together the charger got two Requests, 8681 Hard Resets in 24000 simulated runs, now 0;
+  a list replaced by a newer one or a Soft_Reset in that window: 0). After a timed-out send the repeat waits its 50 ms from the send's end (bef98a55). Simulation (about 0.3 M Requests a
   case), our Hard Resets: 2 % loss 313 to 0, with VDMs 1412 to 0; 10 % loss 1635 to 0, with VDMs 4491 to 0. Host tests; **not verified on hardware**.
   Validate: the same runs as the entry above; in a trace with a RETRYFAIL the next new message has the next id.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.

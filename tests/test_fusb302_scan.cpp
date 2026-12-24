@@ -10,6 +10,7 @@
 //   - Vconn mode (nothing attached): PC14/PC15/PC13 high, POWER 0x0F, SWITCHES0/1 per orientation,
 //     40 ms of VCONN, then three Discover Identity attempts; afterwards PC13 low, Rd back on.
 //   - Sniff mode (a source is attached): CC switches, VCONN and Rd are never touched.
+#include <utility>
 #include "test_util.h"
 #include "k2/core/fmt.hpp"
 #include "k2/core/rescan.hpp"
@@ -206,6 +207,7 @@ bool full_reply() {
 
 // Every message the K2 starts, for the cases that look at a whole attach's traffic.
 struct Rec { bool on = false; std::vector<std::pair<std::uint32_t, std::vector<std::uint8_t>>> tx; } g_rec;
+void (*g_on_air)() = nullptr;   // called once while the next SOP message of the K2's is on the wire
 // What the cable does when TX_START is written.
 void tx_start() {
     if (g_rec.on) g_rec.tx.emplace_back(g_ms, g_txfifo);
@@ -214,6 +216,7 @@ void tx_start() {
         if (g_src.lead_only) push_frame(0xE0, g_src.lead, {});
         else push_frame(0xE0, std::uint16_t(0x0001 | (2u << 6) | (id << 9)), {});   // GoodCRC, src/dfp
         ++g_src.acks;
+        if (g_on_air) std::exchange(g_on_air, nullptr)();
         return;
     }
     ++g_cable.tx_seen;
@@ -9942,6 +9945,75 @@ void test_a_vdm_request_beside_the_caps() {
         }
 }
 
+// The charger's caps or Soft_Reset land while the answer to its VDM is on the wire, a Request of ours waiting behind it (a wish of the
+// user's, or the answer to a list): that Request is void. One Request goes, for the new caps, or the Accept first.
+void test_what_lands_during_the_answer_is_read_before_the_request() {
+    for (const bool answers_caps : {false, true})
+        for (const bool soft : {false, true}) {
+            chg_world(kUgreen65);
+            chg_loop(12000);
+            const std::size_t n0 = g_rec.tx.size();
+            const auto resets = fusb302::sink_status().hard_resets;
+            const auto type = [](std::size_t i) { return i < g_rec.tx.size() ? g_rec.tx[i].second[5] & 0x1F : -1; };
+            if (answers_caps) chg_send(pd::kDataSourceCap, g_chg.pdos);
+            else CHECK_EQ(int(fusb302::sink_request({2, 0, 0}, true)), int(pd::Err::Ok));
+            chg_send(0x0F, {0xFF00A001u});
+            if (soft) g_on_air = [] { chg_send(pd::kCtlSoftReset, {}); };
+            else g_on_air = [] { chg_send(pd::kDataSourceCap, g_chg.pdos); };
+            for (int i = 0; i < 6; i++) { g_ms += 1; fusb302::service(); }
+            CHECK_EQ(g_on_air == nullptr, true);
+            CHECK_EQ(g_rec.tx.size() - n0, 2u);
+            CHECK_EQ(type(n0), 0x0F);
+            CHECK_EQ(type(n0 + 1), soft ? int(pd::kCtlAccept) : int(pd::kDataRequest));
+            if (soft) chg_send(pd::kDataSourceCap, g_chg.pdos);
+            chg_loop(1500);
+            CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+            CHECK_EQ(int(fusb302::sink_status().hard_resets), int(resets));
+            g_on_air = nullptr;
+            chg_end();
+        }
+}
+
+// A Request that answers no caps leaves a pass after the answer; the charger may have more to say first.
+void test_a_wish_waits_a_pass_behind_the_answer() {
+    chg_world(kUgreen65);
+    chg_loop(12000);
+    const std::size_t n0 = g_rec.tx.size();
+    CHECK_EQ(int(fusb302::sink_request({2, 0, 0}, true)), int(pd::Err::Ok));
+    chg_send(0x0F, {0xFF00A001u});
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(g_rec.tx.size() - n0, 1u);
+    g_ms += 1;
+    fusb302::service();
+    CHECK_EQ(g_rec.tx.size() - n0, 2u);
+    chg_end();
+}
+
+// Nothing comes back, not even a RETRYFAIL: each send blocks its pass for 40 ms. The repeat goes 50 ms after the send has ended.
+void test_the_repeat_counts_from_the_end_of_the_send() {
+    chg_world(kUgreen65);
+    chg_loop(12000);
+    const std::size_t n0 = g_rec.tx.size();
+    g_src.gcrc_rx = g_retryfail = false;
+    chg_send(0x0F, {0xFF00A001u});
+    chg_send(pd::kDataSourceCap, g_chg.pdos);
+    std::uint32_t ended = 0;
+    for (int i = 0; i < 400 && g_rec.tx.size() < n0 + 3; i++) {
+        g_ms += 1;
+        fusb302::service();
+        if (g_rec.tx.size() == n0 + 2 && !ended) ended = g_ms;
+    }
+    CHECK_EQ(g_rec.tx.size() - n0, 3u);
+    if (g_rec.tx.size() == n0 + 3) {
+        CHECK_EQ(g_rec.tx[n0 + 1].second[5] & 0x1F, int(pd::kDataRequest));
+        CHECK_EQ(g_rec.tx[n0 + 2].second[5] & 0x1F, int(pd::kDataRequest));
+        CHECK_EQ(g_rec.tx[n0 + 2].first - ended >= 50 && g_rec.tx[n0 + 2].first - ended <= 52, true);
+    }
+    g_src.gcrc_rx = true;
+    chg_end();
+}
+
 // The MessageID after a send whose tries ran out: the charger may have heard it (its GoodCRC was lost), so only the repeat of that very
 // message keeps the id; anything else with it would be dropped as a repeat.
 void test_the_message_id_after_a_failed_send() {
@@ -10529,6 +10601,9 @@ int main() {
     test_a_reset_of_our_own_does_not_bar_the_charger();
     test_a_vdm_request_beside_the_accept();
     test_a_vdm_request_beside_the_caps();
+    test_what_lands_during_the_answer_is_read_before_the_request();
+    test_a_wish_waits_a_pass_behind_the_answer();
+    test_the_repeat_counts_from_the_end_of_the_send();
     test_the_message_id_after_a_failed_send();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();

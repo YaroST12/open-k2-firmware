@@ -805,6 +805,7 @@ Err Sink::answer_caps(Choice c, std::uint32_t now) {
     answering_ = true;
     const Err e = trigger(c, now);
     answering_ = false;
+    mark_to_caps();
     return e;
 }
 
@@ -1217,6 +1218,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             // ours went out (streamA6 2026-11-09: the runner's release, 14.8 ms after the last chunk).
             answer_reannounce(now);
         }
+        mark_to_caps();
         return;
     }
 
@@ -1246,6 +1248,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
                 return;
             }
             answer_reannounce(now);
+            mark_to_caps();
         } else if (type == kDataEprMode && payload.size() >= 4) {
             const std::uint8_t action = payload[3];
             if (action == kEprExit) { st_.epr_mode = false; return; }
