@@ -5,7 +5,7 @@
 //   group:  "PD: was FAIL, now PASS"          (both runs tested the group, the verdict differs)
 //   range:  "PPS 13V: was FAIL, now PASS"      (the first failing target appeared or disappeared)
 //           "PPS: fail 13V > 9V"               (it fails at another target)
-//           "PPS max 21V > 20V"                (same failures, the highest passing voltage moved)
+//           "PPS max 21V > 20V"                (same failures, the highest passing voltage moved by more than one stored step)
 // A group that is None in either card was not part of that run and is no change; a range that is missing in
 // one card is no change either.
 #pragma once
@@ -57,7 +57,7 @@ inline size_t delta(const Card& was, const Card& now, std::span<DeltaLine> out) 
         for (unsigned j = 0; j < was.n_ranges; ++j) if (was.range[j].alg == r.alg && was.range[j].lo_dv == r.lo_dv && was.range[j].hi_dv == r.hi_dv) { w = &was.range[j]; break; }
         if (!w) continue;
         if (w->fail_dv != r.fail_dv) out[n++] = {DeltaLine::RangeFail, r.alg, GV::None, GV::None, w->fail_dv, r.fail_dv};
-        else if (w->max_dv != r.max_dv) out[n++] = {DeltaLine::RangeMax, r.alg, GV::None, GV::None, w->max_dv, r.max_dv};
+        else if (!detail::within(w->max_dv, r.max_dv, 1)) out[n++] = {DeltaLine::RangeMax, r.alg, GV::None, GV::None, w->max_dv, r.max_dv};
     }
     return n;
 }
