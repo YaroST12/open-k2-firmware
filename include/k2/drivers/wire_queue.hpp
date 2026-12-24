@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include "k2/core/math_opt.hpp"
 
 namespace k2::lcd {
 
@@ -134,7 +135,7 @@ private:
             if (used_ == kPx) hw.idle();
         }
         if (put_ == kPx) { put_ = 0; sealed_ = true; }
-        n = std::min({n, kPx - put_, kPx - used_});
+        n = math::min3(n, kPx - put_, kPx - used_);
         // The last run grows while it waits: not the one on the wire, and not past the lead.
         if (!sealed_ && ops_ > (busy_ ? 1u : 0u) && lead_ + n <= kLead) {
             Op& o = op_[(head_ + ops_ - 1) % kOps];

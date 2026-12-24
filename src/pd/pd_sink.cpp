@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/math_opt.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
@@ -79,7 +80,7 @@ void with_role(TxMsg& m, bool dfp) {
 // The words of the list in force, up to the 7 SPR positions; returns their number, 0 with no list.
 std::uint8_t offer_words(const SourceCaps* c, std::array<std::uint32_t, 7>& out) {
     if (!c || !c->valid) return 0;
-    const std::size_t n = std::min({std::size_t(c->num_pdos), c->pdos.size(), out.size()});
+    const std::size_t n = math::min3(std::size_t(c->num_pdos), c->pdos.size(), out.size());
     for (std::size_t i = 0; i < n; ++i) out[i] = c->pdos[i].raw;
     return std::uint8_t(n);
 }
@@ -1812,7 +1813,7 @@ void Sink::note_relist(std::uint32_t now) {
 namespace {
 // A received message's data objects as words, at most 7.
 std::size_t objs_to_words(std::span<const std::uint8_t> payload, unsigned num_do, std::array<std::uint32_t, 7>& w) {
-    const std::size_t n = std::min({std::size_t(num_do), w.size(), payload.size() / 4});
+    const std::size_t n = math::min3(std::size_t(num_do), w.size(), payload.size() / 4);
     for (std::size_t i = 0; i < n; i++)
         w[i] = k2::le::get32(&payload[4 * i]);
     return n;

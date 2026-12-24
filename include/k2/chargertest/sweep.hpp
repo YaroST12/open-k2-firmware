@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include "k2/core/math_opt.hpp"
 #include "k2/core/bss_zero.hpp"
 #include <span>
 #include "k2/pd/pd.hpp"
@@ -98,7 +99,7 @@ constexpr PointRange part_range(PointRange r, bool low) {
 constexpr unsigned point_mv(PointRange r, unsigned i) { return r.lo + i * kStepMv; }
 // The current a point asks: 1 A, never above the APDO's current at that level nor the cable's limit.
 constexpr unsigned point_ma(const pd::Pdo& p, unsigned mv, unsigned cable_ma) {
-    return std::min({kSweepMa, unsigned(pd::current_limit_ma(p, uint16_t(mv))), cable_ma});
+    return math::min3(kSweepMa, unsigned(pd::current_limit_ma(p, uint16_t(mv))), cable_ma);
 }
 // One row's point sequence (the record is the 100 mV cell grid of its PointRange, whatever the depth): the first point is lo, each
 // next one a depth_step() up, the last always the row's top - the APDO's exact limit when it is on the 20 mV grid and lies in

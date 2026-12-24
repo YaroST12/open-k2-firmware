@@ -4,8 +4,17 @@
 // (_udivmoddi4 / __aeabi_uldivmod / __aeabi_ldivmod) while keeping exact 64-bit range on overflow.
 #pragma once
 #include <cstdint>
+#include <type_traits>
 
 namespace k2::math {
+
+// std::min({a, b, c}) without the list: every site stored the three on the stack for a call.
+template <class T>
+constexpr T min3(T a, std::type_identity_t<T> b, std::type_identity_t<T> c) {
+    if (b < a) a = b;
+    return c < a ? c : a;
+}
+static_assert(min3(3, 2, 1) == 1 && min3(1, 2, 3) == 1 && min3(2, 1, 3) == 1);
 
 #if defined(__GNUC__) || defined(__clang__)
 [[gnu::noinline]]

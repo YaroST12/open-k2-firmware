@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Remote-control framing and payload encoders. Pure, see remote_proto.hpp for the layouts.
+#include "k2/core/math_opt.hpp"
 #include "k2/core/remote_proto.hpp"
 #include "k2/chargertest/step_label.hpp"
 #include <algorithm>
@@ -272,7 +273,7 @@ size_t encode_charger_test(std::span<uint8_t> out, const ChargerTestSnapshot& s,
     const size_t page = modern ? kChargerTestPage2 : kChargerTestPage;
     const size_t available = start <= total ? total - start : 0;
     const size_t fit = out.size() >= header ? (out.size() - header) / kChargerTestRow : 0;
-    const size_t n = rows ? std::min({available, fit, page}) : 0;
+    const size_t n = rows ? math::min3(available, fit, page) : 0;
     size_t current = std::min<size_t>(s.current, s.steps.size());
     if (!modern) {
         current = std::count_if(s.steps.begin(), s.steps.begin() + current, legacy_step);

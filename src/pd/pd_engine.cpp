@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/math_opt.hpp"
 #include "k2/pd/pd_engine.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 
@@ -236,7 +237,7 @@ void Engine::on_epr_caps_chunk(std::uint16_t header, std::span<const std::uint8_
     }
     if (epr_total_ == 0) return;  // no chunk 0 yet
     const std::size_t off = chunk * kChunkBytes;
-    const std::size_t n = std::min({payload.size() - 2, kChunkBytes, std::size_t(epr_total_) - std::min<std::size_t>(off, epr_total_)});
+    const std::size_t n = math::min3(payload.size() - 2, kChunkBytes, std::size_t(epr_total_) - std::min<std::size_t>(off, epr_total_));
     std::copy_n(payload.begin() + 2, n, epr_buf_.begin() + off);
     epr_mask_ |= std::uint8_t(1u << chunk);
 
