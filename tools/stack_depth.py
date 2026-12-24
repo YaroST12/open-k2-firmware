@@ -142,6 +142,8 @@ RESOLVE = [
     (r"k2::lcd::.*run_round\(", r"^k2::mainloop::idle_hook\(", ("idle",)),
     # The FUSB302 driver's SOP'/SOP'' frame hook (fusb302::set_sop_prime_hook): the e-marker spoof's answer.
     (r"k2::fusb302::.*handle_frame\(", r"^k2::emk_spoof::.*on_sop_prime\(", ("hook",)),
+    # The PD trace's event sink (pdtrace::set_event_sink): the transition recorder's. pdtrace::tx is inlined into the FIFO write.
+    (r"k2::pdtrace::|k2::fusb302::detail::fifo_write_tx\(", r"^k2::transcap::.*on_pd_event\(", ("pdsink",)),
     # The debug stream's frame sink: shell_hw::poll hands dbg_hw::service its CDC write lambda.
     (r"k2::dbg::Mux::service", r"^k2::shell_hw::poll\(\)::\{lambda", ("hook",)),
     # The paint budget's clock (Ui::set_paint_clock(systick::micros)).
