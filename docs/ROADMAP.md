@@ -271,9 +271,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- **`fc trigger` on a dark charger negotiates into nothing** (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV; open): `fc trigger scp --volts 5` answers "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason is wrong: the charger was asleep. With a live contract the same trigger works 13 of 13.
+- **SCP 5 V "unsupported" 2 of 3 in a mixed soak** (2026-12-24, 1.4.3-380-27326d13, seed 1231, tests 58 and 133, each right after another SCP trigger; VBUS 37 and 43 mV at the verdict; no recording; open). Not reproduced by hand (13 of 13). Likely the entry above: the trigger ran on a dark charger.
+- **`emarker spoof status` unanswered once after a fast-charge scan** (2026-12-24, same soak, test 45; ping answered, the next poll was fine; no recording; open).
+- **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** (2026-12-24, 1.4.3-392; open): the row's lowest pixels show under it. The "Press again to start" pill repaints 36,990 px when it goes.
 - ~~**A sink proved on one charger still read "Pass" on the next**~~ (review of 10243dd6, 2026-12-24; seen in `test_ui_twin`). Prove a sink on charger
   A, leave the page, swap to charger B, open the page: the row had the check, "proved 33W" and "1 of 1 proved"; `twin result` too. The page took the
-  attach it was opened on for the proof's. **Fixed** on `k2/review-1224` (`test_ui_twin`, `test_twin_live`; **not verified on hardware**): the runner drops
+  attach it was opened on for the proof's. **Fixed** on `k2/review-1224` (`test_ui_twin`, `test_twin_live`; **verified on hardware** 2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W: kept after Home and back and after `pd release` + `pd attach`, gone on page, list and `twin result` after `pd detach` + `pd attach`): the runner drops
   its verdicts when the attach its run ended on is over, for the page, the list, `twin status` and `twin result`. Validate: Sink library > a sink >
   Prove live on a UGREEN 65W, go Home, unplug, plug another charger, open the Sink library: no check, no "proved"; the same with `pd detach` +
   `pd attach`; `pd release` + `pd attach` keeps it. On a sleeping charger `k2_remote.py twin run --confirm` still prints its verdicts at the end.
@@ -292,15 +296,15 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   Three causes. In landscape a row is squeezed to 87 % and its glyphs are not: the wipe of an old part ended up to 2 px short of a pill or an
   edit box; and the last glyph line of a dense row (Log, PD diagnosis) lay on the next row, where a later repaint of one of the two left it.
   In every rotation, a list that stopped to overflow in the pass that opened or closed its focused row kept the scroll thumb beside the rows
-  above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **not verified on
-  hardware**): the wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
+  above. **Fixed** on `k2/review-1224` (`test_ui_row_fuzz`: 0 of 4,000 in the gate, 0 of 144,000 on three other seeds; **panel not looked at**; screenshots of the Log and PD diagnosis at 90 and 270 degrees and 64 fast walks in 4 rotations clean on 1.4.3-392.
+  ): the wipe reaches 4 px down, a dense text that would reach the next row starts 1 px higher (its descenders are whole now), the
   lane goes back by the thumb's last place. Validate: Log and PD diagnosis in landscape while findings change: no lines of old text between the rows.
 - ~~**The prove scenes of `test_ui_redraw` measure a refusal**~~ (2026-12-24, host). They never proved: three latch inline on the base fixture's
   1.5 A ("Load attached. Unplug it"), the wake scene has a load and no charger ("No charger to run against"). **Fixed** on `k2/review-1224`:
   they are `refused.load`, `.load.live`, `.list` and `.nocharger` now, budgets unchanged; `proof.closes`, `proof.run` and `proof.wake` do arm and
   prove. Every scene states how many proofs it starts, and the two armed ones check that the amber cell is up. No K2 check applies.
 - ~~**An armed cell repainted whole each second**~~ (2026-12-24, host: 12300 px for the new digit of "closes in Ns", on every page with a two-press
-  confirm). **Fixed** on `k2/review-1224` (`test_kit`, `test_ui_redraw`; **not verified on hardware**): `kit::ActionCell` sends what the changed digit
+  confirm). **Fixed** on `k2/review-1224` (`test_kit`, `test_ui_redraw`; **verified on hardware** 2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W: 58 to 74 px a second; arming takes 13.6 to 13.8 ms (23 before), the run 17.7 to 18.0 ms, no UI pass over 20 ms): `kit::ActionCell` sends what the changed digit
   moved, under 72 px. An armed Prove live goes from 26090 to 7650 B/s, the charger test's Review from 13000 to 4000 (budgets). Validate: arm START
   in the charger test's Review and Prove live on a sink, in portrait and landscape: the seconds count 5 to 1 cleanly, the bar drains, no flicker.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
