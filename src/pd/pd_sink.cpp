@@ -480,7 +480,7 @@ void Sink::detach() {
     vc_.end(vauth::End::Reset);
     vc_ = {};
     vendor_listed_ = vauth::Kind::None;
-    vendor_free_ = false;
+    vendor_free_ = early_list_ = false;
     txok_.reset();   // a new source: it has not shown SinkTxOK yet
 #if K2_OPPO_PROBE
     link_reset(oppo::End::Detach, true);
@@ -940,6 +940,10 @@ K2_COLD void Sink::release(std::uint32_t now) {
 
 void Sink::after_ps_rdy(std::uint32_t now) {
     const std::int32_t drop_mv = contract_ ? std::int32_t(st_.mv) - std::int32_t(plan_.mv) : 0;   // the step down, for the descent window
+    if (!contract_ && early_list_) {   // heard before the K2 was the sink: this charger is asked for its own list
+        early_list_ = source_has_xiaomi_svid_ = st_.xiaomi_svid = st_.oppo_svid = false;
+        vendor_listed_ = vauth::Kind::None;
+    }
     contract_ = true;
     contract_plan_ = plan_;
     st_.pos = plan_.pos;
@@ -1659,6 +1663,8 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 
     // Discover SVIDs ACK from the source (answering our own Discover SVIDs): note 0x2717 and a vendor login we know
     if (svid == 0xFF00 && structured && cmd_type == 1 && cmd == 2) {
+        if (!(header & (1u << 8))) return;   // Port Power Role sink: a phone's answer to its charger, heard by a passive K2
+        early_list_ = !contract_;
         bool xiaomi_listed = false;
         for (std::size_t i = 1; i < num_do && i * 4 + 3 < payload.size(); i++) {
             const std::uint32_t svid_vdo = k2::le::get32(&payload[i * 4]);

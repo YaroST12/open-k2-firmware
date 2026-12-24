@@ -252,10 +252,53 @@ void test_an_answer_while_the_request_waits_is_the_questions() {
     }
 }
 
+// Only the source's own list, heard on a contract of the K2's, names whom to ask: a passive K2 also hears a phone's list, and a list
+// from before its contract may be another charger's.
+void test_only_the_sources_own_list_counts() {
+    for (const bool source : {false, true}) {
+        SourceCaps caps = make_caps_5v();
+        Sink s;
+        s.bind(&caps);
+        s.set_cap_mv(36000);
+        s.set_proactive_discover(false);
+        s.on_rp(2, 1000);
+        const auto hear = [&](std::array<std::uint32_t, 2> l, std::uint32_t now) {
+            std::array<std::uint8_t, 28> b{};
+            for (std::size_t i = 0; i < l.size(); i++) k2::le::put32(&b[4 * i], l[i]);
+            s.on_message(Sop::Sop, std::uint16_t(make_header(kMsgVendorDefined, 2, 2) | (source ? 1u << 8 : 0u)), b, now);
+        };
+        const auto ctl = [&](std::uint8_t t, std::uint32_t now) { s.on_message(Sop::Sop, make_header(t, 0, 2) | (1u << 8), {}, now); };
+        std::uint32_t now = 1000;
+        unsigned vdms = 0;
+        const auto run = [&](unsigned ms) {
+            for (unsigned i = 0; i < ms; i += 10) {
+                s.tick(now += 10);
+                for (TxMsg m; s.take_tx(m); s.on_tx_result(true, now)) vdms += (m.header & 0x1F) == kMsgVendorDefined;
+            }
+        };
+        hear({0xFF00A042u, 0x271722B8u}, now);                      // passive: no contract of ours
+        hear({0xFF00A042u, 0x22B80000u}, now);
+        CHECK_EQ(s.status().xiaomi_svid, source);                   // shown while passive, when the source said it
+        CHECK_EQ(int(s.trigger({1, 0, 0}, now)), int(Err::Ok));
+        run(10);
+        ctl(kCtlAccept, now);
+        ctl(kCtlPsRdy, now);
+        s.set_vendor_free(true);
+        CHECK_EQ(s.status().xiaomi_svid, false);
+        run(3000);
+        CHECK_EQ(vdms, 0u);
+        CHECK_EQ(int(s.vendor().kind()), int(vauth::Kind::None));
+        hear({0xFF00A042u, 0x22B80000u}, now);                      // on the contract
+        run(100);
+        CHECK_EQ(vdms, source ? 1u : 0u);
+    }
+}
+
 }  // namespace
 
 int main() {
     test_an_answer_while_the_request_waits_is_the_questions();
+    test_only_the_sources_own_list_counts();
     test_login_then_a_fresh_list();
     test_motorola_rating();
     test_only_when_free_and_ours();

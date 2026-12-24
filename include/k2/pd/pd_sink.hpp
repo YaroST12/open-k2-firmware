@@ -680,6 +680,7 @@ private:
     enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
     vauth::Kind vendor_listed_ = vauth::Kind::None;   // the vendor protocol of ours the charger's SVID list names
     bool vendor_free_ = false;            // set_vendor_free()
+    bool early_list_ = false;             // the SVID list was heard without a contract of ours: the next contract drops it
     bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
     std::array<std::uint8_t, 3> swaps_rx_{};
     const SourceCaps* caps_ = nullptr;

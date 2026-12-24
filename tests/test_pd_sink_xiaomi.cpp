@@ -39,7 +39,7 @@ void send_vdm(Sink& sink, std::span<const std::uint32_t> vdos, std::uint32_t now
         buf[4 * i + 2] = std::uint8_t(v >> 16);
         buf[4 * i + 3] = std::uint8_t(v >> 24);
     }
-    sink.on_message(Sop::Sop, make_header(kMsgVendorDefined, std::uint8_t(vdos.size()), 2), buf, now);
+    sink.on_message(Sop::Sop, make_header(kMsgVendorDefined, std::uint8_t(vdos.size()), 2) | (1u << 8), buf, now);   // from the source
 }
 
 struct Rig {
