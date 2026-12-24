@@ -235,7 +235,8 @@ void TriggerPage::poll() {
     // Nor while a scan runs: it waits out a charger's own VBUS cut, which drops CC, and judges the loss itself.
     const bool lost = id != session_ && !fctrig::pd_exit_active() && !fctrig::scan_running();
     if (dirty_ && (lost || state == fc::State::Failed || (was_running_ && !running))) {
-        if (lost || (show_scan_ && fctrig::scan_fail() == fc::Fail::SourceLost)) refused_ = fc::Fail::SourceLost;
+        // A wake that brought no VBUS ends with its own reason: the K2's Rd going off again is a new session, no source lost.
+        if (status.fail != fc::Fail::NoVbus && (lost || (show_scan_ && fctrig::scan_fail() == fc::Fail::SourceLost))) refused_ = fc::Fail::SourceLost;
         else if (state == fc::State::Failed || status.fail != fc::Fail::None) refused_ = status.fail;   // also a refused PD exit (Idle)
         ctx_.ui->stop_fc(ctx_.now);
         model_.cancel();

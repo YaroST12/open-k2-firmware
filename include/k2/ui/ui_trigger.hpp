@@ -315,7 +315,8 @@ inline const char *fail_short(fc::Fail f) {
         strpack::Of<fc::Fail::SourceLost, "lost">, strpack::Of<fc::Fail::Aborted, "abort">,
         strpack::Of<fc::Fail::Inline, "load">, strpack::Of<fc::Fail::NoAnswer, "no answer">,
         strpack::Of<fc::Fail::NoVoltage, "handshake ok">, strpack::Of<fc::Fail::Detected, "detected">,
-        strpack::Of<fc::Fail::NoChange, "no move">, strpack::Of<fc::Fail::SetIgnored, "not taken">>(f);
+        strpack::Of<fc::Fail::NoChange, "no move">, strpack::Of<fc::Fail::SetIgnored, "not taken">,
+        strpack::Of<fc::Fail::NoVbus, "no VBUS">>(f);
 }
 
 inline void put_volts(StrBuf<24> &s, int mv) { s.fmt<"%1V">(mv); }
@@ -368,7 +369,7 @@ inline const char *fail_long(fc::Fail f) {
         strpack::Of<fc::Fail::NoVoltage, "Handshake ok (no voltage)">,
         strpack::Of<fc::Fail::Detected, "Adapter detected (no load)">,
         strpack::Of<fc::Fail::NoChange, "Acked, voltage did not move">,
-        strpack::Of<fc::Fail::SetIgnored, "Charger ignored the set">>(f);
+        strpack::Of<fc::Fail::SetIgnored, "Charger ignored the set">, strpack::Of<fc::Fail::NoVbus, "No VBUS">>(f);
 }
 
 // ---- design v2 widgets: the gauges, the 10 s trace and the scan summary (pure) ----------------------

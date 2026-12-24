@@ -45,6 +45,7 @@ public:
     Fail start(bool confirmed, bool allow_inline = false);
     // start()'s refusals that do not look at the line (running, no monitor, the 5 V lock, the confirm): the PD exit asks first.
     Fail precheck(bool confirmed) const;
+    void forget() { done_ = false; done_n_ = 0; fail_ = Fail::None; }   // not while it runs: the last scan's results go
     void abort();      // stop now: reset to 5 V
     void poll();       // after Engine::poll()
 

@@ -85,7 +85,7 @@ const char* name(Fail f) {
         "none", "need confirm", "over limit", "no power monitor", "busy", "unsupported",
         "no handshake", "no response", "voltage not reached", "overvoltage", "source lost", "aborted",
         "PD or load active", "no answer", "handshake ok", "detected", "acked, no change",
-        "set not taken"
+        "set not taken", "no VBUS"
 >;
     const auto i = static_cast<std::size_t>(f);
     return i < std::size(kNames) ? kNames[i] : "?";

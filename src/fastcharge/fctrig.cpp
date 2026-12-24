@@ -3,6 +3,7 @@
 // Fast-charge trigger driver, see k2/fastcharge/fctrig.hpp.
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
+#include "k2/core/port_cable.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/fastcharge/fctrig.hpp"
 
@@ -573,9 +574,10 @@ struct ProbeHw final : ufcs::ProbeEnv {
 ProbeHw g_probe_env;
 ufcs::Prober g_prober{g_probe_env};
 
-// The K2's own PD session and nothing else behind the guard (fc::own_pd_only): the request leaves it before the handshake. When the
-// guard refuses for a PD contract and the exit is not taken, one line names the failing inputs.
-bool own_pd_session() {
+// How a trigger or a scan starts (fc::way): from the K2's own PD session or a dark charger through the PD exit, else straight. When the
+// guard refuses for a PD contract and the exit is not taken, or a dark charger is not the K2's to wake, one line names the failing inputs.
+[[gnu::noinline]] fc::Way request_way(bool allow_inline) {
+    if (g_st.owned) return fc::Way::Straight;   // the exit's own second start
     fc::OwnSession o;
     o.probe = link::probe_now();
     o.vbus_mv = g_env.vbus_mv();
@@ -584,29 +586,34 @@ bool own_pd_session() {
     o.own_contract = fusb302::sink_status().state == pd::SinkState::Ready && !fusb302::legacy_only_active();
     // The charger test's own rule (self_supplied): a pinned Rd, a K2 fed by this VBUS, or a supply not decided yet.
     o.pinned = fusb302::self_powered() || power_source::bus_powered() || !power_source::decided();
-    o.ra = fusb302::ra_active();
+    o.ra = fusb302::ra_active() || port_cable::holds();
     o.run = fusb302::run_owner();
     o.reread = fusb302::reread_status().state == pd::RereadState::Running;
     o.auto_read = survey::auto_wire_running();
-    const std::uint16_t why = fc::own_pd_refusal(o);
-    if (why != 0 && link::inline_reason(o.probe) == link::Reason::PdContract) {
+    o.other = fusb302::sink_downstream() || fusb302::source_is_drp() || fusb302::wait_kind() == raguard::WaitKind::DualRolePort;
+    o.listening = fusb302::listen_active() || fusb302::interrogate_running();
+    const std::uint16_t why = fc::line_refusal(o);
+    const fc::Way w = fc::way(o, allow_inline, why);
+    if (w == fc::Way::NoVbus || (w == fc::Way::Straight && !allow_inline && link::inline_reason(o.probe) == link::Reason::PdContract)) {
         char names[96];
         fc::why_text(why, names);
         K2LOG("[FC] PD exit not taken: %s (VBUS %d mV, why=0x%x)\n", names, int(o.vbus_mv), unsigned(why));
     }
-    return why == 0;
+    return w;
 }
 
 // The PD exit begins: the request is held, the K2's Rd goes (the charger test's unit detach: Rd off, the CC path open, the sink
-// forgotten), and poll() runs the rest (exit_poll).
-void exit_begin(bool scan, Proto p, int mv, bool confirmed, int scp_ma, int ufcs_ma) {
+// forgotten), and poll() runs the rest (exit_poll). wake: a dark charger, there is no session to leave.
+void exit_begin(bool wake, bool scan, Proto p, int mv, bool confirmed, int scp_ma, int ufcs_ma) {
     g_st.exit_scan = scan; g_st.exit_proto = p; g_st.exit_mv = mv; g_st.exit_confirmed = confirmed;
     g_st.exit_scp_ma = scp_ma; g_st.exit_ufcs_ma = ufcs_ma;
     g_st.refused = Fail::None;
     g_st.owned = true;
     fusb302::unit_detach();
-    g_st.exit.begin(systick::millis());
-    K2LOG("[FC] PD exit: the K2's own PD session, Rd off until VBUS is dark (VBUS %d mV)\n", g_env.vbus_mv());
+    g_st.exit.begin(systick::millis(), wake);
+    const int vbus = g_env.vbus_mv();
+    if (wake) K2LOG("[FC] PD exit: the charger is dark (VBUS %d mV), waking it\n", vbus);
+    else K2LOG("[FC] PD exit: the K2's own PD session, Rd off until VBUS is dark (VBUS %d mV)\n", vbus);
 }
 
 // Every end of a session the exit started (stop or reset inside the exit, a refusal, the trigger or scan over): the line goes
@@ -627,6 +634,7 @@ void exit_poll() {
     case fc::PdExit::Step::Attach:
         fusb302::unit_attach(true);   // PD-silent: the source's caps go unanswered, its D+/D- are the handshake's
         g_st.silent = true;
+        if (g_st.exit.waking()) fusb302::try_other_line_once();   // nothing was seen on its line yet, as with `pd attach`
         K2LOG("[FC] PD exit: VBUS dark, PD-silent Rd attach\n");
         return;
     case fc::PdExit::Step::Start: {
@@ -647,7 +655,7 @@ void exit_poll() {
         return;
     case fc::PdExit::Step::NoVbus:
         K2LOG("[FC] PD exit: no vSafe5V after the PD-silent attach (%d mV)\n", vbus);
-        g_st.refused = Fail::SourceLost;
+        g_st.refused = Fail::NoVbus;
         exit_release();
         return;
     case fc::PdExit::Step::Load:
@@ -701,10 +709,11 @@ bool pd_exit_active() { return g_st.exit.active(); }
 Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma, int ufcs_ma) {
     if (g_scanner.running() || g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running())
         return Fail::Busy;   // the edge sniffer is passive and keeps the lines; the SuperVOOC trigger drives D-
-    if (!allow_inline && !g_st.owned && own_pd_session()) {   // the K2's own PD session: leave it first, then the handshake
-        const Fail pre = g_engine.precheck(p, target_mv, confirmed);
-        if (pre == Fail::None) { exit_begin(false, p, target_mv, confirmed, scp_ma, ufcs_ma); return Fail::None; }
-        K2LOG("[FC] start %s %dmV confirmed=%d -> %s (own PD session kept)\n", fc::name(p), target_mv, confirmed ? 1 : 0, fc::name(pre));
+    if (const fc::Way w = request_way(allow_inline); w != fc::Way::Straight) {   // the K2's own PD session or a dark charger first, then the handshake
+        Fail pre = g_engine.precheck(p, target_mv, confirmed);
+        if (pre == Fail::None && w == fc::Way::NoVbus) pre = Fail::NoVbus;
+        if (pre == Fail::None) { exit_begin(w == fc::Way::Wake, false, p, target_mv, confirmed, scp_ma, ufcs_ma); return Fail::None; }
+        K2LOG("[FC] start %s %dmV confirmed=%d -> %s (line kept)\n", fc::name(p), target_mv, confirmed ? 1 : 0, fc::name(pre));
         g_st.refused = pre;
         return pre;
     }
@@ -740,11 +749,16 @@ Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
 
 Fail scan_start(bool confirmed, bool allow_inline) {
     if (g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running()) return Fail::Busy;
-    if (!allow_inline && !g_st.owned && own_pd_session()) {   // the K2's own PD session: leave it first, then the scan
+    if (const fc::Way w = request_way(allow_inline); w != fc::Way::Straight) {   // the K2's own PD session or a dark charger first, then the scan
         Fail pre = g_scanner.precheck(confirmed);
         if (pre == Fail::None && (g_engine.state() == State::Negotiating || g_engine.state() == State::Active)) pre = Fail::Busy;
-        if (pre == Fail::None) { exit_begin(true, Proto::Qc2, 0, confirmed, 0, 0); return Fail::None; }
-        K2LOG("[FC] scan start confirmed=%d -> %s (own PD session kept)\n", confirmed ? 1 : 0, fc::name(pre));
+        if (pre == Fail::None && w == fc::Way::NoVbus) pre = Fail::NoVbus;
+        if (pre == Fail::None) {
+            g_scanner.forget();   // a scan the exit refuses never starts: the last one's results are not its own
+            exit_begin(w == fc::Way::Wake, true, Proto::Qc2, 0, confirmed, 0, 0);
+            return Fail::None;
+        }
+        K2LOG("[FC] scan start confirmed=%d -> %s (line kept)\n", confirmed ? 1 : 0, fc::name(pre));
         g_st.refused = pre;
         return pre;
     }
@@ -858,11 +872,12 @@ Status status() {
         const auto m = power::read();
         return {State::Negotiating, g_st.exit_proto, Fail::None, g_st.exit_mv, 0, m ? m->vbus_mv : 0};
     }
-    const Fail f = g_engine.fail() != Fail::None || g_engine.state() != State::Idle ? g_engine.fail() : g_st.refused;
+    const bool refused = !g_engine.held() && fc::refusal_newer(g_engine.state(), g_st.refused);
+    const Fail f = refused ? g_st.refused : g_engine.fail();
     // Always the live INA reading: the engine only tracks VBUS while it runs, so an idle status would
     // otherwise show 0 mV next to a charging phone.
     const auto m = power::read();
-    return {g_engine.state(), g_engine.proto(), f, g_engine.target_mv(), g_engine.vooc_tries(), m ? m->vbus_mv : g_engine.reached_mv(), g_engine.adapter_mv(),
+    return {refused ? State::Idle : g_engine.state(), g_engine.proto(), f, g_engine.target_mv(), g_engine.vooc_tries(), m ? m->vbus_mv : g_engine.reached_mv(), g_engine.adapter_mv(),
             int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_floor_mv(), g_engine.plus_coarse_mv()};
 }
 

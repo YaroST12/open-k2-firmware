@@ -63,6 +63,7 @@ enum class Fail : std::uint8_t {
                 // Not a failure: the row passes as "detected"
     NoChange,   // SCP: every setpoint write acked, VBUS did not move toward the target within kScpNoChangeMs
     SetIgnored, // SCP: as NoChange, but the adapter's set readback (0xB8/0xB9) never showed the target: the request is not proven
+    NoVbus,     // the charger is dark and stayed dark, or the K2 may not present an Rd (pd_exit.hpp); no session ends with it
 };
 
 // VOOC wake lists (the fake chargers count wakes by these lengths): the phone's burst of the 2026-11-11 capture, D+ 40 x

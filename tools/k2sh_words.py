@@ -385,7 +385,7 @@ def parse(typed):
 # ---- the printers (src/core/shell_hw.cpp of the base) over remote replies --------------------------------------------------------
 FC_FAIL = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake", "no response",
            "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active", "no answer", "handshake ok", "detected",
-           "acked, no change", "set not taken"]
+           "acked, no change", "set not taken", "no VBUS"]
 IQ_PHASE = ["idle", "reset", "sniff", "settle", "ask", "reset back", "sniff back", "done", "aborted"]
 IQ_WHY = ["none", "stopped", "detached", "inline link lost", "no renegotiation", "too many resets", "time limit",
           "charger resets when asked", "charger restarts when asked"]

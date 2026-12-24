@@ -271,7 +271,15 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
-- **`fc trigger` on a dark charger negotiates into nothing** (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV; open): `fc trigger scp --volts 5` answers "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason is wrong: the charger was asleep. With a live contract the same trigger works 13 of 13.
+- ~~**`fc trigger` on a dark charger negotiates into nothing**~~ (2026-12-24, 1.4.3-392-5c9f8edd, 48 V K2, UGREEN 65W, `pd detach` first, VBUS 44 to 53 mV): `fc trigger scp --volts 5` answered "negotiating SCP target 5000 mV, VBUS 21 mV" and 3.8 s later "failed (unsupported)". The reason was wrong: the charger was asleep. With a live contract the same trigger worked 13 of 13.
+  **Fixed** on `k2/fcdark-1224` (`test_fc_pd_exit`, `test_ui_pages`, `test_fusb302_scan`; **not verified on hardware**): with VBUS under 0.8 V a trigger or a
+  scan (page, remote, shell, web) goes through the PD exit: PD-silent Rd attach, vSafe5V for 1 s, then the handshake. The other CC line gets its try, so
+  the wait is 8 s. It ends "no VBUS" when nothing comes, and at once, with no Rd of the K2's, when the K2 already presents an Rd or a cable, is fed by this
+  port, has seen another device, or a re-read or listen runs. With a sink inline the link guard refuses first, as before; a charger-test run keeps its own
+  way, and VBUS up (USB-A) goes straight to the handshake. A newer refusal no longer hides behind the last trigger's "unsupported". Validate:
+  `pd detach`, wait for VBUS under 0.8 V, `fc trigger scp --volts 5`: log "the charger is dark", "vSafe5V", then reached; the same with
+  `fc scan --confirm` and on the Trigger page; with nothing plugged "no VBUS" after about 8 s; on a USB-A port no "PD exit" line; repeat on the
+  one-line chargers NOVOO RG100 and NOVOO GaN 100W 2C1A.
 - **SCP 5 V "unsupported" 2 of 3 in a mixed soak** (2026-12-24, 1.4.3-380-27326d13, seed 1231, tests 58 and 133, each right after another SCP trigger; VBUS 37 and 43 mV at the verdict; no recording; open). Not reproduced by hand (13 of 13). Likely the entry above: the trigger ran on a dark charger.
 - **`emarker spoof status` unanswered once after a fast-charge scan** (2026-12-24, same soak, test 45; ping answered, the next poll was fine; no recording; open).
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** (2026-12-24, 1.4.3-392; open): the row's lowest pixels show under it. The "Press again to start" pill repaints 36,990 px when it goes.

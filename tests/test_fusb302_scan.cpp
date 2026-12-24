@@ -3527,7 +3527,7 @@ void ready_on_fresh_caps() {
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
 }
 // The FC tools' PD exit on the desk (hardware 2026-12-10, UGREEN 65W, a USB-powered K2): every `fc trigger` after `pd attach` refused
-// "PD or load active". The driver facts fctrig's own_pd_session() reads, off the real driver: the K2 never hears its own Request, so
+// "PD or load active". The driver facts fctrig's request_way() reads, off the real driver: the K2 never hears its own Request, so
 // contract() (the probe's sink_request_seen) stays false under the K2's own contract; only the sink's own state proves it. The probe
 // is built the way link::probe_now() builds it (a host: no self-supply allowance), VBUS at 5.1 V and no current.
 fc::OwnSession desk_session() {
@@ -3557,9 +3557,9 @@ void test_pd_attach_desk_state_facts() {
     fc::OwnSession o = desk_session();
     CHECK_EQ(int(link::inline_reason(o.probe)), int(link::Reason::PdContract));
     CHECK_EQ(link::silent_caps_only(o.probe), true);     // the old glue's extra term: true here, so the exit never ran
-    CHECK_EQ(int(fc::own_pd_refusal(o)), 0);
+    CHECK_EQ(int(fc::line_refusal(o)), 0);
     release_to_5v();                                     // `pd release`: still the K2's own 5 V contract
-    CHECK_EQ(int(fc::own_pd_refusal(desk_session())), 0);
+    CHECK_EQ(int(fc::line_refusal(desk_session())), 0);
     // `pd attach` on caps already held: a held Request for PDO 1 (remote.cpp pd_attach, the hardware's attempts 2-4).
     CHECK_EQ(int(fusb302::sink_request({1, 5000, 3000}, false)), int(pd::Err::Ok));
     for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
@@ -3569,7 +3569,7 @@ void test_pd_attach_desk_state_facts() {
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     CHECK_EQ(fusb302::sink_status().held, true);
     CHECK_EQ(fusb302::contract().valid, false);
-    CHECK_EQ(int(fc::own_pd_refusal(desk_session())), 0);
+    CHECK_EQ(int(fc::line_refusal(desk_session())), 0);
     // A PD-silent attach of ours (the charger test's Legacy steps): Rd ours, caps unanswered, no contract to leave.
     fusb302::unit_attach(true);
     settle_ms(200);
@@ -3578,7 +3578,7 @@ void test_pd_attach_desk_state_facts() {
     CHECK_EQ(fusb302::caps().valid, true);
     o = desk_session();
     CHECK_EQ(int(link::inline_reason(o.probe)), int(link::Reason::PdContract));
-    CHECK_EQ(int(fc::own_pd_refusal(o)), int(fc::kWhyNoContract));
+    CHECK_EQ(int(fc::line_refusal(o)), int(fc::kWhyNoContract));
     clean_up_rd_tests();
 }
 
@@ -5840,6 +5840,31 @@ void test_direct_plug_dark_first_line_moves_the_rd_at_the_first_dwell() {
     CHECK_EQ(fusb302::line_trial().live, false);
     CHECK_EQ(usb_has("Detach"), false);
     CHECK_EQ(never_rd_on_both_lines(0), true);
+    dp_end();
+}
+
+// `fc trigger` on a dark charger (fctrig's PD exit): detach, 300 ms, the PD-silent attach. The charger answers the other line: VBUS is
+// up inside the exit's wake time, and the K2 never answers or asks PD on the way.
+void test_a_silent_attach_on_a_dark_line_finds_the_other_one_in_time() {
+    DirectPlug d;
+    dp_world(d);
+    fusb302::unit_detach();
+    dp_step(d, 300);
+    CHECK_EQ(sw0_rd(), 0u);
+    fusb302::unit_attach(true);
+    fusb302::try_other_line_once();
+    const std::uint32_t t0 = g_ms;
+    for (int i = 0; i < 25 && sw0_rd() == 0; i++) dp_step(d, 20);
+    const unsigned first = sw0_rd();
+    CHECK_EQ(first == 1u || first == 2u, true);
+    d.wake_line = first == 1u ? 2u : 1u;
+    while (g_ms - t0 < fc::kExitWakeMs && !d.up) dp_step(d, 20);
+    CHECK_EQ(d.up, true);
+    CHECK_EQ(sw0_rd(), first == 1u ? 2u : 1u);
+    CHECK_EQ(fusb302::legacy_only_active(), true);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Idle));
+    CHECK_EQ(never_rd_on_both_lines(0), true);
+    fusb302::legacy_only(false);
     dp_end();
 }
 
@@ -10040,6 +10065,7 @@ int main() {
     test_port_cable_pending_attach_is_cancelled_by_detach_and_cleared_by_stop();
     test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach();
     test_ask_takes_over_a_leftover_5v_contract();   // last: it leaves a live Ra-mode attach behind
+    test_a_silent_attach_on_a_dark_line_finds_the_other_one_in_time();
     return test_report("test_fusb302_scan");
 }
 

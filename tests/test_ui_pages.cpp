@@ -1564,6 +1564,31 @@ static void test_fc_pd_exit_refusal_shown() {
     CHECK_STR(std::string(ui.context().toast.view()).c_str(), trig::fail_long(fc::Fail::Inline));
 }
 
+// The wake of a dark charger that brought nothing: "No VBUS", also when the K2's own Rd going counts as a new attach session.
+static void test_fc_dark_charger_says_no_vbus() {
+    Ui ui; g_stub = {};
+    g_stub.pm_online = true; g_stub.pm.vbus_mv = 20;
+    ui.init(0); ui.tick(6000);
+    ui.goto_page(uint8_t(Page::Lines), 6000);
+    ui.push_menu(Menu::Trigger, 6000);
+    to_fc(ui, 1, 6050);
+    for (uint32_t t = 6100; t <= 6400; t += 100) ui.on_button(Button::Ok, ButtonEvent::Short, t);
+    CHECK_EQ(g_stub.fc_starts, 1);
+    g_stub.fc_pd_exit = true;                              // the wake: the attach session changes under it
+    ++g_stub.session;
+    ui.tick(6500);
+    CHECK_EQ(g_stub.fc_stops, 0);
+    g_stub.fc_pd_exit = false;
+    ++g_stub.session;                                      // the Rd off again
+    g_stub.fc_state = int(fc::State::Idle);
+    g_stub.fc_status_fail = int(fc::Fail::NoVbus);
+    ui.tick(14600);
+    CHECK_EQ(g_stub.fc_stops, 1);
+    g_stub.fc_status_fail = 0;
+    for (uint32_t t = 14700; t <= 17500; t += 100) ui.tick(t);   // the release ends on 2 s without a source, then the reason
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), "No VBUS");
+}
+
 static void test_fc_retarget_refuses_new_load() {
     Ui ui; g_stub = {};
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
@@ -4395,6 +4420,7 @@ int main() {
     test_fc_pd_exit_session_change_goes_on();
     test_fc_scan_outlives_a_session_change();
     test_fc_pd_exit_refusal_shown();
+    test_fc_dark_charger_says_no_vbus();
     test_fc_retarget_refuses_new_load();
     test_diag_model_row();
     test_fake_pdos_on_the_page();
