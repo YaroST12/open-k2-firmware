@@ -401,7 +401,10 @@ void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     fail(r, to);
 }
 
-void Sink::hard_reset(std::uint32_t) { do_hard_reset(SinkResult::HardReset, SinkState::Idle, true); }
+void Sink::hard_reset(std::uint32_t) {
+    ++tool_resets_;
+    do_hard_reset(SinkResult::HardReset, SinkState::Idle, true);
+}
 
 void Sink::on_hard_reset_rx(std::uint32_t) {
     // Only a K2 that owned a contract or was negotiating one asks for it back. A passive K2 that never requested anything (the
@@ -489,6 +492,7 @@ void Sink::detach() {
 }
 
 K2_COLD void Sink::soft_reset(std::uint32_t now) {
+    ++tool_resets_;
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
     ans_pending_ = false;
@@ -509,6 +513,7 @@ K2_COLD void Sink::soft_reset(std::uint32_t now) {
     sr_wait_ = true;
     sr_at_ = now + 400;
     ap_.reset();
+    vc_.end(vauth::End::Reset);
 #if K2_OPPO_PROBE
     link_reset(oppo::End::SoftReset, false);   // a Soft Reset keeps the data role
 #endif

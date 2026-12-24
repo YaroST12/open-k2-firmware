@@ -256,6 +256,7 @@ void poll(bool charger_test, pd::SvWhy block, bool level_asked) {
     once.contract = fusb302::sink_status().pos != 0;
     once.asking = asking;
     once.asks = fusb302::vendor_asks();
+    once.resets = fusb302::tool_resets();
     once.ours = charger_test || fusb302::cmd_detached();
     const bool may = g_st.vendor.may(once, systick::millis());
     // A K2 fed by this charger (a pinned or inherited Rd, or no USB host) does not ask: the bar above is RAM, gone with the power.

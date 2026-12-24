@@ -9856,6 +9856,27 @@ void test_a_replug_is_asked_again() {
     chg_end();
 }
 
+// The tool's own Hard or Soft Reset soon after the question, or while its answer is out, ends the contract: not the charger's doing,
+// which is asked again on the next attach.
+void test_a_reset_of_our_own_does_not_bar_the_charger() {
+    for (const bool hard : {true, false})
+        for (const unsigned after : {0u, 1000u}) {
+            chg_world(kMotorola);
+            for (int i = 0; i < 1000 && rec_count(0x22B80101u) == 0; i++) chg_loop(10);
+            CHECK_EQ(rec_count(0x22B80101u), 1u);
+            chg_loop(after);
+            CHECK_EQ(hard ? fusb302::sink_hard_reset() : fusb302::sink_soft_reset(), true);
+            chg_loop(300);
+            chg_send(1, g_chg.pdos);
+            chg_loop(8000);
+            CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+            CHECK_EQ(rec_count(0x22B80101u), 1u);        // the same attach is not asked again
+            chg_dark(1500);
+            chg_loop(8000);
+            CHECK_EQ(rec_count(0x22B80101u), 2u);
+            chg_end();
+        }
+}
 // A VDM request of the charger's and the Accept of our own Request in one FIFO drain: the reply waits in the slot, the Accept is still the Request's.
 void test_a_vdm_request_beside_the_accept() {
     for (const std::uint32_t vdm : {0u, 0xFF00A001u, 0xFF008002u, 0x27170201u}) {
@@ -10426,6 +10447,7 @@ int main() {
     test_the_vendor_question_waits();
     test_a_hard_reset_on_the_vendor_question();
     test_a_charger_that_power_cycles_on_the_vendor_question();
+    test_a_reset_of_our_own_does_not_bar_the_charger();
     test_a_vdm_request_beside_the_accept();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();

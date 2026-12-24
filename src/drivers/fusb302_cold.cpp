@@ -2999,6 +2999,7 @@ bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }
 const pd::vauth::Chain& vendor_login() { return sink().vendor(); }
 std::uint8_t vendor_asks() { return sink().vendor_asks(); }
+std::uint8_t tool_resets() { return sink().tool_resets(); }
 bool idle_wake() { return g_st.idle_wake.enabled(); }
 void set_run_owner(bool on) { g_st.run_owner = on; }
 bool run_owner() { return g_st.run_owner; }

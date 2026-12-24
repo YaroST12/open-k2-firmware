@@ -166,6 +166,26 @@ void test_once() {
         p.back();
         CHECK_EQ(p.may(), false);
     }
+    for (const bool running : {true, false}) {   // our own reset ends the contract; what the charger did before one still counts
+        Port p;
+        p.ask();
+        p.in.asking = running;
+        p.may();
+        p.in.asking = false;
+        p.in.resets++;
+        p.in.contract = false;
+        CHECK_EQ(p.wait(1000), true);
+        p.leave();
+        p.wait(1500);
+        p.back();
+        CHECK_EQ(p.wait(1000), true);
+        p.ask();
+        p.leave();
+        p.may();
+        p.in.resets++;
+        p.back();
+        CHECK_EQ(p.wait(1000), false);
+    }
     {   // a replug long after a question that went well
         Port p;
         p.ask();

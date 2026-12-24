@@ -173,6 +173,7 @@ struct OnceIn {
     bool asking = false;           // the question is running
     bool ours = false;             // the K2 itself opens and closes the link (a charger test, `pd detach`)
     std::uint8_t asks = 0;         // questions started since the boot: one can start and end between two calls
+    std::uint8_t resets = 0;       // Hard and Soft Resets a tool of the K2 sent since the boot: the loss that follows is ours
 };
 class VendorOnce {
 public:
@@ -184,6 +185,10 @@ public:
             at_ = now;
             who_ = last_who_;
         } else if (in.ours || (asked_ && now - at_ >= kAutoLostMs)) {
+            asked_ = false;
+        }
+        if (in.resets != resets_) {
+            resets_ = in.resets;
             asked_ = false;
         }
         if (asked_ && (in.session != session_ || !in.contract)) {
@@ -201,7 +206,7 @@ private:
     std::uint32_t who_ = 0, last_who_ = 0;   // the charger asked, and the one of the last call
     std::uint32_t at_ = 0;         // the question's last moment
     std::uint32_t empty_at_ = 0;   // the last moment with a source on the port
-    std::uint8_t asks_ = 0;
+    std::uint8_t asks_ = 0, resets_ = 0;
     bool asked_ = false, barred_ = false;
 };
 

@@ -546,6 +546,7 @@ public:
     void set_vendor_free(bool free, vauth::End never = vauth::End::None) { vendor_free_ = free; vendor_never_ = never; }
     const vauth::Chain& vendor() const { return vc_; }
     std::uint8_t vendor_asks() const { return vendor_asks_; }   // chains started since the boot (wraps)
+    std::uint8_t tool_resets() const { return tool_resets_; }   // hard_reset() and soft_reset() calls since the boot (wraps)
     // A vendor exchange must not be cut into: the Xiaomi chain, or our vendor question's answer is still out.
     bool chain_active(std::uint32_t now) const { return xiaomi_chain_active(now) || vc_.awaiting(); }
     void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }
@@ -686,7 +687,7 @@ private:
     vauth::Kind vendor_listed_ = vauth::Kind::None;   // the vendor protocol of ours the charger's SVID list names
     bool vendor_free_ = false;            // set_vendor_free()
     vauth::End vendor_never_ = vauth::End::None;
-    std::uint8_t vendor_asks_ = 0;
+    std::uint8_t vendor_asks_ = 0, tool_resets_ = 0;
     bool early_list_ = false;             // the SVID list was heard without a contract of ours: the next contract drops it
     bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
     std::array<std::uint8_t, 3> swaps_rx_{};
