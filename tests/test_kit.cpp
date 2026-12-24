@@ -523,6 +523,23 @@ static void test_tail_after_a_long_text() {
         }
 }
 
+// The same tail words with and without their unit colours.
+static void test_tail_units_repaint() {
+    lcd::fill(kBg);
+    g_one = {};
+    g_one.text = "Row";
+    g_one.tail = "20V 3A";
+    kit::RowList l;
+    l.init({16, 0, 208, 240}, kit::kBodyY, one_row, nullptr);
+    l.select(-1);
+    l.set_count(1);
+    l.draw(0);
+    for (const bool units : {true, false}) {
+        g_one.tail_units = units;
+        check_in_place(l);
+    }
+}
+
 // Landscape stretches positions by 240/208 but not glyphs, so a tail anchored on its logical origin ends further left the wider
 // it is. Every tail must end on the same panel column, the mapped kTailX, to within the 1 px a column owner can round.
 static void test_tails_share_a_right_edge_when_scaled() {
@@ -2222,6 +2239,7 @@ static void test_last_row_clears_a_lasting_pill() {
 
 int main() {
     test_tail_after_a_long_text();
+    test_tail_units_repaint();
     test_last_row_clears_a_lasting_pill();
     test_edit_tail();
     test_edit_tail_clears_the_note();

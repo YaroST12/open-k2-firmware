@@ -285,6 +285,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   painted part by part, the tail before the text. A row without a tail and with a text into the last columns, then a row with a chevron or an
   open value in that slot: the wipe of the old text cut the new tail, and nothing repainted it. **Fixed** on `k2/review-1224` (`test_kit`; **not
   verified on hardware**): every old part is wiped before a new one is painted.
+- ~~**A row's tail kept its old colours when only the unit colours changed**~~ (review, 2026-12-24; seen in `test_kit`). The tail's hash left out
+  `tail_units`, so the same words with and without unit colours read as unchanged (the twin's Details rows set it). **Fixed** on
+  `k2/review-1224` (`test_kit`; **not verified on hardware**).
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under

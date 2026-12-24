@@ -490,6 +490,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         const std::string_view t = fit_text(f, tail, kTailMaxPx, tbuf);
         const int vw = text_width(f, t);
         text(kTail, f, tail_origin(s, ty, vw, tail_x), ty, t, sp.tail_color);
+        part[kTail].sig ^= sp.tail_units;
         right -= vw + 6;   // 6 px gap: a 5-char col2 value (40 px) fits beside a 48 px margin tail
     }
     if (!sp.col2.empty()) {   // in its column (kCol2X, or a dense list's own)
