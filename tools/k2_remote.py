@@ -6469,7 +6469,7 @@ def cmd_pd(link, a):
     elif sub == "attach":
         # Default 5 V. Above 5 V the firmware needs the confirm flag (bit0 of the optional third field, the
         # PD_REQUEST bit), and it refuses outright while a sink is attached inline or a run owns the ports.
-        mv = getattr(a, "mv", 5000)
+        mv = asked = getattr(a, "mv", 5000)
         ma = getattr(a, "ma", 0)
         confirm = getattr(a, "confirm", False)
         # Clamp to the unit's request ceiling (36 V INA226, 48 V INA228/237); the K2 clamps again. A target at or below
@@ -6479,7 +6479,7 @@ def cmd_pd(link, a):
         payload = mv.to_bytes(2, "little")
         cable = getattr(a, "cable", None)
         if cable is not None:
-            return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **_pd_attach_cable(link, cable, mv, ma, confirm)}
+            return _attach_reply(asked, mv, ma, _pd_attach_cable(link, cable, mv, ma, confirm))
         if ma > 0 or confirm:
             payload += ma.to_bytes(2, "little")
         if confirm:
@@ -6487,11 +6487,27 @@ def cmd_pd(link, a):
         st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
         if mv > 5000:
             st = pd_outcome(link, sub, st)
-        return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **st}
+        return _attach_reply(asked, mv, ma, st)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     if sub == "request":
         st = pd_outcome(link, sub, st)
     return {"pd_cmd": sub, **st}
+
+
+def _attach_reply(asked, mv, ma, st):
+    """`pd attach` takes the nearest offer below the asked level: a success, but `level_met` says whether it is that level
+    (None: a 5 V attach that has no contract yet)."""
+    met = st["mv"] == asked if st["state"] == "ready" else False if asked > 5000 else None
+    return {"pd_cmd": "attach", "asked_mv": asked, "target_mv": mv, "target_ma": ma, "level_met": met, **st}
+
+
+def _attach_warning(r):
+    if r.get("level_met") is not False:
+        return ""
+    sent = f" (sent as {r['target_mv']} mV, this K2's ceiling)" if r["target_mv"] != r["asked_mv"] else ""
+    now = (f"the port is at {r['mv']} mV (pd attach takes the nearest offer below)" if r["state"] == "ready"
+           else f"no contract ({r['state']})")
+    return f"\nWARNING: asked {r['asked_mv']} mV{sent}, {now}"
 
 
 PD_OUTCOME_S = 14.0   # the K2 follows a level for 10 s at most (attach_wait::kWaitMs), then one more Request
@@ -7364,7 +7380,8 @@ def _render(name, r):
                 + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else "")
                 + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else "")
                 + (" detached by command (`pd attach` ends it)" if r.get("detached") else "")
-                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else ""))
+                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else "")
+                + _attach_warning(r))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
         extra += " ra" if r.get("ra") else ""
