@@ -1396,7 +1396,7 @@ static void test_no_pd_step_is_left_without_an_owner() {
     }
 }
 // The widest block the Running grid holds (no folding: every tag stays): five SPR levels, three EPR levels, two PPS ranges and an
-// SPR AVS range, all skipped and tagged: 11 chips with 11 tags, the size kMaxRowTokens is made for. Not a token is cut.
+// SPR AVS range, all skipped and tagged: 11 chips with 11 tags (a "Skipped" line adds its family word: kMaxRowTokens). Not a token is cut.
 static void test_the_widest_pd_block_has_no_cuts() {
     std::vector<ct::Step> s;
     const unsigned mv[] = {5000, 9000, 12000, 15000, 20000};
@@ -1420,6 +1420,18 @@ static void test_the_widest_pd_block_has_no_cuts() {
         rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
         CHECK_EQ(unsigned(rt.count), 22u);   // the same 22 tokens, none dropped by the row buffer
     }
+}
+// One more kind than a row buffer has room for: what does not fit is counted, never dropped in silence.
+static void test_a_dropped_token_is_a_cut() {
+    std::vector<ct::Step> s;
+    const unsigned mv[] = {5000, 9000, 12000, 15000, 20000};
+    for (int i = 0; i < 5; ++i) s.push_back(step(A::Pd3Fixed, mv[i], V::Skip, uint8_t(i + 1), 167874860u, ct::Reason::CableLimit));
+    for (unsigned v : {28000u, 36000u, 48000u}) s.push_back(step(A::Epr, v, V::Skip, 8, (v / 50u << 10) | 500, ct::Reason::OverCap));
+    for (uint8_t p : {4, 5, 6, 7, 8}) s.push_back(step(A::Pps, 0, V::Skip, p, 3235656292u, ct::Reason::CableLimit));
+    rl::OemNotes run; run.fold = false;
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> cl;
+    rl::build_compact(g, rl::kGridMetrics, cl, s, run);
+    CHECK_EQ(g.cuts > 0u, true);
 }
 // A kind the source never offered is dropped from the block: no "SPR AVS" / "EPR AVS" row, no "None" word, no chip of that kind.
 static void test_a_range_not_offered_is_dropped() {
@@ -2784,6 +2796,7 @@ int main() {
     test_a_source_without_pd_reads_pd_under_no_reply();
     test_no_pd_step_is_left_without_an_owner();
     test_the_widest_pd_block_has_no_cuts();
+    test_a_dropped_token_is_a_cut();
     test_a_range_not_offered_is_dropped();
     test_cable_limited_epr_rows_fold_instead_of_showing_a_bare_label();
     test_epr_levels_are_chips_with_the_skip_reason();

@@ -152,7 +152,7 @@ struct Row {
 inline constexpr size_t kMaxTokens = 80, kMaxRows = 31, kMaxLines = 48;   // a row index is 5 bits (CompactLine)
 struct Layout {
     size_t token_count = 0, row_count = 0;   // before the arrays: member order is flash
-    uint8_t cuts = 0;   // texts build() had to shorten to fit a Row label (8) or a Token (15): always 0, a gate failure otherwise
+    uint8_t cuts = 0;   // texts build() had to shorten to fit a Row label (8) or a Token (15), and tokens without room: always 0, a gate failure otherwise
     std::array<Token, kMaxTokens> tokens{};
     std::array<Row, kMaxRows> rows{};
 };
@@ -274,7 +274,7 @@ const char* display_name(charger_test::Algorithm);
 
 // Compact persistent representation for ChargerTestPage: step-backed rows store only their key (6 B) and regenerate their
 // tokens on demand from Runner::steps(), avoiding a 2.2 KB persistent Layout inside the page arena.
-inline constexpr size_t kMaxRowTokens = 24;   // the PD block: up to 11 PDO chips, each with a glued tag
+inline constexpr size_t kMaxRowTokens = 24;   // the PD "Skipped" line takes 23: the family word, then up to 11 PDO chips, each with a glued tag
 inline constexpr size_t kCompactPoolBytes = 200;
 inline constexpr size_t kMaxFactTokens = 24;
 
