@@ -538,6 +538,13 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
     return true;
 }
 
+// A Request that waits behind the question (deferred_) is not on the wire yet: a control answer that comes now is the question's.
+[[gnu::noinline]] bool Sink::vendor_refused() {
+    if (!vc_.awaiting() || (st_.state != SinkState::Ready && deferred_ == Deferred::None)) return false;
+    vc_.end(vauth::End::Refused);
+    return true;
+}
+
 void Sink::note_xiaomi_svid(std::uint32_t now) {
     if (!source_has_xiaomi_svid_) chain_start_ = now;
     source_has_xiaomi_svid_ = true;
@@ -1212,6 +1219,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
+            if (vendor_refused()) break;
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
                 st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
@@ -1250,7 +1258,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::NotSupported, now); break; }
             if (op_.on_not_supported(now)) break;   // the answer to the lab probe's VDM
 #endif
-            if (vc_.awaiting() && st_.state == SinkState::Ready) { vc_.end(vauth::End::Refused); break; }
+            if (vendor_refused()) break;
             if (pps_.ask == PpsAsk::Pending) {
                 pps_.rx_us = edge_us;
                 pps_.ask = PpsAsk::NotSupported;
@@ -1264,7 +1272,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Rejected, now); break; }   // no Request was refused: not counted
 #endif
-            if (vc_.awaiting() && st_.state == SinkState::Ready) { vc_.end(vauth::End::Refused); break; }
+            if (vendor_refused()) break;
             bump(st_.rejects_rx);
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) {
                 st_.epr_info = EprInfo::Refused;
@@ -1279,6 +1287,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Wait, now); break; }
 #endif
+            if (vendor_refused()) break;
             bump(st_.waits_rx);
             if (st_.state == SinkState::Requesting) {
                 xm_.answer = ReqAnswer::Wait; xm_.answer_at = now;

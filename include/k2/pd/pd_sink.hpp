@@ -599,6 +599,7 @@ private:
     void on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now);
     void send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now);
     bool vendor_tick(std::uint32_t now);    // true = a message of the vendor chain was queued
+    bool vendor_refused();                  // true = this Accept / Reject / Wait / Not_Supported answers the vendor question
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }

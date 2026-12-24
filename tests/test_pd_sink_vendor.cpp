@@ -228,9 +228,34 @@ void test_a_reannounce_is_answered_at_once() {
     CHECK_EQ(requested(r), true);
 }
 
+// The question is out and the user asks 9 V: the Request waits, so what the charger answers now is the question's answer. The Request
+// follows at once and is not counted as refused.
+void test_an_answer_while_the_request_waits_is_the_questions() {
+    for (const std::uint8_t no : {kCtlReject, kCtlNotSupported, kCtlWait}) {
+        Rig r(no == kCtlReject ? 1 : 2);
+        const std::uint8_t rev = no == kCtlReject ? 1 : 2;
+        list(r, kMotoList);
+        r.run(60);
+        CHECK_EQ(int(r.sink.trigger({2, 9000, 0}, r.now)), int(Err::Ok));
+        r.pump();
+        CHECK_EQ(requested(r), false);
+        r.ctl(no, rev);
+        CHECK_EQ(int(result(r)), int(vauth::End::Refused));
+        r.run(50);
+        CHECK_EQ(requested(r), true);
+        CHECK_EQ(int(r.sink.status().rejects_rx) + int(r.sink.status().waits_rx), 0);
+        r.ctl(kCtlAccept, rev);
+        r.ctl(kCtlPsRdy, rev);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().mv), 9000);
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_an_answer_while_the_request_waits_is_the_questions();
     test_login_then_a_fresh_list();
     test_motorola_rating();
     test_only_when_free_and_ours();
