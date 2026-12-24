@@ -203,7 +203,7 @@ const uint16_t *capture_strip(Ui &, int, uint32_t) { return nullptr; }
 void capture_end(Ui &, uint32_t) {}
 #endif
 
-bool capture_screen(Ui &ui, uint8_t seq, uint32_t now_ms, uint8_t transport) {
+[[gnu::noinline]] bool capture_screen(Ui &ui, uint8_t seq, uint32_t now_ms, uint8_t transport) {   // noinline: its frame stays out of the main pass
     if (g_sink_ptr != nullptr) return false;
     PixelSink sink;
     g_sink_ptr = &sink;

@@ -575,7 +575,10 @@ H 1.0 240 _ZN2k212charger_test9pass_bandERKNS0_4StepEii
 H 1.0 240 _ZN2k22pd11vendor_findEtPb
 H 0.3 82 _ZN2k212_GLOBAL__N_16put_idERNS_6StrBufILj28EEEttPKc
 H 0.7 164 _ZN2k24home11fmt_elapsedESt4spanIcLj4294967295EEm
-H 21.0 5292 _ZN2k22Ui4tickEm
+H 5.0 1300 _ZN2k22Ui4tickEm
+H 14.0 3484 _ZN2k22Ui9tick_linkEm
+H 2.0 488 _ZN2k22Ui10tick_powerEm
+H 0.5 192 _ZN2k212trace_hid_hwL4pumpEv
 H 3.0 760 _ZNK2k210GraphsPage4wantEiRA110_NS0_3ColERA55_hRh
 H 1.0 248 _ZN2k22fc6Engine9ufcs_takeERNS_4ufcs5FrameE
 H 3.0 788 _ZN2k27battery2hw4pollEmb

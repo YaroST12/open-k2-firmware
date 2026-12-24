@@ -2567,12 +2567,10 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     if (o.count() < slots && !t.line2.view().empty()) text_row(o, t.line2.view(), t.line2_warn ? SecRow::Warn : SecRow::Dim);
 }
 
-[[gnu::noinline]] bool charger_rows(Section &s, SecOut &o, const TabData &d, const conn::Facts &f, int slots) {
+// The Charger section's chips, out of charger_rows' frame: that one is under every row it paints.
+[[gnu::noinline]] void charger_chips(Section &s, const TabData &d, const conn::Facts &f, std::span<const pd::Pdo> p, bool throttled) {
     const MatchResult &r = *d.r;
-    if (!r.caps_seen) return false;
     const pd::SourceCaps &caps = *d.caps;
-    std::array<pd::Pdo, pd::kMaxPdos> all{};
-    const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
     // First, so the chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
 #if K2_PDLIMIT
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
@@ -2585,7 +2583,6 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     // with a 5 A identity and still at 3 A on this attach: the cable was not the limit.
     if (!f.inline_sink && !d.stale_charger && !d.kept_3a && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held)
         s.add(K2_P("CABLE 3A"), Ident::Warn);
-    const bool throttled = held::offer_throttled() && !d.stale_charger;
     if (throttled) s.add("PEAK", Ident::Ok);
     uint32_t max_ma = 0;
     for (const pd::Pdo &x : p) max_ma = std::max<uint32_t>(max_ma, x.max_ma);
@@ -2602,22 +2599,32 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     // Thunderbolt, last so it is the first chip a full heading drops; inline the partner heard is the sink, not this source.
     if (!f.inline_sink && !d.stale_charger && (d.ul.tbt_adv || d.ul.tbt != usblink::Tbt::None))
         s.add(d.ul.tbt_seen >= usblink::AltSeen::Read ? "TB3" : K2_P("TB listed"), Ident::Plain);
+}
+
+[[gnu::noinline]] void now_offering_row(SecOut &o) {
+    SecRow row;
+    row.v.fmt<"Now offering %wW">(held::live_offer_mw());
+    row.ink = SecRow::Warn;
+    o.row(row);
+}
+
+[[gnu::noinline]] bool charger_rows(Section &s, SecOut &o, const TabData &d, const conn::Facts &f, int slots) {
+    if (!d.r->caps_seen) return false;
+    std::array<pd::Pdo, pd::kMaxPdos> all{};
+    const std::span<const pd::Pdo> p = link_offers(*d.caps, d.r->rows, all);
+    const bool throttled = held::offer_throttled() && !d.stale_charger;
+    charger_chips(s, d, f, p, throttled);
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
     const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;
-        offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), 0, uint16_t(ma), ct.mv, round::mv_ma_to_mw(ct.mv, ma), true});
+        offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), true, 0, uint16_t(ma), ct.mv, round::mv_ma_to_mw(ct.mv, ma)});
     }
     const bool now_row = throttled && slots > 1;
     offer_rows(o, m, p, now_row ? slots - 1 : slots, false);
-    if (now_row) {
-        SecRow row;
-        row.v.fmt<"Now offering %wW">(held::live_offer_mw());
-        row.ink = SecRow::Warn;
-        o.row(row);
-    }
+    if (now_row) now_offering_row(o);
     return true;
 }
 
@@ -2732,7 +2739,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         if (x.type == (range ? kind : pd::PdoType::Fixed) && (range ? x.min_mv <= mv && mv <= x.max_mv : x.max_mv == mv)) live = int(i);
     }
     offers::StackModel m = offers::build_stack(ps, live);
-    if (live < 0 && (mv > 0 || ma > 0)) offers::stack_add(m, {request_kind(kind, mv), 0, uint16_t(ma), uint16_t(mv), mw, true});
+    if (live < 0 && (mv > 0 || ma > 0)) offers::stack_add(m, {request_kind(kind, mv), true, 0, uint16_t(ma), uint16_t(mv), mw});
     offer_rows(o, m, ps, slots, true);
     return true;
 }
@@ -2898,29 +2905,28 @@ void add_pd_rev(Section &s, uint32_t irev) {
     }
 }
 
+// Out of line: the texts would sit in the frame under every offer row.
+[[gnu::noinline]] void sec_state(Section &s, SecOut &o, const LinkSec &x, conn::Tab tab) {
+    StateRows t;
+    if (tab == conn::Tab::Source) charger_state(s, t, *x.d, *x.f, x.verdict, x.none_why);
+    else if (tab == conn::Tab::Cable) cable_state(s, t, *x.d, *x.f);
+    else sink_state(s, t, *x.d, *x.f, x.verdict, x.none_why);
+    state_rows(o, s, t, x.slots);
+}
 void sec_charger(Section &s, SecOut &o, const void *p) {
     const LinkSec &x = *static_cast<const LinkSec *>(p);
     s.name = text::conn::kSliceTagCharger;
-    if (charger_rows(s, o, *x.d, *x.f, x.slots)) return;
-    StateRows t;
-    charger_state(s, t, *x.d, *x.f, x.verdict, x.none_why);
-    state_rows(o, s, t, x.slots);
+    if (!charger_rows(s, o, *x.d, *x.f, x.slots)) sec_state(s, o, x, conn::Tab::Source);
 }
 void sec_cable(Section &s, SecOut &o, const void *p) {
     const LinkSec &x = *static_cast<const LinkSec *>(p);
     s.name = text::conn::kSliceTagCable;
-    if (cable_rows(s, o, *x.d, *x.f, x.slots)) return;
-    StateRows t;
-    cable_state(s, t, *x.d, *x.f);
-    state_rows(o, s, t, x.slots);
+    if (!cable_rows(s, o, *x.d, *x.f, x.slots)) sec_state(s, o, x, conn::Tab::Cable);
 }
 void sec_sink(Section &s, SecOut &o, const void *p) {
     const LinkSec &x = *static_cast<const LinkSec *>(p);
     s.name = text::conn::kSliceTagSink;
-    if (sink_rows(s, o, *x.d, x.slots)) return;
-    StateRows t;
-    sink_state(s, t, *x.d, *x.f, x.verdict, x.none_why);
-    state_rows(o, s, t, x.slots);
+    if (!sink_rows(s, o, *x.d, x.slots)) sec_state(s, o, x, conn::Tab::Sink);
 }
 
 // The contract: a fixed level with the agreed current (as Home, Numbers and Trends), or the range in use and its current, and what the line carries now; the heading reads
@@ -2949,10 +2955,10 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         const pd::SourceCaps &caps = *d.caps;
         const std::size_t np = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
         const std::span<const pd::Pdo> cp(caps.pdos.data(), np);
-        offers::StackItem it{request_kind(pd::PdoType::Fixed, mv), 0, uint16_t(ma), uint16_t(mv), mw, true};
+        offers::StackItem it{request_kind(pd::PdoType::Fixed, mv), true, 0, uint16_t(ma), uint16_t(mv), mw};
         if (pos > 0 && std::size_t(pos) <= np) {
             const pd::Pdo &x = cp[std::size_t(pos - 1)];
-            it = {offers::stack_kind(x), uint16_t(1u << (pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
+            it = {offers::stack_kind(x), true, uint16_t(1u << (pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x)};
             if (x.type == pd::PdoType::Fixed) {
                 const uint32_t used = own ? sk.ma : ct.op_ma ? ct.op_ma : ma;
                 it.ma = uint16_t(x.max_ma && used > x.max_ma ? x.max_ma : used);

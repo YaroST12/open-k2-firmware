@@ -285,6 +285,10 @@ constexpr uint32_t kEraseQuietMs = 1000;
         mark(Stage::Eekeep);
         k2::eekeep::poll(now, may_rest);         // settings EEPROM slots (USB link copy, the user's spoof): a ~5 ms page write when quiet
     }
+}
+
+// The UI's part of the 20 ms round, not in slow_tasks' frame: every paint of the round runs on top of this one.
+inline void ui_task(Context& c, uint32_t now) {
     mark(Stage::BootScreen);
     if (c.bootscreen.active()) detail::boot_screen_step(now);   // waits for the key's 3 s, then owns the panel
     // The QR screen owns the panel: the UI does not draw meanwhile. The UI's tick ends the OK + Back reboot chord.
@@ -414,6 +418,7 @@ void begin(Context& ctx) {
     if (now - g_st.last_loop_ms >= kLoopMs) {
         g_st.last_loop_ms = now;
         slow_tasks(now);
+        ui_task(c, now);
         if (++g_st.stack_tick >= 5) {
             g_st.stack_tick = 0;
             mark(Stage::Stack);

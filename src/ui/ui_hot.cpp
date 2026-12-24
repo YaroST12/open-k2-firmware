@@ -215,19 +215,9 @@ bool Ui::alert_active() const {
            charger_test_.results().state() == charger_test::State::Unsafe || footer_error_shown();
 }
 
-UiAction Ui::tick(uint32_t now_ms) {
-    BudgetScope scope(*this);
-    gap::ui.note(now_ms);
-    if (requested_rotation_) {
-        const uint8_t target = static_cast<uint8_t>(requested_rotation_ - 1);
-        requested_rotation_ = 0;
-        set_rotation(target, now_ms);
-    }
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
-    if (!down_[static_cast<int>(Button::Minus)] && !down_[static_cast<int>(Button::Plus)]) rotation_chord_ = false;
-    ctx_.now = now_ms;
-    for (int k = 0; k < 4; k++)   // end a press flash that outlived its press
-        if (pressed_[k] && !held(k)) update_lit(k, true, now_ms);
+// The readings of one tick, in two functions of their own: tick()'s frame is under every paint, so the samples, the link input
+// and the log arguments do not sit in it.
+[[gnu::noinline]] void Ui::tick_power(uint32_t now_ms) {
     const auto pm = power::read_display();
     ctx_.pm_online = pm.has_value();
     ctx_.pm = pm.value_or(power::Metrics{});
@@ -235,30 +225,9 @@ UiAction Ui::tick(uint32_t now_ms) {
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
     if (const auto e = ctx_.vbus_pulse.update(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, ctx_.pm.current_ma, ctx_.inline_mode); e != pd::VbusPulse::Edge::None) [[unlikely]]
         log_vbus_pulse(ctx_.vbus_pulse, e, ctx_.vbus_fast_mv, ctx_.pm.current_ma, ctx_.inline_mode);
-    if (hr_recover_.armed()) hr_recover_poll(now_ms);
-    if (reset_gap_) [[unlikely]] reset_gap_poll(now_ms);
-    if (present_.active()) present_poll(now_ms);
-    if (em_step_ != EmStep::Off) [[unlikely]] em_poll(now_ms);   // Read cable in flight: its result before the page updates
-#if K2_PDLIMIT
-    if (lim_comeback_scrub_ && static_cast<int32_t>(now_ms - lim_comeback_scrub_at_ms_) >= 0) {
-        lim_comeback_scrub_ = false;
-        limcomeback::consume();
-    }
-    lim_refused_poll();
-#endif
-    const auto previous_release = fc_release_.state();
-    if (TriggerPage *trigger = find<TriggerPage>(Menu::Trigger)) trigger->poll();   // no page, no session: leave() ended it
-#if K2_LOOPPROBE
-    if (LoopProbePage *probe = find<LoopProbePage>(Menu::LoopProbe)) probe->poll(now_ms);   // the same: leaving the page ends a run
-#endif
-    const auto fs = fctrig::status().state;
-    const auto &sk = fusb302::sink_status();
-    const bool released = fs == fc::State::Idle && !fctrig::scan_running() && !fctrig::svooc_running() && !fctrig::ufcs_exiting() &&
-        !sk.held && !sk.epr_mode &&
-        (sk.state == pd::SinkState::Idle || sk.state == pd::SinkState::Failed ||
-         (sk.state == pd::SinkState::Ready && sk.mv == 5000));
-    fc_release_.poll(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, released);
-    if (previous_release != fc_release_.state()) fc_release_changed(previous_release);
+}
+
+[[gnu::noinline]] void Ui::tick_link(uint32_t now_ms) {
     const bool live_now = ctx_.pm_online && ctx_.pm.vbus_mv >= 1000;
     if (live_now && !extremes_live_) {   // an attach: Home's peaks, sag and card cycle start over (they stay frozen while stale)
         ctx_.extremes.reset();
@@ -401,6 +370,47 @@ UiAction Ui::tick(uint32_t now_ms) {
     if (ctx_.analog) fusb302::sink_cc(ctx_.analog->cc1_mv, ctx_.analog->cc2_mv);
     link::set_inline_mode(link_.inline_mode(), link_.inline_cause());
     ctx_.inline_mode = link_.inline_mode();
+}
+
+UiAction Ui::tick(uint32_t now_ms) {
+    BudgetScope scope(*this);
+    gap::ui.note(now_ms);
+    if (requested_rotation_) {
+        const uint8_t target = static_cast<uint8_t>(requested_rotation_ - 1);
+        requested_rotation_ = 0;
+        set_rotation(target, now_ms);
+    }
+    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    if (!down_[static_cast<int>(Button::Minus)] && !down_[static_cast<int>(Button::Plus)]) rotation_chord_ = false;
+    ctx_.now = now_ms;
+    for (int k = 0; k < 4; k++)   // end a press flash that outlived its press
+        if (pressed_[k] && !held(k)) update_lit(k, true, now_ms);
+    tick_power(now_ms);
+    if (hr_recover_.armed()) hr_recover_poll(now_ms);
+    if (reset_gap_) [[unlikely]] reset_gap_poll(now_ms);
+    if (present_.active()) present_poll(now_ms);
+    if (em_step_ != EmStep::Off) [[unlikely]] em_poll(now_ms);   // Read cable in flight: its result before the page updates
+#if K2_PDLIMIT
+    if (lim_comeback_scrub_ && static_cast<int32_t>(now_ms - lim_comeback_scrub_at_ms_) >= 0) {
+        lim_comeback_scrub_ = false;
+        limcomeback::consume();
+    }
+    lim_refused_poll();
+#endif
+    const auto previous_release = fc_release_.state();
+    if (TriggerPage *trigger = find<TriggerPage>(Menu::Trigger)) trigger->poll();   // no page, no session: leave() ended it
+#if K2_LOOPPROBE
+    if (LoopProbePage *probe = find<LoopProbePage>(Menu::LoopProbe)) probe->poll(now_ms);   // the same: leaving the page ends a run
+#endif
+    const auto fs = fctrig::status().state;
+    const auto &sk = fusb302::sink_status();
+    const bool released = fs == fc::State::Idle && !fctrig::scan_running() && !fctrig::svooc_running() && !fctrig::ufcs_exiting() &&
+        !sk.held && !sk.epr_mode &&
+        (sk.state == pd::SinkState::Idle || sk.state == pd::SinkState::Failed ||
+         (sk.state == pd::SinkState::Ready && sk.mv == 5000));
+    fc_release_.poll(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, released);
+    if (previous_release != fc_release_.state()) fc_release_changed(previous_release);
+    tick_link(now_ms);
     charger_test_.poll(now_ms);
 #if K2_TWIN
     poll_twin(now_ms);

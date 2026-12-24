@@ -53,8 +53,8 @@ std::size_t command(std::span<const std::uint8_t> req, std::span<std::uint8_t> o
     return remote::kThRspBytes;
 }
 
-void service() {
-    if (!g_session.active()) return;
+// Out of line: its report would sit in the main pass' frame, under every paint.
+[[gnu::noinline]] static void pump() {
     const std::uint32_t now = systick::millis();
     std::array<std::uint8_t, trace_hid::kReportBytes> f;
     unsigned n = 0;
@@ -66,6 +66,10 @@ void service() {
     // A host that stopped reading leaves the queue full, so next() is never asked for the End report: end it here.
     if (g_session.expired(now)) g_session.stop();
     if (!g_session.active()) usb::set_hid_quiet(false);
+}
+
+void service() {
+    if (g_session.active()) pump();
 }
 
 }  // namespace k2::trace_hid_hw

@@ -177,12 +177,13 @@ inline constexpr char kStackSep = '/';           // between the volts of a share
 
 struct StackItem {
     StackKind kind = StackKind::Pd;
+    bool live = false;
     uint16_t mask = 0;     // its PDOs (bit i = pdos[i]); 0 = a row from the request alone
     uint16_t ma = 0;       // a fixed row's current; a request row's current
     uint16_t top_mv = 0;   // the highest level (a range's top; a request row's volts)
     uint32_t mw = 0;       // its watts: the top level's, a range's PDP
-    bool live = false;
 };
+static_assert(sizeof(StackItem) == 12);   // a model holds 12, on the Link pages' paint path
 struct StackModel {
     StackItem item[pd::kMaxPdos + 1];
     uint8_t n = 0;
@@ -226,7 +227,7 @@ inline StackModel build_stack(std::span<const pd::Pdo> p, int live, std::size_t 
             if (!(done & 1u << i) && (lo < 0 || p[i].max_mv < p[std::size_t(lo)].max_mv)) lo = int(i);
         if (lo < 0) break;
         const pd::Pdo &a = p[std::size_t(lo)];
-        StackItem it{stack_kind(a), uint16_t(1u << lo), a.max_ma, a.max_mv, pdo_mw(a), lo == live};
+        StackItem it{stack_kind(a), lo == live, uint16_t(1u << lo), a.max_ma, a.max_mv, pdo_mw(a)};
         done = uint16_t(done | it.mask);
         if (a.type == pd::PdoType::Fixed && !it.live) {
             std::size_t used = volt_cells(a.max_mv);

@@ -307,8 +307,8 @@ static void test_stack_window_pins_the_live_row() {
 
 static void test_stack_request_row() {
     offers::StackModel m;
-    offers::stack_add(m, {offers::StackKind::Pd, 0, 3000, 20000, 60000, true});
-    offers::stack_add(m, {offers::StackKind::Pd, 0, 3000, 9000, 27000, false});
+    offers::stack_add(m, {offers::StackKind::Pd, true, 0, 3000, 20000, 60000});
+    offers::stack_add(m, {offers::StackKind::Pd, false, 0, 3000, 9000, 27000});
     CHECK_EQ(m.n, 2);
     CHECK_EQ(m.item[0].top_mv, 20000);
     StrBuf<32> v, w;

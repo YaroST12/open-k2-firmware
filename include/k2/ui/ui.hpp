@@ -725,6 +725,8 @@ private:
     void pump_paint(uint32_t now_ms);
     void hr_recover_poll(uint32_t now_ms);
     void reset_gap_poll(uint32_t now_ms);
+    void tick_power(uint32_t now_ms);   // the meter's readings into the context
+    void tick_link(uint32_t now_ms);    // the attach, the trend, the limits and the link state from them
     void present_poll(uint32_t now_ms);
     void present_say(const char *text, uint32_t now_ms);
 #if K2_PDLIMIT
