@@ -281,6 +281,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   proof keeps its verdicts by number: prove a sink, delete it, learn another on the same charger, and the new one read "proved 33W". **Fixed** on
   `k2/review-1224` (`test_ui_twin`; **not verified on hardware**): a save that changed the twin (new, learned again), an import and a delete clear
   that number's verdict; a rename and a learn that changed nothing keep it. Validate: prove a sink, Delete twin, learn another device: no check on it.
+- ~~**A chevron or an edit box lost a piece to the row's old text**~~ (review, 2026-12-24; seen in `test_kit`). A row repainted in place wiped and
+  painted part by part, the tail before the text. A row without a tail and with a text into the last columns, then a row with a chevron or an
+  open value in that slot: the wipe of the old text cut the new tail, and nothing repainted it. **Fixed** on `k2/review-1224` (`test_kit`; **not
+  verified on hardware**): every old part is wiped before a new one is painted.
 - ~~**A status that stays covered the last row of the PD Spec Results grid**~~ (2026-12-24, 1.4.3-357, 48 V K2: with "Same as saved
   run x2" up, the bottom row and the cursor on it could not be seen). **Fixed** on `k2/redraw2` (host tests, **verified on hardware** 2026-12-24, 1.4.3-379-04192c27, 48 V K2, UGREEN 65W: all 74 cells stay above the footer in 0 and 90 degrees): while such a status is up the grid ends above the pill (`ResultGrid::set_bottom`, `kPillTop`), so it scrolls one row
   earlier and the last row can be reached; a refusal's 2.5 s note leaves the grid as it is. PD Stress Results does the same under

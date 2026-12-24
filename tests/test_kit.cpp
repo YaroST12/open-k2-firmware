@@ -490,6 +490,39 @@ static void test_tail_and_chevron() {
     CHECK_EQ(ink_in(215, 224, 95, 105, kBase), 0);
 }
 
+// A row repainted in place must look as a whole paint of it.
+static void check_in_place(kit::RowList &l) {
+    l.draw(0);
+    const std::vector<uint16_t> live = snap();
+    l.invalidate();
+    l.draw(0);
+    CHECK_EQ(changed_in(live, snap(), 0, 240), 0);
+}
+
+static kit::RowSpec g_one;   // the row of a one-row list
+static void one_row(void *, int, bool, kit::RowSpec &out) { out = g_one; }
+
+// The old text ran to the lane, where the new row's chevron or edit box comes.
+static void test_tail_after_a_long_text() {
+    const Surface s{16, 0, 208, 240};
+    for (const kit::Marker mark : {kit::Marker::None, kit::Marker::Radio})
+        for (const bool edit : {false, true}) {
+            lcd::fill(kBg);
+            g_one = {};
+            g_one.marker = mark;
+            g_one.text = mark == kit::Marker::None ? "A row with no tail 24 ch" : "A long row, 21 chars";
+            kit::RowList l;
+            l.init(s, kit::kBodyY, one_row, nullptr);
+            l.select(-1);
+            l.set_count(1);
+            l.draw(0);
+            g_one.text = "Short";
+            if (edit) g_one.tail = "20V", g_one.tail_edit = true;
+            else g_one.chevron = true;
+            check_in_place(l);
+        }
+}
+
 // Landscape stretches positions by 240/208 but not glyphs, so a tail anchored on its logical origin ends further left the wider
 // it is. Every tail must end on the same panel column, the mapped kTailX, to within the 1 px a column owner can round.
 static void test_tails_share_a_right_edge_when_scaled() {
@@ -2188,6 +2221,7 @@ static void test_last_row_clears_a_lasting_pill() {
 }
 
 int main() {
+    test_tail_after_a_long_text();
     test_last_row_clears_a_lasting_pill();
     test_edit_tail();
     test_edit_tail_clears_the_note();

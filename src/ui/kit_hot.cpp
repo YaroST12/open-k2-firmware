@@ -534,12 +534,16 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         if (bar) gfx_fill(s, 0, top, 3, static_cast<int16_t>(y + r.h - top), kFocusBar);
         fill_except(s, {gx, top, static_cast<int16_t>(r.w - gx), static_cast<int16_t>(end - top)}, holes, nh, bg);
     }
+    // Every old part goes before a new one is painted: what an old text leaves may lie where a chevron or an edit box comes.
+    for (int i = 0; keep && i < RowMemo::kParts; i++) {
+        const RowMemo::Part &was = memo.part[i], &p = part[i];
+        if (!(was == p) && !(i == kTail && kind == Tail::Edit && was.w <= p.w && was.h == p.h)) wipe(was);   // an edit box paints over a smaller one
+    }
     for (int i = 0; i < RowMemo::kParts; i++) {
-        const RowMemo::Part was = memo.part[i], &p = part[i];
+        const RowMemo::Part &p = part[i];
         const bool tails = i == kTail;
-        if (keep && was == p) continue;
+        if (keep && memo.part[i] == p) continue;
         memo.part[i] = p;
-        if (keep && !(tails && kind == Tail::Edit && was.w <= p.w && was.h == p.h)) wipe(was);   // an edit box paints over a smaller one
         if (!p.w) continue;
         const int16_t px = p.x, py = static_cast<int16_t>(y + p.dy);
         if (i == kMark) {
