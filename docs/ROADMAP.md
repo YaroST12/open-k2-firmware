@@ -304,7 +304,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   place: no Request went out and the 300 ms Accept timer sent our Hard Reset; caps after the VDM replaced the reply. An answer sent in the 50 ms before a
   Request is repeated (no GoodCRC) was repeated in its place. Fixed on k2/txslot-1224 (bd464cce): every answer has the answer slot and leaves first, then
   the Request; nothing replaces an unsent reset. Fuzz, Hard Resets per Request: 1.970 % to 0 with VDM requests, 0.1668 % before and after with refusals
-  alone (a late Reject of a question, taken as the Request's). Host tests; **not verified on hardware**. Validate: Baseus 140W, UGREEN 65W and a charger that asks
+  alone (a late Reject of a question, taken as the Request's). Host tests; **not verified on hardware** (no harm seen 2026-12-24, 1.4.3-470-40ad8910, 48 V K2 Q7.03, UGREEN 65W: 20 attaches, Re-read x3, 9 V asked 0.15 to 2.5 s after the attach, 9/15/20 V: no Hard Reset, no failed send; this charger sends no VDM and lost no message, so the fault itself was not met). Validate: Baseus 140W, UGREEN 65W and a charger that asks
   for our identity: `pd attach` and Link Reset & re-read x3, no `Hard reset sent`; a 0x2717 charger still ends its chain with the new list.
 - ~~**A Request whose GoodCRC is lost can be sent twice, and the message after a failed send can be dropped**~~ (found by review 2026-12-24, simulated charger):
   the charger's Accept did not cancel the repeat 50 ms later, so with an answer of ours in between a second Request came in the power transition, a Hard
@@ -313,7 +313,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   with the send and the Accept to a Soft_Reset goes first. The Request that answers a list follows the answer before it at once, after RX was read again (f231a88d;
   1620bc23 sent any Request so, RX unread: with a user Request, a VDM and caps together the charger got two Requests, 8681 Hard Resets in 24000 simulated runs, now 0;
   a list replaced by a newer one or a Soft_Reset in that window: 0). After a timed-out send the repeat waits its 50 ms from the send's end (bef98a55). Simulation (about 0.3 M Requests a
-  case), our Hard Resets: 2 % loss 313 to 0, with VDMs 1412 to 0; 10 % loss 1635 to 0, with VDMs 4491 to 0. Host tests; **not verified on hardware**.
+  case), our Hard Resets: 2 % loss 313 to 0, with VDMs 1412 to 0; 10 % loss 1635 to 0, with VDMs 4491 to 0. Host tests; **not verified on hardware** (no harm seen 2026-12-24, 1.4.3-470-40ad8910, 48 V K2 Q7.03, UGREEN 65W: 20 attaches, Re-read x3, 9 V asked 0.15 to 2.5 s after the attach, 9/15/20 V: no Hard Reset, no failed send; this charger sends no VDM and lost no message, so the fault itself was not met).
   Validate: the same runs as the entry above; in a trace with a RETRYFAIL the next new message has the next id.
 - **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
