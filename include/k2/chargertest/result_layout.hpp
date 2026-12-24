@@ -99,10 +99,7 @@ const char* verdict_word(const charger_test::Step& s, const ctsweep::View&);
 // The word of a step's verdict band (Step detail): PASS, CAUTION (a fold), FAIL, CAPPED (a Capped fail), SKIP, LISTED (Advertised), NOT RUN
 // (LightLevel), RUNNING, PENDING. At most 7 characters: the band's font-24 word ends before the step's name.
 const char* verdict_word(const charger_test::Step& s);
-// A PD step of a kind the charger never offered (a plan placeholder skipped NoOffer with no PDO slot: EPR, SPR AVS, EPR AVS on an
-// SPR-only list): it reads "not offered" (dim) on Results, Steps and Detail, never Skipped (user, 2026-11-28). An offer it could not
-// use (NoOffer with a slot: no current at the target), a withdrawn offer and a cable or monitor limit stay skips.
-bool never_offered(const charger_test::Step& s);
+using charger_test::never_offered;
 
 // The Running view's progress bar: rows the run executes. done = Pass and Fail rows (a caution is a pass that ran); total = every row
 // that is not a Skip, so a plan-time skip (a Light run's advertised PD rows, a protocol the charger never offered) is never work, a fresh

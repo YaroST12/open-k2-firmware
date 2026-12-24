@@ -1512,7 +1512,7 @@ static void test_review_counts_only_rows_that_run() {
     CHECK_EQ(unsigned(p.dropped), 0u);   // the worst Deep list fits the table since the PD sweeps left (2026-12-19)
     CHECK_EQ(unsigned(p.total) <= unsigned(ct::kMaxSteps), true);
     char want[32]; std::snprintf(want, sizeof want, "%u run, %u skip", unsigned(p.runnable), unsigned(p.skipped));
-    CHECK_EQ(unsigned(p.runnable) + p.skipped, unsigned(p.total));
+    CHECK_EQ(unsigned(p.runnable) + p.skipped <= unsigned(p.total), true);   // the rest: the kinds never offered
     check_text_at(kSmall, review_row_y(0), want, kText, kBg, 68);
 }
 static void test_vsafe5_review() {

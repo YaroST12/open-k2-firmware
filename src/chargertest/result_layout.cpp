@@ -31,11 +31,6 @@ bool caution(const ct::Step& s) {
             s.reason == ct::Reason::ProgCheck || s.reason == ct::Reason::QcFloor || s.reason == ct::Reason::ScpFloor ||
             s.reason == ct::Reason::MaxRefused);
 }
-bool never_offered(const ct::Step& s) {
-    if (s.verdict != ct::Verdict::Skip) return false;
-    if (s.reason == ct::Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
-    return s.reason == ct::Reason::NoOffer && !s.pos && !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
-}
 const char* verdict_word(const ct::Step& s) {
     if (never_offered(s)) return K2_P("NOT OFFERED");
     switch (s.verdict) {
@@ -1269,7 +1264,7 @@ void build(Layout& l, std::span<const ct::Step> steps, const OemNotes& oem, cons
 
 unsigned skipped_count(std::span<const ct::Step> steps) {
     unsigned n = 0;
-    for (const auto& s : steps) n += s.verdict == ct::Verdict::Skip && !advertised(s) && !never_offered(s);
+    for (const auto& s : steps) n += ct::counts_as_skip(s);
     return n;
 }
 

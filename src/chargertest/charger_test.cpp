@@ -1073,6 +1073,14 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
 constexpr uint32_t kLegacyRowMs = 400;
+bool never_offered(const Step& s) {
+    if (s.verdict != Verdict::Skip) return false;
+    if (s.reason == Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
+    return s.reason == Reason::NoOffer && !s.pos && !s.hunt && group(s.algorithm) == Group::Pd;
+}
+bool counts_as_skip(const Step& s) {
+    return s.verdict == Verdict::Skip && !(s.reason == Reason::Advertised && s.group == Group::Pd) && !never_offered(s);
+}
 Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Input& now) {
     Summary out;
     Input in = now;
@@ -1087,19 +1095,22 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
     }
     const UnitList units = resolve(o);
     uint32_t seen = 0;
+    uint8_t idle = 0;       // the rows that run nothing, counted as skips or not: the first to go when the table is full
     bool chained = false;   // the previous unit was Legacy and the next one rides its attach (continue_legacy)
     auto count = [&](const Step& s) {
         if (out.total >= kMaxSteps) {   // the Runner's add() drops past kMaxSteps: a skip row first, else the newest (the count is the same)
             if (out.dropped < 255) ++out.dropped;
-            if (s.verdict != Verdict::Skip && out.skipped) { --out.skipped; ++out.runnable; }
+            if (s.verdict != Verdict::Skip && idle) { --idle; ++out.runnable; out.skipped = std::min(out.skipped, idle); }
             return;
         }
         // The Xiaomi chain row sends nothing: it counts as a test only on a source that lists SVID 0x2717 (its modes are found at
         // run time, so the preview cannot count them).
         const bool no_chain = is_mi_chain(s) && !in.pd.xiaomi_svid;
         ++out.total;
-        if (s.verdict == Verdict::Skip || no_chain) ++out.skipped;
-        else {
+        if (s.verdict == Verdict::Skip || no_chain) {
+            ++idle;
+            if (no_chain || counts_as_skip(s)) ++out.skipped;
+        } else {
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)

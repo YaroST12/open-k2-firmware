@@ -725,8 +725,16 @@ inline pd_version::Version run_version(const Evidence& e) {
     in.spr_avs = (e.flags & SprAvsOffer) != 0;
     return pd_version::derive(in);
 }
+// A PD step of a kind the charger never offered (a plan placeholder skipped NoOffer with no PDO slot: EPR, SPR AVS, EPR AVS on an
+// SPR-only list), or a Class A charger's 20 V: it reads "not offered" (dim) on Results, Steps and Detail, never Skipped (user,
+// 2026-11-28). An offer it could not use (NoOffer with a slot: no current at the target), a withdrawn offer and a cable or monitor
+// limit stay skips.
+bool never_offered(const Step& s);
+// The one rule of every skip count (Review's "M skip", Results' head): a skipped step, but not a kind never offered and not a PD
+// offer a Light run only listed.
+bool counts_as_skip(const Step& s);
 struct Summary {
-    uint8_t total = 0, runnable = 0, skipped = 0;
+    uint8_t total = 0, runnable = 0, skipped = 0;   // total: every row; the rows neither runnable nor skipped are the never offered and the listed
     uint8_t dropped = 0;   // rows past kMaxSteps the Runner drops (skips first, then the QC3 / UFCS sweeps, then the newest rows)
     uint16_t max_mv = 0;
     uint32_t estimate_ms = 500;
