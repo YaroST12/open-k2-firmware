@@ -280,6 +280,7 @@ public:
         // charger may be another one.
         if (!listed || in.session != session_) slots_ = {};
         session_ = in.session;
+        after_ = After::Kept;
         for (std::size_t i = 0; i < n_; ++i) {
             order_[i] = seqs[i];
             slots_[order_[i]] = {};
@@ -308,6 +309,21 @@ public:
         return Refusal::None;
     }
 
+    // The verdicts are about the charger on the attach the run ended on: the one owner of that, for the page, its list and the results
+    // on the wire. Told every tick without a run: the attach now, and whether a charger listed on it. Another attach drops them all, but
+    // the end the K2 itself gave its attach does not (the same silent charger is still on the plug): there the next list does.
+    void attach_now(std::uint32_t session, bool listed) {
+        if (session == session_ && after_ != After::Attaching) return;
+        if (!listed && after_ != After::Kept) return;
+        if (after_ != After::Attaching) slots_ = {};
+        after_ = After::Kept;
+        session_ = session;
+    }
+    void rd_released() { after_ = After::Released; }   // the Rd a woken charger's run left on went back
+
+    // Twin `seq` was saved new, replaced or deleted: a number is reused, a verdict is not.
+    void forget(std::uint8_t seq) { slots_[seq <= kCapacity ? seq : 0] = {}; }
+
     bool running() const { return phase_ != Phase::Idle && phase_ != Phase::Done; }
     const Slot& slot(std::uint8_t seq) const { return slots_[seq <= kCapacity ? seq : 0]; }
     std::uint8_t current() const { return running() && idx_ < n_ ? order_[idx_] : 0; }   // the twin being proven (0 = none)
@@ -328,6 +344,7 @@ public:
         }
         if (phase_ == Phase::Request || phase_ == Phase::Hold) env_->release();
         else if (phase_ == Phase::Dark) env_->attach();
+        if (phase_ == Phase::Dark || phase_ == Phase::Caps) after_ = After::Attaching;
         end(why);
     }
 
@@ -349,6 +366,8 @@ public:
 
 private:
     enum class Phase : std::uint8_t { Idle, Wake, Dark, Caps, Request, Hold, Release, Done };
+    // What the run's end left of its attach (attach_now): still there, its own re-attach under way, or given back with the Rd.
+    enum class After : std::uint8_t { Kept, Attaching, Released };
 
     // The K2's own Sink_Capabilities back, only when a twin's were ever put in place (a run that skips every twin touches nothing).
     void clear_impersonation() {
@@ -693,6 +712,7 @@ private:
     bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;
     bool claim_before_ = false, claim_asked_ = false;   // the source's claim was known at start; asked again after the last attach (claim_wait)
     std::uint8_t full_n_ = 0;   // the offers of the list behind full_sig_
+    After after_ = After::Kept;
     std::uint16_t target_mv_ = 0;
     EnvT* env_ = nullptr;
     std::uint32_t full_sig_ = 0, listed_at_ = 0;      // the longest list of the run (caps_sig), and since when this attach shows another (list_settle)
@@ -705,7 +725,7 @@ private:
     charger_test::VbusMean band_;
     std::array<std::uint8_t, kCapacity> order_{};
     std::array<Slot, kCapacity + 1> slots_{};
-    std::uint32_t session_ = 0;   // the attach the slots are about (Input::session, the last one a run saw)
+    std::uint32_t session_ = 0;   // the attach the slots are about (Input::session, the last one a run saw; attach_now)
 };
 
 }  // namespace k2::twin::live

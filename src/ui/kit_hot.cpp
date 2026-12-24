@@ -438,7 +438,10 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         if (sp.tail_color == kInk3) sp.tail_color = kOnFocusDim;
     }
 
-    const int16_t ty = static_cast<int16_t>(y + row_text_y(pitch, f.height)), ny = static_cast<int16_t>(y + g.note_dy);
+    int16_t ty = static_cast<int16_t>(y + row_text_y(pitch, f.height));
+    const int16_t ny = static_cast<int16_t>(y + g.note_dy);
+    // The landscape map squeezes the row, not its glyphs: a dense text whose last line would lie on the next row starts higher.
+    while (dense && ContentViewport::mapped_rect({s.x, static_cast<int16_t>(s.y + ty), 1, static_cast<int16_t>(y + pitch - head - ty)}).h < f.height) ty--;
     const int16_t nx = head ? mark_x : self->text_x_;   // the text's and the note's edge
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
@@ -490,6 +493,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         const std::string_view t = fit_text(f, tail, kTailMaxPx, tbuf);
         const int vw = text_width(f, t);
         text(kTail, f, tail_origin(s, ty, vw, tail_x), ty, t, sp.tail_color);
+        part[kTail].sig ^= sp.tail_units;
         right -= vw + 6;   // 6 px gap: a 5-char col2 value (40 px) fits beside a 48 px margin tail
     }
     if (!sp.col2.empty()) {   // in its column (kCol2X, or a dense list's own)
@@ -523,7 +527,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
     // right-aligned one, moved right, ends at the lane), less what the new parts paint.
     const auto wipe = [&](const RowMemo::Part &was) {
         const int reach = ContentViewport::scaled() ? 2 : 0;   // (an edit box, centred on its squeezed row, stands out the most)
-        const int y0 = std::max<int>(top, y + was.dy - reach), y1 = std::min<int>(end, y + was.dy + was.h + reach);
+        const int y0 = std::max<int>(top, y + was.dy - reach), y1 = std::min<int>(end, y + was.dy + was.h + 2 * reach);
         fill_except(s, {was.x, static_cast<int16_t>(y0), std::min<int16_t>(was.w, static_cast<int16_t>(r.w - was.x)), static_cast<int16_t>(y1 - y0)},
                     holes, nh, bg);
     };
@@ -534,12 +538,16 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, RowMemo 
         if (bar) gfx_fill(s, 0, top, 3, static_cast<int16_t>(y + r.h - top), kFocusBar);
         fill_except(s, {gx, top, static_cast<int16_t>(r.w - gx), static_cast<int16_t>(end - top)}, holes, nh, bg);
     }
+    // Every old part goes before a new one is painted: what an old text leaves may lie where a chevron or an edit box comes.
+    for (int i = 0; keep && i < RowMemo::kParts; i++) {
+        const RowMemo::Part &was = memo.part[i], &p = part[i];
+        if (!(was == p) && !(i == kTail && kind == Tail::Edit && was.w <= p.w && was.h == p.h)) wipe(was);   // an edit box paints over a smaller one
+    }
     for (int i = 0; i < RowMemo::kParts; i++) {
-        const RowMemo::Part was = memo.part[i], &p = part[i];
+        const RowMemo::Part &p = part[i];
         const bool tails = i == kTail;
-        if (keep && was == p) continue;
+        if (keep && memo.part[i] == p) continue;
         memo.part[i] = p;
-        if (keep && !(tails && kind == Tail::Edit && was.w <= p.w && was.h == p.h)) wipe(was);   // an edit box paints over a smaller one
         if (!p.w) continue;
         const int16_t px = p.x, py = static_cast<int16_t>(y + p.dy);
         if (i == kMark) {

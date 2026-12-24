@@ -215,8 +215,6 @@ void TwinPage::enter() {
     arm_ = Arm::None;
     note_.clear();
     note_until_ = 0;
-    hide_proof_ = false;
-    proof_session_ = 0;
     started_ = false;
     iq_wait_ = false;
     renego_wait_ = false;
@@ -309,7 +307,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     }
     const live::Slot &slot = twin_hw::live().slot(e.seq);
     twin::Outcome o = e.out;
-    if (!hide_proof_ && cell_of(slot.verdict) != kit::Verdict::None) {
+    if (cell_of(slot.verdict) != kit::Verdict::None) {
         live::to_asked(slot, o);
         switch (slot.verdict) {
         case live::Verdict::Skipped: out.put(kNotes[kNoteSkip + static_cast<int>(slot.skip)]); return;
@@ -377,9 +375,7 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
     out.text = std::string_view(e.name.data());
     out.data = true;                                  // a name from the library: fitted by fit_data, counted
     const bool this_running = running() && twin_hw::live().current() == e.seq;
-    const kit::Verdict cell = this_running ? kit::Verdict::Running
-                              : hide_proof_ ? kit::Verdict::None
-                                            : cell_of(twin_hw::live().slot(e.seq).verdict);
+    const kit::Verdict cell = this_running ? kit::Verdict::Running : cell_of(twin_hw::live().slot(e.seq).verdict);
     if (this_running || cell != kit::Verdict::None) {
         out.marker = kit::Marker::Verdict;
         out.state = static_cast<uint8_t>(cell);
@@ -474,7 +470,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
     index--;   // the rows below keep their own order
     const Entry *e = det_entry();
     if (index == 0) {
-        if (e && !hide_proof_) {
+        if (e) {
             const kit::Verdict cell = cell_of(twin_hw::live().slot(e->seq).verdict);
             if (cell != kit::Verdict::None) {
                 out.marker = kit::Marker::Verdict;
@@ -568,13 +564,11 @@ void TwinPage::compose_footer() {
         return;
     }
     unsigned ran = 0, granted = 0;
-    if (!hide_proof_) {
-        for (int i = 0; i < n_; i++) {
-            const live::Verdict v = twin_hw::live().slot(list_[static_cast<std::size_t>(i)].seq).verdict;
-            if (v == live::Verdict::None || v == live::Verdict::Skipped) continue;
-            ran++;
-            if (v == live::Verdict::Granted) granted++;
-        }
+    for (int i = 0; i < n_; i++) {
+        const live::Verdict v = twin_hw::live().slot(list_[static_cast<std::size_t>(i)].seq).verdict;
+        if (v == live::Verdict::None || v == live::Verdict::Skipped) continue;
+        ran++;
+        if (v == live::Verdict::Granted) granted++;
     }
     if (ran > 0) {
         foot_tone_ = granted == ran ? FooterTone::Ok : FooterTone::Caution;
@@ -761,7 +755,6 @@ void TwinPage::run_entry(const Entry &e) {
     switch (twin_hw::live_start(seqs, confirm, ctx_.ui->twin_ctx(ctx_.now), true)) {
     case live::Refusal::None:
         started_ = true;
-        hide_proof_ = false;
         note_.clear();
         note_until_ = 0;
         break;
@@ -935,7 +928,7 @@ bool TwinPage::paint_line(int i, int16_t y, uint32_t &sig) {
         break;
     case 1: {   // "33W 11V3A": the watts in the prediction's grade ink (present::rating), the level in its unit colours
         const live::Slot &slot = twin_hw::live().slot(e ? e->seq : 0);
-        const bool proved = e && !hide_proof_ && slot.verdict == live::Verdict::Granted;
+        const bool proved = e && slot.verdict == live::Verdict::Granted;
         twin::Outcome o = e ? e->out : twin::Outcome{};
         if (proved) live::to_asked(slot, o);
         // A prediction built from the device's own Request is what it asked for (its contract's power), not what it draws.
@@ -1008,7 +1001,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
     // While a proof runs the lines hold still: the charger's list comes and goes with every re-attach, and the verdict, the list
     // and the notes repaint once, when it ends. Only the box's Step / Asked and VBUS rows move meanwhile.
     if (!run) {
-        sig = mix_u32(sig, (static_cast<uint32_t>(hide_proof_) << 1) | static_cast<uint32_t>(wake_ok_));
+        sig = mix_u32(sig, static_cast<uint32_t>(wake_ok_));
         sig = mix_u32(sig, gen_ ^ (stamp_ << 1));
         if (e) sig = mix_u32(sig, static_cast<uint32_t>(twin_hw::live().slot(e->seq).verdict) + 1);
         // A twin with no sink PDOs shows the live draw instead of "wants": sampled once a second, in 0.1 W steps, so line 1
@@ -1234,19 +1227,7 @@ void TwinPage::update(uint32_t now_ms) {
     if (learn_wait_ && (!fusb302::identify_busy() || static_cast<int32_t>(now_ms - learn_wait_until_) >= 0)) learn_wait_end();
     if (iq_wait_ && !twin_hw::inline_running()) learn_inline_end();   // the sequencer bounds its own time (pd::kIqTotalMs)
     renego_poll(now_ms);
-    // The verdicts hold on the attach the run ended on. The prediction moves there too (the run ends on the tick the source's claim is
-    // back, and a charger may add offers later), so the stamp alone does not say another charger.
-    if (running()) {
-        hide_proof_ = false;
-        proof_session_ = 0;
-    } else if (proof_session_ == 0) {
-        proof_session_ = fusb302::session();
-    }
-    if (!loaded_ || gen_ != storage::generation() || stamp_ != twin_hw::predict_stamp()) {
-        const bool charger_changed = loaded_ && stamp_ != twin_hw::predict_stamp();
-        reload();
-        if (charger_changed && !running() && fusb302::session() != proof_session_) hide_proof_ = true;   // another list on another attach
-    }
+    if (!loaded_ || gen_ != storage::generation() || stamp_ != twin_hw::predict_stamp()) reload();
     // The rows predict from the charger's list: the driver drops a contract nobody uses after 30 s, and the list with it.
     if (have_caps_ && !dev_src_) fusb302::sink_in_use();
     if (detail_ && !det_entry()) {                   // the open twin left the library (the shell deleted it)
@@ -1268,6 +1249,16 @@ void TwinPage::update(uint32_t now_ms) {
         lcd::pill_hold.drop(false, lcd::Pill::Status);
         toast_drawn_ = false;
     }
+    // Live, the pill goes first: the page paints around it (pill_hold), and a box that is due takes the next pass. A capture holds
+    // no pill back: there it goes over the page.
+    const auto pill = [&] {
+        if (!has_toast || (toast_drawn_ && !foot_changed)) return;
+        if (ctx_.budget) ctx_.budget->admit(ctx_.content.w * kToastH);
+        draw_toast(ctx_.content, foot_tone_, foot_text_.view());
+        toast_drawn_ = true;
+        foot_changed = false;
+    };
+    if (ctx_.budget) pill();
     if (details_) {
         if (det_sig_ == 0) {   // opened, scrolled or reloaded: lay out again over a clean body
             pg::clear_body(ctx_.content, kit::kBelowBar);
@@ -1284,10 +1275,7 @@ void TwinPage::update(uint32_t now_ms) {
         ctx_.rows.select(sel_);
         ctx_.rows.draw(now_ms, ctx_.budget);
     }
-    if (has_toast && (!toast_drawn_ || foot_changed)) {
-        draw_toast(ctx_.content, foot_tone_, foot_text_.view());
-        toast_drawn_ = true;
-    }
+    pill();
 }
 
 }  // namespace k2

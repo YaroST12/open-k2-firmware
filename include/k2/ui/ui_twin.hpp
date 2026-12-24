@@ -128,7 +128,6 @@ private:
     bool dev_src_ K2_BSS_INIT(false);                        // the partner powering the K2 is a device alone (twin_hw::source_is_device)
     bool loaded_ K2_BSS_INIT(false);
     bool wake_ok_ K2_BSS_INIT(false);                        // no list, a charger waits on the plug: Prove live may wake it (twin_hw::can_wake)
-    bool hide_proof_ K2_BSS_INIT(false);                     // another charger since the last run: its verdicts no longer apply
     bool learn_wait_ K2_BSS_INIT(false);                     // this page started an Identify and learns when it ends
     bool iq_wait_ K2_BSS_INIT(false);                        // this page started an inline interrogation (twin_hw::inline_*)
     bool renego_ok_ K2_BSS_INIT(false);                      // a device is inline and the charger listed nothing: the "Ask charger again" row shows
@@ -158,7 +157,6 @@ private:
     uint32_t gen_ K2_BSS_INIT(0), stamp_ K2_BSS_INIT(0);
     uint32_t armed_until_ K2_BSS_INIT(0);
     uint32_t note_until_ K2_BSS_INIT(0);
-    uint32_t proof_session_ K2_BSS_INIT(0);                  // the attach (fusb302::session) the last run ended on: its verdicts hold there
     uint32_t det_want_mw_ K2_BSS_INIT(0);                    // what the open twin wants (0 if no sink PDOs)
     uint32_t det_sig_ K2_BSS_INIT(0);                        // what the body was last painted from (0 = repaint, 1 = in work)
     uint32_t vbus_sig_ K2_BSS_INIT(0);                       // proof box VBUS signature (0 = unpainted)

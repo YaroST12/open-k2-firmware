@@ -117,8 +117,9 @@ struct TokenBuf {
         const size_t n = std::min(s.size(), dcap - 1);
         std::memcpy(dst, s.data(), n);
         dst[n] = 0;
-        if (n < s.size() && cuts && *cuts < 255) ++(*cuts);
+        if (n < s.size()) cut();
     }
+    void cut() { if (cuts && *cuts < 255) ++(*cuts); }
     // Of the tokens from `from` on, keeps the chips something was measured on (`unrun`: only those nothing was), each with its glued
     // tags; a plain word stays with the measured ones.
     [[gnu::noinline]] void split(unsigned from, bool unrun) {
@@ -133,7 +134,8 @@ struct TokenBuf {
         *count = static_cast<uint8_t>(n);
     }
     [[gnu::noinline]] Token* token(bool chip, Tone t, bool glue = false) {
-        if (!data || !count || *count >= cap) return nullptr;
+        if (!data || !count) return nullptr;
+        if (*count >= cap) { cut(); return nullptr; }
         Token& k = data[(*count)++];
         k = {}; k.chip = chip; k.tone = t; k.glue = glue;
         return &k;

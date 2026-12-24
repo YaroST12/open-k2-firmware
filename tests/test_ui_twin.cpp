@@ -637,6 +637,22 @@ void test_result_stays_until_another_charger() {
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");
 }
 
+// Pixels of the bottom pill's rows that a capture shows otherwise than the panel does.
+uint16_t g_cap[240 * 240];
+int pill_lost_in_capture(Ui &ui) {
+    static unsigned x0, x1, x, y;
+    static const lcd::Sink sink{[](uint16_t a, uint16_t b, uint16_t c, uint16_t) { x0 = x = a; y = b; x1 = c; },
+                                [](const uint16_t *px, uint32_t n) { for (; n; n--) { g_cap[y * 240 + x] = *px++; if (++x > x1) x = x0, y++; } },
+                                [](uint16_t c, uint32_t n) { for (; n; n--) { g_cap[y * 240 + x] = c; if (++x > x1) x = x0, y++; } }};
+    lcd::set_sink(&sink);
+    ui.render_for_capture(g_t);
+    lcd::set_sink(nullptr);
+    const int top = ui.rotation() & 1 ? 206 : 220;
+    int n = 0;
+    for (int i = top * 240; i < (top + 16) * 240; i++) n += g_cap[i] != g_panel[i];
+    return n;
+}
+
 // Prove live from the list to the verdict: no single pass paints the page whole. Each phase (armed, running, ended) lays its lines and
 // its box out over the passes the frame budget gives.
 void test_prove_passes_are_bounded() {
@@ -652,19 +668,52 @@ void test_prove_passes_are_bounded() {
             const unsigned px0 = g_lcd_pixels;
             f();
             const unsigned px = g_lcd_pixels - px0;
-            const unsigned cap = what == std::string_view("arm") ? 30000 : 20000;   // the armed cell alone fills 12288
+            constexpr unsigned cap = 20000;   // the armed cell alone fills 12288
             if (px > cap) std::printf("rot %u %s t=%u: %u px asked in one pass, at most %u\n", rot, what, g_t, px, cap);
             over += px > cap;
         };
         const auto settle = [&](const char *what, int ms) { for (int t = 0; t < ms; t += 5) pass(what, [&] { step(ui, 5); }); };
         pass("arm", [&] { press(ui, Button::Ok); });
         settle("armed", 300);
+        CHECK_EQ(pill_lost_in_capture(ui), 0);
         pass("start", [&] { press(ui, Button::Ok); });
         for (int i = 0; i < 3000 && twin_hw::live_running(); i++) pass("run", [&] { step(ui, 5); });
         settle("ended", 4000);
         CHECK_EQ(over, 0);
         ui.set_rotation(0, g_t);
     }
+}
+
+// The page is not the owner of that fact: the charger is swapped while another page is up. The runner's slots ("twin result") go too.
+void test_result_does_not_follow_to_another_charger() {
+    reset();
+    stub_twin_add("Pixel 9", {0x3601912C, 0x0002D12C, 0xC0DC323C});
+    Ui &ui = open_page();
+    const auto away = [&] { ui.goto_page(uint8_t(Page::Home), g_t + 10); step(ui, 50); };
+    const auto back = [&] { ui.goto_page(uint8_t(Page::Lines), g_t + 10); ui.push_menu(Menu::Twin, g_t + 20); step(ui, 50); step(ui, 50); };
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    away();
+    back();   // the same attach: the result is still about this charger
+    CHECK_EQ(int(spec_of(ui, 0).state), int(kit::Verdict::Pass));
+    CHECK_STR(note_of(ui, 0).c_str(), "proved 33W");
+    CHECK_STR(footer_of(ui).c_str(), "1 of 1 proved");
+    away();
+    g_stub.session++;
+    g_stub.caps = {};
+    step(ui, 100);
+    g_stub.session++;
+    list_of(g_stub.caps, {0x0A01912Cu, 0x0002D12Cu});   // 5 V and 9 V, 3 A
+    step(ui, 100);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::None));
+    back();
+    CHECK_EQ(int(spec_of(ui, 0).marker), int(kit::Marker::Icon));
+    CHECK_STR(note_of(ui, 0).c_str(), "gets 27 of 33W, charger");
+    CHECK_STR(footer_of(ui).c_str(), "PD 9V 3A: 0 of 1 full");
+    open_twin(ui, 0);
+    CHECK_EQ(drew(ui, "Proved") ? 1 : 0, 0);
 }
 
 // The run asked PPS 11 V 3 A (no AVS level listed yet), the prediction on the longer list says AVS 15 V 2 A: the result is what was granted.
@@ -816,6 +865,29 @@ void test_delete_confirm() {
     CHECK_STR(footer_of(ui).c_str(), "Twin deleted");
     CHECK_EQ(ui.twin_page().list_state().count, 3);
     CHECK_STR(text_of(ui, 1).c_str(), "OP15");
+}
+
+// A new twin takes the lowest free number: the verdict of the deleted twin that had it is not the new one's.
+void test_new_twin_has_no_verdict() {
+    reset();
+    stub_twin_add("Pixel 9", {0x3601912C, 0x0002D12C, 0xC0DC323C});
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    press(ui, Button::Ok);
+    press(ui, Button::Ok);
+    run_out(ui);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::Granted));
+    CHECK_EQ(int(storage::twin_remove(1)), int(twin::Err::Ok));
+    step(ui, 100);
+    CHECK_EQ(int(twin_hw::live().slot(1).verdict), int(twin::live::Verdict::None));
+    twin::Twin t;
+    t.name[0] = 'N';
+    t.pdos[t.num_pdos++] = 0x3601912Cu;
+    CHECK_EQ(int(storage::twin_save(t).seq), 1);
+    step(ui, 100);
+    CHECK_STR(text_of(ui, 0).c_str(), "N");
+    CHECK_EQ(int(spec_of(ui, 0).marker), int(kit::Marker::Icon));
+    CHECK_STR(note_of(ui, 0).c_str(), "5V only, device");
 }
 
 // Learn and Re-learn say the setup a learn needs; a dual-role device learned alone (a power bank) is told to learn inline.
@@ -1604,6 +1676,8 @@ int main() {
     test_arm_confirm_run();
     test_result_stays_until_another_charger();
     test_prove_passes_are_bounded();
+    test_result_does_not_follow_to_another_charger();
+    test_new_twin_has_no_verdict();
     test_proved_says_what_was_granted();
     test_skipped_says_so();
     test_reject_is_a_fail();

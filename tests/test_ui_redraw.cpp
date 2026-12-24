@@ -551,6 +551,7 @@ void twin_drawing(Sim &s) {   // a request-only twin shows the live draw
     live(s, 10000, 9000, 1500);
 }
 void prove_armed(Sim &s) { open_twin(s); s.press(Button::Ok); still(s, 3000); }
+void proof_closes(Sim &s) { open_twin(s); s.press(Button::Ok); still(s, 6000); }   // armed, and the window runs out
 // Confirm, then the whole proof: dark, attach, request, hold, release, verdict. VBUS follows the runner's requests.
 void prove_run(Sim &s) {
     open_twin(s);
@@ -599,6 +600,7 @@ struct Scene {
     const char *name;
     void (*run)(Sim &);
     uint32_t sent_bps, waste_bps, flash_bps;   // budgets: bytes per second of the timeline, the worst of the four rotations
+    bool alone = false;   // no load from the start: a link latched inline (the base fixture's 1.5 A) makes Prove live refuse
 };
 const Scene kScenes[] = {
     {"home.live", home_live, 24500, 10500, 100},
@@ -651,6 +653,9 @@ const Scene kScenes[] = {
     {"prove.run", prove_run, 4500, 1500, 500},
     {"prove.wake", prove_wake, 3000, 2000, 400},
     {"prove.list", prove_list, 3500, 1000, 0},
+    {"proof.closes", proof_closes, 28500, 21500, 1200, true},
+    {"proof.run", prove_run, 10500, 5500, 100, true},
+    {"proof.wake", prove_wake, 8500, 5500, 100, true},
 };
 
 }  // namespace
@@ -663,6 +668,7 @@ int main() {
         uint32_t worst[3] = {0, 0, 0};
         for (g_rot = 0; g_rot < 4; ++g_rot) {
             base_fixture();
+            if (sc.alone) { g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0; g_stub.ol_facts = {}; }
             g_now += 100000;   // nothing the last scene left behind is still "recent"
             g_total = {};
             {

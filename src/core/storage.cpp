@@ -16,6 +16,9 @@
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/change_events.hpp"
+#if K2_TWIN
+#include "k2/twin/twin_hw.hpp"
+#endif
 
 namespace k2::storage {
 namespace {
@@ -169,11 +172,17 @@ std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid) {
     return twin::Library(fs::instance()).find(vid, pid);
 }
 
+// Another twin, or none, has this number now: a live verdict was about the old one.
+static void twin_changed(std::uint8_t seq) {
+    twin_hw::live_forget(seq);
+    bump(events::kTwins);
+}
+
 twin::Result twin_save(const twin::Twin& in) {
     const twin::Result r = twin::Library(fs::instance()).save(in);
     K2LOG("[STORE] twin-save -> %s #%u%s\n", twin::err_name(r.err), static_cast<unsigned>(r.seq),
           r.unchanged ? K2_P(" (unchanged)") : r.existed ? K2_P(" (updated)") : "");
-    if (r.err == twin::Err::Ok && !r.unchanged) bump(events::kTwins);
+    if (r.err == twin::Err::Ok && !r.unchanged) twin_changed(r.seq);
     return r;
 }
 
@@ -181,7 +190,7 @@ twin::Result twin_save(const twin::Twin& in) {
 twin::Result twin_import(const twin::Twin& in, std::uint8_t slot) {
     const twin::Result r = twin::Library(fs::instance()).import_twin(in, slot);
     K2LOG("[STORE] twin-import -> %s #%u%s\n", twin::err_name(r.err), static_cast<unsigned>(r.seq), r.existed ? K2_P(" (replaced)") : "");
-    if (r.err == twin::Err::Ok) bump(events::kTwins);
+    if (r.err == twin::Err::Ok) twin_changed(r.seq);
     return r;
 }
 #endif
@@ -189,7 +198,7 @@ twin::Result twin_import(const twin::Twin& in, std::uint8_t slot) {
 twin::Err twin_remove(std::uint8_t seq) {
     const twin::Err e = twin::Library(fs::instance()).remove(seq);
     K2LOG("[STORE] twin-remove #%u -> %s\n", static_cast<unsigned>(seq), twin::err_name(e));
-    if (e == twin::Err::Ok) bump(events::kTwins);
+    if (e == twin::Err::Ok) twin_changed(seq);
     return e;
 }
 
