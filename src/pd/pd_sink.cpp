@@ -529,6 +529,7 @@ bool Sink::xiaomi_chain_active(std::uint32_t now) const {
     if (vc_.kind() == vauth::Kind::None) {
         if (!vendor_free_ || !contract_ || st_.epr_mode || source_has_xiaomi_svid_ || !answers_requests()) return false;
         vc_.start(vendor_listed_, rev_, now);
+        ++vendor_asks_;
     }
     vc_.tick(now);
     if (!vc_.due(now) || !vendor_free_ || st_.epr_mode || ask_gate(now) != Err::Ok) return false;

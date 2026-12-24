@@ -9652,6 +9652,7 @@ void chg_world(Charger c) {
     fusb302::init();
     fusb302::set_proactive_discover(true);
     for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    for (int i = 0; i < 2; i++) { survey::poll(false, pd::SvWhy::None); g_ms += pd::VendorOnce::kUnplugMs; }   // no memory of the case before
     CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
     survey::poll(false, pd::SvWhy::None);
     g_src.gcrc_rx = true;
@@ -9763,6 +9764,59 @@ void test_a_hard_reset_on_the_vendor_question() {
     chg_loop(12000);
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     CHECK_EQ(rec_count(0x22B80101u), 1u);
+    chg_end();
+}
+
+// The charger goes dark for `ms` (VBUS and Rp away) and comes back.
+void chg_dark(unsigned ms) {
+    g_line_mv = 0;
+    g_reg[0x40] = 0;
+    fusb302::sink_cc(0, 0);
+    fusb302::sink_vbus(0);
+    chg_loop(ms);
+    g_line_mv = 1600;
+    g_usb.clear();
+    chg_attach();
+}
+// A charger that power-cycles on the question: the detach and the comeback each raise the attach's id. It is asked once, however often
+// it comes back and whatever it drops the contract for next, until another charger is seen or the port was clearly empty.
+void test_a_charger_that_power_cycles_on_the_vendor_question() {
+    for (const bool hard_reset : {true, false}) {   // it resets the link first, or refuses and just goes dark
+        Charger c = kMotorola;
+        c.hard_resets = hard_reset;
+        if (!hard_reset) c.moto_word = 0;
+        chg_world(c);
+        for (int i = 0; i < 1000 && rec_count(0x22B80101u) == 0; i++) chg_loop(10);
+        CHECK_EQ(rec_count(0x22B80101u), 1u);
+        for (int round = 0; round < 6; round++) {
+            const std::uint32_t id = fusb302::session();
+            chg_dark(1500);
+            CHECK_EQ(fusb302::session(), id + 2);
+            chg_loop(8000);
+            CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+            CHECK_EQ(rec_count(0x22B80101u), 1u);
+        }
+        g_chg.identity[2] = 0x00020001u;                 // another product: it is asked, and loses its own question
+        chg_dark(1500);
+        for (int i = 0; i < 800 && rec_count(0x22B80101u) == 1; i++) chg_loop(10);
+        CHECK_EQ(rec_count(0x22B80101u), 2u);
+        chg_dark(1500);
+        chg_loop(8000);
+        CHECK_EQ(rec_count(0x22B80101u), 2u);
+        chg_dark(pd::VendorOnce::kUnplugMs + 1000);      // the port was empty for good
+        chg_loop(8000);
+        CHECK_EQ(rec_count(0x22B80101u), 3u);
+        chg_end();
+    }
+}
+// A charger that took the question well is asked again on a replug; so is one that went away long after.
+void test_a_replug_is_asked_again() {
+    chg_world(kMotorola);
+    chg_loop(15000);
+    CHECK_EQ(rec_count(0x22B80101u), 1u);
+    chg_dark(1500);
+    chg_loop(8000);
+    CHECK_EQ(rec_count(0x22B80101u), 2u);
     chg_end();
 }
 
@@ -10304,6 +10358,8 @@ int main() {
     test_the_vendor_question_follows_the_auto_read();
     test_the_vendor_question_waits();
     test_a_hard_reset_on_the_vendor_question();
+    test_a_charger_that_power_cycles_on_the_vendor_question();
+    test_a_replug_is_asked_again();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();
     test_port_cable_is_dropped_on_a_one_wire_cable(); test_port_cable_is_dropped_on_a_port_left_empty();

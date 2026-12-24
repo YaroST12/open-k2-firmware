@@ -247,7 +247,16 @@ static void read_poll(bool charger_test, pd::SvWhy block) {
 void poll(bool charger_test, pd::SvWhy block, bool level_asked) {
     read_poll(charger_test, block);
     const bool asking = fusb302::vendor_login().running();
-    const bool may = g_st.vendor.may(fusb302::session(), asking, systick::millis());
+    pd::OnceIn once;
+    once.session = fusb302::session();
+    const pd::Identity& id = fusb302::vdm().identity;
+    if (id.valid && pd::real_vid(id.vid)) once.who = std::uint32_t(id.vid) << 16 | id.pid;
+    once.source = fusb302::active_cc() != 0;
+    once.contract = fusb302::sink_status().pos != 0;
+    once.asking = asking;
+    once.asks = fusb302::vendor_asks();
+    once.ours = charger_test || fusb302::cmd_detached();
+    const bool may = g_st.vendor.may(once, systick::millis());
     fusb302::set_vendor_free(may && !charger_test && !level_asked && block == pd::SvWhy::None && (asking || g_st.s.ran()) && !g_st.s.running() &&
                              !g_st.auto_.due() && owns_contract() && fusb302::reread_status().state != pd::RereadState::Running &&
                              fusb302::busy_why() == pd::BusyWhy::None && sop_quiet());

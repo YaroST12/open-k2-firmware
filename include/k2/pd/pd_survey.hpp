@@ -161,22 +161,48 @@ private:
     bool seen_ = false, ready_ = false, spent_ = false, active_ = false, lost_ = false, drop_ = false, asked_ = false, owed_ = false;
 };
 
-// Whether this attach may be asked the vendor question (vendor_auth.hpp): not when the one before went away within kAutoLostMs of
-// its own question. A charger that power-cycles or drops its Rp on it comes back as a new attach and would be asked for ever.
+// Whether the charger may be asked the vendor question (vendor_auth.hpp). A charger that lost the contract within kAutoLostMs of its
+// question (a Hard Reset, a power cycle, its Rp gone) is not asked again, however often it comes back: it would lose it each time.
+// The bar falls when another charger is seen (both Discover Identity answers known, and different) or after a clear unplug: no source
+// on the port for kUnplugMs on end, far longer than a charger's own restart. Time the K2 itself keeps the port open does not count.
+struct OnceIn {
+    std::uint32_t session = 0;     // the attach (changes on every attach and on every detach)
+    std::uint32_t who = 0;         // the charger's VID:PID from its Discover Identity answer, 0 = not known
+    bool source = false;           // a source is attached
+    bool contract = false;
+    bool asking = false;           // the question is running
+    bool ours = false;             // the K2 itself opens and closes the link (a charger test, `pd detach`)
+    std::uint8_t asks = 0;         // questions started since the boot: one can start and end between two calls
+};
 class VendorOnce {
 public:
-    bool may(std::uint32_t session, bool running, std::uint32_t now) {
-        if (session != session_) {
-            barred_ = ran_ && now - ran_at_ < kAutoLostMs;
-            session_ = session;
-            ran_ = false;
+    static constexpr std::uint32_t kUnplugMs = 30000;
+    bool may(const OnceIn& in, std::uint32_t now) {
+        if (in.asking || in.asks != asks_) {
+            asks_ = in.asks;
+            asked_ = true;
+            at_ = now;
+            who_ = last_who_;
+        } else if (in.ours || (asked_ && now - at_ >= kAutoLostMs)) {
+            asked_ = false;
         }
-        if (running) { ran_ = true; ran_at_ = now; }
+        if (asked_ && (in.session != session_ || !in.contract)) {
+            asked_ = false;
+            barred_ = true;
+        }
+        session_ = in.session;
+        last_who_ = in.who;
+        if (in.source || in.ours) empty_at_ = now;
+        if (now - empty_at_ >= kUnplugMs || (in.who && who_ && in.who != who_)) barred_ = false;
         return !barred_;
     }
 private:
-    std::uint32_t session_ = 0, ran_at_ = 0;
-    bool ran_ = false, barred_ = false;
+    std::uint32_t session_ = 0;
+    std::uint32_t who_ = 0, last_who_ = 0;   // the charger asked, and the one of the last call
+    std::uint32_t at_ = 0;         // the question's last moment
+    std::uint32_t empty_at_ = 0;   // the last moment with a source on the port
+    std::uint8_t asks_ = 0;
+    bool asked_ = false, barred_ = false;
 };
 
 }  // namespace k2::pd

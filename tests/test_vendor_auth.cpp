@@ -95,14 +95,86 @@ void test_every_end() {
 }
 
 void test_once() {
-    VendorOnce o;
-    CHECK_EQ(o.may(1, false, 1000), true);
-    CHECK_EQ(o.may(1, true, 2000), true);
-    CHECK_EQ(o.may(2, false, 2000 + kAutoLostMs - 1), false);   // the charger went away on the question
-    CHECK_EQ(o.may(2, false, 90000), false);                    // and is left alone for this attach
-    CHECK_EQ(o.may(3, false, 91000), true);
-    CHECK_EQ(o.may(3, true, 92000), true);
-    CHECK_EQ(o.may(4, false, 92000 + kAutoLostMs), true);       // a replug later on
+    // How the attach's id really moves: a detach raises it, the next attach raises it again.
+    struct Port {
+        VendorOnce o;
+        OnceIn in;
+        std::uint32_t now = 1000;
+        Port() { in.session = 1; in.source = in.contract = true; in.who = 0x22B80001u; may(); }
+        bool may() { return o.may(in, now += 10); }
+        bool wait(std::uint32_t ms) { bool m = false; for (std::uint32_t t = 0; t < ms; t += 10) m = may(); return m; }
+        void ask(bool seen = true) { in.asks++; if (seen) { in.asking = true; wait(100); in.asking = false; } }
+        void leave() { in.session++; in.source = in.contract = false; in.who = 0; }
+        void back(std::uint32_t who = 0x22B80001u) { in.session++; in.source = in.contract = true; in.who = who; }
+    };
+    for (const std::uint32_t lost : {10u, kAutoLostMs - 200}) {
+        Port p;
+        CHECK_EQ(p.may(), true);
+        p.ask();
+        p.wait(lost);
+        for (int i = 0; i < 5; i++) {
+            p.leave();
+            p.wait(14000);
+            p.back(i == 2 ? 0 : 0x22B80001u);       // one that does not tell who it is stays barred too
+            CHECK_EQ(p.wait(60000), false);
+        }
+        p.leave();
+        p.wait(1500);
+        p.back(0x22B80002u);
+        CHECK_EQ(p.may(), true);                    // another charger
+    }
+    {   // asked and gone between two calls
+        Port p;
+        p.may();
+        p.ask(false);
+        p.leave();
+        CHECK_EQ(p.may(), false);
+        p.back();
+        CHECK_EQ(p.wait(60000), false);
+        p.back(0x22B80002u);
+        CHECK_EQ(p.may(), true);
+    }
+    {   // the contract alone goes, on the same attach
+        Port p;
+        p.ask();
+        p.in.contract = false;
+        CHECK_EQ(p.may(), false);
+        p.in.contract = true;
+        CHECK_EQ(p.wait(60000), false);
+        p.leave();
+        p.wait(VendorOnce::kUnplugMs);
+        p.wait(20);
+        p.back();
+        CHECK_EQ(p.may(), true);                    // a clear unplug
+    }
+    {   // the K2's own detach is no unplug, and what it ends is not the charger's doing
+        Port p;
+        p.ask();
+        p.in.ours = true;
+        p.may();
+        p.leave();
+        p.wait(1000);
+        p.in.ours = false;
+        p.back();
+        CHECK_EQ(p.may(), true);
+        p.ask();
+        p.leave();
+        p.may();
+        p.in.ours = true;
+        p.wait(2 * VendorOnce::kUnplugMs);
+        p.in.ours = false;
+        p.back();
+        CHECK_EQ(p.may(), false);
+    }
+    {   // a replug long after a question that went well
+        Port p;
+        p.ask();
+        p.wait(kAutoLostMs);
+        p.leave();
+        p.wait(1500);
+        p.back();
+        CHECK_EQ(p.may(), true);
+    }
 }
 
 }  // namespace
