@@ -301,7 +301,7 @@ struct SinkStatus {
     std::uint16_t mv = 0, ma = 0;
     // Timing of the last Request's answers, the sink's `now` stamps (0 = did not happen since the Accept): the source's Accept, and
     // its PS_RDY message. A contract taken as ready without any PS_RDY (pattern no-psrdy-on-downstep: VBUS settled at the target) sets
-    // ps_rdy_inferred and leaves ps_rdy_at 0. A new Accept clears both. The charger test flags a PS_RDY outside the spec's window or
+    // ps_rdy_inferred and leaves ps_rdy_at 0. A new Accept clears both. An Accept our RX lost has no time: accept_at 0 beside a ps_rdy_at. The charger test flags a PS_RDY outside the spec's window or
     // with VBUS outside the band from these (Evidence::timing); nothing here changes a verdict.
     std::uint32_t accept_at = 0, ps_rdy_at = 0;
     bool ps_rdy_inferred = false;
@@ -611,7 +611,7 @@ private:
     void fail_keep_release(SinkResult r, SinkState to, std::uint32_t now);
     void arm_verify(std::uint32_t now);
     void verify_vbus(std::uint32_t now);
-    void request_accepted(std::uint32_t edge_us, std::uint32_t now);
+    void request_accepted(std::uint32_t edge_us, std::uint32_t now, std::uint32_t accept_at);
     void after_ps_rdy(std::uint32_t now);
     bool request_chunk(std::uint16_t header, std::span<const std::uint8_t> payload);   // true: a Chunk Request was queued
     void answer_reannounce(std::uint32_t now);

@@ -709,6 +709,11 @@ static void a_ps_rdy_after_a_lost_accept_makes_the_contract() {
             const bool taken = what == Lost || what == Repeat;
             CHECK_EQ(int(r.sink.status().state), int(taken || what == Rejected ? SinkState::Ready : SinkState::Requesting));
             if (what == Rejected || taken) CHECK_EQ(int(r.sink.status().result), int(taken ? SinkResult::Ok : SinkResult::Rejected));
+            if (taken) {                                                   // the Accept has no time: no latency counts from this PS_RDY
+                CHECK_EQ(r.sink.status().accept_at, 0u);
+                CHECK_EQ(r.sink.status().accept_us, 0u);
+                CHECK_EQ(r.sink.status().ps_rdy_at, r.now);
+            }
             r.run(100);
             if (taken) CHECK_EQ(r.sent.size(), n0);                        // and no repeat of the Request follows
             r.run(400);

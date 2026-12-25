@@ -60,6 +60,9 @@ struct Sim final : Env {
     std::uint32_t cap = 36000;
     bool proof = false, self = false, inl = false, cap_busy = false;
     bool inferred_rdy = false;          // the PS_RDY was inferred (a down-step): no read time for it
+    int lose_accept = 0;                // every n-th Accept is not read: no marker, and the sink clears accept_at at its PS_RDY (1 = all)
+    int accepts = 0;
+    bool accept_lost = false;
     bool no_accept_stamp = false;       // the Accept came in behind another frame of the same service pass: no RX edge for it (hardware 2026-11-17)
     bool no_psrdy_stamp = false;        // ... and the same for the PS_RDY (33 of 340 EPR AVS moves, hardware 2026-11-19)
     int late_read_ms = 0;               // a frame with no edge stamp is read this late (the main loop stalled: UGREEN 65W, 2026-12-10)
@@ -278,10 +281,14 @@ struct Sim final : Env {
             ev = Ev::None;
         } else if (ev == Ev::Accept && t >= ev_at) {
             const std::uint32_t late = no_accept_stamp ? std::uint32_t(late_read_ms) : 0;   // read late: the ms stamp and marker too
-            s.accept_at = t + late;
-            s.accept_us = no_accept_stamp ? 0 : (t * 1000) | 1;
-            mark(transcap::Mark::Accept, late);
-            s.state = pd::SinkState::Transition;
+            accept_lost = lose_accept && ++accepts % lose_accept == 0;
+            s.accept_us = 0;
+            if (!accept_lost) {
+                s.accept_at = t + late;
+                s.accept_us = no_accept_stamp ? 0 : (t * 1000) | 1;
+                mark(transcap::Mark::Accept, late);
+                s.state = pd::SinkState::Transition;
+            }
             const bool p = c.pdos[want.pos - 1].type != pd::PdoType::Fixed;
             vt = level(want) + (p ? pps_offset_mv : 0);
             if (p && pps_dac_mv) vt = level(want) / pps_dac_mv * pps_dac_mv + pps_offset_mv;
@@ -329,6 +336,7 @@ struct Sim final : Env {
                    ((early_psrdy_ms >= 0 && t >= ev_at + std::uint32_t(early_psrdy_ms)) ||
                     (early_psrdy_ms < 0 && reached && t >= reached_at + std::uint32_t(psrdy_after_ms)))) {
             const std::uint32_t late = no_psrdy_stamp ? std::uint32_t(late_read_ms) : 0;
+            if (accept_lost) s.accept_at = 0;
             s.ps_rdy_at = inferred_rdy ? 0 : t + late;
             s.ps_rdy_us = inferred_rdy || no_psrdy_stamp ? 0 : (t * 1000) | 1;
             mark(transcap::Mark::PsRdy, late);
@@ -1260,6 +1268,34 @@ void missing_accept_stamp_falls_back_to_ms_stamps() {
     CHECK_COND(e.agg(Check::PsRdyTime).n > 0);
     CHECK_COND(e.agg(Check::AcceptTime).skip == Skip::None);
     for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
+}
+
+// An Accept the K2 did not read (its PS_RDY made the contract): that step has no Accept, PS_RDY or band time, the others keep theirs, and
+// nothing fails: not two lost in a row, not the PPS timeout that counts from the last Request, not a step whose Accept never came after one.
+void a_lost_accept_is_no_measurement() {
+    for (const bool busy : {false, true})
+        for (const int nth : {1, 3}) {
+            Sim m;
+            typical(m);
+            m.cap_busy = busy;
+            m.lose_accept = nth;
+            Engine e(m);
+            CHECK_COND(e.start(0) == StartResult::Ok);
+            drive(m, e);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            CHECK_EQ(int(e.score()), 0);
+            for (const Check c : {Check::AcceptTime, Check::PsRdyTime, Check::RiseTime, Check::PpsPsRdy, Check::PpsKeepAlive}) CHECK_EQ(int(e.agg(c).fails), 0);
+            CHECK_EQ(e.agg(Check::AcceptTime).n == 0, nth == 1);
+            CHECK_EQ(e.agg(Check::PsRdyTime).n == 0, nth == 1);
+            CHECK_EQ(int(e.agg(Check::PpsKeepAlive).n), 1);
+            CHECK_COND(e.timers().pps_ka_ms >= 12900 && e.timers().pps_ka_ms <= 13400);
+            if (nth == 1) CHECK_COND(verdict(e, Check::PsRdyTime) != Verdict::Pass && verdict(e, Check::PsRdyTime) != Verdict::Fail);
+            for (const TransRec& r : e.trans()) {
+                CHECK_COND(r.psrdy_ms != 0);
+                CHECK_COND(r.band_ms == 0xFFFF || r.band_ms < 1000);
+            }
+        }
 }
 
 // An inferred PS_RDY has no read time: the ms fallback times the Accept alone and records no PS_RDY value (and no "never" failure).
@@ -4189,6 +4225,7 @@ int main() {
     source_back_at_its_old_level();
     capture_busy_falls_back_to_stamps_and_polling();
     missing_accept_stamp_falls_back_to_ms_stamps();
+    a_lost_accept_is_no_measurement();
     ms_fallback_without_a_ps_rdy_read_time_gives_no_rdy_value();
     wait_exhausted_is_a_refusal();
     missing_ps_rdy_is_a_measurement();

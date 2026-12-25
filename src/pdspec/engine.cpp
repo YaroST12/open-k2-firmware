@@ -17,6 +17,10 @@ bool back_at_5v(const Snapshot& s) {
     return s.attached && s.state == pd::SinkState::Ready && s.pos == 1 && s.vbus_mv >= pd::spec::kVSafe5VMinMv;
 }
 constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
+// When the last Request was answered. The sink leaves accept_at 0 when it did not read the Accept: nothing is timed from it then.
+std::uint32_t answered_at(const Snapshot& s) { return s.accept_at ? s.accept_at : s.ps_rdy_at; }
+std::uint32_t origin_slack(const Snapshot& s) { return s.accept_at ? 0 : pd::kAcceptMs; }
+
 }  // namespace
 
 Engine::Engine(EnvT& env) : EngineState{} {
@@ -450,7 +454,7 @@ bool Engine::send(std::uint32_t now) {
         sent_ = true;
         left_ready_ = false;
         send_t0_ = now;
-        accept0_ = s.accept_at;
+        accept0_ = answered_at(s);
         hard0_ = s.hard_resets;
         rej0_ = s.rejects_rx;
         wait0_ = s.waits_rx;
@@ -464,7 +468,7 @@ int Engine::outcome(const Snapshot& s) const {
     if (s.hard_resets != hard0_) return -2;   // the K2 Hard Reset the source (no Accept / PS_RDY in time)
     if (!s.attached) return -2;
     if (s.state == pd::SinkState::Ready) {
-        if (s.result == pd::SinkResult::Ok && s.accept_at != accept0_ && s.pos == tgt_pos_) return 1;
+        if (s.result == pd::SinkResult::Ok && answered_at(s) != accept0_ && s.pos == tgt_pos_) return 1;
         // The counters, not a state change: a Reject can come and go between two polls.
         if (s.rejects_rx != rej0_ || (s.result == pd::SinkResult::WaitExhausted && s.waits_rx != wait0_)) return -1;
         return 0;
@@ -504,7 +508,7 @@ void Engine::refused(std::uint32_t now) {
 void Engine::lost(const Snapshot& s, std::uint32_t now) {
     env_->on_note(K2_P("contract lost"));
     // The K2 Hard Reset the source after an Accept with no PS_RDY in time (tPSTransition): that is the measurement.
-    if ((ph_ == Ph::Measure || ph_ == Ph::Frozen) && s.hard_resets != hard0_ && s.accept_at != accept0_) {
+    if ((ph_ == Ph::Measure || ph_ == Ph::Frozen) && s.hard_resets != hard0_ && s.accept_at && s.accept_at != accept0_) {
         const bool epr = (cur_.flags & kTrEpr) != 0;
         if (fam_ == Family::Pps) {   // a programmable step: its own PS_RDY check and window
             const bool avs = prog().kind == ProgKind::Avs;
@@ -663,7 +667,7 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             // (none known) a bracket of one keep-alive period.
             const bool unknown = epr && !s.epr_ka_at;
             ka_t0_ = unknown ? now : epr ? s.epr_ka_at : request_origin(s);
-            ka_extra_ = unknown ? pd::kEprKeepAliveMs : 0;
+            ka_extra_ = unknown ? pd::kEprKeepAliveMs : epr ? 0 : origin_slack(s);
             hr0_ = s.source_hard_resets;
             ph_ = Ph::KaWait;
             phase_t_ = now;
@@ -745,7 +749,7 @@ Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, st
         if (!acc_gap) l.acc_us = acc - req;
         judge_time(Check::AcceptTime, {std::int32_t(l.acc_us), acc_gap, 0, std::int32_t(pd::spec::kAcceptSpecLimitMs * 1000), a, b}, acc_exact);
     }
-    if (have_acc && !have_rdy && s.accept_at != accept0_ && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {
+    if (have_acc && !have_rdy && s.accept_at && s.accept_at != accept0_ && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {
         // The PS_RDY came but left no edge stamp (another frame's interrupt took it) and no capture marker, or its Accept is a ms stamp:
         // the sink's ms stamps time it (ps_rdy_at is 0 while inferred or not come yet).
         have_rdy = true;
@@ -881,9 +885,11 @@ void Engine::live_band(const Snapshot& s, std::uint32_t now) {
         if (live_n_++ == 0) { live_t_ = now; live_unseen_ = first; }
         if (live_n_ < kLiveBandPolls) return;
         const std::uint32_t ms = live_t_ - s.accept_at;
-        band_meas(std::int32_t(ms * 1000), std::int32_t((live_unseen_ ? ms : poll_gap_ + kVbusPeriodMs) * 1000));
+        if (s.accept_at) {
+            band_meas(std::int32_t(ms * 1000), std::int32_t((live_unseen_ ? ms : poll_gap_ + kVbusPeriodMs) * 1000));
+            cur_.band_ms = static_cast<std::uint16_t>(ms > 0xFFFE ? 0xFFFE : ms);
+        }
         level_meas(s.vbus_mv);
-        cur_.band_ms = static_cast<std::uint16_t>(ms > 0xFFFE ? 0xFFFE : ms);
     } else {
         live_n_ = 0;
         if (now - phase_t_ <= kLiveBandMaxMs) return;
@@ -1395,7 +1401,7 @@ void Engine::probe_poll(const Snapshot& s, std::uint32_t now) {
             const bool exact = (s.accept_us & 1) && (s.ps_rdy_us & 1) && static_cast<std::int32_t>(s.ps_rdy_us - s.accept_us) > 0;
             bool known = exact;
             std::uint32_t us = exact ? s.ps_rdy_us - s.accept_us : 0;
-            if (!exact && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) { known = true; us = (s.ps_rdy_at - s.accept_at) * 1000; }
+            if (!exact && s.accept_at && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) { known = true; us = (s.ps_rdy_at - s.accept_at) * 1000; }
             const std::uint32_t lim =
                 ((epr_pos(tgt_pos_) ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) + pd::spec::kPsRdyWireOverheadMs) * 1000;
             if (known && us > lim) {
@@ -1579,8 +1585,9 @@ void Engine::track_gap(std::uint32_t now) {
 
 // When the source's PPS timer started: the GoodCRC of the last Request it accepted. The sink stamps the Accept in ms; with real edge
 // stamps the Request went out (accept_us - req_us) before it (its GoodCRC follows the TX start by under 1 ms), else the Accept stamp.
+// An Accept the K2 did not read: the PS_RDY, which came inside the sink's Accept timer (origin_slack) after the Request.
 std::uint32_t Engine::request_origin(const Snapshot& s) const {
-    if (!s.accept_at) return 0;
+    if (!s.accept_at) return s.ps_rdy_at;
     if ((s.req_us & 1) && (s.accept_us & 1) && s.accept_us - s.req_us < 1000000) return s.accept_at - (s.accept_us - s.req_us) / 1000;
     return s.accept_at;
 }
@@ -1592,7 +1599,7 @@ void Engine::ka_wait(const Snapshot& s, std::uint32_t now) {
     const std::int32_t hi = std::int32_t(pps ? pd::spec::kPpsTimeoutMaxMs : pd::spec::kSourceEprKeepAliveMaxMs);
     // The origin follows the sink's own stamp should one more keep-alive have gone out as the silence began.
     const std::uint32_t origin = pps ? request_origin(s) : s.epr_ka_at;
-    if (s.attached && origin && static_cast<std::int32_t>(origin - ka_t0_) > 0) { ka_t0_ = origin; ka_extra_ = 0; }
+    if (s.attached && origin && static_cast<std::int32_t>(origin - ka_t0_) > 0) { ka_t0_ = origin; ka_extra_ = pps ? origin_slack(s) : 0; }
     // Without a stamp the last keep-alive went out up to one period before the silence: the value is the upper end, gap the bracket.
     const std::int32_t extra = std::int32_t(ka_extra_);
     const std::int32_t gap = std::int32_t(poll_gap_ + kVbusPeriodMs) + extra;

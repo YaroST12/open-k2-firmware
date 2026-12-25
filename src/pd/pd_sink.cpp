@@ -1089,12 +1089,12 @@ void Sink::answer_epr_sink_caps(unsigned chunk) {
     answer(m);
 }
 
-// The source took our Request.
-void Sink::request_accepted(std::uint32_t edge_us, std::uint32_t now) {
+// The source took our Request; `accept_at` 0 = when is not known.
+void Sink::request_accepted(std::uint32_t edge_us, std::uint32_t now, std::uint32_t accept_at) {
     cancel_repeat();
     if (st_.state == SinkState::Requesting) {
         xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
-        st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
+        st_.accept_at = accept_at; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
         st_.accept_us = edge_us; st_.ps_rdy_us = 0;
         st_.state = SinkState::Transition;
         down_set_ = false;   // a new step: the band dwell starts empty
@@ -1224,7 +1224,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
             if (answers_question(type, edge_us)) break;
-            request_accepted(edge_us, now);
+            request_accepted(edge_us, now, now);
             break;
         case kCtlPsRdy:
             // Our Request is out and the message right before this one is missing by its MessageID: the Accept, which our RX lost. With no
@@ -1232,7 +1232,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (id_before && id == ((id_before + 1) & 7) && !request_in_slot() && deferred_ == Deferred::None && !retry_pending_ &&
                 (st_.state == SinkState::Requesting || (st_.state == SinkState::Aborting && !accepted_))) {
                 K2LOG("[PD] PS_RDY id %u after id %u: the Accept between them was not read\n", unsigned(id), unsigned(id_before - 1));
-                request_accepted(0, now);
+                request_accepted(0, now, 0);
             }
             if (st_.state == SinkState::Transition) {
                 st_.ps_rdy_at = now;

@@ -38,6 +38,7 @@ struct Verdict {
     std::uint32_t rdy_ms = 60;       // Accept -> PS_RDY (the voltage ramps over it)
     std::int32_t overshoot = 0;      // mV above the target for 40 ms after PS_RDY
     std::uint32_t late_vbus_ms = 0;  // VBUS only reaches the target this long after PS_RDY
+    bool accept_lost = false;        // the K2 did not read the Accept: no time for it, the PS_RDY makes the contract
     bool no_edge = false;            // the answers carry no RX edge stamp: the engine has only the main loop's ms stamps
 };
 
@@ -201,8 +202,8 @@ struct Sim : Env {
                     default:
                         p.accepted = true;
                         s.state = pd::SinkState::Transition;
-                        s.accept_at = now;
-                        s.accept_us = p.vd.no_edge ? 0 : now * 1000u + 1;
+                        s.accept_at = p.vd.accept_lost ? 0 : now;
+                        s.accept_us = p.vd.no_edge || p.vd.accept_lost ? 0 : now * 1000u + 1;
                         ramp_from = p.from; ramp_to = p.target; ramp_t0 = now; ramp_t1 = now + p.vd.rdy_ms + p.vd.late_vbus_ms;
                         break;
                 }
@@ -505,6 +506,16 @@ void late_answers_are_counted() {
         CHECK_COND(r.eng.stamp_suspect() >= 2);
         const Summary a = summary(r.eng.record().rec(std::size_t(Seq::Ladder)), Metric::Accept);
         CHECK_COND(a.max >= 40 && a.max <= 60);   // only the 5 ms answers, which pass on a ms stamp too
+    }
+    {   // an Accept the K2 did not read: neither its time nor the PS_RDY's is a sample
+        Rig r;
+        r.o = only(Seq::Ladder, 10);
+        r.sim.policy = [](const Req& q, unsigned) { Verdict v; v.accept_lost = q.c.pos != 2; return v; };
+        CHECK_EQ(int(r.start()), int(StartResult::Ok));
+        r.run(600000);
+        const auto& rec = r.eng.record().rec(std::size_t(Seq::Ladder));
+        CHECK_COND(summary(rec, Metric::PsRdy).min > 0);
+        CHECK_COND(summary(rec, Metric::PsRdy).n > 0 && summary(rec, Metric::PsRdy).n == summary(rec, Metric::Accept).n);
     }
 }
 
