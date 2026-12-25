@@ -232,6 +232,9 @@ Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body)
     if (st1 & kRxEmpty) { g_st.rx_wait_on = false; g_st.rx_pre_ack = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
     std::uint8_t st0 = kCrcChk;   // unreadable: read as before
     rd(kStatus0, st0);
+    // The flag may still be the frame's before it, right as the first byte of this one lands: only a second look is this frame's.
+    // Read then, the FIFO hands out what earlier frames left in it, and the frame is lost with the flush (soak 2026-12-24: an Accept).
+    if (st0 & kCrcChk) rd(kStatus0, st0);
     const std::uint32_t now = systick::millis();
     if (!(st0 & kCrcChk) && (!g_st.rx_wait_on || now - g_st.rx_wait_ms < kRxWaitMs)) {
         if (!g_st.rx_wait_on) { g_st.rx_wait_on = true; g_st.rx_wait_ms = now; }

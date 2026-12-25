@@ -82,6 +82,16 @@ struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead
 // never a backlog), within kPhyRetryMs of the original; a newer SOP message or a reset of the world cancels it.
 struct PhyRetry { std::vector<std::uint8_t> bytes; std::uint32_t at_ms = 0; bool pending = false; bool seen_empty = false; int sent = 0; } g_phy;
 constexpr std::uint32_t kPhyRetryMs = 4;
+// A frame the chip is still receiving: its token is in the FIFO, STATUS0 shows the CRC_CHK of the frame before for `stale_looks` more
+// reads, and what is read past the token is `under`, the bytes earlier frames left in the FIFO. Whole (`frame`) at `done_ms`, unless
+// it was read into: then `rest` stays (three misreads in the soaks of 2026-12-24).
+struct Arriving { std::vector<std::uint8_t> frame, under, rest; std::uint32_t done_ms = 0; int stale_looks = 0; bool on = false, spoilt = false; } g_arr;
+void arrive() {   // the last byte is in
+    if (!g_arr.on || std::int32_t(g_ms - g_arr.done_ms) < 0) return;
+    g_arr.on = false;
+    const auto& b = g_arr.spoilt ? g_arr.rest : g_arr.frame;
+    g_rx.insert(g_rx.end(), b.begin(), b.end());
+}
 int g_gcrc_late;   // > 0: I_GCRCSENT comes up after this many INTERRUPTB reads
 
 // The CC nets as the ADC sees them (what adc::latest_cc returns): a physical model for the silent-cable-chip probe. The
@@ -352,6 +362,15 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         for (auto& b : out) b = std::uint8_t(g_reg[reg] ^ 0x10);   // 2: a bit read wrong
         return true;
     }
+    arrive();
+    if (reg == 0x43 && g_arr.on && g_rx.empty()) {
+        g_arr.spoilt = true;
+        for (auto& b : out) {
+            b = g_arr.under.empty() ? 0 : g_arr.under.front();
+            if (!g_arr.under.empty()) g_arr.under.erase(g_arr.under.begin());
+        }
+        return true;
+    }
     if (reg == 0x43) {
         for (auto& b : out) {
             b = g_rx.empty() ? 0 : g_rx.front();
@@ -371,12 +390,14 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         }
     }
     if (reg == 0x41) {   // RX_EMPTY, and the error bits the tests set
-        out[0] = std::uint8_t((g_rx.empty() ? 0x20 : 0x00) | g_st1_extra | ((g_reg[0x02] & 0x30) ? g_vconn_fault_st1 : 0));
+        out[0] = std::uint8_t((g_rx.empty() && !g_arr.on ? 0x20 : 0x00) | g_st1_extra | ((g_reg[0x02] & 0x30) ? g_vconn_fault_st1 : 0));
         return true;
     }
     log("R " + hex(reg));
     for (auto& b : out) b = g_reg[reg];
-    if (reg == 0x40 && !g_crc_chk_script.empty()) {
+    if (reg == 0x40 && g_arr.on) {
+        if (g_arr.stale_looks > 0) { --g_arr.stale_looks; out[0] |= 0x10; }
+    } else if (reg == 0x40 && !g_crc_chk_script.empty()) {
         if (g_crc_chk_script.front()) out[0] |= 0x10;
         g_crc_chk_script.pop_front();
     } else if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
@@ -478,6 +499,7 @@ void reset_world() {
     k2::fusb302::detail::g_st.rx_wait_on = false;
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
+    g_arr = Arriving{};
     g_phy = PhyRetry{};
     g_gcrc_late = 0;
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
@@ -1949,7 +1971,7 @@ void test_caps_still_arriving_at_the_sniff_end_is_answered() {
                {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
     send_caps_5v3a();
     g_phy.pending = false;                                   // it ends after the flip: the chip acked it, the source sends no retry
-    g_crc_chk_script = {true, false};                        // SOP' ACK whole; at the flip the caps still arrive, whole by the next look
+    g_crc_chk_script = {true, true, false};                  // SOP' ACK whole (two looks); at the flip the caps still arrive, whole by the next look
     for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(fusb302::emarker().valid, true);
     CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), false);
@@ -8234,7 +8256,7 @@ void test_retry_reads_a_cable_that_makes_contact_without_blocking() {
         g_cable.answers_pd2 = true;
         retry_loop(1500, &worst);
         CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Found));
-        CHECK_EQ(worst <= 9u, true);                          // the answering pass: INTERRUPTA + two frames (GoodCRC, identity)
+        CHECK_EQ(worst <= 11u, true);                         // the answering pass: INTERRUPTA + two frames (GoodCRC, identity)
         CHECK_EQ(g_delay_ms_calls, delays);                   // no delay_ms while stepping
         CHECK_EQ(fusb302::cable_retry_finish(), true);
         CHECK_EQ(fusb302::emarker().valid, true);
@@ -8468,7 +8490,7 @@ void check_same_scan(const char* name, void (*setup)(), bool full, void (*cleanu
     CHECK_EQ(s.attempt, b.attempt);
     CHECK_EQ(s.em_valid, b.em_valid);
     CHECK_EQ(s.delays, 0u);                                     // no blocking wait while stepping
-    CHECK_EQ(s.worst <= 12u, true);                              // one short slice a pass
+    CHECK_EQ(s.worst <= 14u, true);                              // one short slice a pass
     CHECK_EQ(s.ms + 20u >= b.ms && s.ms <= b.ms + 20u, true);    // the same waits
     std::printf("  %s: found=%d blocking %u ms, stepped %u ms, worst pass %u chip ops\n", name, int(s.found), unsigned(b.ms),
                 unsigned(s.ms), s.worst);
@@ -10058,6 +10080,48 @@ void test_the_message_id_after_a_failed_send() {
     }
 }
 
+int hold_type(std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[5] & 0x1F) | (((g_rec.tx[i].second[6] >> 4) & 7) ? 0x100 : 0) : -1; }
+int hold_id(std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[6] >> 1) & 7 : -1; }
+constexpr int kHoldRequest = 0x100 | pd::kDataRequest;
+void hold_pass(unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; fusb302::service(); } }
+// The Accept is still arriving when the 8 ms poll looks: its token is in the FIFO, CRC_CHK is still the GoodCRC's before it. Read then,
+// the FIFO gives that GoodCRC again and after it a piece of the list (header 0xD12C is the 9 V object), and the flush takes the Accept.
+void test_a_frame_still_arriving_under_a_stale_crc_flag_is_not_read() {
+    for (const int stale_looks : {0, 1}) {
+        chg_world(kUgreen65);
+        g_auto_txsent = true;
+        chg_loop(12000);
+        const std::size_t n0 = g_rec.tx.size();
+        CHECK_EQ(int(fusb302::sink_request({2, 0, 0}, true)), int(pd::Err::Ok));
+        hold_pass(3);
+        CHECK_EQ(hold_type(n0), kHoldRequest);
+        g_usb.clear();
+        push_frame(0xE0, ctl_msg(1, unsigned(hold_id(n0))), {});
+        std::vector<std::uint8_t> goodcrc(g_rx.begin(), g_rx.end());
+        g_rx.clear();
+        push_frame(0xE0, std::uint16_t(0x01A1 | (7u << 12)), {0x0801912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC213Cu, 0xC9A4213Cu, 0u});
+        std::vector<std::uint8_t> list(g_rx.begin(), g_rx.end());
+        g_rx.clear();
+        push_frame(0xE0, ctl_msg(3, 1), {});
+        g_arr.frame.assign(g_rx.begin(), g_rx.end());
+        g_rx.clear();
+        g_phy.pending = false;
+        g_arr.under = goodcrc;
+        g_arr.rest = {0xB3};
+        g_arr.rest.insert(g_arr.rest.end(), list.begin() + 7, list.end());
+        g_arr.stale_looks = stale_looks;
+        g_ms += 8;
+        g_arr.done_ms = g_ms + 1;
+        g_arr.on = true;
+        fusb302::service();
+        hold_pass(3);
+        CHECK_EQ(usb_has("rx CRC bad"), false);
+        CHECK_EQ(usb_has("RX Accept"), true);
+        CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Transition));
+        chg_end();
+    }
+}
+
 // The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
 void port_survey_loop(unsigned ms) {
     for (unsigned i = 0; i < ms; i += 10) {
@@ -10604,6 +10668,7 @@ int main() {
     test_what_lands_during_the_answer_is_read_before_the_request();
     test_a_wish_waits_a_pass_behind_the_answer();
     test_the_repeat_counts_from_the_end_of_the_send();
+    test_a_frame_still_arriving_under_a_stale_crc_flag_is_not_read();
     test_the_message_id_after_a_failed_send();
     test_a_k2_fed_by_the_charger_never_asks();
     test_a_replug_is_asked_again();
