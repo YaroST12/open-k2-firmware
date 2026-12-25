@@ -667,7 +667,6 @@ private:
     bool never_hard_reset_ = false;
     bool hv_lock_ = false;
     std::uint8_t rev_ = 2;
-    std::uint8_t src_id_ = 0;   // MessageID of the source's last message, + 1; 0 = none since the contract or the counters went
     bool retry_pending_ = false;
     bool resume_ = false;       // a source hard reset dropped a contract; re-request on the next caps
     bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)
@@ -719,6 +718,7 @@ private:
     bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
     bool epr_get_sent_ = false;
     std::uint8_t wait_retries_ = 0, tx_retries_ = 0;
+    std::uint8_t src_id_ = 0;   // MessageID of the source's last message, + 1; 0 = none since the contract or the counters went
     const SourceCaps* caps_ = nullptr;
     const SourceCaps* info_ = nullptr;      // informational EPR list target (never the live caps)
     const std::uint32_t* override_pdos_ = nullptr;
