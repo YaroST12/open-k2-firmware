@@ -2333,7 +2333,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     the clock divider), `result_rows` +11 % (+36 us, more rows and helpers out of line), `pd_sink` +1.1 % (+2 us): accepted, baseline re-taken.
   - **Still to verify**: a new saved twin and a new battery run survive a reboot.
 - **Firmware size: 3.1 KB back after the Motorola, Richtek and OPPO chains** (2026-12-24, `k2/size2-1224`, 2aac2b9d..436d882a; ARM build
-  and host tests, **not HW verified**). Against 5edc1741: image 789696 -> 786560 B (-3136), .bss 60704 -> 60648 B (-56; the main-loop stack
+  and host tests; **verified on hardware** 2026-12-25, 1.4.3-482-435ff069, 48 V K2 Q7.03, UGREEN 65W: 625 of 625 mixed tests in 6.2 h, no reboot, 4664 B of stack free from start to end; no Xiaomi or Motorola login). Against 5edc1741: image 789696 -> 786560 B (-3136), .bss 60704 -> 60648 B (-56; the main-loop stack
   has 128 B more), worst main-loop path 5928 B as before. No feature, text, log line, limit or wire format changed.
   - 2aac2b9d -564, .bss -56: the QC3.5 tier query, which only a lab command starts, is in `K2_LAB=1` builds only.
   - dc54d9a0 -836: the sink has one contract reset, one link reset, one vendor send and one line gate; each was written out at its callers.
