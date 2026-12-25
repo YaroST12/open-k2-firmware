@@ -271,6 +271,16 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**The hand-over from a PD-silent unit back to PD can end in a Hard Reset**~~ (2026-12-24, 1.4.3-482, 48 V K2, UGREEN 65W, mixed soak: 2 of 201 `unit hold: Rd kept, Soft_Reset`; one more in the soak of 1.4.3-406).
+  The charger was resending its list as Auto-CRC came on. Once the list got our GoodCRC, the Soft_Reset left all the same, a Request on the old list went out
+  ahead of the Accept, that Accept was misread (next entry) and the PS_RDY ignored: our Hard Reset. Once the Soft_Reset met the resend, never left in 31 ms and
+  the charger sent the Hard Reset. Fixed on k2/softreset-1225 (222f6460): the Soft_Reset waits for a list on its way and gives way to one with our GoodCRC; a list
+  from before it is void. A PS_RDY whose Accept is missing by the MessageID makes the contract (2de279d1). Simulation, 20000 hand-overs at a random phase: 733 Hard
+  Resets and 45 early Requests before, none after. **Not verified on hardware.** Validate: the same soak, 200 hand-overs, no Hard Reset within 1 s of the hold line.
+- ~~**A frame that is just arriving is read as an old one and dropped**~~ (soaks of 2026-12-24, 1.4.3-406 and 1.4.3-482, 48 V K2, UGREEN 65W, three times: `rx CRC bad, frame dropped: header 0xD12C` or `0x912C`).
+  Both headers are bytes of the list read before, its 9 V and 5 V objects: the RX FIFO was read before the new frame was in it, on the CRC_CHK of the frame before, and the flush
+  took a frame the charger had its GoodCRC for. Fixed (5a4f1c8b): CRC_CHK is read twice, one register read (~0.1 ms) apart. The late flag is inferred from the bytes, not seen on a chip:
+  **not verified on hardware**. Validate: a soak of the same length with no `rx CRC bad` whose header is a piece of the charger's list.
 - ~~**The recorder files PD trace lines 71.6 min too early on a K2 that is up longer**~~ (2026-12-24, 1.4.3-482, a K2 2 h up: trace 3,048,998 ms beside log 7,342,452 ms). The trace ring stamps in 32-bit microseconds and `k2_stream.py` counted only the wraps it saw itself, so `timeline.txt` put the lines beside the wrong log lines; after a link loss on such a K2, and after more than 35.8 min without a PD record (seen: 179 records), new trace records were dropped as a replay of the history. **Fixed**: the stamp is placed on the clock of the other kinds (`test_k2_stream.py`). Recordings made before: add 4,294,967 ms to a trace stamp for each 71.6 min the K2 was up when the recording started.
 - ~~**A refused question took the asked level with it**~~ (found by review 2026-12-24): a level asked while the K2's EPR_Get_Source_Cap was out waits
   for the answer; a Reject was then counted as the Request's, so the level was never sent and the K2 stayed on its old contract; a Wait started the
