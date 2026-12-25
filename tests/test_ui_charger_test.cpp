@@ -7096,6 +7096,28 @@ static void test_results_and_cursor_outlive_the_page() {
     CHECK_EQ(ui.charger_test_results().run_id() == run_id, true);
     CHECK_EQ(ui.charger_test_results().steps().size(), n);
 }
+// Results: on every row an arrow is lit exactly when its press moves the cursor; Up is dim on the first row, Dn on the last.
+static void test_results_arrows_dim_at_ends() {
+    fixture();
+    Ui ui; open(ui); run_to_end(ui);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    const auto dim = [&](Button b) { return ui.labels().b[static_cast<int>(b)].dim; };
+    const uint32_t t = 600100;
+    top(ui, t);
+    CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
+    for (const Button b : {Button::Plus, Button::Minus}) {
+        int moves = 0;
+        for (bool moved = true; moved && moves < 200; moves += moved) {
+            const int at = ui.charger_test_cursor();
+            const bool was_dim = dim(b);
+            press(ui, b, t);
+            moved = ui.charger_test_cursor() != at;
+            CHECK_EQ(was_dim, !moved);
+        }
+        CHECK_EQ(moves > 2 && moves < 200, true);
+    }
+    CHECK_EQ(ui.charger_test_cursor(), 0);
+}
 // A resume holding the Rd goes on while another page is shown: the arena has no ChargerTest page then, the session polls on.
 static void test_resume_goes_on_while_another_page_shows() {
     interrupted_run(true);
@@ -9240,6 +9262,7 @@ int main() {
     test_toasts_time_out();
     test_steps_rows_show_whole_labels();
     test_setup_lists_dim_at_ends();
+    test_results_arrows_dim_at_ends();
     test_step_label_gallery();
     test_pd_block_scenes();
     test_a_pd_line_opens_its_own_steps();

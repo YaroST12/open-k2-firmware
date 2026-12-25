@@ -1565,6 +1565,17 @@ raguard::Topology ChargerTestSession::guard_topology(uint32_t now, bool log) {
     return t;
 }
 int ChargerTestPage::last_row() const { return std::max(0, row_count() - 1); }
+// The cursor steps unit by unit: a wrapped row's later lines are skipped. The PD block stops at each of its lines (its range
+// chips have a line each).
+int ChargerTestPage::results_step(int dir) const {
+    const auto stops = [&](int k) {
+        const auto ln = lines_[static_cast<size_t>(k)];
+        return ln.head() || layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd;
+    };
+    int i = s_.selection_ + dir;
+    while (i >= 0 && i < static_cast<int>(line_n_) && !stops(i)) i += dir;
+    return clamp_row(i, last_row());
+}
 result_layout::LinePick ChargerTestPage::pick_line(int line) const {
     if (line < 0 || static_cast<size_t>(line) >= line_n_) return {};
     const auto ln = lines_[static_cast<size_t>(line)];
@@ -3554,17 +3565,7 @@ bool ChargerTestPage::on_event(Event e) {
             return true;
         }
         const int dir = e.button == Button::Plus ? 1 : -1;
-        if (s_.stage_ == Stage::Results) {   // the cursor steps unit by unit: a wrapped row's later lines are skipped (the PD block's lines are not)
-            int i = s_.selection_ + dir;
-            const auto stops = [&](int k) {   // the PD block stops at each of its lines (its range chips have a line each)
-                const auto ln = lines_[static_cast<size_t>(k)];
-                return ln.head() || layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd;
-            };
-            while (i >= 0 && i < static_cast<int>(line_n_) && !stops(i)) i += dir;
-            s_.selection_ = clamp_row(i, last_row());
-        } else {
-            s_.selection_ = clamp_row(s_.selection_ + dir, last_row());
-        }
+        s_.selection_ = s_.stage_ == Stage::Results ? results_step(dir) : clamp_row(s_.selection_ + dir, last_row());
         invalidate_confirmation();
         s_.message_.clear();
         update(ctx_.now);
@@ -3783,7 +3784,12 @@ Strip ChargerTestPage::labels() const {
         }
     }
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
-    if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
+    if (s_.stage_ == Stage::Results) {   // an arrow is lit when its press moves the cursor
+        l[Button::Minus] = results_step(-1) == s_.selection_ ? sl::UpDim : sl::Up;
+        l[Button::Plus] = results_step(1) == s_.selection_ ? sl::DnDim : sl::Dn;
+    } else if (s_.stage_ != Stage::Running) {
+        l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
+    }
     if ((s_.stage_ == Stage::Review && row_count() < 2) || s_.stage_ == Stage::Waiting ||
         s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;

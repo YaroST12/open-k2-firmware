@@ -801,6 +801,7 @@ private:
     // the frozen facts. Running: the light layout of the plan, only when the runner's revision or step changed (grid_key_).
     [[gnu::noinline]] void build_grid(bool running_grid, bool note_cuts = false);
     int last_row() const;          // the last row the cursor may rest on
+    int results_step(int dir) const;   // Results: the row one press of [+] (1) or [-] (-1) moves the cursor to
     int row_count() const;
     [[gnu::noinline]] result_layout::LinePick pick_line(int line) const;   // what a Results PD line opens (all zero: not a PD line)
     int delta_row() const { return static_cast<int>(line_n_); }   // the Changes pseudo-row, when there is one
