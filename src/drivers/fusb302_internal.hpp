@@ -45,6 +45,7 @@ inline constexpr std::uint8_t kIntGcrcSent = 0x01;   // INTERRUPTB: the chip sen
 inline constexpr std::uint8_t kIntTxSent = 1u << 2;
 inline constexpr std::uint8_t kIntRetryFail = 1u << 4;
 inline constexpr std::uint8_t kRxEmpty = 1u << 5;
+inline constexpr std::uint8_t kActivity = 1u << 6;   // STATUS0: a message is on CC
 inline constexpr std::uint8_t kCrcChk = 1u << 4;   // STATUS0: the last packet's CRC was good (cleared when the next packet's SOP starts)
 inline constexpr std::uint32_t kRxWaitMs = 4;      // a frame whose CRC_CHK stays clear this long is read anyway (a bad one, dropped by its CRC)
 inline constexpr std::uint8_t kComp = 1u << 5;
@@ -307,6 +308,7 @@ struct State {
     bool hr_sniff = false;
     bool sniff_hold = false;           // an attach sniff held Auto-CRC off on the last tick
     bool rx_pre_ack = false;           // whole frames sat in the RX FIFO when the sniff turned Auto-CRC on: none got our GoodCRC
+    bool reset_out = false;            // our Soft_Reset got its GoodCRC and that has not been read: what is read before it is void
     bool gcrc_sent = false;            // the chip sent a GoodCRC (I_GCRCSENT) since the sniff turned Auto-CRC on
     bool cable_this_attach = false;
     std::uint8_t boot_pin_rd = 0;
@@ -443,7 +445,7 @@ struct State {
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
     HeldRx caps_late{};                // the last caps dropped as un-GoodCRC'd, until the chip shows it did send one (caps_late_ms)
-    std::uint32_t caps_late_ms = 0;
+    std::uint32_t caps_late_ms = 0;    // the last list that got no GoodCRC from us: its resend may still come
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
     std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};

@@ -229,7 +229,7 @@ Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body)
     std::uint8_t st1;
     const std::uint32_t seq0 = g_st.rxstamp.seq();   // before the look: an edge racing it stays this frame's
     if (!rd_st1(st1)) return Rx::Fail;
-    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; g_st.rx_pre_ack = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
+    if (st1 & kRxEmpty) { g_st.rx_wait_on = g_st.rx_pre_ack = g_st.reset_out = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
     std::uint8_t st0 = kCrcChk;   // unreadable: read as before
     rd(kStatus0, st0);
     // The flag may still be the frame's before it, right as the first byte of this one lands: only a second look is this frame's.
@@ -419,6 +419,8 @@ bool transmit(const pd::TxMsg& m) {
         return true;
     }
     if (m.inline_tx) return transmit_inline(m);
+    const bool soft_reset = m.restart_id && (m.header & 0x1F) == pd::kCtlSoftReset;
+    const std::uint8_t id_next = (g_st.msg_id + (g_st.msg_id & kIdFailed ? 1 : 0)) & 7;
     if (m.restart_id) g_st.msg_id = 0;
     // The last send failed (kIdFailed). USB PD: the counter advances once the tries have run out, for the partner may have heard the
     // message and drops the next one with its id as a retry. Only the sink's repeat of that very message keeps the id, to be dropped so.
@@ -442,7 +444,11 @@ bool transmit(const pd::TxMsg& m) {
     int waited = 0;
     const std::uint8_t sent_id = std::uint8_t((header >> 9) & 7);
     bool peek = !g_st.rx_held.valid;   // a frame already held stays first: nothing is read past it
-    for (int t = 0; t < 40; t++) {  // 40 passes of 1 ms plus the bit-banged read each (~117 ms on the Black Box with the old long delay_ms); the chip's 3 retries end far sooner
+    for (int t = 0; t < 40; t++) {
+        // The chip never sent our Soft_Reset (CC busy as it started: neither TXSENT nor RETRYFAIL past the retries) and gave a list its
+        // GoodCRC meanwhile: that is owed a Request within 24 ms.
+        if (soft_reset && t >= 8 && g_st.rx_held.valid && (g_st.rx_held.pre[1] & 0x1F) == pd::kDataSourceCap && (g_st.rx_held.pre[2] & 0x70)) break;
+        // 40 passes of 1 ms plus the bit-banged read each (~117 ms on the Black Box with the old long delay_ms); the chip's 3 retries end far sooner
         delay_ms(1);
         waited = t + 1;
         std::uint8_t ia = 0;
@@ -465,6 +471,9 @@ bool transmit(const pd::TxMsg& m) {
     // exactly that after a Get_Source_Cap_Extended): the id is spent. After a RETRYFAIL the next message decides (above).
     if (ok || g_st.tx_timed_out) g_st.msg_id = (g_st.msg_id + 1) & 7;
     else { g_st.msg_id |= kIdFailed; g_st.failed_header = m.header; }
+    // Nobody acked our Soft_Reset: the source may still drop the id of our last message before it (never heard) or id 0 (heard).
+    if (soft_reset && !ok) g_st.msg_id = id_next ? id_next : 1;
+    g_st.reset_out = soft_reset && res == pdtrace::TxResult::TxSent;   // RxGoodCrc: the GoodCRC is read already, nothing was before it
     // Failed: one INTERRUPT read, on this path only, tells a frame the chip never sent (I_COLLISION: CC was busy) from one that
     // went out unacknowledged. The trace says so; the id rule and the caller's result stay as they were.
     if (!ok && !(last_ia & kIntHardRst)) {
@@ -501,6 +510,7 @@ void flush_rx() {
     const std::uint32_t seq0 = g_st.rxstamp.seq();
     wr(kControl1, ctl1());
     g_st.rx_held.valid = false;
+    g_st.reset_out = false;
     g_st.caps_late.valid = false;
     g_st.rx_wait_on = false;
     g_st.rx_pre_ack = false;
@@ -510,12 +520,13 @@ void flush_rx() {
 // landed with no GoodCRC of ours, and the source's PHY is retrying it; rx_take's next empty or still-arriving look ends the backlog.
 // The mark can cover one frame too many: caps that begin after this look and are whole before the next one. The chip answers those,
 // so I_GCRCSENT is counted from here (see caps_acked_after_all).
-void note_pre_ack_backlog() {
+// `arriving`: also a frame still arriving. It may end just before the write, and then a Soft_Reset or a Request meets its resend.
+void note_pre_ack_backlog(bool arriving) {
     std::uint8_t b = 0;
     rd(kInterruptB, b);
     g_st.gcrc_sent = false;
     std::uint8_t st1 = kRxEmpty, st0 = 0;
-    g_st.rx_pre_ack = rd(kStatus1, st1) && !(st1 & kRxEmpty) && rd(kStatus0, st0) && (st0 & kCrcChk);   // plain reads: rd_st1 stays inlined in rx_take
+    g_st.rx_pre_ack = rd(kStatus1, st1) && !(st1 & kRxEmpty) && (arriving || (rd(kStatus0, st0) && (st0 & kCrcChk)));   // plain reads: rd_st1 stays inlined in rx_take
 }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
@@ -672,6 +683,16 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
     g_st.pd_traffic = true;
     g_st.pd_seen_attach = true;
+    if (g_st.reset_out && sop == pd::Sop::Sop) {
+        // The RX FIFO keeps the order: a list read ahead of the GoodCRC for our Soft_Reset is from before it. A Request to it would meet
+        // the source's Accept; the list that follows the Accept is the one to answer. An empty FIFO ends it too (rx_take): TXSENT comes with that GoodCRC.
+        const bool ends = !ext && num_do == 0 && (msg_type == pd::kCtlGoodCrc || msg_type == pd::kCtlAccept || msg_type == pd::kCtlSoftReset);
+        if (ends) g_st.reset_out = false;
+        else {
+            K2LOG("[PD] type %u from before our Soft_Reset: void\n", msg_type);
+            return;
+        }
+    }
     // Any message after the dropped caps may be the one the chip's GoodCRC answered (an SOP' question beside a spoof is): the copy is
     // no longer proven acked. The FIFO is empty before it is taken, so the chip never GoodCRC'd a frame that has not passed here.
     if (wire && !(num_do == 0 && !ext && msg_type == pd::kCtlGoodCrc)) g_st.caps_late.valid = false;
@@ -691,7 +712,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         g_st.attach_sniff_forced = false;
         g_st.hr_sniff = false;
         if (!g_st.crc_on && g_st.crc_wanted) {
-            note_pre_ack_backlog();
+            note_pre_ack_backlog(false);
             g_st.crc_on = true;
             g_st.crc.update(now_ms, true);
             write_sw1();
@@ -719,6 +740,9 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
             return;
         }
     }
+    if (caps_msg && !g_st.crc_on) g_st.caps_late_ms = systick::millis();
+    if (caps_msg && g_st.crc_on && sink().list_acked())
+        K2LOG("[PD] caps got our GoodCRC before our Soft_Reset left: answered, no reset\n");
     if (caps_msg) {
         g_st.caps_count++;
         g_st.caps_acked = g_st.crc_on;
@@ -1050,6 +1074,14 @@ static void downstream_edge() {
     g_st.down_prev = down;
 }
 
+constexpr std::uint32_t kCapsLateMs = 8;   // past the source's last PHY retry
+// The source of a PD-silent unit resends its list all the time. One is on the wire, or the last copy got no GoodCRC and the next may
+// still come (~1.5 ms): a Soft_Reset now meets it (soak 2026-12-24: no GoodCRC in 31 ms, the source's Hard Reset).
+K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
+    std::uint8_t st0 = 0, st1 = kRxEmpty;
+    return now - g_st.caps_late_ms <= kCapsLateMs || (rd(kStatus0, st0) && (st0 & kActivity)) || (rd(kStatus1, st1) && !(st1 & kRxEmpty));
+}
+
 // Kept in service(): the pinned service path. Left to LTO's growth budget it moved past the zero-wait window.
 [[gnu::always_inline]] inline void active_tick() {
     const std::uint32_t now = systick::millis();
@@ -1116,7 +1148,7 @@ static void downstream_edge() {
             g_st.hr_sniff = false;
         }
         // A hold that ends this tick turns Auto-CRC on: frames that landed in it are no one's to answer (see handle_frame).
-        if (g_st.sniff_hold && !hold_crc && raw_crc && !g_st.crc_on) note_pre_ack_backlog();
+        if ((g_st.sniff_hold || sink().reset_waits(now)) && !hold_crc && raw_crc && !g_st.crc_on) note_pre_ack_backlog(!g_st.sniff_hold);
         g_st.sniff_hold = hold_crc;
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
@@ -1133,7 +1165,7 @@ static void downstream_edge() {
     }
     pd::TxMsg m;
     bool sent = false;
-    if (sink().take_tx(m)) {
+    if (!(sink().reset_waits(now) && list_coming(now)) && sink().take_tx(m)) {
         const bool tool_hr = m.hard_reset && g_st.hr_tool_armed;
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
@@ -1438,8 +1470,7 @@ void poll() {
 // The FIFO is empty and the last caps were dropped as un-GoodCRC'd. When the chip did send a GoodCRC since Auto-CRC came on, it was for
 // them (a resend would be in the FIFO by then, and is the newer copy): the source waits for a Request, and silence is its Hard Reset
 // 24-30 ms later (acked-caps-without-request; Thunderbolt 3 dock, 2026-12-22: 1 of 20 attaches at 240 MHz, 5 of 20 at 120).
-// true: look at the FIFO once more. kCapsLateMs is past the source's last PHY retry.
-constexpr std::uint32_t kCapsLateMs = 8;
+// true: look at the FIFO once more.
 K2_COLD [[gnu::noinline]] static bool caps_acked_after_all() {
     if (g_st.sop_prime_hook != nullptr) {   // a spoof answers SOP': I_GCRCSENT does not say whose
         g_st.caps_late.valid = false;

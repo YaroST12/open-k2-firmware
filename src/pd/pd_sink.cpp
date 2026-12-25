@@ -23,7 +23,6 @@ namespace {
 constexpr std::uint32_t kRdoNoSuspend = 3u << 24, kRdoEpr = 1u << 22;
 constexpr std::uint32_t kAbortHardResetMs = 500;  // still above the cap this long after the 5 V request
 constexpr std::uint32_t kTxRetryMs = 50;
-constexpr std::uint32_t kSrCapsWaitMs = 400;   // our own Get_Source_Cap this long after a reset or a Request that should bring the caps
 constexpr std::uint16_t kReleaseMaxMa = 3000;
 
 std::uint32_t pos_bits(std::uint8_t pos) { return std::uint32_t(pos & 0xF) << 28; }
@@ -439,12 +438,13 @@ void Sink::detach() {
     fail(SinkResult::None, SinkState::Idle);
 }
 
-K2_COLD void Sink::soft_reset(std::uint32_t now) {
+K2_COLD void Sink::soft_reset(std::uint32_t now, bool yields) {
     ++tool_resets_;
     forget_contract();
     TxMsg m;
     m.header = make_header(kCtlSoftReset, 0, rev_);
     m.restart_id = true;   // the MessageID counters restart on both sides
+    m.yields = yields;
     queue(m);
     ka_silence_ = KaSilence::Off;
     sr_wait_ = true;

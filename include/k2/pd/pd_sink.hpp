@@ -90,8 +90,11 @@ struct TxMsg {
     // neither stamps nor counts it), and the chip sends it once, without its automatic retries, with Auto-CRC off.
     bool inline_tx : 1 = false;
     bool to_caps : 1 = false;  // a Request that answers the source's list: due in 24 ms, not a pass later
+    bool yields : 1 = false;   // a Soft_Reset only to get a list: not sent when one that got our GoodCRC comes first
     bool repeat : 1 = false;   // the sink sends its last Request / EPR_Mode again, unchanged: the MessageID of the failed try stays
 };
+inline constexpr std::uint32_t kSrCapsWaitMs = 400;   // our own Get_Source_Cap this long after a reset or a Request that should bring the caps
+inline constexpr std::uint32_t kResetYieldMs = 50;    // the longest a Soft_Reset that yields is held back
 // One data object after the header (a VDM header, an RMDO, or a short extended request behind its chunked ext header);
 // `type` with kObjExt set is an extended message type. m.sop and the flags are the caller's.
 inline constexpr std::uint8_t kObjExt = 0x80;
@@ -483,7 +486,15 @@ public:
     // our MessageID, the sink goes Idle with no held request, and the source answers with Accept and fresh
     // Source_Capabilities, which the driver requests PDO 1 from. A source that stays silent is asked with one
     // Get_Source_Cap after 400 ms. Never a Hard Reset: a missing GoodCRC or answer just leaves the sink Idle.
-    void soft_reset(std::uint32_t now);
+    // `yields`: any list will do. reset_waits() is true while it is unsent, for kResetYieldMs at most: the driver may hold it back for a
+    // list on its way; one that got our GoodCRC takes its place (list_acked()), for the source then waits for a Request.
+    void soft_reset(std::uint32_t now, bool yields = false);
+    bool reset_waits(std::uint32_t now) const { return tx_pending_ && tx_.yields && now + kSrCapsWaitMs - sr_at_ < kResetYieldMs; }
+    bool list_acked() {   // before on_message(); true = it dropped our Soft_Reset
+        if (!tx_pending_ || !tx_.yields) return false;
+        tx_pending_ = sr_wait_ = false;
+        return true;
+    }
     void on_vbus(std::int32_t mv, std::uint32_t now);
     // The source's Rp level on CC (FUSB302 BC_LVL: 3 = 3 A SinkTxOK, 2 = 1.5 A SinkTxNG), sampled by the driver every poll. In a PD 3
     // contract a sink-initiated message (trigger, PPS / AVS keep-alive, Wait retry, Get_Source_Cap) waits while the source shows

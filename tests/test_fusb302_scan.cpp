@@ -85,6 +85,7 @@ constexpr std::uint32_t kPhyRetryMs = 4;
 // A frame the chip is still receiving: its token is in the FIFO, STATUS0 shows the CRC_CHK of the frame before for `stale_looks` more
 // reads, and what is read past the token is `under`, the bytes earlier frames left in the FIFO. Whole (`frame`) at `done_ms`, unless
 // it was read into: then `rest` stays (three misreads in the soaks of 2026-12-24).
+void (*g_before_crc_on)() = nullptr;   // called once before SWITCHES1 turns Auto-CRC on
 struct Arriving { std::vector<std::uint8_t> frame, under, rest; std::uint32_t done_ms = 0; int stale_looks = 0; bool on = false, spoilt = false; } g_arr;
 void arrive() {   // the last byte is in
     if (!g_arr.on || std::int32_t(g_ms - g_arr.done_ms) < 0) return;
@@ -218,11 +219,13 @@ bool full_reply() {
 // Every message the K2 starts, for the cases that look at a whole attach's traffic.
 struct Rec { bool on = false; std::vector<std::pair<std::uint32_t, std::vector<std::uint8_t>>> tx; } g_rec;
 void (*g_on_air)() = nullptr;   // called once while the next SOP message of the K2's is on the wire
+bool g_before_ack = false;      // ... and what it sends lands before the GoodCRC of that message
 // What the cable does when TX_START is written.
 void tx_start() {
     if (g_rec.on) g_rec.tx.emplace_back(g_ms, g_txfifo);
     if ((g_src.gcrc_rx || g_src.lead_only) && g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && g_txfifo[3] == 0x13) {
         const unsigned id = (g_txfifo[6] >> 1) & 7u;   // header bits 11..9
+        if (g_before_ack && g_on_air) std::exchange(g_on_air, nullptr)();
         if (g_src.lead_only) push_frame(0xE0, g_src.lead, {});
         else push_frame(0xE0, std::uint16_t(0x0001 | (2u << 6) | (id << 9)), {});   // GoodCRC, src/dfp
         ++g_src.acks;
@@ -329,6 +332,7 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
         return false;
     }
     if (g_slow_only_fail && g_speed != FusbSpeed::Slow) return false;
+    if (reg == 0x03 && (d[0] & 0x04) && !(g_reg[0x03] & 0x04) && g_before_crc_on) std::exchange(g_before_crc_on, nullptr)();
     if (reg == 0x43) {
         g_txfifo.assign(d.begin(), d.end());
         std::string s = "FIFO";
@@ -340,7 +344,10 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
     log("W " + hex(reg) + "=" + hex(v));
     g_reg[reg] = v;
     if (reg == 0x0C && (v & 0x01)) g_reg[0x02] = 0x03;   // SW_RES: the chip is back at its power-on SWITCHES0, Rd on both lines
-    if (reg == 0x06 && (v & 0x01) && g_collide_tx) g_reg[0x42] |= 0x02;   // CC busy: I_COLLISION, nothing sent
+    if (reg == 0x06 && (v & 0x01) && g_collide_tx) {   // CC busy: I_COLLISION, nothing sent
+        g_reg[0x42] |= 0x02;
+        if (g_on_air) std::exchange(g_on_air, nullptr)();
+    }
     else if (reg == 0x06 && (v & 0x01)) {
         const int answered = g_cable.answered;
         const std::size_t rx = g_rx.size();
@@ -500,6 +507,8 @@ void reset_world() {
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_arr = Arriving{};
+    g_on_air = nullptr;
+    g_before_ack = false;
     g_phy = PhyRetry{};
     g_gcrc_late = 0;
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
@@ -10080,10 +10089,178 @@ void test_the_message_id_after_a_failed_send() {
     }
 }
 
+// ---- the charger test hands the port back from a PD-silent unit with a Soft_Reset (unit_hold), Rd kept ----
+// Nobody has GoodCRC'd the charger's list for the whole unit, so it is sent again every 100 to 200 ms, three copies ~1.5 ms apart each
+// time. Soak 2026-12-24, 2 of 201 handovers: a copy got our GoodCRC as the Soft_Reset left.
 int hold_type(std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[5] & 0x1F) | (((g_rec.tx[i].second[6] >> 4) & 7) ? 0x100 : 0) : -1; }
 int hold_id(std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[6] >> 1) & 7 : -1; }
 constexpr int kHoldRequest = 0x100 | pd::kDataRequest;
 void hold_pass(unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; fusb302::service(); } }
+void hold_world() {
+    chg_world(kUgreen65);
+    g_auto_txsent = true;                       // TXSENT, and the GoodCRC in the RX FIFO as on the chip
+    chg_loop(12000);
+    fusb302::unit_hold(true);
+    for (int i = 0; i < 1230; i++) {
+        if (i % 150 == 149) chg_send(pd::kDataSourceCap, g_chg.pdos);
+        if (i % 20 == 0) fusb302::poll();
+        hold_pass(1);
+    }
+    CHECK_EQ(int(g_reg[0x03] & 0x04), 0);       // PD-silent: no GoodCRC
+}
+void hold_contract(unsigned accept_id) {        // the charger's Accept and PS_RDY make a contract, no reset from us
+    push_frame(0xE0, ctl_msg(3, accept_id), {});
+    hold_pass(3);
+    push_frame(0xE0, ctl_msg(6, (accept_id + 1) & 7), {});
+    hold_pass(100);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(hard_reset_written(), false);
+}
+
+// A copy with no GoodCRC as Auto-CRC goes on: the copy after it gets one. The link is alive: it is answered, no Soft_Reset cuts in,
+// and our MessageID goes on from the last message the charger heard, so it cannot pass for a repeat of that one.
+void test_a_list_acked_before_our_soft_reset_is_answered_instead() {
+    for (const bool lands_after_the_drain : {false, true}) {
+        hold_world();
+        const std::size_t n0 = g_rec.tx.size();
+        const int last = hold_id(n0 - 1);
+        g_log.clear();
+        fusb302::unit_hold(false);
+        if (!lands_after_the_drain) chg_send(pd::kDataSourceCap, g_chg.pdos);
+        else g_before_crc_on = [] { chg_send(pd::kDataSourceCap, g_chg.pdos); };
+        hold_pass(12);
+        g_before_crc_on = nullptr;
+        CHECK_EQ(g_phy.sent >= 1, true);
+        CHECK_EQ(g_rec.tx.size() - n0, 1u);
+        CHECK_EQ(hold_type(n0), kHoldRequest);
+        CHECK_EQ(hold_id(n0), (last + 1) & 7);
+        hold_contract(5);
+        CHECK_EQ(g_rec.tx.size() - n0, 1u);
+        chg_end();
+    }
+}
+
+// The copy was still arriving when Auto-CRC went on and ended before it: no GoodCRC, so its resend is the one to answer.
+void test_a_list_that_ends_as_auto_crc_goes_on_waits_for_its_resend() {
+    hold_world();
+    const std::size_t n0 = g_rec.tx.size();
+    g_log.clear();
+    fusb302::unit_hold(false);
+    chg_send(pd::kDataSourceCap, g_chg.pdos);
+    g_crc_chk_script = {false};                 // the first look: not whole
+    hold_pass(12);
+    CHECK_EQ(g_phy.sent >= 1, true);
+    CHECK_EQ(find_from("PHY RETRY") >= 0 && find_from("PHY RETRY") < find_from("W 06=01"), true);
+    CHECK_EQ(g_rec.tx.size() - n0, 1u);
+    CHECK_EQ(hold_type(n0), kHoldRequest);
+    hold_contract(5);
+    chg_end();
+}
+
+// The list starts between our last look and TX_START: the chip never sends the Soft_Reset and GoodCRCs the list. The Request leaves inside
+// the source's 24 ms, not after the 40 ms the send waits for a TXSENT.
+void test_a_soft_reset_the_chip_never_sent_gives_way_to_the_list() {
+    hold_world();
+    const std::size_t n0 = g_rec.tx.size();
+    const int last = hold_id(n0 - 1);
+    fusb302::unit_hold(false);
+    g_collide_tx = true;
+    g_on_air = [] { chg_send(pd::kDataSourceCap, g_chg.pdos); };
+    const std::uint32_t t0 = g_ms;
+    g_ms += 1; fusb302::service();
+    CHECK_EQ(g_on_air == nullptr, true);
+    g_collide_tx = false;
+    hold_pass(3);
+    CHECK_EQ(g_rec.tx.size() - n0, 1u);
+    CHECK_EQ(hold_type(n0), kHoldRequest);
+    CHECK_EQ(hold_id(n0), (last + 1) & 7);
+    CHECK_EQ(g_rec.tx.size() > n0 && g_rec.tx[n0].first - t0 <= 15u, true);
+    hold_contract(5);
+    chg_end();
+}
+
+// That copy was the last of the three: nothing follows it, and the Soft_Reset leaves once the resend can no longer come.
+void test_the_soft_reset_waits_for_the_resend_only() {
+    for (const bool heard_one : {false, true}) {
+        hold_world();
+        const std::size_t n0 = g_rec.tx.size();
+        fusb302::unit_hold(false);
+        if (heard_one) chg_send(pd::kDataSourceCap, g_chg.pdos);
+        g_phy.pending = false;
+        const std::uint32_t t0 = g_ms;
+        hold_pass(20);
+        CHECK_EQ(hold_type(n0), int(pd::kCtlSoftReset));
+        CHECK_EQ(hold_id(n0), 0);
+        CHECK_EQ(g_rec.tx.size() > n0 && g_rec.tx[n0].first - t0 <= (heard_one ? 11u : 2u), true);
+        chg_end();
+    }
+    hold_world();                               // the charger is talking: not into its message
+    const std::size_t n0 = g_rec.tx.size();
+    fusb302::unit_hold(false);
+    g_reg[0x40] |= 0x40;                        // STATUS0 ACTIVITY
+    hold_pass(5);
+    CHECK_EQ(g_rec.tx.size(), n0);
+    hold_pass(100);                             // a line that never goes quiet does not hold it for good
+    CHECK_EQ(hold_type(n0), int(pd::kCtlSoftReset));
+    chg_end();
+}
+
+// The list lands before the GoodCRC of our Soft_Reset: void. The Request is for the list after the Accept.
+void test_a_list_from_before_our_soft_reset_is_not_answered() {
+    hold_world();
+    const std::size_t n0 = g_rec.tx.size();
+    g_log.clear();
+    fusb302::unit_hold(false);
+    g_before_ack = true;
+    g_on_air = [] { chg_send(pd::kDataSourceCap, g_chg.pdos); };
+    hold_pass(4);
+    CHECK_EQ(g_on_air == nullptr, true);
+    CHECK_EQ(g_rec.tx.size() - n0, 1u);
+    CHECK_EQ(hold_type(n0), int(pd::kCtlSoftReset));
+    push_frame(0xE0, ctl_msg(3, 0), {});
+    hold_pass(8);
+    CHECK_EQ(g_rec.tx.size() - n0, 1u);
+    g_chg.id = 1;
+    chg_send(pd::kDataSourceCap, g_chg.pdos);
+    hold_pass(3);
+    CHECK_EQ(g_rec.tx.size() - n0, 2u);
+    CHECK_EQ(hold_type(n0 + 1), kHoldRequest);
+    CHECK_EQ(hold_id(n0 + 1), 1);
+    hold_contract(2);
+    chg_end();
+
+    hold_world();                               // no list after the reset: asked for once, as before
+    const std::size_t n1 = g_rec.tx.size();
+    fusb302::unit_hold(false);
+    g_before_ack = true;
+    g_on_air = [] { chg_send(pd::kDataSourceCap, g_chg.pdos); };
+    hold_pass(450);
+    CHECK_EQ(g_rec.tx.size() - n1, 2u);
+    CHECK_EQ(hold_type(n1 + 1), int(pd::kCtlGetSourceCap));
+    chg_end();
+}
+
+// The Soft_Reset got no GoodCRC. Whether the charger heard it is not known: the Request that answers its list has neither the id of the
+// Soft_Reset nor that of the last message before it.
+void test_the_message_id_after_a_soft_reset_nobody_acked() {
+    for (int extra = 0; extra < 8; extra++) {
+        hold_world();
+        for (int i = 0; i < extra; i++) fusb302::detail::g_st.msg_id = std::uint8_t((fusb302::detail::g_st.msg_id + 1) & 7);
+        const int last = (fusb302::detail::g_st.msg_id + 7) & 7;
+        const std::size_t n0 = g_rec.tx.size();
+        fusb302::unit_hold(false);
+        g_auto_txsent = false; g_src.gcrc_rx = false; g_retryfail = true;
+        hold_pass(2);
+        CHECK_EQ(hold_type(n0), int(pd::kCtlSoftReset));
+        g_auto_txsent = g_src.gcrc_rx = true; g_retryfail = false;
+        chg_send(pd::kDataSourceCap, g_chg.pdos);
+        hold_pass(3);
+        CHECK_EQ(hold_type(n0 + 1), kHoldRequest);
+        CHECK_EQ(hold_id(n0 + 1) != last && hold_id(n0 + 1) != 0, true);
+        chg_end();
+    }
+}
+
 // The Accept is still arriving when the 8 ms poll looks: its token is in the FIFO, CRC_CHK is still the GoodCRC's before it. Read then,
 // the FIFO gives that GoodCRC again and after it a piece of the list (header 0xD12C is the 9 V object), and the flush takes the Accept.
 void test_a_frame_still_arriving_under_a_stale_crc_flag_is_not_read() {
@@ -10668,6 +10845,12 @@ int main() {
     test_what_lands_during_the_answer_is_read_before_the_request();
     test_a_wish_waits_a_pass_behind_the_answer();
     test_the_repeat_counts_from_the_end_of_the_send();
+    test_a_list_acked_before_our_soft_reset_is_answered_instead();
+    test_a_list_that_ends_as_auto_crc_goes_on_waits_for_its_resend();
+    test_a_soft_reset_the_chip_never_sent_gives_way_to_the_list();
+    test_the_soft_reset_waits_for_the_resend_only();
+    test_a_list_from_before_our_soft_reset_is_not_answered();
+    test_the_message_id_after_a_soft_reset_nobody_acked();
     test_a_frame_still_arriving_under_a_stale_crc_flag_is_not_read();
     test_the_message_id_after_a_failed_send();
     test_a_k2_fed_by_the_charger_never_asks();

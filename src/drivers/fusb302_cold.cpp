@@ -2740,7 +2740,7 @@ void unit_hold(bool legacy) {
     g_st.prep.abort();
     g_st.legacy_only = legacy;
     sink().detach();
-    if (!legacy) sink().soft_reset(systick::millis());
+    if (!legacy) sink().soft_reset(systick::millis(), true);
     g_st.detach.reset();
     g_st.engine.reset_source();
     g_st.new_source = true;
