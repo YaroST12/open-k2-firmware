@@ -1751,6 +1751,18 @@ static void test_draw_key_slot_arrows() {
                     const int want = 2 * (is_up ? row : 4 - row) + 1;
                     CHECK_EQ(row_ink, want);
                 }
+                // lit -> dim by the arrow alone: the same pixels as the whole slot, and nothing outside the triangle's box is written
+                const SlotLabel dim{is_up ? kUp : kDn, "", "", true};
+                kit::draw_key_slot(c.s, c.edge, c.dir, 1, dim, false, false, active);
+                const auto whole = snap();
+                kit::draw_key_slot(c.s, c.edge, c.dir, 1, lab, false, false, active);
+                kit::draw_key_slot(c.s, c.edge, c.dir, 1, dim, false, false, active, true);
+                CHECK_EQ(changed_in(whole, snap(), 0, 240), 0);
+                lcd::fill(kBase);
+                kit::draw_key_slot(c.s, c.edge, c.dir, 1, dim, false, false, active, true);
+                int written = 0;
+                for (int y = 0; y < 240; ++y) for (int x = 0; x < 240; ++x) written += px(x, y) != kBase;
+                CHECK_EQ(written, 45);
             }
         }
     }

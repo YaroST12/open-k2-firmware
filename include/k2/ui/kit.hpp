@@ -72,8 +72,9 @@ void fill_except(const Surface &s, Box r, const Box *holes, int n, uint16_t colo
 // inverted cap with its verb (orange while a confirm is armed), BACK a dim word (red `Stop` while a run is in flight), on the
 // bg2 rail. `column` = a side rail (the text runs along it in `dir`); `down` = the key is held (the slot flashes in the cap
 // colour); a held OK whose long press is Share reads "Share" (held_label). Every pixel of the slot is written once.
+// `arrow_only`: the slot already shows this triangle in its other state (lit or dim), so only the triangle's box is written.
 void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab, bool is_ok, bool down,
-                   bool active = true);
+                   bool active = true, bool arrow_only = false);
 
 // ---- Opposite Telemetry Rail (Option B: 16 x 240 opposite edge) --------------------------------------------------------
 enum class OppTelemetry : uint8_t {

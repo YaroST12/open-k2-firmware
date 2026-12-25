@@ -696,7 +696,7 @@ private:
     static constexpr int16_t kBattDot = 5;
     void sync_panel();   // redraws the slots whose label changed since they were drawn
     uint32_t slot_sig(unsigned slot);
-    void draw_slot(unsigned slot);
+    void draw_slot(unsigned slot, bool shown = false);   // shown: the panel still holds what slot_sig_ says
     void log_timing(uint32_t now_ms);
 
     static constexpr const char *kCalibrationNotice = K2_P("Trim issue. Readouts OK");   // compared by pointer

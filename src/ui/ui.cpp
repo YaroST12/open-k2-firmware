@@ -1024,7 +1024,7 @@ void Ui::draw_panel() {
 
 void Ui::sync_panel() {
     for (unsigned i = 0; i < 4; i++)
-        if (slot_sig(i) != slot_sig_[i]) draw_slot(i);
+        if (slot_sig(i) != slot_sig_[i]) draw_slot(i, true);
 }
 
 namespace {

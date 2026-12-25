@@ -131,7 +131,7 @@ static void paint_link_icon(const Surface &s, Box b, pclink::State st, uint16_t 
 }
 
 void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab_set, bool is_ok, bool down,
-                         bool active) {
+                         bool active, bool arrow_only) {
     const SlotLabel lab = held_label(lab_set, is_ok, down);   // a held OK that would share reads "Share"
     if (s.w <= 0 || s.h <= 0) return;
     {
@@ -139,33 +139,35 @@ void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot,
         if (!lcd::clip_to_band(by, bh)) return;
     }
     const bool column = panel_is_column(edge);
+    const std::string_view shrt = lab.shrt;
+    const int tri = !down && (shrt == kUp || shrt == kDn) ? (shrt == kUp ? 1 : -1) : 0;
+    const bool whole = !tri || !arrow_only;
     Box body{0, 0, s.w, s.h};
     if (active) {
+        Box line{0, 0, s.w, 1};
         switch (edge) {
         case PanelEdge::Left:
-            gfx_fill(s, static_cast<int16_t>(s.w - 1), 0, 1, s.h, kAccent);
+            line = {static_cast<int16_t>(s.w - 1), 0, 1, s.h};
             body = {0, 0, static_cast<int16_t>(s.w - 1), s.h};
             break;
         case PanelEdge::Right:
-            gfx_fill(s, 0, 0, 1, s.h, kAccent);
+            line = {0, 0, 1, s.h};
             body = {1, 0, static_cast<int16_t>(s.w - 1), s.h};
             break;
         case PanelEdge::Top:
-            gfx_fill(s, 0, static_cast<int16_t>(s.h - 1), s.w, 1, kAccent);
+            line = {0, static_cast<int16_t>(s.h - 1), s.w, 1};
             body = {0, 0, s.w, static_cast<int16_t>(s.h - 1)};
             break;
         case PanelEdge::Bottom:
-            gfx_fill(s, 0, 0, s.w, 1, kAccent);
             body = {0, 1, s.w, static_cast<int16_t>(s.h - 1)};
             break;
         }
+        if (whole) gfx_fill(s, line.x, line.y, line.w, line.h, kAccent);
     }
     char text[24];
     const int along = column ? body.h : body.w;
     const LabelZone zone = label_zone(along, slot);
-    const std::string_view shrt = lab.shrt;
     const bool armed = is_ok && shrt == "Confirm";
-    const int tri = !down && (shrt == kUp || shrt == kDn) ? (shrt == kUp ? 1 : -1) : 0;
     const unsigned chars = tri ? 0 : label_text(text, lab, zone.max_chars);
     const std::string_view label(text, chars);
     const bool cap = is_ok && chars > 0 && !down && !lab.dim;   // a dim OK is unavailable: plain dim text, no cap
@@ -201,7 +203,7 @@ void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot,
                          : Box{static_cast<int16_t>(cx - 4), static_cast<int16_t>(body.y + (body.h - 5) / 2), 9, 5};
         holes[nh++] = tri_box;
     }
-    fill_except(s, body, holes, nh, ground);
+    if (whole) fill_except(s, body, holes, nh, ground);
     if (cap) {
         const Box t{tx, ty, column ? fh : tw, column ? tw : fh};
         const Box &cb = holes[0];

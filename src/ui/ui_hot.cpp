@@ -120,7 +120,7 @@ void Ui::pump_paint(uint32_t now_ms) {
                 const int cost = static_cast<int>(layout_.slot[i].w) * layout_.slot[i].h;
                 if (bg && !bg->admit(cost, true)) { paint_pending_ = true; return; }
             }
-            draw_slot(i);
+            draw_slot(i, true);
             panel_mask_ &= static_cast<uint8_t>(~(1u << i));
         }
         panel_pending_ = false;
@@ -165,19 +165,26 @@ void Ui::pump_paint(uint32_t now_ms) {
     }
 }
 
-void Ui::draw_slot(unsigned slot) {
+// Two slot signatures that differ in nothing but a lit arrow against the dim one: only the arrow has to be painted.
+static bool arrow_restyled(uint32_t was, uint32_t now) {
+    return was != now && (was ^ now) < 0x100u &&
+           std::string_view(slot_label(static_cast<sl::Id>(was & 0xFFu)).shrt) == slot_label(static_cast<sl::Id>(now & 0xFFu)).shrt;
+}
+
+void Ui::draw_slot(unsigned slot, bool shown) {
     ContentViewport::Pause unscaled_labels;
     const Button b = slot_button(orient_, slot);
     const Button action = oriented_button(b, orient_.rotation, rotate_buttons_);
     const SlotLabel lab = slot_label(strip_now()[action]);
     const bool down = pressed_[static_cast<int>(b)];
-    slot_sig_[slot] = slot_sig(slot);
+    const uint32_t was = slot_sig_[slot], now = slot_sig(slot);
+    slot_sig_[slot] = now;
     if (current().hides_strip()) return;   // a full-panel page (the QR code) owns the strip's pixels
     const Rect &r = layout_.slot[slot];
     if (r.w <= 0 || r.h <= 0) return;
 
     kit::draw_key_slot(surface_of(r), orient_.edge, panel_text_dir(orient_.edge), slot, lab,
-                       action == Button::Ok, down, !ring_view_);
+                       action == Button::Ok, down, !ring_view_, shown && arrow_restyled(was, now));
 }
 
 // What the current page shows in this slot: its pool id (the pool holds each distinct text once), offset so it is never 0.
