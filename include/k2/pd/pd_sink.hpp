@@ -611,6 +611,7 @@ private:
     void fail_keep_release(SinkResult r, SinkState to, std::uint32_t now);
     void arm_verify(std::uint32_t now);
     void verify_vbus(std::uint32_t now);
+    void request_accepted(std::uint32_t edge_us, std::uint32_t now);
     void after_ps_rdy(std::uint32_t now);
     bool request_chunk(std::uint16_t header, std::span<const std::uint8_t> payload);   // true: a Chunk Request was queued
     void answer_reannounce(std::uint32_t now);
@@ -666,6 +667,7 @@ private:
     bool never_hard_reset_ = false;
     bool hv_lock_ = false;
     std::uint8_t rev_ = 2;
+    std::uint8_t src_id_ = 0;   // MessageID of the source's last message, + 1; 0 = none since the contract or the counters went
     bool retry_pending_ = false;
     bool resume_ = false;       // a source hard reset dropped a contract; re-request on the next caps
     bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)

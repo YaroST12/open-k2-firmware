@@ -346,6 +346,7 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     ans_pending_ = false;
     get_cap_sent_ = false;
     refresh_pending_ = false;
+    src_id_ = 0;
     st_.epr_mode = false;
     contract_ = false;
     st_.pos = 0;
@@ -1088,6 +1089,23 @@ void Sink::answer_epr_sink_caps(unsigned chunk) {
     answer(m);
 }
 
+// The source took our Request.
+void Sink::request_accepted(std::uint32_t edge_us, std::uint32_t now) {
+    cancel_repeat();
+    if (st_.state == SinkState::Requesting) {
+        xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
+        st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
+        st_.accept_us = edge_us; st_.ps_rdy_us = 0;
+        st_.state = SinkState::Transition;
+        down_set_ = false;   // a new step: the band dwell starts empty
+    } else if (st_.state == SinkState::Aborting && !accepted_) {
+        accepted_ = true;
+    } else {
+        return;
+    }
+    deadline_ = now + (plan_.mv && plan_.mv < st_.mv ? kPsRdyDownMs : kPsRdyMs);
+}
+
 void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
     const std::uint32_t edge_us = stamp_us_;   // this frame's RX edge, if the driver had one
     stamp_us_ = 0;
@@ -1100,6 +1118,8 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     const bool ext = (header >> 15) & 1;
     // Our reset voids what the source sent before it. Its own Soft_Reset is Accepted all the same, in place of ours.
     if (reset_in_slot() && (tx_.hard_reset || ext || num_do != 0 || type != kCtlSoftReset)) return;
+    const std::uint8_t id = (header >> 9) & 7, id_before = src_id_;
+    if (ext || num_do != 0 || type != kCtlGoodCrc) src_id_ = std::uint8_t(id + 1);
 
     // Handle Vendor Defined Messages (VDM) - Xiaomi Mi Turbo Charge auth (SVID 0x2717)
     if (!ext && type == kMsgVendorDefined && num_do > 0) {
@@ -1204,20 +1224,16 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
             if (answers_question(type, edge_us)) break;
-            cancel_repeat();
-            if (st_.state == SinkState::Requesting) {
-                xm_.answer = ReqAnswer::Accept; xm_.answer_at = now;
-                st_.accept_at = now; st_.ps_rdy_at = 0; st_.ps_rdy_inferred = false;
-                st_.accept_us = edge_us; st_.ps_rdy_us = 0;
-                st_.state = SinkState::Transition;
-                down_set_ = false;   // a new step: the band dwell starts empty
-                deadline_ = now + (plan_.mv && plan_.mv < st_.mv ? kPsRdyDownMs : kPsRdyMs);
-            } else if (st_.state == SinkState::Aborting && !accepted_) {
-                accepted_ = true;
-                deadline_ = now + (plan_.mv && plan_.mv < st_.mv ? kPsRdyDownMs : kPsRdyMs);
-            }
+            request_accepted(edge_us, now);
             break;
         case kCtlPsRdy:
+            // Our Request is out and the message right before this one is missing by its MessageID: the Accept, which our RX lost. With no
+            // gap it ends an older Request (USB PD: a protocol error); then, and when no id is known, the Accept timer decides.
+            if (id_before && id == ((id_before + 1) & 7) && !request_in_slot() && deferred_ == Deferred::None && !retry_pending_ &&
+                (st_.state == SinkState::Requesting || (st_.state == SinkState::Aborting && !accepted_))) {
+                K2LOG("[PD] PS_RDY id %u after id %u: the Accept between them was not read\n", unsigned(id), unsigned(id_before - 1));
+                request_accepted(0, now);
+            }
             if (st_.state == SinkState::Transition) {
                 st_.ps_rdy_at = now;
                 st_.ps_rdy_us = edge_us;

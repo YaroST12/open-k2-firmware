@@ -684,6 +684,47 @@ static void a_vdm_beside_our_own_request_costs_neither() {
             }
 }
 
+// PS_RDY with our Request on the wire and no Accept read. The MessageID tells whose it is: one message of the source's is missing right
+// before it, the Accept (the RX FIFO lost it). With none missing it ends an older Request, and the Accept timer runs on.
+static void a_ps_rdy_after_a_lost_accept_makes_the_contract() {
+    const auto put = [](Rig& r, std::uint8_t type, unsigned id, bool list = false) {
+        const std::uint8_t b[4] = {0x2C, 0x91, 0x01, 0x00};
+        r.sink.on_message(Sop::Sop, make_header(type, list, 2) | (1u << 8) | (id << 9), std::span<const std::uint8_t>(b, list ? 4 : 0), r.now);
+    };
+    enum What { Lost, Older, Unsent, Repeat, Rejected, WaitFor, NoId };
+    for (const int what : {Lost, Older, Unsent, Repeat, Rejected, WaitFor, NoId})
+        for (const unsigned id : {0u, 5u, 6u, 7u}) {
+            Rig r;
+            r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+            if (what != NoId) put(r, kDataSourceCap, id, true);          // answered with the Request under test
+            else { r.sink.soft_reset(r.now); r.pump(); r.sink.answer_5v(0, r.now); }
+            CHECK_EQ(int(r.sink.status().state), int(SinkState::Requesting));
+            if (what == Repeat) { TxMsg m; r.sink.take_tx(m); r.sink.on_tx_result(false, r.now); }   // only our copy of its GoodCRC was lost
+            else if (what != Unsent) r.pump();
+            unsigned next = id + (what == Older ? 1 : 2);
+            if (what == Rejected) { put(r, kCtlReject, (id + 1) & 7); next = id + 3; }
+            if (what == WaitFor) { put(r, kCtlWait, (id + 1) & 7); next = id + 3; }
+            const std::size_t n0 = r.sent.size();
+            put(r, kCtlPsRdy, next & 7);
+            const bool taken = what == Lost || what == Repeat;
+            CHECK_EQ(int(r.sink.status().state), int(taken || what == Rejected ? SinkState::Ready : SinkState::Requesting));
+            if (what == Rejected || taken) CHECK_EQ(int(r.sink.status().result), int(taken ? SinkResult::Ok : SinkResult::Rejected));
+            r.run(100);
+            if (taken) CHECK_EQ(r.sent.size(), n0);                        // and no repeat of the Request follows
+            r.run(400);
+            if (taken) CHECK_EQ(int(r.sink.status().hard_resets), 0);
+            if (what == Older) CHECK_EQ(int(r.sink.status().hard_resets), 1);
+        }
+    Rig r;                                                               // a release's Request the same way
+    r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    put(r, kCtlGetSinkCap, 3); r.pump();
+    r.sink.release(r.now); r.pump();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Aborting));
+    put(r, kCtlPsRdy, 5); r.pump();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().pos), 1);
+}
+
 static void nothing_replaces_an_unsent_reset() {
     for (const bool hard : {true, false})
         for (const std::uint32_t vdm : kAskVdms) {
@@ -2974,6 +3015,7 @@ int main() {
     a_vdm_beside_the_caps_costs_no_request();
     only_the_answer_to_a_list_is_marked();
     a_vdm_beside_our_own_request_costs_neither();
+    a_ps_rdy_after_a_lost_accept_makes_the_contract();
     nothing_replaces_an_unsent_reset();
     an_answer_between_the_tries_keeps_the_retransmission();
     an_answer_cancels_the_repeat();
