@@ -191,6 +191,11 @@ export async function guard(q) {
   async function supplyOn(d) {
     await card();
     await wake(q, d);
+    if ((await supply()).state === "on") {   // a check that failed midway left it on
+      await t.press("supoff");
+      await t.wait("the output off", async (note) => { const s = await supply(); note(s.cut); return s.state === "off" && s.mv < 500; });
+      await wake(q, d);
+    }
     await t.type("gd-v", "5");
     await t.type("gd-a", "1");
     await t.wait("ON 5 V button", async () => (await t.button("supon")).text === "ON 5 V");
@@ -230,10 +235,12 @@ export async function guard(q) {
       q.must(s.end === "user" && r.Ended === "switched off", "ended " + s.end + " / " + r.Ended);
     }, CARD);
 
-    await q.check("guard: over-voltage fuse at 5.1 V trips, its samples are drawn", async (d) => {
+    await q.check("guard: over-voltage fuse just under the output trips, its samples are drawn", async (d) => {
       await supplyOn(d);
       d.vbus_before_mv = (await q.k(["state"])).vbus_mv;
-      await t.type("gd-ov", "5.1");
+      const ov = Math.floor((d.vbus_before_mv - 50) / 100) * 100;   // chargers differ: 5.10 V on one, 5.15 V on another
+      d.fuse_mv = ov;
+      await t.type("gd-ov", String(ov / 1000));
       await t.press("fusearm");
       await pageState("#gd-fuse", /^tripped/);
       await q.sleep(2500);   // two more polls: the samples after the trip are in, whenever the page asked
@@ -242,7 +249,7 @@ export async function guard(q) {
       d.k2 = { state: f.state, why: f.why, trip_mv: f.trip_mv, trip_ma: f.trip_ma, over_ms: f.over_ms, mv: f.mv, cut: f.cut, cut_ms: f.cut_ms, trip_point: tr.trip_point,
                points: tr.points.map((p) => [p.dt_ms, p.mv, p.ma]), supply_end: s.end };
       d.page = { fuse: r, samples: drawn };
-      q.must(f.state === "tripped" && f.why === "over-voltage" && f.trip_mv > 5100, "the K2's fuse reads " + f.state + " " + f.why + " " + f.trip_mv);
+      q.must(f.state === "tripped" && f.why === "over-voltage" && f.trip_mv > ov, "the K2's fuse reads " + f.state + " " + f.why + " " + f.trip_mv);
       q.must(s.state === "off" && s.end === "fuse" && f.mv < 500, "the output: supply " + s.state + " " + s.end + ", " + f.mv + " mV");
       q.must((r.Why || "").startsWith(f.why + " at " + V(f.trip_mv) + " " + A(f.trip_ma)), "page Why " + r.Why);
       q.must(drawn.length === tr.points.length, drawn.length + " samples drawn, the K2 holds " + tr.points.length);
