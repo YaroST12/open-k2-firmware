@@ -64,8 +64,9 @@ inline constexpr std::uint32_t kReattachMs = 3000;      // an attach this soon a
 inline constexpr std::uint32_t kUnplugMs = 1500;        // VBUS gone, then a CC detach within this: an unplug
 inline constexpr std::uint32_t kSettleMs = 500;         // after PS_RDY, before VBUS and draw count against the contract
 inline constexpr std::uint32_t kDrawSettleMs = 10000;   // the draw verdict needs this much contract time
-inline constexpr unsigned kCutMin = 3;                  // input cut-outs (draw from kDropFromMa to under kDrawMa inside a
-                                                        // power window, VBUS staying in band) before they are reported
+inline constexpr unsigned kCutMin = 7;                  // cut windows (draw from kDropFromMa to under kDrawMa, VBUS in
+                                                        // band) before input cut-outs are reported: one cut-out marks up to 3
+                                                        // (fall, next, return), so 7 proves a third (a start-up PPS handover: 1)
 inline constexpr std::uint32_t kQuietMs = 2000;        // no power message this long before a draw drop: the device chose it
 inline constexpr std::uint32_t kRetryMs = 20;           // the same frame (header and CRC) again within this: a retry
 inline constexpr std::uint32_t kAnswerSlackMs = 20;     // record-time slack on the spec response limits

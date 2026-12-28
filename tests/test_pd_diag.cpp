@@ -586,6 +586,35 @@ void test_windows_input_cuts() {
     EXPECT_NO(run, Code::OverDraw);
 }
 
+// Seen on a phone inline (UGREEN 65W, 2026-12-28): 9 V at 2.2 A, its input off once for about 2 s at 4 s as it went over
+// to PPS, then minutes of charging. The fall, the window after it and the return each hold a 0 mA sample, so one cut-out
+// marks 3 windows: that is not "repeatedly". A third cut-out is.
+void test_windows_one_cut_out_is_quiet() {
+    for (unsigned cuts = 1; cuts <= 3; cuts++) {
+        Trace t;
+        t.cc(true);
+        t.contract({fixed(5000, 3000), fixed(9000, 3000)}, rdo(2, 2300, 2300));
+        t.vbus(9000, 2200);
+        t.wins_for(3000, 9000, 2200, 8950, 9050, 2100, 2300);
+        for (unsigned i = 0; i < cuts; i++) {
+            t.win(8950, 1100, 8940, 9000, 0, 2200);             // the fall
+            t.wins_for(2000, 9000, 0, 9000, 9000, 0, 0);
+            t.win(8950, 300, 8900, 9000, 0, 600);               // the return
+            t.wins_for(2000, 9000, 900, 8900, 9000, 600, 1200);
+        }
+        t.wins_for(100000, 9000, 1200, 8950, 9050, 1100, 1300);
+        Run run;
+        run.go(t);
+        run.dump("cut-outs at start-up");
+        CHECK_EQ(run.a.shown().cut_n, 3 * cuts);
+        if (cuts < 3) EXPECT_NO(run, Code::InputCuts);
+        else {
+            EXPECT_CODE(run, Code::InputCuts, Sev::Warn);
+            CHECK_COND(run.has_line("0 mA in 9 of "));
+        }
+    }
+}
+
 // The same 0 mA, but VBUS goes with it and CC stays attached: the source cut, not the device.
 void test_windows_vbus_lost_is_the_source() {
     Trace t;
@@ -2026,6 +2055,7 @@ int main() {
     test_over_draw_bursts();
     test_window_acc();
     test_windows_input_cuts();
+    test_windows_one_cut_out_is_quiet();
     test_windows_vbus_lost_is_the_source();
     test_windows_far_above_offer();
     test_windows_band_five_percent();
