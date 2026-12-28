@@ -427,7 +427,11 @@ public:
     // True when the current page covers the strip (the QR code): its four labels are not drawn (GET_STATE part 3).
     bool strip_hidden() { return current().hides_strip(); }
     [[gnu::noinline]] bool charger_test_busy() const { return charger_test_.busy(); }   // 31 callers: one copy
-    bool charger_test_vendor_window() const { return charger_test_.vendor_window(); }
+    // The charger test lets the vendor question go (core/survey.cpp): its own probe is over and nothing but the test itself holds
+    // the link. An identity's Ra, a spoof the charger talks to, inline and every other tool still block.
+    bool charger_test_vendor_window() const {
+        return charger_test_.vendor_window() && auto_read_block(false, false, true) == pd::SvWhy::None;
+    }
     // Host tests: how often Running's window bar took a new scale (0 off the page).
     unsigned charger_test_bar_rescales() const {
         return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->bar_rescales() : 0;
@@ -525,7 +529,7 @@ public:
     }
     bool twin_live_busy() const;
     // ports_busy() plus the wire's other owners (a listen window, an FC session or sniff): the gate for a feature that forges traffic.
-    bool port_owner_busy() const;
+    bool port_owner_busy(bool own_test = false) const;   // own_test: the charger test's own run does not count
     // `pd detach`: the arming goes with the contract the driver already forgot; no release, nothing to send.
     void trigger_forget() { ctx_.trig_armed = false; asked_.drop(); }
     // The attach's auto read gate (core/survey.cpp): Inline = the inline latch (a downstream sink or load); ChargerTest = a tool,
@@ -533,7 +537,8 @@ public:
     // `asked`: the read the user's own Reset & re-read re-armed (survey::user_asked): the user's held contract does not block it,
     // as it does not block a Refresh; inline and every tool still do.
     // spoof_ok: the caller presents the armed spoof itself (present_armed), so an armed spoof alone does not block it.
-    pd::SvWhy auto_read_block(bool asked = false, bool spoof_ok = false) const;
+    // own_test: asked by the charger test's own run, whose ownership and held contract are no reason.
+    pd::SvWhy auto_read_block(bool asked = false, bool spoof_ok = false, bool own_test = false) const;
 #if K2_PDLIMIT
     // PD limiter arm through the remote's path (same gate, same refusals); runtime state is RAM only.
     // `seed` false: the sniffer's contract is not taken (a link reset was asked for).
@@ -561,7 +566,7 @@ public:
     [[gnu::noinline]] void poll_twin(uint32_t now_ms);
 #endif
     void cancel_twin();                  // BACK, the remote `stop`: ends a live proof / inline interrogation
-    BusyWhy busy_why(bool hold_ok = false) const;   // why an identity / START is refused right now, BusyWhy::None = free (hold_ok: the user's held contract is not a reason)
+    BusyWhy busy_why(bool hold_ok = false, bool own_test = false) const;   // why an identity / START is refused right now, BusyWhy::None = free (hold_ok: the user's held contract is not a reason; own_test: a charger test's run is not)
     const char *busy_reason() const;   // the footer text of busy_why(), nullptr = free
     // ---- PD Stress (the resident session; the remote and the shell start and read it through these) ----
 #if K2_PDSTRESS

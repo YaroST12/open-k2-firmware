@@ -8613,6 +8613,42 @@ static void pd_only_review(Ui& ui, uint32_t now = 1200) {
     press(ui, Button::Ok, now); settle(ui, now);
     CHECK_EQ(ui.charger_test_stage(), 4);
 }
+// The charger test's vendor turn through the Ui's own gate (the question's sender is survey.cpp, the worlds test it): it opens with
+// Cable Off, never with the run's identity (its Ra) on the line, and every other block still shuts it.
+static void test_the_vendor_turn_opens_for_the_test_alone() {
+    for (const bool off : {true, false}) {
+        fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+        g_stub.probe = {}; g_stub.probe.state = pd::ProbeState::Done; g_stub.probe_ok = true;
+        Ui ui; open(ui); if (off) CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        pd_only_review(ui);
+        if (!off) { press(ui, Button::Back); pick_row(ui, kBuiltinRow); }
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        bool opened = false, checked = false;
+        for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 20) {
+            fusb302::service();
+            ui.tick(t);
+            if (!ui.charger_test_vendor_window()) continue;
+            opened = true;
+            if (checked) continue;
+            checked = true;
+            g_stub.vendor_busy = true;   // hold the turn open while the blocks are tried
+            const auto shut = [&](auto set, auto clear) {
+                set();
+                CHECK_EQ(ui.charger_test_vendor_window(), false);
+                clear();
+                CHECK_EQ(ui.charger_test_vendor_window(), true);
+            };
+            shut([] { g_stub.ra_on = true; }, [] { g_stub.ra_on = false; });
+            shut([] { g_stub.inl = true; }, [] { g_stub.inl = false; });
+            shut([] { g_stub.listen_on = true; }, [] { g_stub.listen_on = false; });
+            shut([] { g_stub.sink.epr_mode = true; }, [] { g_stub.sink.epr_mode = false; });
+            shut([] { g_stub.legacy_active = true; }, [] { g_stub.legacy_active = false; });
+            g_stub.vendor_busy = false;
+        }
+        CHECK_EQ(opened, off);
+        g_stub.probe = {};
+    }
+}
 static void test_card_keeps_the_charger_identity() {
     using pd::IdOut;
     struct Case { IdOut out; bool refused; bool pd; };
@@ -9421,6 +9457,7 @@ int main() {
         CHECK_STR(c.name, "XIAOMI 140W");
     }
     test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_a_passing_epr_step_proves_the_cards_cable(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
+    test_the_vendor_turn_opens_for_the_test_alone();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();

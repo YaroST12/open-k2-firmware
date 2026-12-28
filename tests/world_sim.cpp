@@ -67,6 +67,10 @@ struct ChargerState {
     enum St : int { Unattached, AttachWait, Attached, HardResetOff } st = Unattached;
     enum Pe : int { Startup, SendCaps, WaitRequest, AcceptDue, PsRdyDue, Ready, NoPd } pe = Startup;
     double since = 0, safe_at = -1, rd_lost_at = -1, pe_at = 0, request_at = 0, not_supported_at = -1;
+    double vdm_at = -1;
+    int vdm = 0;       // the ChargerModel::vdm entry to answer at vdm_at
+    int object = 1;    // the last Request's object position (ChargerModel::follows_request)
+    double mv = 5000;  // the contract's voltage with follows_request
     bool vbus_on = false;
     int caps_tries = 0, msg_id = 0;
 };
@@ -313,6 +317,8 @@ void charger_hard_reset(const char* why) {
     c.msg_id = 0;
     c.safe_at = -1;
     c.not_supported_at = -1;
+    c.vdm_at = -1;
+    c.mv = 5000;
 }
 
 void charger_hears(std::span<const std::uint8_t> m) {   // a K2 message the charger acknowledged (header + data objects)
@@ -326,6 +332,7 @@ void charger_hears(std::span<const std::uint8_t> m) {   // a K2 message the char
         if (((rdo >> 28) & 0xF) > 1) ++S->stats.raise_requests;
         wlog("[WORLD] charger: Request RDO 0x%08X (object %u)", unsigned(rdo), unsigned(rdo >> 28) & 0xF);
         c.pe = ChargerState::AcceptDue;
+        c.object = int((rdo >> 28) & 0xF);
         c.request_at = S->pt;
         c.pe_at = S->pt + g_rs->ch.accept_ms;
         return;
@@ -338,6 +345,16 @@ void charger_hears(std::span<const std::uint8_t> m) {   // a K2 message the char
         return;
     }
     if (!ext && !ndo && (type == 1 || type == 3 || type == 4 || type == 16)) return;
+    if (!ext && ndo && type == 15 && m.size() >= 6) {
+        const std::uint32_t w = std::uint32_t(m[2] | m[3] << 8 | m[4] << 16 | std::uint32_t(m[5]) << 24);
+        wlog("[WORLD] charger: VDM %08X", unsigned(w));
+        for (std::size_t i = 0; i < g_rs->ch.vdm.size(); i++)
+            if ((g_rs->ch.vdm[i].word & 0xFFFF001Fu) == (w & 0xFFFF001Fu)) {
+                c.vdm = int(i);
+                c.vdm_at = S->pt + g_rs->ch.vdm_ms;
+                return;
+            }
+    }
     c.not_supported_at = S->pt + 2;   // anything else: Not_Supported (the e-marker look, VDMs, extended asks)
 }
 
@@ -345,6 +362,15 @@ void charger_pe(double now) {
     ChargerState& c = S->ch;
     const ChargerModel& m = g_rs->ch;
     if (c.not_supported_at >= 0 && now >= c.not_supported_at) { c.not_supported_at = -1; charger_ctl(16); }
+    if (c.vdm_at >= 0 && now >= c.vdm_at) {
+        const ChargerModel::Vdm& v = m.vdm[std::size_t(c.vdm)];
+        c.vdm_at = -1;
+        if (v.reset) { charger_hard_reset("on a VDM"); return; }
+        std::vector<std::uint8_t> d;
+        for (const std::uint32_t w : v.reply)
+            for (int i = 0; i < 4; i++) d.push_back(std::uint8_t(w >> (8 * i)));
+        charger_send(15, d);
+    }
     switch (c.pe) {
     case ChargerState::SendCaps:
         if (now < c.pe_at) break;
@@ -371,6 +397,8 @@ void charger_pe(double now) {
         if (now < c.pe_at) break;
         if (!charger_ctl(6)) { charger_hard_reset("PS_RDY not acknowledged"); break; }
         c.pe = ChargerState::Ready;
+        if (m.follows_request && c.object >= 1 && std::size_t(c.object * 4) <= m.caps.size())
+            c.mv = ((m.caps[std::size_t(c.object * 4 - 3)] >> 2 | (m.caps[std::size_t(c.object * 4 - 2)] & 0x0F) << 6)) * 50.0;
         ++S->stats.contracts;
         wlog("[WORLD] charger: contract, PS_RDY acknowledged");
         break;
@@ -475,7 +503,7 @@ void phys_step(double dt) {
     }
     while (S->next_event < g_rs->events.size() && g_rs->events[S->next_event].t <= now) apply_event(g_rs->events[S->next_event++]);
     charger_step(now);
-    const double target = S->cable_in && S->ch.vbus_on ? 5000.0 : 0.0;
+    const double target = S->cable_in && S->ch.vbus_on ? S->ch.mv : 0.0;
     if (S->vbus < target) S->vbus = std::min(target, S->vbus + g_rs->ch.rise_mv_per_ms * dt);
     else if (S->vbus > target) S->vbus = std::max(target, S->vbus - g_rs->ch.fall_mv_per_ms * dt);
     if (now - S->vh_last >= kStepMs - 1e-9) {
@@ -484,7 +512,7 @@ void phys_step(double dt) {
         S->vh_mv[S->vh_i] = S->vbus;
         S->vh_i = (S->vh_i + 1) % kHist;
     }
-    const double aux = g_rs->hid_loop ? S->vbus : 0.0;   // the HID port's VBUS (through the loop cable)
+    const double aux = pm.host_usb ? 5000.0 : g_rs->hid_loop ? S->vbus : 0.0;   // the HID port's VBUS (a host's, or through the loop cable)
     S->rail = std::clamp(std::max(S->vbus, aux) - pm.dropout_mv, 0.0, 3300.0);
     if (S->chip_on && S->rail < pm.fusb_por_mv) {
         S->chip_on = false;
@@ -863,7 +891,7 @@ void reboot_start(const RebootScenario& sc, const Timing& t) {
     g_noinit = find_noinit();
     S->noinit_n = g_noinit.size() <= sizeof S->noinit ? std::uint32_t(g_noinit.size()) : 0;
     common_start(t);
-    g_stub.usb_configured = false;   // the HID port (looped or not) has no USB host on it
+    g_stub.usb_configured = sc.pm.host_usb;   // else the HID port (looped or not) has no USB host on it
 }
 
 bool noinit_found() { return S->noinit_n != 0; }

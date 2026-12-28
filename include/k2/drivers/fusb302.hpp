@@ -566,6 +566,7 @@ bool vdm_chain_active();
 void set_vendor_free(bool free, pd::vauth::End never);
 const pd::vauth::Chain& vendor_login();
 bool vendor_pending();
+bool vendor_busy();
 std::uint8_t vendor_asks();
 std::uint8_t tool_resets();
 // Debug option for the next re-read (pd-reread --line N): the attach scan may take only CC line N (1/2); 0 = normal.

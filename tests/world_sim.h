@@ -134,6 +134,15 @@ struct ChargerModel {               // a PD source on one CC line (its Rp), the 
     double sender_response_ms = 27; // tSenderResponse: acknowledged caps with no Request = Hard Reset
     double accept_ms = 6, ps_rdy_ms = 90;   // Request -> Accept -> PS_RDY (self-powered experiment E8: 5.9 ms, 90.1 ms)
     double hr_off_ms = 800;         // a Hard Reset: VBUS off, then back after tSrcRecover (0.66-1 s) without a CC check
+    // The VDMs it answers, matched on the request's SVID and low 5 bits; any other VDM gets Not_Supported.
+    struct Vdm {
+        std::uint32_t word;                   // the request's header word
+        std::vector<std::uint32_t> reply;     // the answer's data objects; empty with reset = none
+        bool reset = false;                   // answered by a Hard Reset
+    };
+    std::vector<Vdm> vdm;
+    double vdm_ms = 3;
+    bool follows_request = false;   // VBUS goes to the requested fixed offer's voltage at PS_RDY (else it stays at 5 V)
 };
 struct PowerModel {                 // the K2's supply (all inferred, see docs/dev/TESTING.md)
     double dropout_mv = 300;        // 3.3 V rail = supply - dropout, capped at 3300
@@ -143,6 +152,7 @@ struct PowerModel {                 // the K2's supply (all inferred, see docs/d
     double bpr_hold_ms = 5000;      // the backup registers survive a dark (rail below mcu_bor_mv) up to this long, a longer one clears
                                     // them. Measured: kept over a 1 s dark, lost after a minutes-long unplug; the limit is unmeasured.
                                     // The default keeps them over the Hard Reset's ~0.7 s dark; 0 loses them in any dark.
+    bool host_usb = false;          // a USB host on the HID port powers the K2: no dark, not bus-powered by the charger
     bool sram_kept = false;         // .noinit survives a dark: never on this board (0 of 32 probe words after 0.5 s, 2026-12-12), a switch only
 };
 struct RebootEvent { double t; enum Kind { HardReset, Unplug, Replug } kind; };

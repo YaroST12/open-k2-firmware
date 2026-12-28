@@ -9932,6 +9932,60 @@ void test_a_replug_is_asked_again() {
     chg_end();
 }
 
+// A charger test's probe window: the test asks there and nowhere else, its own unit gaps bar no charger, and a charger that drops
+// on the question in the test is not asked again (in the test or after it).
+void chg_test_poll(unsigned ms, bool window) {
+    for (unsigned i = 0; i < ms; i += 2) {
+        g_ms += 2;
+        fusb302::poll();
+        fusb302::service();
+        g_reg[0x3E] = 0x00;
+        chg_step();
+        if (i % 10 == 0) survey::poll(true, pd::SvWhy::ChargerTest, false, window);
+    }
+}
+void test_the_vendor_question_in_a_charger_test() {
+    for (int cut = 0; cut < 3; cut++) {          // the test's own cut right after the question: unit gap, hold, Rd off
+        chg_world(kMotorola);
+        chg_test_poll(12000, false);
+        CHECK_EQ(rec_count(0x22B80101u), 0u);    // no window, no question
+        for (int i = 0; i < 1000 && rec_count(0x22B80101u) == 0; i++) chg_test_poll(10, true);
+        CHECK_EQ(rec_count(0x22B80101u), 1u);
+        CHECK_EQ(survey::vendor_open() && fusb302::vendor_pending(), false);
+        chg_test_poll(100, true);
+        if (cut == 0) fusb302::unit_detach();
+        else if (cut == 1) fusb302::unit_hold(false);
+        else (void)fusb302::rd_for_run(false);
+        chg_test_poll(20, false);
+        chg_dark(1500);
+        chg_loop(8000);                          // the run is over
+        CHECK_EQ(rec_count(0x22B80101u), 2u);
+        chg_end();
+    }
+    for (const bool hard_reset : {true, false}) {   // the charger drops on it: the bar holds through the unit gaps that follow
+        Charger c = kMotorola;
+        c.hard_resets = hard_reset;
+        if (!hard_reset) c.moto_word = 0;
+        chg_world(c);
+        chg_test_poll(12000, false);
+        for (int i = 0; i < 1000 && rec_count(0x22B80101u) == 0; i++) chg_test_poll(10, true);
+        CHECK_EQ(rec_count(0x22B80101u), 1u);
+        if (hard_reset) chg_test_poll(200, true);
+        else {
+            chg_dark(1500);
+        }
+        fusb302::unit_detach();
+        chg_test_poll(20, false);
+        chg_attach();
+        chg_test_poll(8000, true);
+        CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+        CHECK_EQ(rec_count(0x22B80101u), 1u);
+        CHECK_EQ(int(fusb302::vendor_login().result()), int(pd::vauth::End::Barred));
+        CHECK_EQ(survey::vendor_open(), false);  // a barred charger costs the run nothing
+        chg_end();
+    }
+}
+
 // The tool's own Hard or Soft Reset soon after the question, or while its answer is out, ends the contract: not the charger's doing,
 // which is asked again on the next attach.
 void test_a_reset_of_our_own_does_not_bar_the_charger() {
@@ -10876,6 +10930,7 @@ int main() {
     test_a_hard_reset_on_the_vendor_question();
     test_a_charger_that_power_cycles_on_the_vendor_question();
     test_a_reset_of_our_own_does_not_bar_the_charger();
+    test_the_vendor_question_in_a_charger_test();
     test_a_vdm_request_beside_the_accept();
     test_a_vdm_request_beside_the_caps();
     test_what_lands_during_the_answer_is_read_before_the_request();

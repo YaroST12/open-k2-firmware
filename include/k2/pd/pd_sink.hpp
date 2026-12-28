@@ -567,7 +567,11 @@ public:
                !source_has_xiaomi_svid_ && !st_.epr_mode && contract_ && answers_requests();
     }
     std::uint8_t vendor_asks() const { return vendor_asks_; }   // chains started since the boot (wraps)
-    std::uint8_t tool_resets() const { return tool_resets_; }   // hard_reset() and soft_reset() calls since the boot (wraps)
+    // The question is out, or its login succeeded and the new list it asks for has not come.
+    bool vendor_busy() const { return vc_.running() || (vc_.result() == vauth::End::Unlocked && refresh_pending_); }
+    // hard_reset(), soft_reset() and the driver's own link cuts since the boot (wraps): a contract lost after one is the K2's doing.
+    std::uint8_t tool_resets() const { return tool_resets_; }
+    void note_own_cut() { ++tool_resets_; }
     // A vendor exchange must not be cut into: the Xiaomi chain, or our vendor question's answer is still out.
     bool chain_active(std::uint32_t now) const { return xiaomi_chain_active(now) || vc_.awaiting(); }
     void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }

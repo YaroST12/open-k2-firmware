@@ -3482,9 +3482,15 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         }
     }
     if (probe_ == Probe::Running) {
-        const uint32_t bound = in.vendor_busy ? kProbeVendorMaxMs : kProbeMaxMs;
-        if ((!in.probe_done || in.vendor_busy) && in.now - probe_ms_ < bound) return;
+        if (!in.probe_done && in.now - probe_ms_ < kProbeMaxMs) return;
         end_probe();
+        probe_ = Probe::Vendor;   // its turn; in.vendor_busy says whether there is one, judged from the next poll on
+        probe_ms_ = in.now;
+        return;
+    }
+    if (probe_ == Probe::Vendor) {
+        if (in.vendor_busy && in.now - probe_ms_ < kProbeVendorMaxMs) return;
+        probe_ = Probe::Off;
         if (mode_ == Mode::Pd && epr_stage_ == 0) regrow_plan(caps, in);
     }
     if (epr_stage_ == 4) {

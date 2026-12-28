@@ -666,6 +666,97 @@ void test_link_cable_retry(const world::Scenario& sc) {
     CHECK_COND(w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
 }
 
+// ---- the vendor question in a charger test: the real Ui, core/survey.cpp, sink and driver -----------------------------------
+// A charger that lists Motorola's SVID, on a K2 a USB host powers, a PD-only charger test from the keys with Cable Off.
+world::ChargerModel motorola_charger() {
+    world::ChargerModel ch;
+    for (const std::uint32_t p : {0x0801912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x0006412Cu})
+        for (int i = 0; i < 4; i++) ch.caps.push_back(std::uint8_t(p >> (8 * i)));
+    ch.follows_request = true;
+    ch.vdm = {{0xFF000001u, {0xFF00A041u, 0x6C0022B8u, 0, 0x00010001u}},
+              {0xFF000002u, {0xFF00A042u, 0x22B80000u}},
+              {0x22B80101u, {0x22B80201u, 0x4D4F544Fu, 0x30363841u}}};
+    return ch;
+}
+
+void run_passes(double ms) {
+    const world::Timing t = timing();
+    for (const double t0 = world::world_ms(); world::world_ms() - t0 < ms;) {
+        k2::mainloop::pass();
+        world::spend_us(t.pass_us);
+        world::wfi();
+    }
+}
+
+struct CtCase {
+    const char* name;
+    bool drops = false;      // the charger answers the question by a Hard Reset
+    unsigned asks = 2;       // Motorola's rating query on the wire, over both runs
+    const char* logs = nullptr;
+};
+
+void test_charger_test_asks_the_vendor_question(const CtCase& c) {
+    const pid_t pid = fork();
+    if (pid == 0) {
+        world::RebootScenario sc;
+        sc.name = c.name;
+        sc.ch = motorola_charger();
+        if (c.drops) { sc.ch.vdm.back().reply.clear(); sc.ch.vdm.back().reset = true; }
+        sc.pm.host_usb = true;
+        sc.end_ms = 600000;
+        world::reboot_start(sc, timing());
+        if (!world::reboot_wait_boot()) std::_Exit(2);
+        world::life_begin();
+        k2::Ui* ui = boot(0);
+        const auto press = [&](k2::Button b) {
+            ui->on_button(b, k2::ButtonEvent::Short, k2::systick::millis());
+            run_passes(200);
+        };
+        run_passes(1000);
+        // Two runs from the keys: a charger that answered is asked once in each (a fresh attach), one that dropped only in the first.
+        bool started = true, done = true;
+        double run_ms = 0;
+        for (int run = 0; run < 2; run++) {
+            ui->goto_page(static_cast<std::uint8_t>(k2::Page::ChargerTest), k2::systick::millis());
+            run_passes(300);
+            press(k2::Button::Plus);   // PD only
+            press(k2::Button::Ok);     // the Cable step, the cursor on Off
+            press(k2::Button::Ok);     // Review
+            press(k2::Button::Ok);     // START
+            press(k2::Button::Ok);     // confirmed
+            started = started && (ui->charger_test_busy() || ui->charger_test_stage() == 13);
+            const double t0 = world::world_ms();
+            while ((ui->charger_test_busy() || ui->charger_test_stage() == 13) && world::world_ms() - t0 < 300000) run_passes(100);
+            done = done && ui->charger_test_stage() == 6;
+            if (!run) run_ms = world::world_ms() - t0;
+            run_passes(5000);
+            ui->on_button(k2::Button::Back, k2::ButtonEvent::Long, k2::systick::millis());
+            run_passes(2000);
+        }
+        unsigned asks = 0, cut = 0;
+        bool open = false, probed = false, early = false;
+        for (const world::LogLine& l : world::logs()) {
+            const auto has = [&](const char* s) { return l.text.find(s) != std::string::npos; };
+            if (has("[PROBE] identity ")) probed = true;
+            if (has("[WORLD] charger: VDM 22B80101")) { asks++; open = true; early = early || !probed; }
+            if (has("[PD] SVID 22B8:")) open = false;
+            if (open && has("[WORLD] charger: Request")) cut++;
+        }
+        const bool said = !c.logs || std::any_of(world::logs().begin(), world::logs().end(),
+                                                 [&](const world::LogLine& l) { return l.text.find(c.logs) != std::string::npos; });
+        const bool ok = started && done && asks == c.asks && !cut && !early && said;
+        std::printf("charger test vendor question, %s: started=%d done=%d asks=%u (want %u) requests_in_it=%u before_probe=%d log=%d first_run_ms=%.0f\n",
+                    c.name, int(started), int(done), asks, c.asks, cut, int(early), int(said), run_ms);
+        if (!ok || std::getenv("K2_WORLD_LOG"))
+            for (const world::LogLine& l : world::logs()) std::fprintf(stderr, "  %.1f %s", l.world_ms, l.text.c_str());
+        std::fflush(stdout);
+        std::_Exit(ok ? 0 : 1);
+    }
+    int st = 0;
+    const pid_t w = waitpid(pid, &st, 0);
+    CHECK_COND(w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
 int main() {
     const char* sdir = std::getenv("K2_WORLD_SCENARIOS");
     const std::string dir = sdir ? sdir : "tests/scenarios";
@@ -680,6 +771,9 @@ int main() {
     CHECK_COND(!scs.empty());
     test_button_capture_during_repaint(scs.front());
     test_link_cable_retry(scs.front());
+    test_charger_test_asks_the_vendor_question({.name = "answers", .logs = "[PD] SVID 22B8: "});
+    // the bar outlives the run's own unit detaches, and the next run does not ask
+    test_charger_test_asks_the_vendor_question({.name = "drops on it", .drops = true, .asks = 1, .logs = "[PD] SVID 22B8: "});
     const char* only_env = std::getenv("K2_WORLD_ONLY");
     const std::vector<std::string> only = only_env ? split(only_env, ':') : std::vector<std::string>{};
     auto picked = [&](std::size_t i, const std::string& v) { return only.size() <= i || only[i] == v; };

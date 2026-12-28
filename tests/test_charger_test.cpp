@@ -1923,22 +1923,56 @@ static void test_source_probe_only_in_a_pd_contract_and_once() {
     g.tick(rg, 3000);
     CHECK_EQ(g.probe_stops >= 1, true);
 }
-static void test_vendor_probe_waits_and_regrows_plan() {
-    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 2;
-    f.in.probe_done = true; f.in.vendor_busy = true;
+// The vendor question's turn: after the run's own identity probe, never before or beside it, no Request while it runs, and at most
+// kProbeVendorMaxMs. A run that asked no identity gives no turn.
+static uint32_t vendor_turn(Fake& f, ct::Runner& r) {   // ticks until the turn opens; 0 = it never did
+    for (unsigned n = 0; n < 60000 && !r.vendor_window(); ++n) {
+        f.tick(r, 20);
+        if (r.state() == ct::State::Done) return 0;
+    }
+    return f.in.now;
+}
+static void test_the_vendor_turn_follows_the_identity_probe() {
+    for (const int mode : {1, 2, 0}) {   // answered, ignored, no probe
+        Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = mode; f.in.vendor_busy = true;
+        f.step_ms = 20;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        const uint32_t at = vendor_turn(f, r);
+        CHECK_EQ(at != 0, mode != 0);
+        if (!mode) continue;
+        CHECK_EQ(f.probe_starts, 1); CHECK_EQ(f.probe_stops, 1);                       // the probe is over before the turn
+        CHECK_EQ(at - f.probe_at >= (mode == 1 ? f.probe_answer_ms : ct::kProbeMaxMs), true);
+        const unsigned asked = f.pd_requests;
+        f.tick(r, ct::kProbeVendorMaxMs - 40);
+        CHECK_EQ(r.vendor_window(), true); CHECK_EQ(r.probing(), true);
+        CHECK_EQ(f.pd_requests, asked);                                                // the question is not cut by a Request
+        f.tick(r, 60);
+        CHECK_EQ(r.vendor_window(), false);                                            // capped
+        f.tick(r, 60000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.probe_starts, 1);
+    }
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.step_ms = 20;   // nothing to ask: one tick, no extra time
     ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
-    for (unsigned n = 0; n < 300 && f.probe_starts == 0; ++n) f.tick(r, 100);
-    CHECK_EQ(f.probe_starts, 1);
-    const uint32_t t_start = f.in.now;
-    f.tick(r, 1500);                                            // past kProbeMaxMs (1000 ms)
-    CHECK_EQ(f.probe_stops, 0);
-    CHECK_EQ(r.probing(), true);
-    CHECK_EQ(f.in.now - t_start >= ct::kProbeMaxMs, true);
-    f.in.vendor_busy = false;
-    f.tick(r, 500);
-    CHECK_EQ(f.probe_stops, 1);
-    CHECK_EQ(r.probing(), false);
+    const uint32_t at = vendor_turn(f, r);
+    CHECK_EQ(at != 0, true);
+    f.tick(r, 20);
+    CHECK_EQ(r.vendor_window(), false);
+}
+static void test_the_vendor_turn_ends_with_the_run() {
+    for (const int how : {0, 1, 2}) {   // cancel, VBUS gone, the charger's Hard Reset
+        Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.in.vendor_busy = true; f.step_ms = 20;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        CHECK_EQ(vendor_turn(f, r) != 0, true);
+        if (how == 0) r.cancel(f.in);
+        else if (how == 1) { f.in.vbus_mv = 0; f.caps.valid = false; f.caps.active_cc = 0; f.in.pd.state = pd::SinkState::Idle; }
+        else { f.in.vendor_busy = false; ++f.in.pd.source_hard_resets; }
+        f.tick(r, 100);
+        CHECK_EQ(r.vendor_window(), false);
+    }
 }
 static void test_variable_and_battery_pdo_run_in_range() {
     const uint32_t var_pdo = 0x80000000u | (300u << 20) | (180u << 10) | 300u;   // Variable 9-15 V 3 A
@@ -10824,7 +10858,7 @@ int main() {
     test_vivo_plan_runs_the_engine();
     test_pd_bundles();
     test_source_probe_costs_at_most_a_second(); test_source_probe_only_in_a_pd_contract_and_once(); test_source_probe_skipped_without_a_contract(); test_source_probe_not_ended_in_the_tick_it_starts();
-    test_vendor_probe_waits_and_regrows_plan(); test_variable_and_battery_pdo_run_in_range(); test_qc_svid_latches_across_hard_reset();
+    test_the_vendor_turn_follows_the_identity_probe(); test_the_vendor_turn_ends_with_the_run(); test_variable_and_battery_pdo_run_in_range(); test_qc_svid_latches_across_hard_reset();
     test_mi_chain_row_is_planned_once_last_of_the_pd_unit(); test_preview_counts_the_chain_row_with_the_svid();
     test_preview_counts_skips_as_results_does();
     test_planned_tests_scale_with_depth(); test_planned_tests_of_the_widest_list_fit_a_byte();

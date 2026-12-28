@@ -28,6 +28,7 @@ struct ModuleState {
     bool auto_run = false;          // the run in flight is the attach's auto read (the link gate may stop it)
     bool test_ran = false;          // a charger test had the line: the contract it leaves is read once the link is free
     std::uint8_t gen = 0;           // fusb302::source_gen() of the view
+    bool vendor_open = false;       // the last pass would let the vendor question go (vendor_open())
     pd::Survey s{};
     pd::AutoRead auto_{};
     pd::VendorOnce vendor{};
@@ -264,16 +265,21 @@ void poll(bool charger_test, pd::SvWhy block, bool level_asked, bool vendor_wind
     once.asking = asking;
     once.asks = fusb302::vendor_asks();
     once.resets = fusb302::tool_resets();
-    once.ours = (!asking && !vendor_window && charger_test) || fusb302::cmd_detached();
+    once.ours = fusb302::cmd_detached();   // a charger test's own cuts count in once.resets
+    once.source = once.source || charger_test;   // its unit gaps are no unplug
     const bool may = g_st.vendor.may(once, systick::millis());
     // A K2 fed by this charger (a pinned or inherited Rd, or no USB host) does not ask: the bar above is RAM, gone with the power.
     const bool fed = fusb302::self_powered() || power_source::bus_powered();
     const pd::vauth::End never = fed ? pd::vauth::End::SelfPowered : may ? pd::vauth::End::None : pd::vauth::End::Barred;
-    fusb302::set_vendor_free(power_source::decided() && ((!charger_test && (asking || g_st.s.ran())) || (charger_test && vendor_window)) &&
-                             !level_asked && block == pd::SvWhy::None && !g_st.s.running() &&
-                             !g_st.auto_.due() && owns_contract() && fusb302::reread_status().state != pd::RereadState::Running &&
-                             fusb302::busy_why() == pd::BusyWhy::None && sop_quiet(), never);
+    // A charger test's window carries its own block (Ui::charger_test_vendor_window): `block` names the test itself then.
+    const bool turn = charger_test ? vendor_window : block == pd::SvWhy::None && (asking || g_st.s.ran());
+    const bool free = power_source::decided() && turn && !level_asked && !g_st.s.running() && !g_st.auto_.due() && owns_contract() &&
+                      fusb302::reread_status().state != pd::RereadState::Running && fusb302::busy_why() == pd::BusyWhy::None && sop_quiet();
+    g_st.vendor_open = free && never == pd::vauth::End::None;
+    fusb302::set_vendor_free(free, never);
 }
+
+bool vendor_open() { return g_st.vendor_open; }
 
 bool user_asked() { return g_st.auto_.asked(); }
 bool sop_quiet() { return !emk_spoof::active() || g_st.sopp.quiet(systick::millis()); }

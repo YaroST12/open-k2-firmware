@@ -234,6 +234,7 @@ bool idle_wake() { return g_stub.idle_wake; }
 bool vdm_chain_active() { return g_stub.xiaomi_chain; }
 const pd::vauth::Chain& vendor_login() { static const pd::vauth::Chain none; return none; }
 bool vendor_pending() { return false; }
+bool vendor_busy() { return g_stub.vendor_busy; }
 void set_run_owner(bool on) { g_stub.run_owner = on; }
 bool run_owner() { return g_stub.run_owner; }
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
@@ -569,12 +570,14 @@ bool present(ctcable::Choice c) { g_stub.rescan_presents++; g_stub.rescan_presen
 bool emarker_cycle() { g_stub.emk_cycles++; return g_stub.emk_cycle_ok; }
 }  // namespace rescan
 
+#ifndef K2_WORLD_STUBS   // the worlds link the real src/core/survey.cpp
 namespace survey {
 // The page's Refresh starts the survey and the Connection page reads its table; the real runner is core/survey.cpp.
 void on_refresh(rescan::Result r, bool) { g_stub.survey_refreshes++; g_stub.survey_last = r; }
 void on_link_reset() { g_stub.survey_link_resets++; }
 bool user_asked() { return false; }
 void poll(bool, pd::SvWhy, bool, bool) {}
+bool vendor_open() { return false; }
 bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }
@@ -587,6 +590,7 @@ bool cancel_for_start() {
     return true;
 }
 }  // namespace survey
+#endif
 
 namespace storage {
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {

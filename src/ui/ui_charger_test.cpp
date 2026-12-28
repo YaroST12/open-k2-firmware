@@ -363,8 +363,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
-    in.vendor_busy = !in.self_powered && !in.inline_load &&
-                     (fusb302::vendor_login().running() || (vendor_window() && fusb302::vendor_pending()));
+    in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
     // D+/D- free for the ceiling stage (only the release before it waits on this).
     if (runner_.state() == ct::State::Releasing) in.lines_free = svooc_trig::lines_free();
     // The SVOOC ceiling stage's view of the trigger (the snapshot is a copy: only while that stage is the state).

@@ -123,6 +123,7 @@ struct StubState {
     bool caps_this_attach = false;        // fusb302::caps_this_attach()
     uint8_t pin = 0;                         // fusb302::pin_rd() override (0 = derive from self_powered: CC2)
     uint8_t trial_line = 0, trial_moves = 0; bool trial_live = false; uint8_t trial_cut = 0;   // fusb302::line_trial(): the direct-plug fallback's line / moves / live
+    bool vendor_busy = false;   // fusb302::vendor_busy(): the vendor question is running
     bool bus_powered = false, supply_decided = true;   // power_source: no host and VBUS at boot / the host window is over
     bool usb_configured = true;              // usb::configured(): a host enumerated the HID link (the reboot world has none)
     bool rd_run = false, vbus_on_rd = false, pm_after_rd = false;
