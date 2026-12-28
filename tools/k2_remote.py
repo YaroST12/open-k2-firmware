@@ -1253,6 +1253,14 @@ def _name_of(table, i):
     return table[i] if i < len(table) else str(i)
 
 
+def _status_cable(p):
+    """The port's cable of a PD_TRIGGER_STATUS. Newer firmware appends the library id of a saved clone at byte 42."""
+    if len(p) < CABLE_TRIGGER_LEN:
+        return "none"
+    seq = int.from_bytes(p[42:44], "little") if len(p) >= 44 else 0
+    return f"saved:{seq}" if p[34] == CABLE_OTHER and seq else cable_name(p[34])
+
+
 def decode_pd_trigger(p):
     _need(p, 13, "pd trigger status")
     u16 = lambda o: int.from_bytes(p[o:o + 2], "little")
@@ -1276,7 +1284,7 @@ def decode_pd_trigger(p):
             "detached": bool(p[33]) if len(p) >= 34 else False,   # detached by `pd detach` (absent before: False)
             # the e-marker identity the K2 presents (`pd attach --cable`, or a spoof armed on the K2) and whether the charger
             # asked it (SOP') on this attach; absent before: none, not asked
-            "cable": cable_name(p[34]) if len(p) >= CABLE_TRIGGER_LEN else "none",
+            "cable": _status_cable(p),
             "cable_asked": bool(p[35]) if len(p) >= CABLE_TRIGGER_LEN + 1 else False,
             # result not-offered: the level `pd attach` was asked (mA 0 = any) and the most any offer has at that voltage
             "asked_mv": u16(36) if len(p) >= 42 else 0, "asked_ma": u16(38) if len(p) >= 42 else 0,
@@ -6601,9 +6609,9 @@ def _pd_attach_cable(link, text, mv, ma, confirm, sleep=time.sleep, clock=time.m
         raise FcRefused("pd attach --cable: the port is still detached (see the log)")
     sleep(CABLE_SETTLE_S)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
-    shown = cable_name(CABLE_OTHER if seq else want)   # the status byte has no word of its own for a saved cable
+    shown = cable_name(CABLE_OTHER if seq else want)
     name = f"saved:{seq}" if seq else shown
-    if st["cable"] != shown:
+    if st["cable"] not in (shown, name):   # "other": firmware that does not send the saved clone's id
         raise FcRefused(f"pd attach: the cable '{name}' was dropped, the port has '{st['cable']}' "
                         "(through a cable? the charger has to be straight in the top plug; see the log)")
     return {**st, "cable": name}

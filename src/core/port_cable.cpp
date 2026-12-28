@@ -71,6 +71,8 @@ std::uint8_t shown() {
     return kOther;
 }
 
+std::uint16_t saved_seq() { return holds() && g_st.cable == kSaved ? g_st.seq : 0; }
+
 pd::Err check(std::uint8_t want) {
     if (emk_spoof::active() && !holds()) return pd::Err::SpoofArmed;
     if (want != 0 && !holds() && !fusb302::cmd_detached() && fusb302::physical_cable().observed) return pd::Err::ThroughCable;

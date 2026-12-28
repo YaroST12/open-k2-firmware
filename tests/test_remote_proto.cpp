@@ -3047,7 +3047,7 @@ static void test_pd_detach_wire() {
     CHECK_EQ(f.detaches, 6);
     f.trig_detached = 1;                                                          // `pd status` says it in byte 33
     run(f, request(0x43, 5, {}), r);
-    check_header(r, 0x43, 5, Status::Ok, 42);
+    check_header(r, 0x43, 5, Status::Ok, 44);
     check_bytes(r, kRspHeader + 33, {1, 0, 0});
     f.trig_cable = 2; f.trig_asked = 1;                                           // the port's cable and `asked`: bytes 34, 35
     run(f, request(0x43, 6, {}), r);
@@ -3057,16 +3057,16 @@ static void test_pd_detach_wire() {
 static void test_pd_attach_wire() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x48, 1, {0x88, 0x13}), r), 1);                       // 5000 mV
-    check_header(r, 0x48, 1, Status::Ok, 42);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
+    check_header(r, 0x48, 1, Status::Ok, 44);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
     CHECK_EQ(f.attach_mv, 5000); CHECK_EQ(f.attach_ma, 0); CHECK_EQ(f.attach_confirm, false); CHECK_EQ(f.attaches, 1);
     run(f, request(0x48, 2, {0x28, 0x23, 0xB8, 0x0B}), r);                        // 9000 mV, 3000 mA, no flags byte
-    check_header(r, 0x48, 2, Status::Ok, 42);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
+    check_header(r, 0x48, 2, Status::Ok, 44);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
     CHECK_EQ(f.attach_mv, 9000); CHECK_EQ(f.attach_ma, 3000); CHECK_EQ(f.attach_confirm, false);
     run(f, request(0x48, 3, {0x28, 0x23, 0xB8, 0x0B, 1}), r);                     // + flags 1: confirm
-    check_header(r, 0x48, 3, Status::Ok, 42);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
+    check_header(r, 0x48, 3, Status::Ok, 44);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
     CHECK_EQ(f.attach_mv, 9000); CHECK_EQ(f.attach_confirm, true); CHECK_EQ(f.attaches, 3);
     run(f, request(0x48, 4, {0x28, 0x23, 0, 0, 0}), r);                           // flags 0: no confirm
-    check_header(r, 0x48, 4, Status::Ok, 42);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
+    check_header(r, 0x48, 4, Status::Ok, 44);   // the pd status payload: 18 + trial_line, trial_moves, auto_hold, observed contract (6), contract (5), cut_line, detached, cable, cable_asked, asked_mv/ma, offered_ma (6)
     CHECK_EQ(f.attach_confirm, false); CHECK_EQ(f.attaches, 4);
     run(f, request(0x48, 5, {0x28, 0x23, 0, 0, 2}), r);                           // unknown flag bits (bit1 is over-load: not for attach)
     check_header(r, 0x48, 5, Status::BadArg, 0);
@@ -3076,7 +3076,7 @@ static void test_pd_attach_wire() {
     // the optional sixth byte is the port's cable: absent = keep, 0 = none, n = built-in identity n - 1
     CHECK_EQ(f.attach_cable, k2::port_cable::kKeep);
     run(f, request(0x48, 11, {0x88, 0x13, 0, 0, 0, 2}), r);
-    check_header(r, 0x48, 11, Status::Ok, 42);
+    check_header(r, 0x48, 11, Status::Ok, 44);
     CHECK_EQ(f.attach_cable, 2); CHECK_EQ(f.attach_confirm, false);
     run(f, request(0x48, 12, {0x28, 0x23, 0, 0, 1, 0}), r);
     CHECK_EQ(f.attach_cable, 0); CHECK_EQ(f.attach_confirm, true);
@@ -3089,7 +3089,7 @@ static void test_pd_attach_wire() {
     CHECK_EQ(f.attaches, 7);
     // a saved cable: [.. flags, kSaved, seq u16]; every shorter frame above reads as before
     run(f, request(0x48, 16, {0x88, 0x13, 0, 0, 0, k2::port_cable::kSaved, 0x02, 0x01}), r);
-    check_header(r, 0x48, 16, Status::Ok, 42);
+    check_header(r, 0x48, 16, Status::Ok, 44);
     CHECK_EQ(f.attach_cable, k2::port_cable::kSaved); CHECK_EQ(f.attach_seq, 0x0102); CHECK_EQ(f.attaches, 8);
     run(f, request(0x48, 17, {0x88, 0x13, 0, 0, 0, k2::port_cable::kSaved, 0, 0}), r);
     check_header(r, 0x48, 17, Status::BadArg, 0);                                 // a saved cable needs its id
@@ -3199,7 +3199,7 @@ static void test_active_pd_commands() {
     f.trig_pin = 2;   // an Rd pinned on CC2 (pd-reread --pin): the appended pin byte carries it
     f.trig_line = 2; f.trig_moves = 1; f.trig_auto = 1;   // auto_hold: the driver's own PDO 1 answer; the direct-plug schedule is live on CC2 after one move: the two bytes appended after pin
     run(f, request(0x43, 9, {}), r);
-    check_header(r, 0x43, 9, Status::Ok, 13 + 4 + 1 + 2 + 1 + 6 + 5 + 1 + 1 + 2 + 6);   // [..., hard_resets u32], then appended source_hard_resets u32, pin u8, trial_line u8, trial_moves u8, auto_hold u8, observed contract (6), contract (5), cut_line u8, detached u8, cable u8, cable_asked u8, asked_mv u16, asked_ma u16, offered_ma u16 (older clients read the first 13/17/18/20/21/27/32/33/34 bytes)
+    check_header(r, 0x43, 9, Status::Ok, 13 + 4 + 1 + 2 + 1 + 6 + 5 + 1 + 1 + 2 + 6 + 2);   // [..., hard_resets u32], then appended source_hard_resets u32, pin u8, trial_line u8, trial_moves u8, auto_hold u8, observed contract (6), contract (5), cut_line u8, detached u8, cable u8, cable_asked u8, asked_mv u16, asked_ma u16, offered_ma u16, cable_seq u16 (older clients read the first 13/17/18/20/21/27/32/33/34 bytes)
     check_bytes(r, kRspHeader, {5, 1, 1, 0, 4, 0x20, 0x4E, 0xB8, 0x0B, 4, 3, 2, 1, 8, 7, 6, 5, 2, 2, 1, 1});
     f.trig_pin = 0; f.trig_line = 0; f.trig_moves = 0; f.trig_auto = 0;
     // USB_LINK
@@ -4572,33 +4572,37 @@ static void test_pd_trigger_observed_contract() {
     s.obs_ma = 3000;
     std::array<uint8_t, 64> out{};
     const size_t n = encode_pd_trigger(out, s);
-    CHECK_EQ(n, size_t(42));
+    CHECK_EQ(n, size_t(44));
     CHECK_EQ(out[20], 1);
     CHECK_EQ(out[21], 1);
     CHECK_EQ(out[22], 3);
     CHECK_EQ(out[23] | out[24] << 8, 12000);
     CHECK_EQ(out[25] | out[26] << 8, 3000);
     s.con_valid = 1; s.con_mv = 9000; s.con_ma = 2000;
-    CHECK_EQ(encode_pd_trigger(out, s), size_t(42));
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
     CHECK_EQ(out[27], 1);
     CHECK_EQ(out[28] | out[29] << 8, 9000);
     CHECK_EQ(out[30] | out[31] << 8, 2000);
     CHECK_EQ(out[32], 0);
     s.cut_line = 1;                                // the Rd held on CC1 after a VBUS cut with the Rp kept: 33 bytes
-    CHECK_EQ(encode_pd_trigger(out, s), size_t(42));
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
     CHECK_EQ(out[32], 1);
     CHECK_EQ(out[33], 0);
     s.detached = 1;
-    CHECK_EQ(encode_pd_trigger(out, s), size_t(42));
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
     CHECK_EQ(out[33], 1);
     s.detached = 1; s.cable = 0xFF; s.cable_asked = 1;
-    CHECK_EQ(encode_pd_trigger(out, s), size_t(42));
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
     CHECK_EQ(out[33], 1); CHECK_EQ(out[34], 0xFF); CHECK_EQ(out[35], 1);
     s.asked_mv = 24000; s.asked_ma = 3000; s.offered_ma = 2000;   // `pd attach` refused: the level and what there is of it
-    CHECK_EQ(encode_pd_trigger(out, s), size_t(42));
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
     CHECK_EQ(out[36] | out[37] << 8, 24000);
     CHECK_EQ(out[38] | out[39] << 8, 3000);
     CHECK_EQ(out[40] | out[41] << 8, 2000);
+    s.cable_seq = 0x0102;   // a saved clone `pd attach` set: its library id beside the cable byte 0xFF
+    CHECK_EQ(encode_pd_trigger(out, s), size_t(44));
+    CHECK_EQ(out[34], 0xFF);
+    CHECK_EQ(out[42] | out[43] << 8, 0x0102);
 }
 
 // Cards TAG is a read: [6, no u16] exactly, never a write.

@@ -1152,6 +1152,7 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
     t.cut_line = lt.cut;         // pattern vbus-cut-rp-stays: the line our Rd is held on after the source cut VBUS
     t.detached = fusb302::cmd_detached();
     t.cable = port_cable::shown();
+    t.cable_seq = port_cable::saved_seq();
     t.cable_asked = fusb302::cable_asked();
     const pd::Contract &c = fusb302::contract();
     if (fusb302::inline_mode() && c.valid) {   // inline: the live contract is the sniffed one, not our own sink's

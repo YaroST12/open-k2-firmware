@@ -118,11 +118,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 - **Standalone VCONN rail boost (`PB15` high + `PC14`/`PC15` analog float) & `0x65` Orientation-A revert** (2026-12-06, `k2/integ`, HW `1.4.1-5-ce80364f-dirty`). Reverted the `0x65` (`PU_EN1 | PDWN1`, `HOST_CUR=180uA`) Orientation-A bias experiment (`emk_attached.hpp`, `pd_phy.hpp`, `test_emk_attached.cpp`, `test_fusb302_scan.cpp`). In `read_emarker_impl()` (`src/drivers/fusb302_cold.cpp`), standalone (`!plan.attached`) VCONN scans now drive `PB15` HIGH (`OutPp50`) and float `PC14`/`PC15` (`Mode::Analog`) so the 3.3 V push-pull drivers do not clamp the CC switch gates, restoring `PB15 = Analog` and `PC14`/`PC15 = OutPp50` afterward. Verified on HW: raised measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Note: several `Ra`-on-`CC2` cables (including a cable whose e-marker answered on this K2 in the bottom port with HID connected) still return `SOP' RETRYFAIL` on standalone reads — tracked under `## Current bugs
 
-- **The default cable identity keeps the Motorola / Richtek question from being asked** (2026-12-28, 8490798c, host test):
-  the identity presents Ra, and nothing is asked with Ra up, so a charger test asks only with Cable Off or a one-wire cable.
-  Open: whether the run's own Ra should let the question pass.
-- **Offers that the Motorola / Richtek question unlocks get no charger-test rows** (2026-12-28, read in the code, not tested):
-  the question comes after the first PD unit, and once a PD row has run the plan takes no rows from a new list.
 - **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** (2026-12-22, 48 V K2, Thunderbolt 3
   dock, 1.4.3-121). No Request, and the source's Hard Reset ~28 ms later: 1 of 20 attaches at 240 MHz, 5 of 20 at 120, 4 of 4 at 60. The
   mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3. **Verified
@@ -280,8 +275,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
-- **`pd status` names a saved cable "other"** (2026-12-28, 1.4.3-545-9e49a2ab, 48 V K2, Lenovo C135): after `pd attach --cable saved:1` the attach answers `cable=saved:1`, `pd status` right
-  after it `cable=other`. The cable is presented and read as it should. `port_cable::shown()` gives a saved clone as `kOther`, without its id. Validate: both name `saved:1`.
+- ~~**`pd status` names a saved cable "other"**~~ (2026-12-28, 1.4.3-545-9e49a2ab, 48 V K2, Lenovo C135): after `pd attach --cable saved:1` the attach answers `cable=saved:1`, `pd status` right
+  after it `cable=other`. The cable is presented and read as it should. `port_cable::shown()` gives a saved clone as `kOther`, without its id. **Fixed** 87aa54f8: the status reply appends the library id (host tests;
+  **not verified on hardware**). A clone armed with `emarker spoof` still reads `other`. Validate: both name `saved:1`.
 - ~~**The same charger fails about twice as many PD Spec stable and toggle levels on a 36 V K2 as on a 48 V one**~~ (2026-12-28, 1.4.3-512-c49a583d, Anker Nano Neo 65W, the same
   port, no load: `pps_stable` 413 against 213 fails of 1776, `pps_toggle` 335 against 147 of 1692). Cause: the transition capture switched only the INA226 to single conversions
   (0.28 ms a value); the INA237 stayed on 16 averages (4.8 ms), so at 1 ms reads its value changed every 4 or 5 samples (a 5 to 9 V capture on each K2; 5881 x5, 7391 x4, 8794 x4 mV
@@ -2211,7 +2207,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     5 A from a real 5 A cable of these makers: no "List differs", the next run adds one entry in the maker's lane, the lead
     card stays.
   - The Motorola / Richtek question runs in the charger test, after the identity probe; the run waits for it, 4 s at most.
-    Only with Cable Off or a one-wire cable (see Current bugs). A charger that drops on it is not asked again.
+    Only with Cable Off or a one-wire cable. A charger that drops on it is not asked again.
+  - Open choice: with the default cable identity (its Ra up) the charger test does not ask; kept, the attach's own read asks outside the test.
+  - Open choice: offers the answer unlocks get no rows in that run; left untested, no Motorola / Richtek charger is available.
   - Variable and Battery offers can be planned and requested (charger test, Trigger, `pd request`). The charger test and Diag
     judge VBUS against the range, Home shows no drop or sag, the bench supply and `pd attach <mV>` never pick one, a held one
     is taken again only with the same top.
@@ -2250,8 +2248,10 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 - **Lenovo 135W cable identity; a saved cable on the port in one step** (2026-12-28, 840c4b11, 7b1b1258; host tests; **partly verified** 2026-12-28, 1.4.3-545-9e49a2ab, 48 V K2, C135, no load: steps 1 to 3 pass, the charger asked the cable, 20 V 6.75 A listed and held at 20.02 V with the built-in and 20.01 V with a saved clone; step 4 not run). Built-in id 8, `lenovo-135w` / "Lenovo 135W": the slim-tip cable's e-marker as it answered (17EF:A4AA, cable VDO 0x00084040, 20 V 5 A; Discover SVIDs NAK). A Lenovo C135 offers 20 V 6.75 A on it (`docs/features/CHARGER_QUIRKS.md`, "Lenovo C135"). It is on the charger test's Spoof cable step, Tools -> Spoof, `pd attach --cable`, `emarker spoof builtin:8`, `charger-cable`, `ct_start.py --cable`, `pd_spec.py --cable vendor:8` and the web page. A person picks it; no charger arms it. `pd attach --cable saved:N` puts a saved cable's identity and its Ra on the port. `pd status` and `pd attach` say when the charger did not ask for the cable.
   - Limits: the K2 is rated 6 A continuous, 10 A peaks (`docs/hardware/K2.md`): 6.75 A is above the continuous rating, and the firmware does not warn. The charger test asks the 20 V 6.75 A offer at 6.75 A when this identity is presented (never above the offer; PPS rows keep the VDO's 5 A), and a run under it has its own card lane (class 4; no card format change).
   - Validate (Lenovo C135 straight in the K2's top plug, the K2 powered from the PC port, no load): (1) `k2_remote.py pd attach --cable lenovo-135w`: `cable_asked` true and `pdos` shows PDO 5 at 20 V 6.75 A; (2) `pd request 5 --ma 6750 --confirm` is held at 20 V; (3) the same with a saved clone of that cable, `--cable saved:N`; (4) a charger test with the cable (`ct_start.py --cable builtin:lenovo-135w`): the PD 20 V row asks 6.75 A in one step and passes; `cards list` shows class Lenovo, and a run with another cable right after does not warn "List differs from last".
-- **Lenovo 140W, 150W and 170W built-in cable identities** (2026-12-28, a1be5c73, db6825ad, merged aec71f10, fb531b42; host tests; **not verified on hardware**). Passive 50 V 5 A EPR e-markers, Discover SVIDs NAK assumed: id 9 `lenovo-140w` (17EF:A4AA, XID 0x36E5, cable VDO 0x000AEE40), id 10 `lenovo-150w` (17EF:A721, 0x000A4640), id 11 `lenovo-170w` (17EF:A574, XID 0x1518, 0x000A4640). The charger test asks a fixed offer up to 7 A under ids 9 and 10 and 8.5 A under id 11, never above the offer, and files their runs as a 5 A cable's. 7 A and 8.5 A are above the K2's 6 A continuous rating (10 A peaks, `docs/hardware/K2.md`).
-  - Validate with a Lenovo C135 alone (straight in the K2's top plug, the K2 powered from the PC port, no load): `k2_remote.py pd attach --cable lenovo-140w`, then `lenovo-150w`, then `lenovo-170w`, with `pd detach` between; note `cable_asked` and which list each one gets (3 A as with no e-marker, 20 V 5 A, or 20 V 6.75 A).
+- **Lenovo 140W, 150W and 170W built-in cable identities** (2026-12-28, a1be5c73, db6825ad, merged aec71f10, fb531b42; host tests; the bricks **not verified on hardware**). Passive 50 V 5 A EPR e-markers, Discover SVIDs NAK assumed: id 9 `lenovo-140w` (17EF:A4AA, XID 0x36E5, cable VDO 0x000AEE40), id 10 `lenovo-150w` (17EF:A721, 0x000A4640), id 11 `lenovo-170w` (17EF:A574, XID 0x1518, 0x000A4640). The charger test asks a fixed offer up to 7 A under ids 9 and 10 and 8.5 A under id 11, never above the offer, and files their runs as a 5 A cable's. 7 A and 8.5 A are above the K2's 6 A continuous rating (10 A peaks, `docs/hardware/K2.md`).
+  - C135 step **verified on hardware** 2026-12-28 (1.4.3-554-08e30314, 48 V K2, no load): the C135 lists 20 V 6.75 A for 17EF:A4AA with cable
+    VDO 0x00084040 and also for the built-in 140 W identity (same VID:PID, XID 0x36E5, cable VDO 0x000AEE40, SVDM 2.1), 20 V 5 A for A721, A574
+    and the EPR 50 V 5 A identity, 20 V 3 A with none; so it goes by VID:PID (inferred).
   - Validate with the brick itself (C140, 150 W 3-port, C170 on 200-240 V): `pd attach --cable` with its identity, then `cable_asked` true and whether 20 V 7 A (C170: 8.5 A) and the EPR levels are listed.
 - **Second redraw pass: unchanged pixels sent again** (user, 2026-12-23; built 2026-12-23 on `k2/redraw2`; host tests; **partly verified** 2026-12-24,
   1.4.3-379-04192c27, 48 V K2: after 10+ fast presses five lists, a card and PD Spec Results equal a fresh open, Home equals a re-entry; loop_max 10 ms on Home, 5 on Link; a screenshot draws afresh, so stale pixels on the panel still need an eye). A reading that ticks sends the pixels its digits change (the box of two glyphs' difference) on

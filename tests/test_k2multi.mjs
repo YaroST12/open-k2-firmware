@@ -456,18 +456,21 @@ test("detach and Attach keep the cable; after a reboot Attach presents it again;
   assert.equal(s.rig.changes().at(-1).title, "C1 takes its cable away");
 });
 
-test("a saved clone armed on the K2 is shown and kept", async () => {
-  const s = setup({ needCable: true }), a = s.k2(1);
-  a.plug();
-  await s.run(2000);
-  a.cable = "saved";
-  await s.connect(a);
-  assert.equal(s.rig.slot("1").cable, "saved");
-  a.sent.length = 0;
-  await s.rig.act("1", "attach");
-  assert.deepEqual(attaches(a), [[0x88, 0x13, 0, 0, 0]]);
-  assert.equal(M.cableLabel("saved"), "saved cable");
-});
+// "saved:N": a clone `pd attach` set, by its library id. "other": one armed with `emarker spoof`, or older firmware.
+for (const cable of ["saved:258", "other"]) {
+  test(`a saved clone armed on the K2 is shown and kept: ${cable}`, async () => {
+    const s = setup({ needCable: true }), a = s.k2(1);
+    a.plug();
+    await s.run(2000);
+    a.cable = cable;
+    await s.connect(a);
+    assert.equal(s.rig.slot("1").cable, cable);
+    a.sent.length = 0;
+    await s.rig.act("1", "attach");
+    assert.deepEqual(attaches(a), [[0x88, 0x13, 0, 0, 0]]);
+    assert.equal(M.cableLabel(cable), cable);
+  });
+}
 
 test("firmware without the port cable never gets the cable byte", async () => {
   for (const features of [{ cable: false }, { cable: false, detach: false }]) {

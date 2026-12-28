@@ -9580,13 +9580,23 @@ void test_port_cable_saved_puts_the_ra_on() {
     CHECK_EQ(port_cable::holds(), true);
     CHECK_EQ(emk_spoof::matches(own), true);
     CHECK_EQ(int(port_cable::shown()), int(port_cable::kOther));   // the status byte: not a built-in
+    CHECK_EQ(int(port_cable::saved_seq()), 1);                     // its library id goes beside that byte
     CHECK_EQ(port_cable::differs({port_cable::kSaved, 1}), false);
     CHECK_EQ(port_cable::differs({port_cable::kSaved, 2}), true);
     CHECK_EQ(port_cable::differs({kEprByte}), true);
     CHECK_EQ(int(port_attach(port_cable::kSaved, 2, &other)), int(pd::Err::Ok));
     CHECK_EQ(emk_spoof::matches(other), true);
+    CHECK_EQ(int(port_cable::saved_seq()), 2);
     CHECK_EQ(int(port_attach(0)), int(pd::Err::Ok));
     CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(int(port_cable::saved_seq()), 0);
+    CHECK_EQ(int(port_attach(kEprByte)), int(pd::Err::Ok));
+    CHECK_EQ(int(port_cable::saved_seq()), 0);                     // a built-in has no library id
+    CHECK_EQ(int(port_attach(port_cable::kSaved, 1, &own)), int(pd::Err::Ok));
+    const std::array<std::uint32_t, 5> v{emrec::vdo(own, 0), emrec::vdo(own, 1), emrec::vdo(own, 2), 0x1234, emrec::vdo(own, 4)};
+    CHECK_EQ(int(emk_spoof::arm(emrec::make(v, 2, "mine"))), int(emk_spoof::Err::Ok));   // `emarker spoof` over it: nobody's saved clone
+    CHECK_EQ(int(port_cable::shown()), int(port_cable::kOther));
+    CHECK_EQ(int(port_cable::saved_seq()), 0);
     port_end();
 }
 
