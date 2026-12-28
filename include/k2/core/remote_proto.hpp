@@ -2706,9 +2706,9 @@ template <Backend B>
         return static_cast<int32_t>(encode_lease(q.span(), backend.lease(p[0], secs)));
     }
     case Cmd::PdAttach: {
+        if (p.size() == 7 || p.size() > 8) return kErrBadLen;
         const uint8_t flags = p.size() >= 5 ? p[4] : uint8_t{0};
         if (flags & ~uint8_t(kPdFlagConfirm)) return kErrBadArg;
-        if (p.size() > 6 && p.size() != 8) return kErrBadLen;
         port_cable::Want cable{p.size() >= 6 ? p[5] : port_cable::kKeep};
         if (p.size() == 6 && cable.cable > port_cable::kLast) return kErrBadArg;
         if (p.size() == 8) {   // a saved clone: kSaved and its library id
