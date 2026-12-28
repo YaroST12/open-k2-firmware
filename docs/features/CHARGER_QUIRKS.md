@@ -189,10 +189,15 @@ Attach, Auto-CRC, Request timing and Hard Reset handling serve chargers whose ne
 - The label on the charger lists only fixed 5/9/12/15 V 3 A and 20 V 6.75 A (the slim-tip mode). PPS is not on the label, yet the PDOs advertise PPS 3.3–21 V 5 A, and the 3.3 V edge latches the output off at no load (`latch-off-low-pps`).
 - Hardware run of 09f8571 (2026-11-03): the 3.3 V step latched the charger dead again. The run ended Stopped / "source lost" and later groups were skipped.
   - Fix: low PPS rows are planned last, and a latch-off ends the run as Done with the row marked "source shut off (needs replug)".
-- Spec (Lenovo table, 2026-11-03): PD 3.0 caps at 100 W. The 135 W mode (20 V 6.75 A) is proprietary and available only through the bundled USB-C to Slim Tip cable. Over C-to-C it is a 100 W PD charger by design, not a quirk.
+- Spec (Lenovo table, 2026-11-03): PD 3.0 caps at 100 W. The 135 W mode (20 V 6.75 A) is listed only for the bundled USB-C to Slim Tip cable, by its e-marker (above). Over C-to-C it is a 100 W PD charger by design, not a quirk.
 - A Lenovo laptop over C-to-C loops Discover SVIDs → Not_Supported and stays at 20 V 5 A, consistent with the above.
 - 2026-12-28, 48 V K2 HW Q7.03, 1.4.3-512-c49a583d, bottom port, its own C-to-C cable, no load. Medium: 18 pass, 1 fail, 15 skip. PD 5/9/12/15/20 V, PPS 7.72-21 V, QC2 and QC3 5/9/12 V (Class A) pass; PPS 3.3 V cut VBUS and the source came back (`latch-off-low-pps`). No QC3+ or UFCS reply.
-  - Attach trace: the charger reads the cable itself (SOP' Discover Identity, ACK 17EF:A211) 157 ms before its first Source_Capabilities, and asks the sink's identity 78 ms after PS_RDY. Discover SVIDs gets Not_Supported. So a cable identity could be what opens 20 V 6.75 A (inferred, not tested): read the slim-tip cable's e-marker, then present it from the top plug.
+  - Attach trace: the charger reads the cable itself (SOP' Discover Identity, ACK 17EF:A211) 157 ms before its first Source_Capabilities, and asks the sink's identity 78 ms after PS_RDY. Discover SVIDs gets Not_Supported. 
+- **20 V 6.75 A opens on the cable's identity** (2026-12-28, same K2 and build). The charger reads the e-marker before its first list and picks the list from it; no vendor message, no login:
+  - No e-marker: 20 V 3 A, PPS 3 A. Own C-to-C cable (17EF:A211): 20 V 5 A, PPS 5 A. Bundled USB-C to slim-tip cable (17EF:A4AA): PDO 5 is 20 V 6.75 A (raw 0x000642A3), PPS stays 5 A.
+  - Slim-tip cable e-marker: 0xFF00A041 0x180017EF 0x00000000 0xA4AA0000 0x00084040, i.e. a plain 20 V 5 A USB 2.0 cable on paper; Discover SVIDs gets NAK. The slim-tip end has its own Rd and asks for PDO 5 at 3.25 A 3 ms after the list, with no laptop on it.
+  - The K2 alone on the top plug, with an Ra and that identity: the charger asks once, lists 20 V 6.75 A, and accepts and holds a Request for 6.75 A (20.01 V, no load). Not tested under load. Without the Ra it never asks (3 A list).
+  - Steps: `pd detach`, `pd-reread --ra on --no-run`, `emarker spoof <id>`, `pd attach`, `pd request 5 --ma 6750 --confirm`.
 - Captures: `docs/captures/lenovo-c135-*`, `docs/captures/lenovo-laptop-17EF-A4BE-*`.
 
 ### Baseus 140W PD3.1
