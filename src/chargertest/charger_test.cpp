@@ -440,7 +440,7 @@ uint16_t used_cable_ma(const Input& in) { return spoof_cable(in) ? std::min<uint
 // What the cable is vouched for above 5 A (0 = nothing): a cable VDO tops out at 5 A, so only a read cable that says more, or the
 // spoofed identity the run presents, lets a row ask beyond it (a PPS APDO of 6.25 A, e.g. Motorola TurboPower).
 uint16_t over5_cable_ma(const Input& in) { return spoof_cable(in) ? in.spoof_ma : in.cable_observed ? in.cable_ma : uint16_t(0); }
-// A fixed offer behind a presented identity that opens more than its VDO says (Lenovo slim tip: 6.75 A).
+// A fixed offer behind a presented identity that opens more than its VDO says (the Lenovo ones, ctcable::kLenovoOpens).
 uint16_t fixed_ma(const Input& in) { return spoof_cable(in) ? in.spoof_fixed_ma : uint16_t(0); }
 bool fixed_row(uint32_t pdo) { return pd::decode_pdo(pdo).type == pd::PdoType::Fixed; }
 uint16_t row_cable_ma(const Input& in, const pd::Pdo& p) {
@@ -456,8 +456,9 @@ bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.
 // A row the source Rejects, or resets on, is worth one more ask at kFallbackRowMa. While it runs, the current first asked rides
 // in detail (50 mA units); fell_back() reads it back.
 bool asks_maximum(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma > kFallbackRowMa; }
-uint8_t fell_back(const Step& s) {
-    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail < kDetailStepWalk
+uint8_t fell_back(const Step& s) {   // 8.5 A is 170, past the two row marks: they are excluded by value
+    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail != kDetailStepWalk &&
+                   s.detail != kDetailSweep
                ? s.detail : uint8_t(0);
 }
 // Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, row_cable_ma).

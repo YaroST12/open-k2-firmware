@@ -131,18 +131,21 @@ static void test_soft_reset() {
 // Every built-in answers a Discover Identity request with exactly its captured words: the VDM header as read from the
 // cable (ACK, SVDM v2.0, SOP' cable-plug bit set in the PD header, PD 3.x), then the four identity VDOs byte-exact.
 static void test_builtin_replies_carry_the_captured_words() {
-    static const std::uint32_t kWords[9][5] = {
+    static const std::uint32_t kWords[12][5] = {
         {},                                              // id 0, the generic cable, is not a capture
         {0xFF00A041u, 0x18002B01u, 0x00000910u, 0x40516910u, 0x000A2640u},
         {0xFF00A041u, 0x18602717u, 0x00000000u, 0x00000000u, 0x00082040u},   // id 2 Xiaomi 6A: the Xiaomi-VID 0x2717 cable
         {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u},   // id 3 is retired: it answers as id 4
         {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u},
         {}, {}, {},                                      // ids 5, 6 and 7 are removed
-        {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u},   // id 8, the Lenovo slim-tip cable
+        {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u},   // id 8, Lenovo 135W slim-tip cable
+        {0xFF00A841u, 0x186017EFu, 0x000036E5u, 0xA4AA0000u, 0x000AEE40u},   // id 9, Lenovo 140W EPR
+        {0xFF00A841u, 0x180017EFu, 0x00000000u, 0xA7210000u, 0x000A4640u},   // id 10, Lenovo 150W 3-port
+        {0xFF00A041u, 0x180017EFu, 0x00001518u, 0xA5740000u, 0x000A4640u},   // id 11, Lenovo 170W
     };
     inline_mode = false; send_ok = true;
     const uint8_t di[4] = {0x01, 0xA0, 0x00, 0xFF};
-    for (unsigned id : {1u, 2u, 3u, 4u, 8u}) {
+    for (unsigned id : {1u, 2u, 3u, 4u, 8u, 9u, 10u, 11u}) {
         sent.clear();
         CHECK_EQ(emk_spoof::arm(emrec::builtin_cable(id)), emk_spoof::Err::Ok);
         hook(0x108F, {di, 4});

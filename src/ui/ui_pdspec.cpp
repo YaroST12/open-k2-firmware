@@ -266,7 +266,7 @@ void PdSpecSession::present_cable(bool may_detach) {
     cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_mv / 1000, 255));
     report_card::Cable k;
     k.flags = report_card::kCableSpoofed; k.kind = c.kind == ctcable::Kind::Builtin ? static_cast<std::uint8_t>(c.seq) : std::uint8_t{0};
-    k.vid = f.vid; k.pid = f.pid; k.max_ma = f.max_ma;
+    k.vid = f.vid; k.pid = f.pid; k.max_mv = f.max_mv; k.max_ma = f.max_ma;
     cable_cls_ = report_card::cable_class(k);
 }
 // The run's own claims on the line go: the Ra mode it owned and the spoof it armed, the run ownership of one the user armed, and the

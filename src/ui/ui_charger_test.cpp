@@ -1795,18 +1795,18 @@ void ChargerTestSession::launch() {
 // The charger's list against what its card ran on last time (same stable id, same cable class). Only an identity already decoded
 // names the charger; with none known there is nothing to compare and the run starts (the card is found by its list then).
 bool ChargerTestSession::list_changed() { return live_list_changed(provisional_cls(), warn_); }
-// The cable class before the run: the armed identity (Xiaomi and OnePlus by id, Lenovo slim tip by VID / PID, any other a 5 A
-// one) or what the plug reads. save_card() takes the final one from the run's facts.
+// The cable class before the run: the armed identity (Xiaomi and OnePlus by id, Lenovo slim tip by VID / PID / volts, any other
+// a 5 A one) or what the plug reads. save_card() takes the final one from the run's facts.
 uint8_t ChargerTestSession::provisional_cls() const {
     report_card::Cable c;
     if (run_cable_.kind != ctcable::Kind::Off) {
         c.flags = report_card::kCableSpoofed;
         c.kind = run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq) : uint8_t(0);
-        c.vid = run_facts_.vid; c.pid = run_facts_.pid;
+        c.vid = run_facts_.vid; c.pid = run_facts_.pid; c.max_mv = run_facts_.max_mv;
         c.max_ma = 5000;
     } else {
         const auto& em = fusb302::emarker();
-        if (em.valid) { c.vid = em.vid; c.pid = em.pid; }
+        if (em.valid) { c.vid = em.vid; c.pid = em.pid; c.max_mv = uint16_t(em.max_voltage_v * 1000u); }
         c.max_ma = em.valid ? uint16_t(em.max_current_a * 1000u) : physical_cable().max_ma;
     }
     return report_card::cable_class(c);

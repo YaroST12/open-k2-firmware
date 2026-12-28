@@ -31,10 +31,10 @@ static void test_index_space() {
     g_stub = StubState();
     CableIdentityList l;
     l.sync();
-    CHECK_EQ(l.count(), 5);   // Off + the four built-in chips (ids 1, 2, 4, 8; id 3 is retired)
+    CHECK_EQ(l.count(), 8);   // Off + the seven built-in chips (ids 1, 2, 4, 8..11; id 3 is retired)
     CHECK_EQ(l.choice_at(0).kind == Kind::Off, 1);
-    const unsigned ids[] = {1, 2, 4, 8};
-    for (int i = 1; i <= 4; i++) {
+    const unsigned ids[] = {1, 2, 4, 8, 9, 10, 11};
+    for (int i = 1; i <= 7; i++) {
         CHECK_EQ(l.choice_at(i).kind == Kind::Builtin, 1);
         CHECK_EQ(l.choice_at(i).seq, ids[i - 1]);
         CHECK_EQ(l.index_of(l.choice_at(i)), i);
@@ -43,11 +43,11 @@ static void test_index_space() {
     add_clone(7, "Anker-USB2-60W");
     add_clone(9, "Apple-USB4-240W");
     l.sync();
-    CHECK_EQ(l.count(), 7);
-    CHECK_EQ(l.choice_at(5).kind == Kind::Saved, 1);
-    CHECK_EQ(l.choice_at(5).seq, 7);
-    CHECK_EQ(l.choice_at(6).seq, 9);
-    CHECK_EQ(l.index_of(Choice{Kind::Saved, 9}), 6);
+    CHECK_EQ(l.count(), 10);
+    CHECK_EQ(l.choice_at(8).kind == Kind::Saved, 1);
+    CHECK_EQ(l.choice_at(8).seq, 7);
+    CHECK_EQ(l.choice_at(9).seq, 9);
+    CHECK_EQ(l.index_of(Choice{Kind::Saved, 9}), 9);
     CHECK_EQ(l.index_of(Choice{Kind::Saved, 8}), 0);   // not in the library: falls back to the Off row
     CHECK_EQ(l.index_of(Choice{Kind::Builtin, 0}), 1);   // the old spelling of the default chip
     CHECK_EQ(l.index_of(Choice{Kind::Builtin, 3}), 3);   // the retired "OnePlus 100W (mag)" id: the OnePlus 100W row
@@ -96,8 +96,8 @@ static void test_longest_name_is_held_whole() {
     add_clone(3, longest);
     CableIdentityList l;
     l.sync();
-    l.fill_names(0, 7);
-    CHECK_STR(text(l, 5).c_str(), longest);
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
+    CHECK_STR(text(l, 8).c_str(), longest);
 }
 
 static void test_row_text_and_names() {
@@ -115,27 +115,37 @@ static void test_row_text_and_names() {
     CHECK_STR(std::string(l.row(3).rating).c_str(), "100W");
     CHECK_STR(text(l, 4).c_str(), "Lenovo");
     CHECK_STR(std::string(l.row(4).rating).c_str(), "135W");
-    for (int i = 0; i < 5; i++) CHECK_EQ(l.row(i).note.empty() ? 1 : 0, 0);   // every built-in says what it is for
-    CHECK_EQ(l.row(5).rating.empty() ? 1 : 0, 1);                              // a clone has no rating column
-    CHECK_STR(std::string(l.row(5).tail).c_str(), "saved");                    // ... but a dim tail that tells it from a built-in
+    CHECK_STR(text(l, 5).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(5).rating).c_str(), "140W");
+    CHECK_STR(text(l, 6).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(6).rating).c_str(), "150W");
+    CHECK_STR(text(l, 7).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(7).rating).c_str(), "170W");
+    for (int i = 0; i < 8; i++) CHECK_EQ(l.row(i).note.empty() ? 1 : 0, 0);   // every built-in says what it is for
+    // ids 9..11 were seen on no charger: the note names the cable and its brick, and claims no unlock
+    CHECK_STR(std::string(l.row(5).note).c_str(), "EPR 50V 5A, for C140");
+    CHECK_STR(std::string(l.row(6).note).c_str(), "EPR 50V 5A, 150W 3-port");
+    CHECK_STR(std::string(l.row(7).note).c_str(), "EPR 50V 5A, for C170");
+    CHECK_EQ(l.row(8).rating.empty() ? 1 : 0, 1);                              // a clone has no rating column
+    CHECK_STR(std::string(l.row(8).tail).c_str(), "saved");                    // ... but a dim tail that tells it from a built-in
     CHECK_EQ(l.row(2).tail.empty() ? 1 : 0, 1);
     kit::RowSpec spec;
-    const auto clone_row = l.row(5);
+    const auto clone_row = l.row(8);
     CableIdentityList::fill_spec(clone_row, spec);
     CHECK_EQ(spec.tail_yields ? 1 : 0, 1);                                     // the "saved" word gives way to a long name (kit draws it)
-    CHECK_STR(text(l, 5).c_str(), "Clone #3");   // not read yet: a paint never loads a name
+    CHECK_STR(text(l, 8).c_str(), "Clone #3");   // not read yet: a paint never loads a name
     const int reads = int(g_stub.lib.size());
     (void)reads;
-    l.fill_names(0, 7);
-    CHECK_STR(text(l, 5).c_str(), "Anker-USB2-60W");
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
+    CHECK_STR(text(l, 8).c_str(), "Anker-USB2-60W");
     // The names stay across a sync that sees no change, and are dropped when the library changed.
     CHECK_EQ(l.sync() ? 1 : 0, 0);
-    CHECK_STR(text(l, 5).c_str(), "Anker-USB2-60W");
+    CHECK_STR(text(l, 8).c_str(), "Anker-USB2-60W");
     g_stub.lib[0].name[0] = 'B';
     g_stub.lib_saves++;
     CHECK_EQ(l.sync() ? 1 : 0, 1);
-    CHECK_STR(text(l, 5).c_str(), "Clone #3");
-    l.fill_names(0, 7);
+    CHECK_STR(text(l, 8).c_str(), "Clone #3");
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
     CHECK_STR(text(l, CableIdentityList::kFirstSaved).c_str(), "Bnker-USB2-60W");
 }
 

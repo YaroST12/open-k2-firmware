@@ -4182,7 +4182,7 @@ static void test_charger_cable() {
     CHECK_EQ(f.cable_sets, 5); CHECK_EQ(f.cable_set.seq, 4);
     CHECK_EQ(run(f, request(0x0D, 22, {1, 0, 0}), r), 1); check_header(r, 0x0D, 22, Status::Ok, 30);
     CHECK_EQ(f.cable_sets, 6); CHECK_EQ(f.cable_set.seq, 0);                     // 0 stays the default built-in (older clients)
-    for (uint8_t id = 5; id < k2::emrec::kBuiltinIdEnd; ++id) {                 // 5, 6, 7 removed, read as 1 by the list; 8 the Lenovo cable
+    for (uint8_t id = 5; id < k2::emrec::kBuiltinIdEnd; ++id) {                 // 5..7 removed (read as 1); 8..11 Lenovo cables
         CHECK_EQ(run(f, request(0x0D, 23 + id, {1, id, 0}), r), 1); check_header(r, 0x0D, 23 + id, Status::Ok, 30);
     }
     // malformed requests never reach the backend
