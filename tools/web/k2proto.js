@@ -3395,7 +3395,10 @@ var K2Proto = (function () {
                worst: cnt ? i32(b, o + 8) : null,
                lo: i32(b, o + 12), hi: i32(b, o + 16), a: b[o + 2], b: b[o + 3] };
     });
-    checks.forEach(function (c) { if (pdSpecMarginal(c.key, c.verdict)) c.marginal = true; });   // the key only when set (goldens)
+    checks.forEach(function (c) {   // each key only when set (goldens)
+      if (pdSpecMarginal(c.key, c.verdict)) c.marginal = true;
+      if (c.key === "source_reset" && c.a) c.at_text = pdSpecAt(c);
+    });
     var o = hdr + n * 20, w = [];
     for (var i = 0; i < 8; i++) w.push(rd32(b, o + 4 * i));
     var t16 = function (v) { return v === 0xFFFF ? null : v; }, t32 = function (v) { return v === 0xFFFFFFFF ? null : v; };
