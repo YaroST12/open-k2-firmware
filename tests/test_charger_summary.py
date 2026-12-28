@@ -678,7 +678,7 @@ def test_the_xiaomi_unit_is_one_line_with_the_chain_outcome():
 
 def _qc3b_class_a_run(fail_12v=False):
     """Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only"."""
-    ca = "Class A only (12 V max)"
+    ca = "Class A only (no 20 V)"
     rows = [("pass", 5000, "none"), ("fail" if fail_12v else "pass", 12000, "voltage" if fail_12v else "none"),
             ("skip", 20000, ca), ("skip", 12000, ca), ("skip", 5000, ca)]
     steps = [{"protocol": "qc3b", "pos": 0, "result": res, "reason": why, "detail_reason": "none", "target_mv": mv,
@@ -722,3 +722,33 @@ def test_vooc_family_no_vbus_with_oppo_cable_names_the_cause():
               "measured_mv": 0, "continuous": False, "raw_pdo": 0, "attempts": 0, "group": p} for p in ("vooc", "svooc")]
     text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
     assert "skipped, no VBUS with OPPO cable" in text
+
+
+def _qc3_climbed(top, class_b=False):
+    """QC3 5/9/12/9/5 V pass, then QC3 Class B's 20 V climb ending at `top` mV (2026-12-28: the QC3 maximum)."""
+    def row(proto, mv, res, meas, why="none"):
+        return {"protocol": proto, "pos": 0, "result": res, "reason": why, "detail_reason": "none", "target_mv": mv,
+                "measured_mv": meas, "continuous": True, "raw_pdo": 0, "attempts": 1, "group": "qc3"}
+    res, why = ("pass", "none") if class_b else ("skip", "Class A only (no 20 V)")
+    steps = [row("qc3", mv, "pass", m) for mv, m in ((5000, 5005), (9000, 8798), (12000, 11794), (9000, 8998), (5000, 5004))]
+    steps += [row("qc3b", 20000, res, top, why), row("qc3b", 12000, res, 0, why), row("qc3b", 5000, res, 0, why)]
+    return {"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps}
+
+
+def test_qc3_reads_the_climbed_maximum():
+    assert "- QC3: max 11.9V ✓\n" in charger_summary.summarize(_qc3_climbed(11944))
+    assert "- QC3: max 13.6V ✓\n" in charger_summary.summarize(_qc3_climbed(13561))
+    assert "- QC3: max 20V ✓\n" in charger_summary.summarize(_qc3_climbed(19960, class_b=True))
+    assert charger_summary.qc3_top_mv(_qc3_climbed(13561)["steps"]) == 13561
+
+
+def test_qc3_without_a_maximum_keeps_its_levels():
+    run = _qc3_climbed(11944)
+    run["steps"][1]["result"], run["steps"][1]["reason"] = "fail", "timeout"
+    assert "max" not in charger_summary.summarize(run) and "9V ✗" in charger_summary.summarize(run)
+    light = _qc3_climbed(11944)
+    for s in light["steps"][5:]:
+        s["result"], s["reason"], s["measured_mv"] = "skip", "light run: not asked", 0
+    for steps in (light["steps"], _qc3_climbed(11944)["steps"][:5], _qc3_climbed(5004)["steps"]):
+        assert charger_summary.qc3_top_mv(steps) == 0
+    assert "- QC3: 5V" in charger_summary.summarize(light)

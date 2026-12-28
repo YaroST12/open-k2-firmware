@@ -351,7 +351,7 @@ static void test_class_b_on_class_a_is_a_skip_not_a_fail() {
     steps.erase(steps.begin());
     const rc::Card c = rc::build(steps, evidence(), {}, {}, {}, ct::State::Done, ct::Reason::None);
     CHECK_EQ(int(c.group[g].verdict), int(rc::GV::Skip));
-    CHECK_STR(rc::group_why(g, c.group[g]), "Class A only (12 V max)");
+    CHECK_STR(rc::group_why(g, c.group[g]), "Class A only (no 20 V)");
 }
 
 // QC4+/QC5 label (passive, fact based): Qualcomm USB VID 0x05C6 plus a PPS APDO is "QC4+"; a rated power of 100 W or

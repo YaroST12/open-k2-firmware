@@ -2157,6 +2157,66 @@ static void test_qc3b_20v_first_fail_keeps_its_row() {
         if (fold) CHECK_STR(unrun(l, "QC3B").c_str(), "5V 12V");
     }
 }
+// QC3's maximum (2026-12-28): where the run's 20 V climb ended. A QC3 row whose levels all passed reads it as one word.
+static std::vector<ct::Step> qc3_climbed(unsigned top, bool class_b = false) {
+    const auto m = [](A a, unsigned mv, unsigned meas, V v = V::Pass, ct::Reason r = ct::Reason::None) {
+        ct::Step s = step(a, mv, v, 0, 0, r); s.measured_mv = uint16_t(meas); s.continuous = true; return s;
+    };
+    const V v = class_b ? V::Pass : V::Skip;
+    const ct::Reason r = class_b ? ct::Reason::None : ct::Reason::ClassAOnly;
+    return {m(A::Qc3, 5000, 5005), m(A::Qc3, 9000, 8798), m(A::Qc3, 12000, 11794), m(A::Qc3, 9000, 8998), m(A::Qc3, 5000, 5004),
+            m(A::Qc3ClassB, 20000, top, v, r), m(A::Qc3ClassB, 12000, 0, v, r), m(A::Qc3ClassB, 5000, 0, v, r)};
+}
+static std::string qc3_chips(const std::vector<ct::Step>& s, bool fold) {
+    rl::OemNotes o; o.fold = fold;
+    rl::Layout l; rl::build(l, s, o);
+    return find(l, "QC3") ? chips(l, row_of(l, "QC3")) : std::string("(no row)");
+}
+static void test_qc3_row_reads_the_climbed_maximum() {
+    for (const bool fold : {true, false}) {
+        CHECK_STR(qc3_chips(qc3_climbed(11944), fold).c_str(), "max 11.9V");
+        CHECK_STR(qc3_chips(qc3_climbed(13561), fold).c_str(), "max 13.6V");
+        CHECK_STR(qc3_chips(qc3_climbed(12350), fold).c_str(), "max 12.4V");
+        CHECK_STR(qc3_chips(qc3_climbed(19944, true), fold).c_str(), "max 19.9V");
+        CHECK_STR(qc3_chips(qc3_climbed(19960, true), fold).c_str(), "max 20V");
+    }
+    const auto s = qc3_climbed(13561);
+    rl::Layout l; rl::build(l, s);
+    const rl::Token& k = l.tokens[find(l, "QC3")->first];
+    CHECK_EQ(int(k.tone), int(rl::Tone::Pass));
+    CHECK_EQ(k.chip, false);   // one word: a chip splits at its space
+    CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "Class A");
+    // the finished and the Running grid (compact): the same word
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> ln{};
+    rl::OemNotes o; o.fold = true;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, ln, s, o);
+    bool seen = false;
+    for (size_t i = 0; i < n; ++i) {
+        rl::RowTokens rt; rl::row_tokens(g, ln[i].row(), s, {}, rt);
+        if (std::string(rt.label) == "QC3") seen = std::string(rt.toks[0].text) == "max 11.9V" || std::string(rt.toks[0].text) == "max 13.6V";
+    }
+    CHECK_EQ(seen, true);
+}
+// No maximum: a level that failed or did not run keeps its chips; no climb (a Light run, QC3B not selected, the climb still
+// running) and a climb whose reading was lost below the 12 V band keep them too. The 12 V row's own reading is never the maximum.
+static void test_qc3_row_keeps_its_levels_without_a_maximum() {
+    auto failed = qc3_climbed(11944);
+    failed[1].verdict = V::Fail; failed[1].reason = ct::Reason::Timeout;
+    CHECK_STR(qc3_chips(failed, false).c_str(), "5V 9V 12V");
+    auto down = qc3_climbed(11944);   // the down leg's 9 V missed
+    down[3].verdict = V::Fail; down[3].reason = ct::Reason::Timeout;
+    CHECK_STR(qc3_chips(down, false).c_str(), "5V 9V 12V");
+    auto light = qc3_climbed(11944);
+    for (size_t i = 5; i < light.size(); ++i) { light[i].verdict = V::Skip; light[i].reason = ct::Reason::LightLevel; light[i].measured_mv = 0; }
+    CHECK_STR(qc3_chips(light, false).c_str(), "5V 9V 12V");
+    auto alone = qc3_climbed(11944);
+    alone.resize(5);
+    CHECK_STR(qc3_chips(alone, false).c_str(), "5V 9V 12V");
+    auto running = qc3_climbed(11944);
+    running[5].verdict = V::Running;
+    CHECK_STR(qc3_chips(running, false).c_str(), "5V 9V 12V");
+    CHECK_STR(qc3_chips(qc3_climbed(5004), false).c_str(), "5V 9V 12V");
+}
 // The best line names QC3 for a Class A charger, never "QC3B 12V".
 static void test_qc3b_class_a_best_line_is_qc3() {
     auto s = qc3b_class_a();
@@ -2773,7 +2833,7 @@ int main() {
     test_qc3b_on_a_class_a_charger_reads_one_word(); test_qc3b_20v_first_class_a_reads_one_word(); test_qc3b_20v_first_class_b_reads_its_levels(); test_qc3b_20v_first_fail_keeps_its_row();
     test_qc3b_class_a_with_a_failed_level_keeps_chips();
     test_qc3b_20v_pass_keeps_chips();
-    test_qc3b_class_a_best_line_is_qc3();
+    test_qc3b_class_a_best_line_is_qc3(); test_qc3_row_reads_the_climbed_maximum(); test_qc3_row_keeps_its_levels_without_a_maximum();
     test_a_real_qc3plus_charger_keeps_its_chips();
     test_class_b_on_a_class_a_charger_reads_neutral();
     test_class_b_pass_reads_as_a_normal_pass();

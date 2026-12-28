@@ -725,7 +725,7 @@ var K2Report = (function () {
     return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.adv, none: none, steps: steps.length };
   }
   // result_layout::never_offered on a remote row (CtGrid's own test, which tallyOf leaves out).
-  function neverOffered(r) { return r.result === "skip" && (r.reason === "Class A only (12 V max)" || (r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r))); }
+  function neverOffered(r) { return r.result === "skip" && (r.reason === "Class A only (no 20 V)" || (r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r))); }
   function bestLine(card, max) {
     var b = [];
     var g = card.groups || {};
