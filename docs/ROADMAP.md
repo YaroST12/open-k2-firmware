@@ -2174,6 +2174,9 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **The QC3 line reads the measured maximum** (2026-12-28, 7dffc29f; host tests, renders and ARM build only, **not verified on hardware**). QC3 showed fixed levels (5/9/12 V) while chargers differ in where they stop: a QOOVI bank climbed to 11.94 V on the QC3 Class B 20 V row (1.4.3-512), a Baseus Blade H1 to 13.56 V (1.4.2-1040), and both read only "Class A: 12V max". Now, when every QC3 level passed, the QC3 line is one word, `max 11.9V`, from that 20 V row's reading; it never comes from the 12 V row, whose stop is the K2's. A failed level, a Light run or a run without QC3 Class B keeps the chips. Cards with step records show it too (no format change; cards without them as before), as do the web, share pages, the summary and `qc3_max_mv` in the JSON. The skip reads "Class A only (no 20 V)".
+  Validate: on a Class A charger, Medium run: QC3 reads "max" and its reading matches the QC3 Class B 20 V step on Steps; the Blade H1 (or another charger that stops above 12 V): the value above 12 V; a Class B charger: about 20 V; save the card and open its share link: same value.
+
 - **`make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392** (2026-12-24, `k2/perf-1224`; ARM builds, host tests and
   the CPU model only; **verified on hardware** 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W: text_aa 394766, text_big 630929 and result_rows 66707 cycles, 38.5, 35.3 and 9.9 % under the baseline, much of it the check's own loop moving; baseline taken again). Readings against 1.4.3-358: +19235, +27262 and +5852 cycles.
   Text, the code part (model +4.4k and +9.6k): `render_rows_fast` is inlined into `stream_text` since the redraw pass and
