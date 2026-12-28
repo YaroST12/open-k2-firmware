@@ -1673,7 +1673,7 @@ test("match decodes the verdict, flags and row states", () => {
 test("pd trigger status decodes 13 bytes", () => {
   const t = P.decodePdTrigger(u8(5, 1, 1, 0, 4, 0x20, 0x4E, 0xB8, 0x0B, 1, 0, 0, 0));
   assert.deepEqual(t, { state: "ready", result: "ok", held: true, epr: false, pos: 4, mv: 20000, ma: 3000, hard_resets: 1, auto_hold: false,
-                       observed: false, obs_pos: 0, obs_mv: 0, obs_ma: 0, contract: null });
+                       observed: false, obs_pos: 0, obs_mv: 0, obs_ma: 0, contract: null, asked_mv: 0, asked_ma: 0, offered_ma: 0 });
   // bytes 27..31 (32-byte frame): the negotiated contract, 9 V 2 A
   const c = P.decodePdTrigger(u8(5, 1, 1, 0, 2, 0x28, 0x23, 0xD0, 0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                                  1, 0x28, 0x23, 0xD0, 0x07));
@@ -1742,21 +1742,17 @@ test("pdAttach defaults to 5 V and sends the confirm flag only when asked", asyn
   assert.deepEqual(sent[3], [P.CMD.PD_ATTACH, [0x28, 0x23, 0, 0, 1]]);
 });
 
-test("pdAttach clamps to the unit's request ceiling: 48 V INA237, 36 V INA226, 36 V when the hardware info is unknown", async () => {
-  const mk = (chip) => { const sent = [];
-    const link = { call: async (cmd, payload) => { sent.push([cmd, Array.from(payload || [])]);
-      if (cmd === P.CMD.PING) { if (chip === null) throw new P.RemoteError(P.STATUS.BAD_ARG, cmd, u8(0)); return { payload: u8(0x11, chip, 3, 1) }; }
-      return { payload: u8(5, 1, 1, 0, 4, 0x88, 0x13, 0xB8, 0x0B, 0, 0, 0, 0) }; } };
-    return { k: new P.K2Remote(link), sent }; };
-  const mvOf = (s) => s[s.length - 1][1][0] | (s[s.length - 1][1][1] << 8);
-  for (const [chip, want] of [[3, 48000], [1, 48000], [2, 36000], [null, 36000]]) {
-    const { k, sent } = mk(chip);
-    await k.pdAttach(60000, 0, { confirm: true });
-    assert.equal(mvOf(sent), want);
-  }
-  const a = mk(3); await a.k.pdAttach(20000, 0, { confirm: true }); assert.equal(mvOf(a.sent), 20000);
-  assert.equal(a.sent.length, 1, "a target at or below 36 V asks nothing about the hardware");
-  const b = mk(3); await b.k.pdAttach(48000, 0, { confirm: true }); assert.equal(mvOf(b.sent), 48000);
+test("pdAttach sends the asked level as it is: the K2 refuses what it cannot give, and names it", async () => {
+  const sent = [];
+  const reply = new Uint8Array(42);
+  reply.set([5, 12, 1, 0, 1, 0x88, 0x13]);                    // result 12: not-offered
+  reply.set([0x50, 0xC3, 0xB8, 0x0B, 0xD0, 0x07], 36);        // 50000 mV, 3000 mA asked, 2000 mA offered
+  const link = { call: async (cmd, payload) => { sent.push([cmd, Array.from(payload || [])]); return { payload: reply }; } };
+  const k = new P.K2Remote(link);
+  const st = await k.pdAttach(50000, 0, { confirm: true });
+  assert.deepEqual(sent, [[P.CMD.PD_ATTACH, [0x50, 0xC3, 0, 0, 1]]]);
+  assert.deepEqual([st.result, st.asked_mv, st.asked_ma, st.offered_ma], ["not-offered", 50000, 3000, 2000]);
+  await assert.rejects(() => k.pdAttach(70000, 0, { confirm: true }), RangeError);
   assert.equal(P.requestCeilingMv("INA237"), 48000); assert.equal(P.requestCeilingMv("INA226"), 36000); assert.equal(P.requestCeilingMv(undefined), 36000);
 });
 

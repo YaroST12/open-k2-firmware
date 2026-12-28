@@ -217,7 +217,7 @@ var K2Kit = (function () {
     if (s.hard_resets > 0) { rows[4].level = "caution"; rows[4].word = "SEEN"; }
     var tone = "info", footer = "No contract held.";
     if (held) { tone = "ok"; footer = "Holding " + req + "."; }
-    else if (s.state === "failed" || ["rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "epr-failed", "over-cap", "bad-choice"].indexOf(s.result) >= 0) {
+    else if (s.state === "failed" || ["rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "epr-failed", "over-cap", "bad-choice", "not-offered"].indexOf(s.result) >= 0) {
       tone = "error"; footer = "Last request " + s.result + ".";
     }
     return { rows: rows, tone: tone, footer: footer };

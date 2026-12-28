@@ -6,6 +6,7 @@
 // It belongs to the charger it was asked of: only the list it was asked from, with offers added at its end at most, is asked again
 // (so at the same position), and an Rp gone for longer than the K2's own detach explains ends it. A list may grow in a second step
 // (`two-step-list`), so any other list is refused only after pd::kListGrowMs. When in doubt it ends: another charger is another question.
+// A `pd attach` level is asked of whatever list comes, from an offer that has it (pd::pick_exact_pdo), else it ends NotOffered.
 // The caller drops it on `stop`, a release, `pd detach` and any other control command; every end but a grant leaves why().
 // Pure: the facts come from the caller.
 #pragma once
@@ -35,10 +36,10 @@ enum class Act : std::uint8_t { None, Wait, Listen, Ask, Ended };
 
 class Wait {
 public:
-    // Keeps the level until a list is in; false when there is nothing above the attach's own 5 V to keep. Replaces an older one.
+    // Keeps the level until a list is in; false when there is nothing to keep (the attach's own 5 V at any current). Replaces an older one.
     bool arm(std::uint16_t mv, std::uint16_t ma, std::uint32_t now, std::uint32_t caps_seq = 0) {
         drop();
-        if (mv <= pd::kAttachDefaultMv) return false;
+        if (!ma && (!mv || mv == pd::kAttachDefaultMv)) return false;
         begin(Phase::List, mv, ma, now, caps_seq);
         return true;
     }
@@ -54,6 +55,12 @@ public:
         id_ = list_id(caps, n_);
     }
     void drop() { phase_ = Phase::Off; why_ = pd::SinkResult::None; }
+    // `pd attach` on a list in hand that does not have the level: nothing waits, the end is kept like any other.
+    void not_offered(std::uint16_t mv, std::uint16_t ma, std::uint16_t top_ma) {
+        drop();
+        mv_ = mv; ma_ = ma; top_ = top_ma;
+        why_ = pd::SinkResult::NotOffered;
+    }
     // Another control command or a link reset: a level that waits is over, one that is out is only watched (not asked again), an old
     // end is forgotten.
     [[gnu::noinline]] void other_command() {
@@ -64,6 +71,8 @@ public:
     bool pending() const { return phase_ != Phase::Off; }
     pd::SinkResult why() const { return why_; }   // None: nothing ended without its level since the last command
     std::uint16_t mv() const { return mv_; }
+    std::uint16_t ma() const { return ma_; }
+    std::uint16_t top_ma() const { return top_; }   // NotOffered: the most the offers had at mv(), 0 = not that voltage
     bool unlisted() const { return phase_ >= Phase::List; }   // no list in hand has the offer yet
 
     // A Request that is out is judged by what the source does with it alone: the asked level on the output is never a refusal.
@@ -116,14 +125,12 @@ public:
         if (pos_) {   // else: another charger's list, a short one so far, or no longer the offer that was asked
             ask = {pos_, mv_, ma_};
             exact = offered = caps.num_pdos >= pos_ && list_id(caps, n_) == id_;
-        } else {   // `pd attach`: the nearest offer, once the list is whole
-            ask = pd::pick_attach_pdo(caps, mv_, ma_, f.cap_mv);
-            const std::uint16_t top = ask.pos ? caps.pdos[ask.pos - 1u].max_mv : std::uint16_t(0);
-            offered = top > pd::kAttachDefaultMv;
-            exact = offered && (ask.mv == mv_ || top == mv_);
+        } else {   // `pd attach`: an offer with the level and the current, the list given its time to be whole
+            ask = pd::pick_exact_pdo(caps, mv_, ma_, f.cap_mv, &top_);
+            exact = offered = ask.pos != 0;
         }
         if (!exact && !grown) return a;
-        return offered ? Act::Ask : refuse(pd::SinkResult::BadChoice);
+        return offered ? Act::Ask : refuse(pos_ ? pd::SinkResult::BadChoice : pd::SinkResult::NotOffered);
     }
     void asked() { phase_ = Phase::Again; }
     Act refuse(pd::SinkResult why) {
@@ -144,17 +151,18 @@ private:
         return static_cast<std::uint16_t>(h >> 16);
     }
     void begin(Phase p, std::uint16_t mv, std::uint16_t ma, std::uint32_t now, std::uint32_t seq) {
-        phase_ = p; pos_ = 0; listed_ = false;
+        phase_ = p; pos_ = 0; listed_ = false; top_ = 0;
         mv_ = mv; ma_ = ma; at_ = static_cast<std::uint16_t>(now); seq_ = static_cast<std::uint8_t>(seq); mark_ = at_;
     }
     Phase phase_ K2_BSS_INIT(Phase::Off);
     pd::SinkResult why_ K2_BSS_INIT(pd::SinkResult::None);
-    std::uint8_t pos_ K2_BSS_INIT(0);        // the asked offer, 0 = `pd attach`: any charger, the nearest offer
+    std::uint8_t pos_ K2_BSS_INIT(0);        // the asked offer, 0 = `pd attach`: any charger, any offer with the level
     std::uint8_t n_ K2_BSS_INIT(0);          // the slots list_id() covers
     bool listed_ K2_BSS_INIT(false);         // a new list is in
     std::uint8_t seq_ K2_BSS_INIT(0);
     std::uint16_t mv_ K2_BSS_INIT(0);
     std::uint16_t ma_ K2_BSS_INIT(0);
+    std::uint16_t top_ K2_BSS_INIT(0);       // top_ma()
     std::uint16_t at_ K2_BSS_INIT(0);        // low 16 bits of the clock: every span here is far below 65 s
     std::uint16_t mark_ K2_BSS_INIT(0);      // listed_: the last new list; before it: when the Rp was last there
     std::uint16_t id_ K2_BSS_INIT(0);        // list_id() of the list it was asked from

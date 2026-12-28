@@ -1147,6 +1147,7 @@
   "1150": "[QC3+] tier query: %s (named %d W, two steps %d mV)\n",
   "1151": "[PD] type %u from before our Soft_Reset: void\n",
   "1152": "[PD] caps got our GoodCRC before our Soft_Reset left: answered, no reset\n",
-  "1153": "[PD] PS_RDY id %u after id %u: the Accept between them was not read\n"
+  "1153": "[PD] PS_RDY id %u after id %u: the Accept between them was not read\n",
+  "1154": "[PD] pd attach refused: %u mV at %u mA is not offered (offered %u mA, ceiling %d mV), 5 V held\n"
  }
 }

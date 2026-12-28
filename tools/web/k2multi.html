@@ -819,7 +819,7 @@ var K2Proto = (function () {
                    "bench supply on or fuse tripped"];
   var SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"];
   var SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
-                      "aborted", "over-cap", "epr-failed", "bad-choice"];
+                      "aborted", "over-cap", "epr-failed", "bad-choice", "not-offered"];
   // Step.detail of an EPR skip (charger_test.hpp kDetailEprFail / kDetailMonitor*), above 128 + pd::Err
   var EPR_DETAILS = { 136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
                       139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
@@ -1621,7 +1621,10 @@ var K2Proto = (function () {
              observed: p.length > 26 ? !!(p[21] & 1) : false, obs_pos: p.length > 26 ? p[22] : 0,
              obs_mv: p.length > 26 ? v.getUint16(23, true) : 0, obs_ma: p.length > 26 ? v.getUint16(25, true) : 0,
              // bytes 27..31: the negotiated contract (valid, mv u16, ma u16); null when invalid or from older firmware
-             contract: p.length >= 32 && p[27] ? { mv: v.getUint16(28, true), ma: v.getUint16(30, true) } : null };
+             contract: p.length >= 32 && p[27] ? { mv: v.getUint16(28, true), ma: v.getUint16(30, true) } : null,
+             // result not-offered: the level `pd attach` was asked (mA 0 = any) and the most any offer has at that voltage
+             asked_mv: p.length >= 42 ? v.getUint16(36, true) : 0, asked_ma: p.length >= 42 ? v.getUint16(38, true) : 0,
+             offered_ma: p.length >= 42 ? v.getUint16(40, true) : 0 };
   }
 
   // MEMORY: 11 u32 (MEMORY_FIELDS), u16 fs block bytes, u8 flags (bit0 fs measured, bit1 the firmware has polled).
@@ -2896,13 +2899,8 @@ var K2Proto = (function () {
     target_mv = target_mv || 5000;
     target_ma = target_ma || 0;
     var confirm = !!(o && o.confirm);
-    // Clamp to this unit's request ceiling; the hardware info is read only for a target above the 36 V default.
-    if (target_mv > DEFAULT_CEILING_MV) {
-      var hw = null;
-      try { hw = decodePingHw((await this.link.call(CMD.PING, new Uint8Array([1]))).payload); }
-      catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: the 36 V default */ }
-      target_mv = Math.min(target_mv, requestCeilingMv(hw && hw.monitor));
-    }
+    // A level the charger does not offer, or above the K2's ceiling, is refused by the K2 (result not-offered): nothing is lowered.
+    if (!(target_mv >= 0 && target_mv <= 0xFFFF)) throw new RangeError("pdAttach: " + target_mv + " mV is not offered");
     var payload = [target_mv & 255, target_mv >> 8];
     if (target_ma > 0 || confirm) payload = payload.concat([target_ma & 255, target_ma >> 8]);
     if (confirm) payload.push(1);

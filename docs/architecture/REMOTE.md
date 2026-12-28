@@ -266,9 +266,14 @@ asked for does refuse it. While detached, Identify, the cable read, re-read, lab
 hold `+` meanwhile: the key puts a hardware Rd on the port side of the CC switches. Wait 2 s before `pd attach`, so the source
 sees the detach.
 
-`pd attach <mV>` above 5 V takes the nearest offer below the level when the charger does not have it. That is a success (exit 0);
-the text ends with `WARNING: asked 24000 mV, the port is at 20000 mV ...`, and the JSON has `asked_mv` and `level_met` (true, false,
-or null while a 5 V attach has no contract yet).
+`pd attach <mV> [mA]` asks only an offer that has that voltage and that current: a fixed level at exactly it, or a PPS / AVS
+range that holds it (within its step; an EPR level needs the EPR list held). Anything else is refused, and so is a level above
+the K2's ceiling: the attach still happens and holds 5 V, no Request for another level goes out, and the command exits 5 with
+`pd attach: 24000 mV is not offered ...` (with the most that voltage has when only the current is missing). The K2 logs
+`[PD] pd attach refused: ...`, `pd status` says `result=not-offered` with the level asked (`asked_mv`, `asked_ma`,
+`offered_ma` in JSON) until the next port command. A list that may still grow gets 0.5 s before it refuses. `pd attach` with no
+level is unchanged. The bench supply's own attach still takes the nearest offer. With firmware before the refusal the K2 takes
+the nearest offer, and the text ends with `WARNING: asked 24000 mV, the port is at 20000 mV` (`level_met` false in JSON).
 
 `pd attach --cable <none|epr-50v|xiaomi-6a|oneplus|generic>` (or the built-in id) sets the cable the port shows the
 charger: the built-in e-marker identity armed, and its Ra on CC1 before the Rd on CC2, so a source that looks at its cable

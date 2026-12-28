@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/math_opt.hpp"
 #include "k2/pd/pd_sink.hpp"
+#include "k2/pd/attach_pick.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -136,12 +137,39 @@ const char* result_name(SinkResult r) {
         strpack::Of<SinkResult::Timeout, "timeout">, strpack::Of<SinkResult::TxFailed, "no GoodCRC">,
         strpack::Of<SinkResult::HardReset, "hard reset">, strpack::Of<SinkResult::SoftReset, "soft reset">,
         strpack::Of<SinkResult::Aborted, "dropped to 5V">, strpack::Of<SinkResult::OverCap, "over the cap">,
-        strpack::Of<SinkResult::EprFailed, "EPR refused">, strpack::Of<SinkResult::BadChoice, "bad choice">>(r);
+        strpack::Of<SinkResult::EprFailed, "EPR refused">, strpack::Of<SinkResult::BadChoice, "bad choice">,
+        strpack::Of<SinkResult::NotOffered, "not offered">>(r);
 }
 
 std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv) {
     if (max_request_mv <= 0 || max_vbus_mv <= 0) return kVsafe5vMv;
     return std::uint32_t(std::max<std::int32_t>(std::min(max_request_mv, max_vbus_mv), std::int32_t(kVsafe5vMv)));
+}
+
+// The most current a Request for `mv` on the offer at `pos` may ask. EPR AVS is limited by the source's power.
+static std::uint32_t offer_ma(const Pdo& d, unsigned pos, std::uint32_t mv) {
+    if (d.type == PdoType::Fixed) return d.max_ma;
+    if (d.type == PdoType::Avs && pos >= 8 && d.max_mw && mv) return std::min<std::uint32_t>(5000, d.max_mw * 1000u / mv);
+    return current_limit_ma(d, static_cast<std::uint16_t>(mv));
+}
+
+Choice pick_exact_pdo(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, std::int32_t cap_mv, std::uint16_t* top_ma) {
+    Choice range{};
+    if (top_ma) *top_ma = 0;
+    if (!caps.valid || mv == 0 || cap_mv <= 0 || !fits_monitor(mv, static_cast<std::uint32_t>(cap_mv))) return range;
+    const unsigned n = std::min<unsigned>(caps.num_pdos, kMaxPdos);
+    for (unsigned i = 0; i < n; i++) {
+        const Pdo& d = caps.pdos[i];
+        const bool fixed = d.type == PdoType::Fixed;
+        if (fixed ? d.max_mv != mv : (d.type != PdoType::Pps && d.type != PdoType::Avs) || mv < d.min_mv || mv > d.max_mv) continue;
+        const std::uint32_t has = offer_ma(d, i + 1, mv);
+        if (top_ma && has > *top_ma) *top_ma = static_cast<std::uint16_t>(has);
+        if (ma > has) continue;
+        const std::uint8_t pos = static_cast<std::uint8_t>(i + 1);
+        if (fixed) return {pos, 0, ma};
+        if (!range.pos) range = {pos, mv, ma};
+    }
+    return range;
 }
 
 Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool epr_mode) {
@@ -175,10 +203,7 @@ Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool e
                 mv = mv / 100 * 100;  // 100 mV steps
                 if (mv < lo) mv = (lo + 99) / 100 * 100;
             }
-            std::uint32_t limit = current_limit_ma(d, static_cast<std::uint16_t>(mv));
-            if (d.type == PdoType::Avs && c.pos >= 8 && d.max_mw && mv) {  // EPR AVS: power limited
-                limit = std::min<std::uint32_t>(5000, d.max_mw * 1000u / mv);
-            }
+            const std::uint32_t limit = offer_ma(d, c.pos, mv);
             p.mv = std::uint16_t(mv);
             p.ma = std::uint16_t(c.hunt ? std::min<unsigned>(c.ma ? c.ma : limit, 6350) : (c.ma && c.ma < limit ? c.ma : limit));
             p.rdo = d.type == PdoType::Pps ? rdo_pps(c.pos, p.mv, p.ma, epr_mode)

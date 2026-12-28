@@ -67,6 +67,9 @@ void five_volts_is_nothing_to_keep() {
     World x;
     CHECK_COND(!x.w.arm(5000, 0, 0));
     CHECK_COND(!x.w.arm(0, 0, 0));
+    CHECK_COND(x.w.arm(5000, 3000, 0));                  // a current, or a level under 5 V, can be refused: kept
+    CHECK_COND(x.w.arm(4000, 0, 0));
+    x.w.drop();
     x.short_list();
     x.follow({1, 0, 0}, 0, true);
     CHECK_COND(!x.w.pending());
@@ -247,19 +250,41 @@ void a_level_on_the_output_is_never_refused() {
     }
 }
 
-void an_attach_takes_the_nearest_offer_only_from_a_whole_list() {
+void an_attach_asks_only_an_offer_with_the_level() {
     World x;
     CHECK_COND(x.w.arm(12000, 0, 1000));
     x.list({fixed(5000), fixed(9000)}); x.own_5v();
-    CHECK_COND(x.at(1500) == Act::Wait);                 // 9 V is the nearest so far
+    CHECK_COND(x.at(1500) == Act::Wait);                 // not offered so far
     x.list({fixed(5000), fixed(9000), pps(5000, 16000)});
     CHECK_COND(x.at(1900) == Act::Ask);
     CHECK_EQ(x.ask.pos, 3);
+    CHECK_EQ(x.ask.mv, 12000);
     CHECK_COND(x.w.arm(12000, 0, 3000, x.f.caps_seq));
     x.list({fixed(5000), fixed(9000)});
     CHECK_COND(x.at(3100) == Act::Wait);
-    CHECK_COND(x.at(3100 + pd::kListGrowMs) == Act::Ask);
-    CHECK_EQ(x.ask.pos, 2);
+    CHECK_COND(x.at(3100 + pd::kListGrowMs) == Act::Ended);   // never the nearest
+    CHECK_COND(x.w.why() == SinkResult::NotOffered);
+    CHECK_EQ(x.w.mv(), 12000);
+    CHECK_EQ(x.w.top_ma(), 0);
+    World y;                                             // the level, not the current
+    CHECK_COND(y.w.arm(9000, 3000, 1000));
+    y.list({fixed(5000), fixed(9000, 2000)}); y.own_5v();
+    CHECK_COND(y.at(1500) == Act::Wait);
+    CHECK_COND(y.at(1500 + pd::kListGrowMs) == Act::Ended);
+    CHECK_COND(y.w.why() == SinkResult::NotOffered);
+    CHECK_EQ(y.w.ma(), 3000);
+    CHECK_EQ(y.w.top_ma(), 2000);
+}
+
+// A list in hand (no wait): the refusal is kept the same way, until the next command.
+void a_refusal_on_the_spot_names_the_level() {
+    World x;
+    x.w.not_offered(24000, 0, 0);
+    CHECK_COND(!x.w.pending());
+    CHECK_COND(x.w.why() == SinkResult::NotOffered);
+    CHECK_EQ(x.w.mv(), 24000);
+    x.w.other_command();
+    CHECK_COND(x.w.why() == SinkResult::None);
 }
 
 void a_charger_with_5v_only_is_a_refusal() {
@@ -268,7 +293,7 @@ void a_charger_with_5v_only_is_a_refusal() {
     x.list({fixed(5000)}); x.own_5v();
     CHECK_COND(x.at(1500) == Act::Wait);
     CHECK_COND(x.at(1500 + pd::kListGrowMs) == Act::Ended);
-    CHECK_COND(x.w.why() == SinkResult::BadChoice);
+    CHECK_COND(x.w.why() == SinkResult::NotOffered);
 }
 
 void another_command_stops_the_second_ask_not_the_verdict() {
@@ -349,7 +374,8 @@ int main() {
     a_charger_that_left_takes_its_level_with_it();
     an_spr_level_of_an_epr_list_is_asked_on_the_spr_list();
     a_level_on_the_output_is_never_refused();
-    an_attach_takes_the_nearest_offer_only_from_a_whole_list();
+    an_attach_asks_only_an_offer_with_the_level();
+    a_refusal_on_the_spot_names_the_level();
     a_charger_with_5v_only_is_a_refusal();
     another_command_stops_the_second_ask_not_the_verdict();
     what_the_source_did_to_the_request_is_kept();

@@ -107,6 +107,52 @@ int main() {
         CHECK_EQ(int(a.mv), 24000);
         CHECK_EQ(int(pick_attach_pdo(c, 28000, 0, 36000).pos), 5);  // the fixed 28 V wins over AVS
     }
+    {   // `pd attach <mv> [ma]`: only an offer that has the level and the current, never the nearest
+        SourceCaps c = n;
+        c.num_pdos = 4;
+        std::uint16_t top = 1;
+        CHECK_EQ(int(pick_exact_pdo(c, 9000, 0, 36000).pos), 2);
+        CHECK_EQ(int(pick_exact_pdo(c, 9000, 3000, 36000).ma), 3000);
+        CHECK_EQ(int(pick_exact_pdo(c, 8500, 0, 36000, &top).pos), 0);    // 9 V is another level
+        CHECK_EQ(int(top), 0);
+        CHECK_EQ(int(pick_exact_pdo(c, 4000, 0, 36000).pos), 0);
+        CHECK_EQ(int(pick_exact_pdo(c, 9000, 3500, 36000, &top).pos), 0); // the level, not the current
+        CHECK_EQ(int(top), 3000);
+        // a range that holds the level counts, a fixed offer of it wins
+        CHECK_EQ(int(pick_exact_pdo(n, 12000, 0, 36000).pos), 5);
+        CHECK_EQ(int(pick_exact_pdo(n, 12000, 0, 36000).mv), 12000);
+        CHECK_EQ(int(pick_exact_pdo(n, 12010, 0, 36000).mv), 12010);      // within the PPS step
+        CHECK_EQ(int(pick_exact_pdo(n, 9000, 0, 36000).pos), 2);
+        CHECK_EQ(int(pick_exact_pdo(n, 9000, 4000, 36000).pos), 5);       // the 9 V offer has 3 A, the range 5 A
+        CHECK_EQ(int(pick_exact_pdo(n, 9000, 6000, 36000, &top).pos), 0);
+        CHECK_EQ(int(top), 5000);
+        CHECK_EQ(int(pick_exact_pdo(n, 22000, 0, 36000).pos), 0);
+        CHECK_EQ(int(pick_exact_pdo(n, 20000, 0, 15000).pos), 0);         // above the K2's ceiling
+        CHECK_EQ(int(pick_exact_pdo(n, 5000, 0, 36000).pos), 1);
+        CHECK_EQ(int(pick_exact_pdo(n, 5000, 4000, 36000).pos), 5);
+        // an EPR list once held: the fixed 28 V, and EPR AVS by its power at the level
+        SourceCaps e = c;
+        e.num_pdos = 9;
+        e.pdos[7] = fixed(28000, 5000);
+        e.pdos[8] = decode_pdo(0xC0000000u | 1u << 28 | 360u << 17 | 150u << 8 | 140u);   // EPR AVS 15-36 V 140 W
+        CHECK_EQ(int(pick_exact_pdo(e, 28000, 5000, 48000).pos), 8);
+        CHECK_EQ(int(pick_exact_pdo(e, 32000, 0, 48000).pos), 9);
+        CHECK_EQ(int(pick_exact_pdo(e, 32000, 5000, 48000, &top).pos), 0);
+        CHECK_EQ(int(top), 4375);
+    }
+    {   // the request half: a refused level still ends the attach at 5 V
+        SourceCaps c = n;
+        c.num_pdos = 4;
+        const AttachPick r = attach_request(c, 24000, 0, 36000);
+        CHECK_EQ(int(r.refused), 1);
+        CHECK_EQ(int(r.c.pos), 1);
+        CHECK_EQ(int(r.c.ma), 0);
+        const AttachPick ok = attach_request(c, 9000, 0, 36000);
+        CHECK_EQ(int(ok.refused), 0);
+        CHECK_EQ(int(ok.c.pos), 2);
+        CHECK_EQ(int(attach_request(c, 5000, 0, 36000).refused), 0);      // plain `pd attach`
+        CHECK_EQ(int(attach_request(SourceCaps{}, 9000, 0, 36000).c.pos), 0);
+    }
     {   // no list, no monitor: nothing
         SourceCaps c;
         CHECK_EQ(int(pick_attach_pdo(c, 5000, 0, 36000).pos), 0);

@@ -48,7 +48,7 @@ FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "u
 PD_ERRS = ["ok", "no source capabilities", "bad PDO position", "above the voltage cap", "bad voltage",
            "live sink attached", "busy", "PDO advertises no current"]
 SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
-                "dropped to 5V", "over the cap", "EPR refused", "bad choice"]
+                "dropped to 5V", "over the cap", "EPR refused", "bad choice", "not offered"]
 # Step.detail of an EPR skip, above 128 + pd::Err; mirrors ct::epr_detail_name(), tests/test_report_card_py.py compares.
 EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
                139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",

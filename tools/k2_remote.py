@@ -302,7 +302,7 @@ HANDBACK_VERDICTS = ["allowed", "protocol scan running", "confirm needed", "not 
                      "far sink Request seen this attach", "already handed back this attach"]
 SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"]
 SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
-                "aborted", "over-cap", "epr-failed", "bad-choice"]
+                "aborted", "over-cap", "epr-failed", "bad-choice", "not-offered"]
 # Step.detail of an EPR skip (charger_test.hpp kDetailEprFail / kDetailMonitor*): above 128 + pd::Err, so no engine table names them.
 EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
                139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
@@ -395,12 +395,6 @@ def request_ceiling_mv(monitor):
     return REQUEST_CEILING_MV.get(monitor, DEFAULT_CEILING_MV)
 
 
-def link_ceiling_mv(link):
-    """This K2's request ceiling from its hardware info; the 36 V default when the firmware does not answer."""
-    try:
-        return request_ceiling_mv(decode_ping_hw(link.call(CMD_PING, bytes([1])).payload)["monitor"])
-    except (RemoteError, FrameError):
-        return DEFAULT_CEILING_MV
 SPEC_REVS = {0: "unknown", 1: "PD2.0", 2: "PD3.x", 3: "reserved"}
 PDO_TYPES = {0: "unknown", 1: "fixed", 2: "battery", 3: "variable", 4: "pps", 5: "avs"}
 
@@ -1283,7 +1277,10 @@ def decode_pd_trigger(p):
             # the e-marker identity the K2 presents (`pd attach --cable`, or a spoof armed on the K2) and whether the charger
             # asked it (SOP') on this attach; absent before: none, not asked
             "cable": cable_name(p[34]) if len(p) >= CABLE_TRIGGER_LEN else "none",
-            "cable_asked": bool(p[35]) if len(p) >= CABLE_TRIGGER_LEN + 1 else False}
+            "cable_asked": bool(p[35]) if len(p) >= CABLE_TRIGGER_LEN + 1 else False,
+            # result not-offered: the level `pd attach` was asked (mA 0 = any) and the most any offer has at that voltage
+            "asked_mv": u16(36) if len(p) >= 42 else 0, "asked_ma": u16(38) if len(p) >= 42 else 0,
+            "offered_ma": u16(40) if len(p) >= 42 else 0}
 
 
 MATCH_VERDICTS = ["no-caps", "no-request", "outside-caps", "wants-higher-v", "current-limited",
@@ -6487,42 +6484,46 @@ def cmd_pd(link, a):
         mv = asked = getattr(a, "mv", 5000)
         ma = getattr(a, "ma", 0)
         confirm = getattr(a, "confirm", False)
-        # Clamp to the unit's request ceiling (36 V INA226, 48 V INA228/237); the K2 clamps again. A target at or below
-        # the 36 V default needs no hardware query.
-        if mv > DEFAULT_CEILING_MV:
-            mv = min(mv, link_ceiling_mv(link))
+        # A level the charger does not offer, or above this K2's ceiling, is refused by the K2: nothing is lowered here.
+        if not 0 <= mv <= 0xFFFF:
+            raise FcRefused(f"pd attach: {mv} mV is not offered")
         payload = mv.to_bytes(2, "little")
         cable = getattr(a, "cable", None)
         if cable is not None:
-            return _attach_reply(asked, mv, ma, _pd_attach_cable(link, cable, mv, ma, confirm))
-        if ma > 0 or confirm:
-            payload += ma.to_bytes(2, "little")
-        if confirm:
-            payload += bytes([1])
-        st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
-        if mv > 5000:
+            st = _pd_attach_cable(link, cable, mv, ma, confirm)
+        else:
+            if ma > 0 or confirm:
+                payload += ma.to_bytes(2, "little")
+            if confirm:
+                payload += bytes([1])
+            st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
+        if mv != 5000 or ma > 0:   # a named level: given, or refused with a non-zero exit
             st = pd_outcome(link, sub, st)
-        return _attach_reply(asked, mv, ma, st)
+        return _attach_reply(mv, ma, st)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     if sub == "request":
         st = pd_outcome(link, sub, st)
     return {"pd_cmd": sub, **st}
 
 
-def _attach_reply(asked, mv, ma, st):
-    """`pd attach` takes the nearest offer below the asked level: a success, but `level_met` says whether it is that level
-    (None: a 5 V attach that has no contract yet)."""
-    met = st["mv"] == asked if st["state"] == "ready" else False if asked > 5000 else None
-    return {"pd_cmd": "attach", "asked_mv": asked, "target_mv": mv, "target_ma": ma, "level_met": met, **st}
+def _attach_reply(mv, ma, st):
+    """`level_met` says whether the port is at the asked level (None: a 5 V attach that has no contract yet). The K2 refuses a
+    level it cannot give; firmware before that took the nearest offer, which shows here. An AVS level goes out in 100 mV steps."""
+    met = 0 <= mv - st["mv"] < 100 if st["state"] == "ready" else False if mv > 5000 else None
+    return {"pd_cmd": "attach", **st, "asked_mv": mv, "target_mv": mv, "target_ma": ma, "level_met": met}
 
 
 def _attach_warning(r):
     if r.get("level_met") is not False:
         return ""
-    sent = f" (sent as {r['target_mv']} mV, this K2's ceiling)" if r["target_mv"] != r["asked_mv"] else ""
-    now = (f"the port is at {r['mv']} mV (pd attach takes the nearest offer below)" if r["state"] == "ready"
-           else f"no contract ({r['state']})")
-    return f"\nWARNING: asked {r['asked_mv']} mV{sent}, {now}"
+    now = f"the port is at {r['mv']} mV" if r["state"] == "ready" else f"no contract ({r['state']})"
+    return f"\nWARNING: asked {r['asked_mv']} mV, {now}"
+
+
+def _not_offered(r):
+    """The refused level of `pd attach`, for the status line and the error."""
+    at = f" at {r['asked_ma']} mA" if r["asked_ma"] else ""
+    return f"{r['asked_mv']} mV{at}", r["offered_ma"]
 
 
 PD_OUTCOME_S = 14.0   # the K2 follows a level for 10 s at most (attach_wait::kWaitMs), then one more Request
@@ -6540,6 +6541,10 @@ def pd_outcome(link, sub, st, sleep=time.sleep, clock=time.monotonic):
         st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     if st["state"] == "requesting":
         raise FcRefused(f"pd {sub}: still requesting after {PD_OUTCOME_S:.0f} s (see the log)")
+    if st["result"] == "not-offered" and st["asked_mv"]:
+        level, most = _not_offered(st)
+        have = f" (that voltage goes up to {most} mA)" if most else ""
+        raise FcRefused(f"pd {sub}: {level} is not offered{have}; no Request for it was sent (now {st['state']}, {st['mv']} mV)")
     if st["result"] not in ("none", "ok"):
         why = PD_WHY.get(st["result"])
         raise FcRefused(f"pd {sub}: {st['result']}" + (f", {why}" if why else "") + f" (now {st['state']}, {st['mv']} mV)")
@@ -7396,6 +7401,8 @@ def _render(name, r):
                 + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else "")
                 + (" detached by command (`pd attach` ends it)" if r.get("detached") else "")
                 + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else "")
+                + ("; {} asked, not offered".format(_not_offered(r)[0]) + (f" (up to {r['offered_ma']} mA)" if r["offered_ma"] else "")
+                   if r.get("result") == "not-offered" and r.get("asked_mv") else "")
                 + _attach_warning(r))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
@@ -7957,7 +7964,7 @@ def build_parser():
                     "(saved-cable id or builtin:<id|name>, as `emarker spoof` takes it)")
     spds.add_parser("release", help="back to 5 V (Request PDO 1)")
     sa = spds.add_parser("attach", help="attach as PD sink and request the target voltage (default 5000 mV; above 5 V needs "
-                                         "--confirm; refused inline and during a protocol scan, with no Rd and nothing sent)")
+                                         "--confirm; a level no offer has is refused, 5 V held, exit 5; refused inline and during a protocol scan, with no Rd and nothing sent)")
     sa.add_argument("mv", type=int, nargs="?", default=5000, help="target voltage in mV (default 5000)")
     sa.add_argument("ma", type=int, nargs="?", default=0, help="target current in mA (default 0 = PDO max)")
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
