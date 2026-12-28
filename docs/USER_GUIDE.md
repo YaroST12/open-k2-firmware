@@ -584,7 +584,7 @@ The pages:
 - Running shows the family, VBUS and the counts. BACK stops the run and returns the charger to 5 V.
 - Results groups the checks under headings, two to a row. A cell shows the worst value, or `ok` / `fail` / `note` for a check without a number; a dash is a skipped check. OK on a check shows its limit and how often it failed (or why it was skipped) as a toast. Long OK shares the result.
 
-The full report is on the dashboard's PD Spec page and the QR results page. It holds the one-line why, the measured value and the window of every check. The score is a penalty: 0 = ideal.
+The full report is on the dashboard's PD Spec page and the QR results page. It holds the one-line why, the measured value and the window of every check. The score is a penalty: 0 = ideal. A failing check adds its weight once, five or ten times, by the share of its measurements that failed (under 4 %, under 33 %, more).
 
 Before you start, leave the output empty. The K2 must not be powered by the charger under test (the K2 refuses).
 

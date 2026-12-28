@@ -28,6 +28,25 @@ import pdspec_blob as pb
 
 HAVE_GXX = shutil.which("g++") is not None
 
+
+class ScoreRule(unittest.TestCase):
+    """The score rule's shared vectors (tests/fixtures/pdspec/score_vectors.tsv: the firmware's and the web's twins read them too)."""
+
+    def test_vectors(self):
+        rows = [l.split() for l in (Path(__file__).parent / "fixtures" / "pdspec" / "score_vectors.tsv").read_text().splitlines() if l and l[0] != "#"]
+        self.assertGreaterEqual(len(rows), 30)
+        total = {"A": 0, "B": 0}
+        for run, key, weight, n, fails, want in rows:
+            d = {"key": key, "weight": int(weight), "inferred": False}
+            self.assertEqual(pb.check_penalty(d, int(n), int(fails)), int(want), (run, key, n, fails))
+            if run != "-":
+                total[run] += int(want)
+        self.assertEqual(total, {"A": 36, "B": 35})
+
+    def test_an_inferred_limit_adds_nothing_and_a_marginal_one_a_point_each(self):
+        self.assertEqual(pb.check_penalty({"weight": 1, "inferred": True}, 990, 544), 0)
+        self.assertEqual(pb.check_penalty({"weight": 2, "inferred": False}, 600, 300, marginal=True), 300)
+
 DUMP_CPP = r"""
 #include <array>
 #include <cstdio>
@@ -698,9 +717,9 @@ class RecordV7(unittest.TestCase):
         # The same run written before P61 (tool_v7_gold_pre_p61.hex): its stored P60 fail and penalty decode as they were.
         old = pb.decode_tool_record(bytes.fromhex((FIXTURES / "tool_v7_gold_pre_p61.hex").read_text().strip()))
         o = {x["key"]: x for x in old["checks"]}
-        self.assertEqual((o["pps_ps_rdy"]["verdict"], o["pps_ps_rdy"]["fails"], o["pps_ps_rdy"]["penalty"]), ("fail", 16, 32))
+        self.assertEqual((o["pps_ps_rdy"]["verdict"], o["pps_ps_rdy"]["fails"], o["pps_ps_rdy"]["penalty"]), ("fail", 16, 2))   # 3 %: x1
         self.assertEqual(o["pps_rdy_spec"]["verdict"], "pending")
-        self.assertEqual(sum(x["penalty"] for x in d["checks"]), sum(x["penalty"] for x in old["checks"]) - 30)
+        self.assertEqual(sum(x["penalty"] for x in d["checks"]), sum(x["penalty"] for x in old["checks"]))   # both once: under 4 %
 
     def test_v7_reads_past_a_newer_check(self):
         # tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks (its cell and matrix row), then

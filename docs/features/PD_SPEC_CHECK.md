@@ -146,15 +146,37 @@ measurement failed, else pass; a measured check with an inferred limit is unveri
 
 ### Score
 
-Penalty points: `score = sum over the judged checks of weight x fails`, **0 = ideal**; an unverified check adds nothing (its weight
-applies once its limit has a source). A check of weight 0 (P61) is a note: over its limit it reads unverified, never a fail.
+Penalty points, **0 = ideal**. A failing check adds its weight x1, x5 or x10 by the share of its own measurements that failed (user
+decision 2026-12-28):
+
+| Share of the check's measurements that failed | Factor |
+|---|---|
+| under 4 % | x1 |
+| 4 % up to 33 % | x5 |
+| 33 % and more | x10 |
+
+A check with fewer than 20 measurements is always x1 (the Hard Reset and detach checks, the caps rules, the source reset). Passed,
+skipped and unverified checks and notes add nothing; a check of weight 0 (P61) is a note: over its limit it reads unverified, never a
+fail. The number of failed measurements stays beside each failing check. `share_factor` / `penalty` in `result.hpp` are the rule, in
+integers; `tools/pdspec_blob.py` and `k2proto.js` hold the twins, locked by `tests/fixtures/pdspec/score_vectors.tsv`.
+
+Why: until 2026-12-28 a check cost weight x fails, so the count of one long sweep set the score, and that count moves with the tester
+as much as with the charger. An Anker Nano Neo 65W on one port scored 1094 on one K2 and 2249 on another (`pps_stable` 213 and 413
+fails of 1776, `pps_toggle` 147 and 335 of 1692). By the share it reads 36 and 35.
+
+**Old runs.** A record, a blob and a charger file keep each check's fails and measurement count, so every reader computes the points
+itself and never shows a stored old figure: the blob header's score (old firmware wrote weight x fails there) is ignored, and
+`tools/pdspec_rescore.py` rewrites the published charger files. One case cannot be recomputed: a QR record before version 3 stores
+fails as a u8, so a count that reads 255 on a check of more than 772 measurements reads "not known", as does that run's score. The
+status reply of older firmware (`pd-spec status`) carries its own score by the old rule.
 
 **Marginal** (user decision 2026-12-19): on a time whose limit carries the 2 ms wire allowance (T10 `accept_time`, P60 `pps_ps_rdy`,
 A60 `avs_ps_rdy`, E60 `eavs_ps_rdy`, X20 `pps_status_time`), a reading over the limit by no more than that allowance reads
 **marginal**: the row shows "marginal 278.0ms", the check counts as a note, and each such measurement costs 1 point
 (`kMarginalWeight`), not the check's weight. A P60 limit of 277.0 ms passes at 277.0, is marginal up to 279.0 and fails past it.
-The edge is judged on the stored 0.1 ms value. One reading past the band makes the whole check a fail at full weight, counting
-every measurement over the limit. The cell is stored as unverified, so the record and blob formats are unchanged; the host and web
+A marginal check keeps this per-measurement point (the share rule covers failing checks).
+The edge is judged on the stored 0.1 ms value. One reading past the band makes the whole check a fail at its weight and share,
+counting every measurement over the limit. The cell is stored as unverified, so the record and blob formats are unchanged; the host and web
 readers name it marginal from the check. Records written before this rule keep the fail they stored. A run with only marginal
 findings reads PASS with notes. P61 (`pps_rdy_spec`) also carries the allowance but is a note already.
 
@@ -251,7 +273,7 @@ The weights are **provisional** (`kDefs` in
   - The on-device wire is v3 (590 B, plus 2 B for each fail count past 255 and a store sequence number; v2 = 587 B and v1 = 495 B still read). 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, then the three stable cells after the trailer (626 B). v6 adds the provenance.
   - A v3 / v4 record reads with its stable cells pending, and its QR record keeps 48 cells (the record carries its cell count). The card keeps the true fail counts (`k2/pdspec-caps`), and old cards show unchanged.
   - The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it), then the provenance and the probe lists (each length-gated). The QR record is unchanged.
-  - Per group the decoders give the counts, penalty (weight x fails), notes and the worst finding.
+  - Per group the decoders give the counts, penalty (the Score rule), notes and the worst finding.
   - The single-QR share (type PDS, `docs/features/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`.
   - The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family. It adds the caps change when the source changed its list. Two runs of one charger compare check by check.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`. `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.

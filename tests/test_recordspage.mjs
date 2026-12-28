@@ -148,7 +148,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.match(v.badges[2].status, /^1 fail/);
   assert.match(v.badges[5].status, /^2 notes$/);
   assert.match(v.header.ident, /families: all .* cable: EPR 50V 5A .* source revision: 3\.2/);
-  assert.match(v.header.facts.join(" "), /Finished.*Score 364 \(0 = ideal\).*24 pass, 7 fail, 15 skipped.*Claims R3\.1 \(EPR; header says R3\.0\)/);
+  assert.match(v.header.facts.join(" "), /Finished.*Score 133 \(0 = ideal\).*24 pass, 7 fail, 15 skipped.*Claims R3\.1 \(EPR; header says R3\.0\)/);
   assert.equal(v.sections.length, 2 + P.PDSPEC_KEY_FAMILIES.length);
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
@@ -159,12 +159,12 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   const rows = (title) => Object.fromEntries(v.sections.flatMap((s) => s.groups).find((g) => g.title === title || g.title.slice(4) === title).rows.map((x) => [x.label, x.value]));
   const acc = rows("PPS accuracy");
   assert.deepEqual(acc, { Verdict: "failed", Worst: "1.050 V", Limit: "-0.650 V .. 0.950 V", "Seen at": "APDO 2 20 mV up to 1.5 V",
-    Count: "46", Fails: "17", Penalty: "34 (weight 2)" });
+    Count: "46", Fails: "17", Penalty: "20 (weight 2)" });
   assert.equal(rows("PPS monotonic").Verdict, "skipped: no SCE");
   assert.equal(rows("Fixed per PDP").Verdict, "failed");
   assert.equal(rows("What was checked")["Revision claim"], "Claims R3.1 (EPR; header says R3.0): 1 of R3.1's rules missed, first: Fixed per PDP: needs ?A");
   // The run's score is the sum of the checks' penalties, the same sum the K2's Results page shows.
-  assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 364);
+  assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 133);
 });
 
 test("a v1 PD Spec record (41 cells) and the LZ4-packed link read to the same words as the plain one", () => {

@@ -705,9 +705,9 @@ class Fields(unittest.TestCase):
         self.assertEqual(r["claim"]["text"], "Claims R3.1 (EPR; header says R3.0): 1 of R3.1's rules missed, first: Fixed per PDP: needs ?A")
         by = {c["key"]: c for c in r["checks"]}
         self.assertEqual((by["rise_time"]["verdict"], by["rise_time"]["fails"], by["rise_time"]["n"]), ("fail", 12, 31))
-        for c in r["checks"]:   # the penalty is weight x fails, on what was measured
-            self.assertEqual(c["penalty"], c["weight"] * c["fails"] if c["verdict"] not in ("pending", "skip") else 0, c["key"])
-        self.assertGreater(by["rise_time"]["penalty"], 0)
+        for c in r["checks"]:   # weight x 1 / 5 / 10, on a failing check of a record that was measured
+            self.assertIn(c["penalty"], (c["weight"], 5 * c["weight"], 10 * c["weight"]) if c["fails"] and c["verdict"] != "unverified" else (0,), c["key"])
+        self.assertEqual(by["rise_time"]["penalty"], 20)   # 12 of 31 failed (39 %): weight 2 x10
         self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
         g = {x["group"]: x for x in r["groups"]}
         self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"])
@@ -724,7 +724,7 @@ class Fields(unittest.TestCase):
         ch = r["checks"]
         self.assertEqual([ch[i]["fails"] for i in (10, 15, 25, 30)], [624, 300, 127, 128])
         for i in (10, 15, 25, 30):
-            self.assertEqual(ch[i]["penalty"], ch[i]["weight"] * ch[i]["fails"], ch[i]["key"])
+            self.assertIn(ch[i]["penalty"], (ch[i]["weight"], 5 * ch[i]["weight"], 10 * ch[i]["weight"]), ch[i]["key"])
             self.assertEqual(ch[i]["verdict"], "fail")
         self.assertEqual(sum(g["penalty"] for g in r["groups"]), sum(c["penalty"] for c in ch))
         self.assertEqual(r["tally"]["fail"], 8)   # the order cell's made-up fail (no finding bits) reads pass; the header claim fails "needs #"

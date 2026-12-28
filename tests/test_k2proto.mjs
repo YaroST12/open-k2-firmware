@@ -3070,7 +3070,7 @@ test("pdspec marginal: an unverified allowance row is marginal at 1 point per fa
   assert.equal(P.PDSPEC_CHECKS[k].weight, 2);
   const before = P.decodePdSpecBlob(b).checks[k];
   assert.equal(before.marginal, undefined);
-  assert.equal(before.penalty, 2 * before.fails);
+  assert.equal(before.penalty, P.pdSpecPenalty({ weight: 2 }, before.n, before.fails));
   b[o] = 4;   // Verdict::Unverified
   const c = P.decodePdSpecBlob(b).checks[k];
   assert.deepEqual([c.verdict, c.marginal, c.penalty], ["unverified", true, c.fails]);

@@ -24,7 +24,7 @@
 //            u8 (verdict | skip << 3); a measured cell (not Skip or Pending) goes on with fails (u8 up to ver 2, which saturates at 255; LEB128
 //            u16 from ver 3: the engine's own count), a presence byte (bit0 value,
 //            1 lo, 2 hi, 3 n, 4 a, 5 b: set when not 0) and those fields in that order (value, lo, hi: zigzag LEB128, n: LEB128,
-//            a, b: one byte). The penalty is not carried (the reader takes weight x fails from its check table).
+//            a, b: one byte). The penalty is not carried (the reader applies the score rule to fails and n, result.hpp penalty).
 //   LoopProbe schema 1: the loop probe record itself (k2/loopprobe/loop_probe.hpp encode(), 399 bytes); no builder here.
 //   Battery  schema 1: one battery recorder run as stored (k2/battery/battery.hpp encode(), 250 bytes); no builder here.
 //
