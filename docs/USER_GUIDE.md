@@ -81,7 +81,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
                 Other (Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis
- K2 ........... version, uptime, USB mode and the settings
+ K2 ........... version, serial, uptime, USB mode and the settings
 ```
 
 ![Home](img/ui/home.png) ![Link](img/ui/link.png) ![Tools](img/ui/tools.png)
@@ -381,7 +381,7 @@ Notes:
 
 ![Settings](img/ui/settings.png)
 
-The **K2** page, the last of the ring. The top shows the firmware version, uptime and the USB mode; it scrolls away as you go down the rows:
+The **K2** page, the last of the ring. The top shows the firmware version, this K2's serial, uptime and the USB mode; it scrolls away as you go down the rows:
 
 | Row | Value | Kept |
 | :--- | :--- | :--- |
@@ -682,7 +682,7 @@ With HID on, from a computer:
 
 | Tool | What |
 | :--- | :--- |
-| `python3 tools/k2_remote.py ping` / `info` | firmware version, hardware revision and parts, git hash, uptime |
+| `python3 tools/k2_remote.py ping` / `info` | firmware version, hardware revision and parts, serial, git hash, uptime |
 | `... state`, `... pdos`, `... emarker list`, `... cards list` | read data |
 | `... press ok`, `... press --long plus` | press buttons |
 | `... page home`, `... page tools` | switch page by name: `home`, `detail` (Numbers), `lines`, `graphs`, `ripple`, `connection` (Link), `tools`, `battery`, `diagnosis` (Log), `settings` (K2), or a tool such as `pdtrigger`, `spoof`, `pdspec` |
@@ -692,6 +692,8 @@ With HID on, from a computer:
 | `python3 tools/ct_start.py` | start a charger test remotely |
 
 `k2_remote.py --help` lists everything. One device tool at a time: they share a lock.
+
+**Several K2s on one PC.** Each has its own serial (8 characters): the K2 page shows it, and so do `info`, the dashboard and `python3 tools/k2_select.py list`. Every tool takes `--k2 <serial>`. Firmware before it reported `0001` on every K2, so after the update the browser asks you to pick the K2 once more, and Windows gives its serial port a new COM number once.
 
 ![Dashboard: Link > Charger (simulated K2)](img/web/charger.png)
 

@@ -51,7 +51,8 @@ BY_ID_GLOB = "usb-WITRN_Open-K2_Logger_*-if*"   # the logger's product string; t
 
 
 def default_port(by_id_dir="/dev/serial/by-id"):
-    """The selected K2's tty from sysfs (K2_DEVICE set: two K2s share one by-id name); else the by-id path below."""
+    """The selected K2's tty from sysfs (K2_DEVICE set: K2s with older firmware share one by-id name); else the by-id
+    path below."""
     if k2_select.current():
         port = k2_select.cdc_port()
         if not port:   # never fall back to ttyACM0: with two K2s that may be the other one

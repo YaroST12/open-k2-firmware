@@ -2195,6 +2195,16 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **Each K2 has its own USB serial** (user request 2026-12-28; 9a88ad8b, 6436d768, c12aca55, 52222882, 42e0fe85, 25c2c280;
+  host tests, emulator and ARM builds only, **not verified on hardware**). Every K2 reported iSerial `0001`, and in Net mode
+  the same MAC. The serial is 8 hex digits: CRC-32 of the MCU's 96-bit unique ID (0x1FFFF7E8), nothing stored; a blank ID
+  gives `00000000`, and it is never the bootloader's `20230727`. IDs up to six bits apart cannot collide; 102400 simulated
+  neighbouring dies in three ID layouts are distinct with 50 % bit balance. The Net mode MAC is `02:4B` plus the serial.
+  It is in the USB descriptor, the PING hardware reply, `k2_remote info`, the K2 page, the dashboard and k2multi, and
+  `--k2 <serial>` works in every tool.
+  **Validate:** flash one K2 with `--k2 <port>`: the serial in `k2_select.py list`, `info`, the K2 page and the dashboard is
+  the same; it is unchanged after a reboot and a reflash; move the K2 to another port and `--k2 <serial>` finds it; a flash
+  with `--k2 <serial>` ends on that K2. With a `K2_NET=1` build the host's interface MAC ends in the serial.
 - **A failing PD Spec check adds its weight by the share of its fails** (2026-12-28, user decision; d3c358ff, published scores df77abd6,
   mixsoak bands 4efa3d51; host tests and ARM build only, **not verified on hardware**). x1 under 4 % of the check's measurements,
   x5 up to 33 %, x10 from there, x1 under 20 measurements; until now weight x fails (`PD_SPEC_CHECK.md` "Score"). The recorded Anker
@@ -3609,6 +3619,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 | CDC-NCM network, DHCP, HTTP dashboard | done, off by default | verified | lwIP + TinyUSB; `192.168.7.1`; compiled only with `K2_NET=1` (default build frees ~8 KB RAM and ~70 KB flash); the gate builds the variant |
 | Hands-free DFU flasher (`--auto-dfu`), `.k2` packer | done | verified | MINUS at plug-in is the fallback |
 | Remote protocol and `tools/k2_remote.py` | done | verified | |
+| Per-K2 USB serial, `--k2 <serial>` | done | not verified | a hash of the chip's unique ID; see "Not verified on hardware" |
 | WebHID dashboard (`tools/web`) | done | not verified in Chrome | |
 | WebUSB transport (vendor interface, `K2_WEBUSB=1`) | prototype, off by default | built only, needs hardware | replaces the HID remote channel; firmware, `k2_usb.py` (pyusb), `k2proto.js` + dashboard; modes WebUSB / +Shell (no HID) and the HID+WebUSB fallback. Android Chrome via OTG verified by the user 2026-11-29 (1.3.0-590). Validate: desktop Chrome on Linux (udev rule), Windows WinUSB binding, ZLP-tolerant reads, DFU_ENTER over the vendor pipe |
 | `make smoke` hardware test | done | verified | writes `build/smoke/<hash>/` |

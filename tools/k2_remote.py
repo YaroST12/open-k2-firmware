@@ -4461,7 +4461,7 @@ class CdcStream:
 def find_cdc_port():
     """The K2 shell's tty on Linux: the /dev/serial/by-id entry of the Open-K2 Logger, else None."""
     import glob
-    if k2_select.current():     # two K2s share one by-id name (same serial): the selected K2's tty comes from sysfs
+    if k2_select.current():     # K2s with older firmware share one by-id name: the selected K2's tty comes from sysfs
         return k2_select.cdc_port()
     hits = sorted(glob.glob("/dev/serial/by-id/usb-WITRN_Open-K2_Logger_*-if*"))
     return hits[0] if hits else None
