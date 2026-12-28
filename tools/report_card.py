@@ -526,7 +526,7 @@ CABLE_SPEEDS = ("USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "US
 
 
 # emrec builtin_info labels by id (src/pd/emrec.cpp): a record with no name sent beside it (the PD Spec blob's tail) names its built-in
-PROV_BUILTINS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W"}
+PROV_BUILTINS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W", 8: "Lenovo 135W"}
 
 
 def decode_prov(p, name=None):

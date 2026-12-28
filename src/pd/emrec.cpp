@@ -47,10 +47,9 @@ namespace {
 // latency 1 (<10 ns), EPR not capable, plug type 10b (Type-C), VDO version 1.0.
 constexpr std::uint32_t kGenericCableVdo = 2u | (2u << 5) | (1u << 13) | (2u << 18);
 
-// Four rows for the five ids 0..4: id 3 (kRetiredMagId) has no row of its own, canonical_builtin_id() sends it to id 4.
-constexpr std::size_t kBuiltinRows = kBuiltinCount - 1;
+// One row per id of kBuiltinIds, in that order.
 // k2-plain-begin: string_view fields, sizes checked and copied
-constexpr std::array<BuiltinInfo, kBuiltinRows> kBuiltins{{
+constexpr std::array<BuiltinInfo, kBuiltinIds.size()> kBuiltins{{
     {"[generic 5A 20V]", "generic 20V 5A", "Generic passive 20V 5A",
      {0xFF00A041u, (3u << 27) | 0x1209u, 0, 0x00010001u, kGenericCableVdo}, 2},
     // Captured 2026-11-06 from the user's cables (reverse-engineered), cable VDO 0x000A2640: 5 A, 50 V, EPR, Type-C plug.
@@ -63,19 +62,26 @@ constexpr std::array<BuiltinInfo, kBuiltinRows> kBuiltins{{
     // OPPO VID; cable VDO bit 11 = VCONN required, bits 10:9 = 01b (the deprecated 30 V code: a receiver reads 20 V), no EPR bit.
     {"[OnePlus 100W]", "OnePlus 100W", "OnePlus/OPPO 20V 5A",
      {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u}, 2},
+    // Lenovo's slim-tip cable as it answered: cable VDO 0x00084040 = 5 A, 20 V, latency <20 ns, no VCONN.
+    {"[Lenovo 135W]", "Lenovo 135W", "Lenovo VID 20V 5A",
+     {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u}, 2},
 }};
 // k2-plain-end
+// A row short would leave a null label, which the K2 prints as garbage rather than crashing.
+static_assert(std::ranges::all_of(kBuiltins, [](const BuiltinInfo& b) {
+    return !b.record_name.empty() && !b.label.empty() && !b.detail.empty();
+}));
 }  // namespace
 
 unsigned canonical_builtin_id(unsigned id) {
     if (id == kRetiredMagId) return kOnePlusId;
-    return id >= kBuiltinCount && builtin_id_known(id) ? kEprId : id;   // the removed ids 5, 6 and 7
+    return id > kOnePlusId && id < kLenovoId ? kEprId : id;   // the removed ids 5, 6 and 7
 }
 
 const BuiltinInfo& builtin_info(unsigned id) {
     id = canonical_builtin_id(id);
-    const unsigned row = id < kRetiredMagId ? id : id - 1;   // the retired id 3 has no row of its own
-    return kBuiltins[row < kBuiltinRows ? row : 0];
+    const auto at = std::find(kBuiltinIds.begin(), kBuiltinIds.end(), id);
+    return kBuiltins[at != kBuiltinIds.end() ? std::size_t(at - kBuiltinIds.begin()) : 0];
 }
 
 Record builtin_cable(unsigned id) {

@@ -1282,6 +1282,81 @@ static void test_pps_over_5a_apdo_with_a_spoofed_6a_cable_asks_the_advertised_cu
     for (const auto& c : f.choices) { asked |= c.mv == 20000 && c.ma == 6250 && !c.hunt; CHECK_EQ(c.ma <= 6250, true); }   // never above the APDO
     CHECK_EQ(asked, true);
 }
+// The Lenovo slim-tip identity opens 20 V 6.75 A on a C135 although its cable VDO says 5 A (ctcable::Facts::fixed_ma): the
+// fixed row asks what is offered, up to 6.75 A, in one step. PPS rows and every other identity keep the VDO's 5 A.
+static pd::SourceCaps caps_of(std::initializer_list<uint32_t> words);
+static constexpr uint32_t kC135Fixed20 = 0x000642A3;   // 20 V 6.75 A, as the charger sent it
+static constexpr uint32_t fixed20(unsigned ma) { return (400u << 10) | (ma / 10); }
+static Fake lenovo_fake(uint32_t top = kC135Fixed20, const emrec::Record& cable = emrec::builtin_cable(emrec::kLenovoId)) {
+    Fake f; f.caps = caps_of({0x0001912C, top, 0xC1A42164});   // 5 V 3 A, the 20 V offer, PPS 3.3-21 V 5 A
+    const auto facts = ctcable::facts(cable);
+    f.in.spoof_on = true; f.in.spoof_mv = facts.max_mv; f.in.spoof_ma = facts.max_ma; f.in.spoof_fixed_ma = facts.fixed_ma;
+    f.in.cable_observed = false; f.in.cable_mv = 20000; f.in.cable_ma = 3000;
+    return f;
+}
+static unsigned most_asked(const Fake& f, unsigned pos) {
+    unsigned top = 0;
+    for (const auto& c : f.choices) if (c.pos == pos) top = std::max<unsigned>(top, c.ma);
+    return top;
+}
+static void test_lenovo_identity_asks_the_offered_6750_on_the_fixed_row() {
+    Fake f = lenovo_fake(); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    unsigned rows = 0;
+    for (const auto& s : r.steps())
+        if (s.algorithm == A::Pd3Fixed && s.mv == 20000) { ++rows; CHECK_EQ(s.ma, 6750); CHECK_EQ(int(s.verdict), int(ct::Verdict::Pending)); }
+    CHECK_EQ(rows, 1u);   // one step
+    f.tick(r, 400000);
+    CHECK_EQ(int(r.state()), int(ct::State::Done));
+    CHECK_EQ(most_asked(f, 2), 6750u);
+    CHECK_EQ(most_asked(f, 3), 5000u);
+    for (const auto& s : r.steps())
+        if (s.algorithm == A::Pd3Fixed && s.mv == 20000) { CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass)); CHECK_EQ(s.ma, 6750); }
+}
+static void test_lenovo_identity_never_asks_above_the_offer_or_6750() {
+    for (const auto [offered, asked] : {std::pair{3000u, 3000u}, {5000u, 5000u}, {6000u, 6000u}, {7000u, 6750u}}) {
+        Fake f = lenovo_fake(fixed20(offered)); ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        CHECK_EQ(most_asked(f, 2), asked);
+    }
+}
+static void test_lenovo_current_needs_its_identity_on_the_line() {
+    // another built-in: no fixed_ma, so 5 A; the Lenovo facts with the spoof off or a real cable read: the usual rules
+    for (int mode = 0; mode < 3; ++mode) {
+        Fake f = mode == 0 ? lenovo_fake(kC135Fixed20, emrec::builtin_cable(emrec::kOnePlusId)) : lenovo_fake();
+        if (mode == 1) f.in.spoof_on = false;
+        if (mode == 2) { f.in.cable_observed = true; f.in.cable_ma = 5000; }
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        CHECK_EQ(most_asked(f, 2), mode == 1 ? 3000u : 5000u);
+    }
+}
+static void test_lenovo_row_follows_a_lowered_offer() {
+    Fake f = lenovo_fake(); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    f.caps.pdos[1] = pd::decode_pdo(fixed20(5000));   // announced anew before the row's Request
+    f.tick(r, 400000);
+    CHECK_EQ(most_asked(f, 2), 5000u);
+}
+static void test_lenovo_6750_refused_is_asked_once_more_at_1a() {
+    Fake f = lenovo_fake(); f.reject_mv = 20000; f.reject_above_ma = 5000;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    f.tick(r, 400000);
+    const auto asks = asks_at(f, 20000);
+    CHECK_EQ(asks.size(), 2u);
+    if (asks.size() == 2) { CHECK_EQ(asks[0].ma, 6750); CHECK_EQ(asks[1].ma, 1000); }
+    const auto* s = row_at(r, A::Pd3Fixed, 20000);
+    CHECK_EQ(s != nullptr, true);
+    if (!s) return;
+    CHECK_EQ(s->verdict, ct::Verdict::Pass);
+    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+    char text[32];
+    ct::caution_text(*s, text);
+    CHECK_STR(text, "6.75A failed, 1A ok");
+}
 static void test_pps_full_current_row_of_a_2a_apdo() {
     Fake f; f.caps = pps_caps(20000, 2000); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
@@ -10618,6 +10693,11 @@ int main() {
     test_pps_full_current_row_with_a_5a_cable(); test_pps_full_current_row_clamps_to_an_unread_cable();
     test_pps_over_5a_apdo_with_a_5a_cable_is_a_cable_limit_skip(); test_pps_over_5a_apdo_with_an_unread_cable_is_a_cable_limit_skip();
     test_pps_over_5a_apdo_with_a_spoofed_6a_cable_asks_the_advertised_current();
+    test_lenovo_identity_asks_the_offered_6750_on_the_fixed_row();
+    test_lenovo_identity_never_asks_above_the_offer_or_6750();
+    test_lenovo_current_needs_its_identity_on_the_line();
+    test_lenovo_row_follows_a_lowered_offer();
+    test_lenovo_6750_refused_is_asked_once_more_at_1a();
     test_pps_full_current_row_of_a_2a_apdo(); test_pps_full_current_row_follows_the_apdos_rows();
     test_a_1a_apdo_has_one_row_at_its_top(); test_pps_full_current_row_off_when_pps_is_not_selected();
     test_pps_full_current_rows_fit_the_plan_of_a_legal_list(); test_pps_full_current_rows_never_overflow_the_plan();

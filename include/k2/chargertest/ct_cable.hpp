@@ -4,7 +4,7 @@
 // shared by the page, the remote protocol and the host tests.
 //
 // Off          no spoof and no Ra: today's behaviour, a spoof the user armed elsewhere stays as it is.
-// Builtin      a built-in passive cable, `seq` = its emrec::builtin_cable() id (1, 2 or 4, see kDialogIds), answered on SOP'.
+// Builtin      a built-in passive cable, `seq` = its emrec::builtin_cable() id (1, 2, 4 or 8, see kDialogIds), answered on SOP'.
 //              Seq 0 is the older spelling of the default built-in (kBuiltinKind), seq 3 the retired "OnePlus 100W (mag)"
 //              (now id 4), seq 5, 6 and 7 removed identities (now the default); canonical() maps them all.
 // Saved        a clone from the e-marker library (`seq` = its library id).
@@ -21,10 +21,10 @@ namespace k2::ctcable {
 enum class Kind : uint8_t { Off = 0, Builtin = 1, Saved = 2 };
 
 constexpr unsigned kBuiltinKind = 1;                       // the default built-in: the hardware-proven EPR 50 V / 5 A cable
-// The dialog / Spoof list shows the built-in ids 1, 2 and 4 (id 0, generic, is remote only; id 3 is retired, see emrec.hpp).
-constexpr unsigned kDialogBuiltins = 3;
-constexpr unsigned kDialogIds[kDialogBuiltins] = {1, 2, emrec::kOnePlusId};
-static_assert(kDialogBuiltins == emrec::kBuiltinCount - 2);   // every table id but 0 (generic, remote-only) and 3 (retired)
+// The dialog / Spoof list shows the built-in ids 1, 2, 4 and 8 (id 0, generic, is remote only; 3 and 5..7 are retired, see emrec.hpp).
+constexpr unsigned kDialogBuiltins = 4;
+constexpr unsigned kDialogIds[kDialogBuiltins] = {emrec::kEprId, emrec::kXiaomi6aId, emrec::kOnePlusId, emrec::kLenovoId};
+static_assert(kDialogBuiltins == emrec::kBuiltinIds.size() - 1);   // every table row but 0 (generic, remote-only)
 constexpr unsigned dialog_id(unsigned row) { return kDialogIds[row < kDialogBuiltins ? row : 0]; }   // built-in id of dialog row `row` (0-based)
 constexpr int dialog_row(unsigned id) {   // 0-based dialog row of built-in `id` (a retired id reads as its successor); not in the list: row 0
     id = emrec::canonical_builtin_id(id);
@@ -59,6 +59,7 @@ constexpr Choice canonical(Choice c) {
 // 50 V on an SVDM 2.x answer, every other code 20 V (01b / 10b are the deprecated 30 / 40 V); an unknown code counts as 3 A / 20 V).
 struct Facts {
     uint16_t vid = 0, pid = 0, max_mv = 20000, max_ma = 3000;
+    uint16_t fixed_ma = 0;   // what this identity opens on a fixed offer above max_ma, 0 = nothing
 };
 inline Facts facts(const emrec::Record& rec) {
     Facts f;
@@ -68,6 +69,8 @@ inline Facts facts(const emrec::Record& rec) {
     const bool svdm2 = ((emrec::vdo(rec, 0) >> 13) & 3) != 0;   // as pd.cpp parse_emarker: an SVDM 1.0 answer reads 20 V
     f.max_mv = svdm2 && ((cable >> 9) & 3) == 3 ? 50000 : 20000;
     f.max_ma = ((cable >> 5) & 3) == 2 ? 5000 : 3000;
+    // Lenovo's slim-tip cable says 5 A; a Lenovo C135 offers 20 V 6.75 A on it and takes that Request.
+    if (f.vid == emrec::kSlimTipVid && f.pid == emrec::kSlimTipPid) f.fixed_ma = 6750;
     return f;
 }
 

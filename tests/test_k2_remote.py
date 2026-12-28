@@ -1923,8 +1923,8 @@ class ActivePd(unittest.TestCase):
             return types.SimpleNamespace(payload=self.status.pop(0) if len(self.status) > 1 else self.status[0])
 
     @staticmethod
-    def snap(cable=0, asked=0, detached=0, state=5, length=36):
-        return (bytes([state]) + bytes(32) + bytes([detached, cable, asked]))[:length]
+    def snap(cable=0, asked=0, detached=0, state=5, length=36, pos=0):
+        return (bytes([state]) + bytes(3) + bytes([pos]) + bytes(28) + bytes([detached, cable, asked]))[:length]
 
     def cable_attach(self, link, text="epr-50v", **kw):
         now = iter(range(1000))
@@ -1964,6 +1964,71 @@ class ActivePd(unittest.TestCase):
         self.assertEqual((a.pd_cmd, a.cable, a.mv), ("attach", "none", 5000))
         for n, name in ((34, "none"), (36, "epr-50v")):
             self.assertEqual(kr.decode_pd_trigger(self.snap(cable=2, length=n))["cable"], name)
+
+    def test_the_lenovo_cable_is_a_built_in_everywhere(self):
+        self.assertEqual(kr.parse_port_cable("lenovo-135w"), 9)
+        self.assertEqual(kr.parse_port_cable("builtin:8"), 9)
+        self.assertEqual(kr.cable_name(9), "lenovo-135w")
+        self.assertEqual(kr.parse_cable("builtin:lenovo-135w"), (1, 8))
+        self.assertEqual(kr.spoof_target("lenovo-135w", "spoof")[1], 8)
+        self.assertEqual(kr.BUILTIN_LABELS[8], "Lenovo 135W")
+        self.assertIn(8, kr.DIALOG_BUILTINS)
+        # the numbers that were: unchanged
+        self.assertEqual([kr.BUILTIN_NAMES[n] for n in ("generic", "epr-50v", "xiaomi-6a", "oneplus")], [0, 1, 2, 4])
+
+    def test_attach_saved_cable(self):
+        link = self.CableLink(self.snap(detached=1, cable=0xFF, state=0), self.snap(cable=0xFF, asked=1, pos=1))
+        r = self.cable_attach(link, "saved:258")
+        self.assertEqual(link.calls[1], (kr.CMD_PD_ATTACH, (5000).to_bytes(2, "little") + bytes([0, 0, 0, 0xFE, 2, 1])))
+        self.assertEqual((r["cable"], r["cable_asked"]), ("saved:258", True))
+        self.assertIn("cable=saved:258 (charger asked it)", kr.render("pd", {"pd_cmd": "attach", **r}))
+        with self.assertRaisesRegex(kr.FcRefused, "--cable takes"):
+            self.cable_attach(self.CableLink(self.snap()), "saved:0")
+
+    def test_attach_saved_cable_refusals(self):
+        class Refusing(self.CableLink):
+            def __init__(link, status, payload, *snaps):
+                super().__init__(*snaps)
+                link.status_code, link.payload = status, payload
+
+            def call(link, cmd, data=b""):
+                if cmd == kr.CMD_PD_ATTACH:
+                    raise kr.RemoteError(link.status_code, cmd, link.payload)
+                return super().call(cmd, data)
+
+        with self.assertRaisesRegex(kr.FcRefused, "no saved cable 7"):
+            self.cable_attach(Refusing(kr.STATUS_BAD_ARG, bytes([0]), self.snap()), "saved:7")
+        with self.assertRaisesRegex(kr.FcRefused, "newer firmware"):
+            self.cable_attach(Refusing(kr.STATUS_BAD_LENGTH, b"", self.snap()), "saved:7")
+        with self.assertRaisesRegex(kr.RemoteError, "spoof is armed"):
+            self.cable_attach(Refusing(kr.STATUS_BUSY, bytes([8]), self.snap()), "saved:7")
+
+    def test_status_says_the_charger_did_not_ask_for_the_cable(self):
+        def line(**kw):
+            return kr.render("pd", {"pd_cmd": "status", **kr.decode_pd_trigger(self.snap(**kw))})
+        self.assertIn("cable=epr-50v (charger did not ask for it)", line(cable=2, pos=1))
+        self.assertIn("cable=epr-50v (charger asked it)", line(cable=2, pos=1, asked=1))
+        self.assertNotIn("ask", line(cable=2))                      # no list yet: it may still ask
+        self.assertNotIn("ask", line(cable=2, pos=1, detached=1))
+        self.assertNotIn("NOTE", line(cable=2, pos=1))              # the advice goes with `pd attach`
+
+    def test_attach_without_cable_says_how_to_put_the_ra_on(self):
+        def attach(*snaps):
+            link = self.CableLink(*snaps)
+            return kr.cmd_pd(link, self.args(pd_cmd="attach", mv=5000)), link
+        # `emarker spoof 1` then `pd attach`: waits for the list, then says it in words
+        r, link = attach(self.snap(cable=0xFF, state=1), self.snap(cable=0xFF, pos=1))
+        out = kr.render("pd", r)
+        self.assertIn("cable=other (charger did not ask for it)", out)
+        self.assertIn("NOTE: `emarker spoof` puts no Ra on", out)
+        self.assertIn("`emarker spoof off`, then `pd attach --cable saved:N`", out)
+        r, _ = attach(self.snap(cable=2, pos=1))
+        self.assertIn("`pd attach --cable epr-50v`", kr.render("pd", r))
+        r, link = attach(self.snap(cable=2, asked=1, pos=1))
+        self.assertNotIn("NOTE", kr.render("pd", r))
+        r, link = attach(self.snap(pos=1))                          # no cable: nothing to wait for, nothing to say
+        self.assertEqual(len(link.calls), 1)
+        self.assertNotIn("NOTE", kr.render("pd", r))
 
     def test_attach_cable_refusals_name_the_reason(self):
         for code, text in ((8, "spoof is armed"), (9, "straight in the top port"), (10, "powered from this port"), (11, "pinned Rd"),

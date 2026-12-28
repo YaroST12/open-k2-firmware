@@ -1151,6 +1151,7 @@
   "1154": "[PD] pd attach refused: %u mV at %u mA is not offered (offered %u mA, ceiling %d mV), 5 V held\n",
   "1155": "[PDSPEC] full run kept on card no=%u, this partial run is not saved\n",
   "1156": "[RMT] pd busy: %s\n",
-  "1157": "[PD] asked %u mV: waits for our own Request\n"
+  "1157": "[PD] asked %u mV: waits for our own Request\n",
+  "1158": "[RMT] pd attach refused: no saved cable %u\n"
  }
 }

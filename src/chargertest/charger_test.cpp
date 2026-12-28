@@ -440,13 +440,19 @@ uint16_t used_cable_ma(const Input& in) { return spoof_cable(in) ? std::min<uint
 // What the cable is vouched for above 5 A (0 = nothing): a cable VDO tops out at 5 A, so only a read cable that says more, or the
 // spoofed identity the run presents, lets a row ask beyond it (a PPS APDO of 6.25 A, e.g. Motorola TurboPower).
 uint16_t over5_cable_ma(const Input& in) { return spoof_cable(in) ? in.spoof_ma : in.cable_observed ? in.cable_ma : uint16_t(0); }
+// A fixed offer behind a presented identity that opens more than its VDO says (Lenovo slim tip: 6.75 A).
+uint16_t fixed_ma(const Input& in) { return spoof_cable(in) ? in.spoof_fixed_ma : uint16_t(0); }
+bool fixed_row(uint32_t pdo) { return pd::decode_pdo(pdo).type == pd::PdoType::Fixed; }
+uint16_t row_cable_ma(const Input& in, const pd::Pdo& p) {
+    return p.type == pd::PdoType::Fixed ? std::max(used_cable_ma(in), fixed_ma(in)) : used_cable_ma(in);
+}
 // A cable that was read and is not 50 V / 5 A: no EPR entry is attempted. An unread cable does not block the attempt (the START
 // skips the SOP' scan while a source's Rp is on the line), the source's own cable check answers it.
 bool epr_cable_unfit(const Input& in) { return in.cable_observed && !epr_cable(in); }
 // A planned PD row asks the offer's maximum: when a re-announce changes the word after the plan (the Xiaomi 0x2717 chain lifts PPS
 // 5-11 V 3 A to 5 A; a shared port re-splits its budget), its current is taken again from the word in hand. The above-5 A row, the
 // Xiaomi mode rows, the step walk, the sweeps and a row fallen back to 1 A (detail set) keep their own current.
-bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma && s.ma <= 5000; }
+bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma && (s.ma <= 5000 || fixed_row(s.pdo)); }
 // A row the source Rejects, or resets on, is worth one more ask at kFallbackRowMa. While it runs, the current first asked rides
 // in detail (50 mA units); fell_back() reads it back.
 bool asks_maximum(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma > kFallbackRowMa; }
@@ -454,10 +460,12 @@ uint8_t fell_back(const Step& s) {
     return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail < kDetailStepWalk
                ? s.detail : uint8_t(0);
 }
-// Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, used_cable_ma).
+// Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, row_cable_ma).
 void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
-    if (follows_offer(s) && s.pdo != raw)
-        s.ma = static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(pd::decode_pdo(raw), s.mv), used_cable_ma(in)) / 50 * 50);
+    if (follows_offer(s) && s.pdo != raw) {
+        const pd::Pdo p = pd::decode_pdo(raw);
+        s.ma = static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, s.mv), row_cable_ma(in, p)) / 50 * 50);
+    }
     s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
 }
 // FNV-1a over the list (valid, count, raw PDO words): tells "the same offer list" from a list that grew or changed.
@@ -736,7 +744,7 @@ struct Levels { uint8_t volts[5]; uint8_t n; bool cont; };
 }
 
 [[gnu::noinline]] uint16_t pdo_current(const pd::Pdo& p, const Input& in, unsigned mv) {
-    return static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, mv), used_cable_ma(in)) / 50 * 50);
+    return static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, mv), row_cable_ma(in, p)) / 50 * 50);
 }
 
 // The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
@@ -1637,7 +1645,8 @@ void Runner::request(const Input& in) {
     const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
-    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s));
+    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s)) &&
+                       !(s.ma <= fixed_ma(in) && fixed_row(s.pdo));
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep

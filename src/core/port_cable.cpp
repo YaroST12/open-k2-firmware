@@ -23,6 +23,7 @@ struct ModuleState {
     std::uint32_t generation = 0;   // emk_spoof's at our arm: another arm or a disarm since = not ours any more
     std::uint32_t attach_at = 0;
     std::uint32_t left_since = 0;   // the port reads empty or wrong since then, 0 = it does not
+    std::uint16_t seq = 0;          // the library id of a saved clone armed here
     std::uint8_t cable = 0;         // wire byte of the identity armed here, 0 = none
     bool pending = false;           // detached, the attach comes at attach_at
     bool left_behind = false;       // left_since counts a source on the Ra, not an empty port
@@ -64,9 +65,9 @@ bool holds() { return g_st.cable != 0 && emk_spoof::active() && emk_spoof::gener
 
 std::uint8_t shown() {
     if (!emk_spoof::active()) return 0;
-    if (holds()) return g_st.cable;
-    for (unsigned id = 0; id < emrec::kBuiltinCount; id++)
-        if (id != emrec::kRetiredMagId && emk_spoof::record() == emrec::builtin_cable(id)) return std::uint8_t(id + 1);
+    if (holds()) return g_st.cable == kSaved ? kOther : g_st.cable;
+    for (unsigned id : emrec::kBuiltinIds)
+        if (emk_spoof::record() == emrec::builtin_cable(id)) return std::uint8_t(id + 1);
     return kOther;
 }
 
@@ -76,26 +77,42 @@ pd::Err check(std::uint8_t want) {
     return pd::Err::Ok;
 }
 
-bool differs(std::uint8_t want) {
-    if (want != 0) want = std::uint8_t(emrec::canonical_builtin_id(want - 1u) + 1u);
-    return want != (holds() ? g_st.cable : 0);
+bool differs(Want want) {
+    std::uint8_t c = want.cable;
+    if (c != 0 && c != kSaved) c = std::uint8_t(emrec::canonical_builtin_id(c - 1u) + 1u);
+    if (c != (holds() ? g_st.cable : 0)) return true;
+    return c == kSaved && want.seq != g_st.seq;
 }
 
-bool change(std::uint8_t want, std::uint32_t at_ms) {
+namespace {
+// The identity armed here (`cable` 0: none) and the attach put off to `at_ms`.
+bool set(std::uint8_t cable, const emrec::Record* rec, const emk_quirk::Quirks* quirks, std::uint32_t at_ms) {
     if (holds()) emk_spoof::disarm();
     g_st.cable = 0;
-    if (want != 0) {
-        const unsigned id = emrec::canonical_builtin_id(want - 1u);
-        emk_quirk::Quirks quirks;
-        emk_quirk::builtin_quirks(id, quirks);
-        if (emk_spoof::arm(emrec::builtin_cable(id), quirks) != emk_spoof::Err::Ok) return false;
-        g_st.cable = std::uint8_t(id + 1);
+    if (cable != 0) {
+        if (emk_spoof::arm(*rec, *quirks) != emk_spoof::Err::Ok) return false;
+        g_st.cable = cable;
         g_st.generation = emk_spoof::generation();
     }
     g_st.attach_at = at_ms;
     g_st.pending = true;
     K2LOG("[PD] port cable %u set\n", unsigned(g_st.cable));
     return true;
+}
+}  // namespace
+
+bool change(std::uint8_t cable, std::uint32_t at_ms) {
+    if (cable == 0) return set(0, nullptr, nullptr, at_ms);
+    const unsigned id = emrec::canonical_builtin_id(cable - 1u);
+    const emrec::Record rec = emrec::builtin_cable(id);
+    emk_quirk::Quirks quirks;
+    emk_quirk::builtin_quirks(id, quirks);
+    return set(std::uint8_t(id + 1), &rec, &quirks, at_ms);
+}
+
+bool change_saved(std::uint16_t seq, const emrec::Record& rec, const emk_quirk::Quirks& quirks, std::uint32_t at_ms) {
+    g_st.seq = seq;
+    return set(kSaved, &rec, &quirks, at_ms);
 }
 
 bool pending() { return g_st.pending; }

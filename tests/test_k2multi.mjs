@@ -373,9 +373,10 @@ test("the cable list is the firmware's built-in table", () => {
   const src = readFileSync(path.join(root, "src/pd/emrec.cpp"), "utf8");
   const table = src.slice(src.indexOf("kBuiltins{{"), src.indexOf("}};", src.indexOf("kBuiltins{{")));
   const labels = [...table.matchAll(/\{"\[[^\]]*\]", "([^"]+)"/g)].map((m) => m[1]);
-  const retired = Number(src.match(/kRetiredMagId = (\d+)/) ? src.match(/kRetiredMagId = (\d+)/)[1]
-    : readFileSync(path.join(root, "include/k2/pd/emrec.hpp"), "utf8").match(/kRetiredMagId = (\d+)/)[1]);
-  const rows = labels.map((label, row) => ({ id: row < retired ? row : row + 1, label }));
+  const hdr = readFileSync(path.join(root, "include/k2/pd/emrec.hpp"), "utf8");
+  const num = (name) => Number(hdr.match(new RegExp(name + " = (\\d+)"))[1]);
+  const ids = hdr.match(/kBuiltinIds\{([^}]*)\}/)[1].split(",").map((w) => (/^\s*\d+\s*$/.test(w) ? Number(w) : num(w.trim())));
+  const rows = labels.map((label, row) => ({ id: ids[row], label }));
   const mine = M.CABLES.filter((c) => c.id !== null).sort((a, b) => a.id - b.id);
   assert.deepEqual(mine, rows);
   assert.deepEqual(M.CABLES.slice(0, 2).map((c) => c.id), [null, 1], "None, then the EPR cable");
