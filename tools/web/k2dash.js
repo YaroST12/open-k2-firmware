@@ -23,7 +23,7 @@ var K2Dash = (function () {
 
   // ---- wire ------------------------------------------------------------------------------------------------------------------------
   var CHUNK = 48, CARD_CHUNKS = 6, TC_CHUNK_GUARD = 600;
-  var CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus", "Lenovo"];
   var TC_OWNERS = ["remote", "charger", "pdspec", "other"];
   function u16(p, i) { return p[i] | (p[i + 1] << 8); }
   function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }

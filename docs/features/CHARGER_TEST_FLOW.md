@@ -425,7 +425,7 @@ power on the other port) keeps up to 3 entries under one stable id (`report_card
 "One charger, several PDO lists"). Each entry is tagged with the clamped list and cable class it saw.
 
 - START warns (stage `ListWarn`) when the live list differs from the card's last one for the same cable lane (plain and 5 A cables
-  together, each OEM spoof its own; an OEM lane with no list compares with the plain list, currents clamped at 3 A).
+  together, each OEM spoof and the Lenovo slim-tip cable its own; such a lane with no list compares with the plain list, currents clamped at 3 A).
 - The charger is known by its stable id only. START reads it first when none is decoded (Discover Identity,
   Source_Capabilities_Extended, 4 s cap). With no id there is no warning (the PD default voltages say nothing about which charger it is).
 - The warning names the changed PDO with the most power and `+N` more. OK, or a repeated remote START, goes on (the tools print the

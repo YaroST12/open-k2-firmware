@@ -61,6 +61,16 @@ static void test_canonical_builtin_ids() {
     }
 }
 
+// Only the Lenovo slim-tip identity opens a fixed offer above what its VDO says, a saved clone of it too.
+static void test_fixed_current_of_an_identity() {
+    for (unsigned id = 0; id < emrec::kBuiltinIdEnd; ++id)
+        CHECK_EQ(ctcable::facts(emrec::builtin_cable(id)).fixed_ma, id == emrec::kLenovoId ? 6750 : 0);
+    const std::uint32_t words[5] = {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u};
+    CHECK_EQ(ctcable::facts(emrec::make(words, 2, "clone")).fixed_ma, 6750);
+    const std::uint32_t other_pid[5] = {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA2110000u, 0x00084040u};   // Lenovo's own C-to-C cable
+    CHECK_EQ(ctcable::facts(emrec::make(other_pid, 2, "clone")).fixed_ma, 0);
+}
+
 static void test_facts_of_every_dialog_builtin() {
     struct Row { unsigned id, vid, pid, mv, ma; };
     const Row rows[] = {{1, 0x2B01, 0x4051, 50000, 5000}, {2, 0x2717, 0x0000, 20000, 5000},   // 2: the Xiaomi-VID cable, no EPR
@@ -92,6 +102,7 @@ int main() {
     test_valid_choices();
     test_facts_of_the_builtin_cable();
     test_canonical_builtin_ids();
+    test_fixed_current_of_an_identity();
     test_facts_of_every_dialog_builtin();
     test_facts_read_the_vdos();
     return test_report("test_ct_cable");

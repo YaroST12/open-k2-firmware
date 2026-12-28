@@ -60,6 +60,8 @@ inline constexpr unsigned kXiaomi6aId = 2;
 inline constexpr unsigned kRetiredMagId = 3;
 inline constexpr unsigned kOnePlusId = 4;
 inline constexpr unsigned kLenovoId = 8;
+// The Lenovo slim-tip cable's identity (row kLenovoId, or a clone of the real cable).
+inline constexpr std::uint16_t kSlimTipVid = 0x17EF, kSlimTipPid = 0xA4AA;
 // The table's rows, in order.
 inline constexpr std::array<std::uint8_t, 5> kBuiltinIds{0, kEprId, kXiaomi6aId, kOnePlusId, kLenovoId};
 

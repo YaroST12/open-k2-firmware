@@ -4615,6 +4615,30 @@ static void test_the_lenovo_row_fits_every_rotation() {
         std::snprintf(name, sizeof name, "spoof_lenovo_rot%u", rot); dump_screen(name);
     }
 }
+// A run with the Lenovo cable on a C135's list asks its 20 V 6.75 A offer at 6.75 A; the Results and that row's Steps fit
+// every rotation. K2_DUMP: lenovo_results_rot<r>, lenovo_steps_rot<r>.
+static void test_the_lenovo_cable_asks_6750_on_the_c135_list() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        rd_fixture();
+        g_stub.caps.num_pdos = 2; g_stub.caps.pdos[1] = pd::decode_pdo(0x000642A3);   // 20 V 6.75 A, as the C135 sends it
+        g_stub.vbus_ceiling_mv = 20000;
+        Ui ui; open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050);
+        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); review_with(ui, ctcable::dialog_row(emrec::kLenovoId) + kBuiltinRow);
+        start_run(ui, 1400); finish_wait(ui, 1400);
+        unsigned most = 0; uint32_t t = 1500;
+        for (; t <= 400000 && ui.charger_test_busy(); t += 100) {
+            ui.tick(t);
+            if (g_stub.requests && g_stub.last_choice.pos == 2) most = std::max<unsigned>(most, g_stub.last_choice.ma);
+        }
+        CHECK_EQ(ui.charger_test_busy(), false);
+        CHECK_EQ(most, 6750u);
+        ui.tick(t); settle(ui, t);
+        char name[40];
+        std::snprintf(name, sizeof name, "lenovo_results_rot%u", rot); dump_screen(name);
+        press(ui, Button::Ok, t + 100); ui.tick(t + 110); settle(ui, t + 110);   // the PD unit's Steps
+        std::snprintf(name, sizeof name, "lenovo_steps_rot%u", rot); dump_screen(name);
+    }
+}
 static void test_cable_dialog_refusals() {
     { // Ra refused (a contract, a busy tool ...): nothing stays armed, nothing starts, Review stays
         rd_fixture(); g_stub.ra_refuse = true;
@@ -9256,6 +9280,7 @@ int main() {
     test_cable_dialog_every_builtin_row();
     test_cable_dialog_scrolls_with_many_clones();
     test_the_lenovo_row_fits_every_rotation();
+    test_the_lenovo_cable_asks_6750_on_the_c135_list();
     test_cable_dialog_refusals();
     test_cable_dialog_back_during_confirm_goes_passive();
     test_confirm_window_back_and_expiry_touch_nothing();

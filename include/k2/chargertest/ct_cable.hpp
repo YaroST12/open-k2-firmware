@@ -59,6 +59,7 @@ constexpr Choice canonical(Choice c) {
 // 50 V on an SVDM 2.x answer, every other code 20 V (01b / 10b are the deprecated 30 / 40 V); an unknown code counts as 3 A / 20 V).
 struct Facts {
     uint16_t vid = 0, pid = 0, max_mv = 20000, max_ma = 3000;
+    uint16_t fixed_ma = 0;   // what this identity opens on a fixed offer above max_ma, 0 = nothing
 };
 inline Facts facts(const emrec::Record& rec) {
     Facts f;
@@ -68,6 +69,8 @@ inline Facts facts(const emrec::Record& rec) {
     const bool svdm2 = ((emrec::vdo(rec, 0) >> 13) & 3) != 0;   // as pd.cpp parse_emarker: an SVDM 1.0 answer reads 20 V
     f.max_mv = svdm2 && ((cable >> 9) & 3) == 3 ? 50000 : 20000;
     f.max_ma = ((cable >> 5) & 3) == 2 ? 5000 : 3000;
+    // Lenovo's slim-tip cable says 5 A; a Lenovo C135 offers 20 V 6.75 A on it and takes that Request.
+    if (f.vid == emrec::kSlimTipVid && f.pid == emrec::kSlimTipPid) f.fixed_ma = 6750;
     return f;
 }
 

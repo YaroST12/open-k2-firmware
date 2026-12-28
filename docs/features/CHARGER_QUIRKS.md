@@ -199,7 +199,7 @@ Attach, Auto-CRC, Request timing and Hard Reset handling serve chargers whose ne
   - Slim-tip cable e-marker: 0xFF00A041 0x180017EF 0x00000000 0xA4AA0000 0x00084040, i.e. a plain 20 V 5 A USB 2.0 cable on paper; Discover SVIDs gets NAK. The slim-tip end has its own Rd and asks for PDO 5 at 3.25 A 3 ms after the list, with no laptop on it.
   - The K2 alone on the top plug, with an Ra and that identity: the charger asks once, lists 20 V 6.75 A, and accepts and holds a Request for 6.75 A (20.01 V, no load). Not tested under load. Without the Ra it never asks (3 A list).
   - Steps: `pd attach --cable lenovo-135w` (or `saved:N` for a clone of that cable), then `pd request 5 --ma 6750 --confirm`. `emarker spoof` arms the identity without the Ra, so a `pd attach` after it gets the 3 A list and says the charger did not ask. Both forms are host-tested, not yet tried on the C135.
-  - A charger test with this identity asks the 20 V 6.75 A offer at 5 A: the cable VDO says 5 A.
+  - A charger test with this identity asks the 20 V 6.75 A offer at 6.75 A in one step, although the cable VDO says 5 A (no other identity asks above its VDO). A refusal or reset there gets the usual second ask at 1 A, and the row says so.
 - Captures: `docs/captures/lenovo-c135-*`, `docs/captures/lenovo-laptop-17EF-A4BE-*`.
 
 ### Baseus 140W PD3.1

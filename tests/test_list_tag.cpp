@@ -72,6 +72,13 @@ static void test_cable_class() {
     CHECK_EQ(rc::cable_class(clone), rc::kClsPlain);
     rc::Cable observed_kind2; observed_kind2.kind = 2; observed_kind2.max_ma = 3000;   // a kind without the spoof flag is not a spoof
     CHECK_EQ(rc::cable_class(observed_kind2), rc::kClsPlain);
+    // The Lenovo slim-tip identity (built-in, saved clone or read) has a lane of its own: a C135 lists 20 V 6.75 A on it.
+    rc::Cable slim; slim.kind = 8; slim.flags = rc::kCableSpoofed; slim.vid = 0x17EF; slim.pid = 0xA4AA; slim.max_ma = 5000;
+    CHECK_EQ(rc::cable_class(slim), rc::kClsLenovo);
+    slim.kind = 0;
+    CHECK_EQ(rc::cable_class(slim), rc::kClsLenovo);
+    slim.pid = 0xA211;   // Lenovo's C-to-C cable: a 5 A cable like any other
+    CHECK_EQ(rc::cable_class(slim), rc::kClsFiveA);
 }
 
 static void test_stable_id() {

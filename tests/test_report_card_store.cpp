@@ -1865,6 +1865,11 @@ static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
     CHECK_EQ(s.last_list(9, rc::kClsXiaomi, last), 1); CHECK_EQ(last.cls, rc::kClsXiaomi);
     CHECK_EQ(s.last_list(9, rc::kClsOnePlus, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);   // an OEM lane with no list of its own falls back to the plain one
     CHECK_EQ(s.last_list(8, rc::kClsFiveA, last), 0);
+    // The Lenovo lane: compared against the plain one until it has a list of its own, then only against its own.
+    CHECK_EQ(s.last_list(9, rc::kClsLenovo, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
+    rc::Card le = tcard(9, lt(135, rc::kClsLenovo, 5000), 0x103); CHECK_EQ(int(s.put(le)), 0);
+    CHECK_EQ(s.last_list(9, rc::kClsLenovo, last), 1); CHECK_EQ(last.cls, rc::kClsLenovo);
+    CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
 }
 
 static void test_fourth_list_drops_the_oldest_but_not_the_lead() {

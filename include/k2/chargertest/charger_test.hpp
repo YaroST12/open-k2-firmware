@@ -550,6 +550,8 @@ struct Input {
     // of the 3 A default of an unread cable, capped at 5 A. Row voltages, the EPR gate and the 1 A sweep points keep reading cable_mv /
     // cable_ma.
     uint16_t spoof_mv = 0, spoof_ma = 0;
+    // What that identity opens on a fixed offer above its VDO (ctcable::Facts::fixed_ma, 0 = nothing): fixed PD rows only.
+    uint16_t spoof_fixed_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
     // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the

@@ -3542,7 +3542,7 @@ def _card_get(link, no):
         raise CardsFailed(f"cards get: {e}") from None
 
 
-CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus")   # report_card list_tag.hpp cable classes
+CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus", "Lenovo")   # report_card list_tag.hpp cable classes
 CARD_LIST_MAX = 11   # pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR)
 
 
