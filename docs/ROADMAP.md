@@ -342,7 +342,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
     8, 10, 14 and 16 V, counted level by level under nine checks; 9 % is early PS_RDY on the large slams; threshold noise is about nil. Proposed, **not decided**: a failing check costs its weight
     x1, x5 or x10 by the share of its measurements that failed (steps at 4 % and 33 %; under 20 measurements always x1), the fail count shown beside the score: the UGREEN reads 23 to 30, two
     chargers keep their order in 98.6 % of the pairs as today. Records keep counts, so old ones can be rescored; the published charger files store the score.
-    Separate: the Anker Nano Neo 65W read 887 to 1273 on the 48 V K2 and 1891 to 2277 on the 36 V one (port, cable and day not controlled): run it on both with one port and cable.
+    Separate: the Anker Nano Neo 65W read 887 to 1273 on the 48 V K2 and 1891 to 2277 on the 36 V one (port, cable and day not controlled). **Compared 2026-12-28** (1.4.3-512-c49a583d on both, the same charger port, direct plug, no load, full run each): 1094 on the 48 V K2 (HW Q7.03, INA237), 2249 on the 36 V one (HW Q6.03, INA226).
+    So the K2 makes the difference, not the setup: `pps_stable` 213 against 413 fails of 1776, `pps_toggle` 147 against 335 of 1692, worst values alike (0.202 / 0.163 V, 0.097 / 0.102 V); everything else agrees but `pps_step` (9 of 1517 on the 48 V K2, 0 on the other). Why one unit catches more jumps is not known (meter chip, or what the unit does to the output).
+    With the proposed weights (x1 / x5 / x10 at 4 % / 33 % failing) the two runs score 36 and 35.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
   "Huawei, Samsung, OPPO, vivo" with Settings > Huawei/Samsung off, where the preset runs OPPO, OnePlus and vivo only. Fixed on k2/qafix-1224 (75c5cbed): the shell and the web list
