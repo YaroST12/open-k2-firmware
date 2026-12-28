@@ -6,7 +6,8 @@
 // A check is judged per measurement and aggregated: n measured, fails, the worst value with the limit it was judged against and the
 // item it came from. Verdict: Skip when nothing was measured (with the reason), Fail when any measurement failed, else Pass; a check
 // whose limit is inferred (no figure in the specification) is Unverified once measured: reported, never judged, no penalty.
-// Score = sum of weight x fails over the judged checks: a penalty, 0 = ideal. The weights are provisional (docs/features/PD_SPEC_CHECK.md "Score").
+// Score = sum over the failing checks of weight x 1, 5 or 10 by the share of fails (penalty below): 0 = ideal. The weights are
+// provisional (docs/features/PD_SPEC_CHECK.md "Score").
 #pragma once
 
 #include <array>
@@ -1114,11 +1115,24 @@ private:
     const CapsChange* chg_;
 };
 
-// Score: weight x fails over the judged checks (an inferred limit adds nothing; a marginal check 1 per fail), summed (saturates at 0xFFFF).
+// The score rule (user decision 2026-12-28): a failing check adds its weight x1, x5 or x10 by the share of its own measurements that
+// failed, so a count that moves with a tester's noise moves the score in steps. Under kShareMinN measurements it is always x1.
+// tools/pdspec_blob.py and tools/web/k2proto.js hold the twins (tests/fixtures/pdspec/score_vectors.tsv).
+inline constexpr std::uint32_t kShareMinN = 20, kShareMidPct = 4, kShareHighPct = 33, kShareMid = 5, kShareHigh = 10;
+constexpr std::uint32_t share_factor(std::uint32_t n, std::uint32_t fails) {
+    if (n < kShareMinN || fails * 100 < n * kShareMidPct) return 1;
+    return fails * 100 < n * kShareHighPct ? kShareMid : kShareHigh;
+}
+// One check's points: none for an inferred limit or no fail; a marginal one still kMarginalWeight per measurement.
+constexpr std::uint32_t penalty(Check c, std::uint32_t n, std::uint32_t fails, bool marg) {
+    const CheckDef& d = def(c);
+    if (d.inferred || !fails) return 0;
+    return marg ? kMarginalWeight * fails : d.weight * share_factor(n, fails);
+}
+// The run's score: the checks' points, summed (saturates at 0xFFFF).
 inline std::uint16_t score(std::span<const Agg> agg) {
     std::uint32_t s = 0;
-    for (std::size_t k = 0; k < agg.size() && k < kChecks; ++k)
-        if (!kDefs[k].inferred) s += std::uint32_t(marginal(Check(k), agg[k]) ? kMarginalWeight : kDefs[k].weight) * agg[k].fails;
+    for (std::size_t k = 0; k < agg.size() && k < kChecks; ++k) s += penalty(Check(k), agg[k].n, agg[k].fails, marginal(Check(k), agg[k]));
     return std::uint16_t(s > 0xFFFF ? 0xFFFF : s);
 }
 

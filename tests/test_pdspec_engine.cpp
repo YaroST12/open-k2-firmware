@@ -2224,7 +2224,7 @@ void pps_status_answers() {
         CHECK_EQ(int(e.agg(Check::PpsStatus).fails), 14);
         CHECK_EQ(int(e.passes()[0].status), int(k.bits));
         CHECK_EQ(int(e.agg(Check::PpsStatusTime).n), k.mode == 2 ? 0 : 14);
-        CHECK_EQ(int(e.score()), 14 * int(def(Check::PpsStatus).weight));
+        CHECK_EQ(int(e.score()), int(def(Check::PpsStatus).weight));   // 14 of 14, under 20 measurements: the weight once
     }
     // The pure judgement: 0xFFFF / 0xFF are "not supported" fields, PTF 1 is normal, +-3 % rounded to 20 mV.
     CHECK_EQ(pps_status_faults(pd::PpsAsk::Got, 0xFFFF, 0xFF, 0x02, 5000), 0);

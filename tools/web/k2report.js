@@ -322,10 +322,11 @@ var K2Report = (function () {
       return esc(out.join(", ") || "empty");
     };
     var rows = d.lists.map(function (l) {
-      if (l.same) return n ? [esc(l.n), dim("same list as an earlier presentation's"), esc(l.fail + " fail")] : [esc(l.n), dim("same list as an earlier presentation's"), esc(l.score), esc(l.fail), esc(l.stop), esc(l.cable || "")];
+      var pts = l.score === null ? "-" : l.score;
+      if (l.same) return n ? [esc(l.n), dim("same list as an earlier presentation's"), esc(l.fail + " fail")] : [esc(l.n), dim("same list as an earlier presentation's"), esc(pts), esc(l.fail), esc(l.stop), esc(l.cable || "")];
       var ch = l.why ? esc(l.why + (l.pos ? " at PDO " + l.pos : "") + " after " + l.at_s + " s, " + (l.act !== "none" ? "after the K2's " + l.act : "by itself")) : dim("end");
       var pres = d.lists.some(function (x) { return x.pass; }) ? " (" + (l.cable || "presentation " + (l.pass + 1)) + ")" : "";
-      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words) + esc(pres), esc(l.score), esc(l.fail), esc(l.stop), ch];
+      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words) + esc(pres), esc(pts), esc(l.fail), esc(l.stop), ch];
     });
     return sec("Source lists", d.lists.length + " judged, checks merged", tbl(n ? "r-ccn" : "r-ccw", n ? ["list", "offers", "result"] : ["list", "offers", "score", "fails", "run", "change"], rows));
   }
@@ -403,7 +404,7 @@ var K2Report = (function () {
     var left = tally(t, true, "check") + band;
     // the revision claim (k2proto pdSpecClaimSum): the rules of the revision the source claims, and the ones before it, it missed
     if (d.claim) left += vband(d.claim.verdict, d.claim.verdict === "fail" ? "FAIL" : "PASS", "claims R" + (d.claim.code >> 4) + "." + (d.claim.code & 15)) + hintWrap(d.claim.text);
-    if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
+    if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score === null ? "not known" : d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
     if (d.lists) out += listsHtml(d, n);

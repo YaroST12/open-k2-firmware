@@ -1046,7 +1046,7 @@
     "state": "finished",
     "stop_code": 1,
     "stop": "done",
-    "score": 24,
+    "score": 18,
     "elapsed_s": 260,
     "release_unconfirmed": false,
     "caps_note": "PPS without AVS: allowed before PD R3.3",
@@ -1102,7 +1102,7 @@
       "skip": null,
       "n": 20,
       "fails": 2,
-      "penalty": 2,
+      "penalty": 5,
       "worst": 810,
       "lo": 25000,
       "hi": 0,
@@ -1136,7 +1136,7 @@
       "skip": null,
       "n": 10,
       "fails": 2,
-      "penalty": 6,
+      "penalty": 3,
       "worst": 18536,
       "lo": 19000,
       "hi": 0,
@@ -1153,7 +1153,7 @@
       "skip": null,
       "n": 10,
       "fails": 4,
-      "penalty": 8,
+      "penalty": 2,
       "worst": 1471106,
       "lo": 0,
       "hi": 310000,
@@ -2704,12 +2704,12 @@
       "skip": 1,
       "unverified": 0,
       "notes": 0,
-      "penalty": 10,
+      "penalty": 7,
       "fails_total": 6,
       "worst": {
-       "key": "rise_time",
-       "label": "Rise time",
-       "text": "1471.1 ms"
+       "key": "src_start",
+       "label": "VBUS start",
+       "text": "0.8 ms"
       }
      },
      {
@@ -2720,7 +2720,7 @@
       "skip": 0,
       "unverified": 0,
       "notes": 0,
-      "penalty": 6,
+      "penalty": 3,
       "fails_total": 2,
       "worst": {
        "key": "ps_rdy_low",

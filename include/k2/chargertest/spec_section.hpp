@@ -310,7 +310,7 @@ struct Apdos {
 };
 static_assert(sizeof(Apdos) <= 540, "RAM: one copy, in the Runner's evidence");
 
-// The range's word: Fail with the family of the judged failures (the larger weight x fails), Caution when only an inferred limit
+// The range's word: Fail with the family of the judged failures (the larger sc::penalty), Caution when only an inferred limit
 // (PPS settle) was exceeded, Pass ("spec") when something was judged and all passed, None when the range measured nothing.
 // slot: the check the footer names (the heaviest failure of the word's family, the exceeded inferred one, else the first judged).
 enum class RangeTone : std::uint8_t { None, Pass, Caution, Fail };
@@ -329,7 +329,7 @@ constexpr RangeSpec range_spec(const Apdo& p) {
         if (sc::def(k).inferred) {
             if (c.fails && rs.tone != RangeTone::Fail && rs.tone != RangeTone::Caution) rs = {RangeTone::Caution, slot_group(i), slot};
         } else {
-            const std::uint32_t w = std::uint32_t(sc::def(k).weight) * c.fails;
+            const std::uint32_t w = sc::penalty(k, c.n, c.fails, false);
             pen[g] += w;
             if (w > top_pen[g]) { top_pen[g] = w; top[g] = slot; }
         }

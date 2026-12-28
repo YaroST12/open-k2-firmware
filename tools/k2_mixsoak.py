@@ -779,13 +779,14 @@ def t_ct(dev, p, d, a):
 
 
 def score_band(score):
-    """The PD Spec penalty score as a band (0 is ideal), so a run is compared by band, not by point."""
+    """The PD Spec penalty score as a band (0 is ideal), so a run is compared by band, not by point. A failing check adds its weight
+    x1, x5 or x10: under 10 a few light findings, from 10 one wide failure, from 30 several, from 100 many heavy ones."""
     if score is None:
         return "none"
-    for hi, name in ((1, "0"), (10, "1-9"), (50, "10-49"), (200, "50-199")):
+    for hi, name in ((1, "0"), (10, "1-9"), (30, "10-29"), (100, "30-99")):
         if score < hi:
             return name
-    return "200+"
+    return "100+"
 
 
 def t_spec(dev, p, d, a):

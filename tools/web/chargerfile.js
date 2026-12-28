@@ -447,6 +447,7 @@ var K2ChargerFile = (function () {
   // named: the folder is the charger's name, so any lists there are this charger's; else another charger's file is refused.
   function merge(entry, old, force, named) {
     var fp = fpHex(entry.card.fp);
+    if (entry.pdspec) P().pdSpecRescore(entry.pdspec);   // a file saved by an older page: its scores under today's rule
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
     var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();

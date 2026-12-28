@@ -101,7 +101,9 @@ void the_range_word() {
     CHECK_COND(rs.tone == specsec::RangeTone::Fail);
     CHECK_STR(specsec::range_word(rs), "shape");
     a.add(C::PpsAccuracy, meas(9300, 8800, 9200, 5));   // weight 2
-    a.add(C::PpsAccuracy, meas(9400, 8800, 9200, 5));   // level 4 > shape 3
+    a.add(C::PpsAccuracy, meas(9400, 8800, 9200, 5));   // 2 of 3, under 20 measurements: level 2 < shape 3
+    CHECK_STR(specsec::range_word(specsec::range_spec(*a.find(5))), "shape");
+    for (int i = 0; i < 17; ++i) a.add(C::PpsAccuracy, meas(9000, 8800, 9200, 5));   // 2 of 20 is 10 %: level 2 x5 > shape 3
     CHECK_STR(specsec::range_word(specsec::range_spec(*a.find(5))), "level");
 }
 

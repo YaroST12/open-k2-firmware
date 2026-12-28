@@ -4,6 +4,9 @@ Evidence log of how real chargers behave where a strict sink trips over them, an
 
 Updated 2026-12-13: prose pass. 2026-12-15: PD constraints table; Guard column (checked by `tools/check_quirk_guards.py` in `make gate`). 2026-12-15: the Deep step walk and its guard cells are back (Sweep step setting restored); coarse PPS steps fail PD Spec P35. 2026-12-15: `extra-apdo-on-get-source-cap`. 2026-12-16: `pps-withdrawn-after-timeout`, Baseus Blade H1 HD 20K bank. 2026-12-17: `qc3plus-steps-per-burst`, `no-load-output-floor`, Huawei 100W USB-C and USB-A. 2026-12-17: `ra-on-the-cable-cc`, Xiaomi 120W USB-A; its handling (the identity dropped for the run). 2026-12-19: the PPS / AVS sweeps, the step walk and Then PD Spec left the charger test; the fold, creep, base-plateau, coarse-step, two-step-list and extra-APDO rows now name PD Spec's handling and tests. 2026-12-23: `chain-reannounce-after-reattach`, the bench supply picks its level again from the list after the chain.
 
+PD Spec scores quoted in this log that were measured before 2026-12-28 are by the old rule (weight x fails;
+`PD_SPEC_CHECK.md` "Score") and do not compare with later ones.
+
 This is a log of evidence, not a quirks table. The firmware recognises **behaviour patterns** at runtime (like a real
 USB sink would) and never keys a fix on VID:PID. Each entry names the pattern, the evidence and what changed (if
 anything). Add to it whenever a run needs a retry, a reset or a workaround. Each entry states the evidence it rests on: date, build, setup and the measured values.

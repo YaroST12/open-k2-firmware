@@ -102,7 +102,7 @@ def spec_tables(d):
     summary = []
     for g in d["groups"]:
         w = g["worst"]
-        summary.append([g["group"], g["pass"], g["fail"], g["skip"], g["notes"], g["penalty"],
+        summary.append([g["group"], g["pass"], g["fail"], g["skip"], g["notes"], pdspec_blob.penalty_text(g["penalty"]),
                         f"{w['label']}: {spec_worst(by_key[w['key']])}" if w else "-"])
     t = pdspec_blob.load_tables()
     defs = {x["key"]: x for x in t["checks"]}
@@ -115,7 +115,7 @@ def spec_tables(d):
         if c["verdict"] == "pass" and key in t["caps_keys"] and c["worst"]:
             note = "note"
         detail.append([pdspec_blob.KEY_FAMILY_NAMES[defs[key]["fam"]], defs[key]["ref"], c["label"], verdict_word(c["verdict"]), spec_worst(c),
-                       spec_limit(c) if c["n"] else "-", c["n"], c["fails"], c["penalty"] or "", note])
+                       spec_limit(c) if c["n"] else "-", c["n"], c["fails"], "" if c["penalty"] == 0 else pdspec_blob.penalty_text(c["penalty"]), note])
     return (table(["Family", "Pass", "Fail", "Skip", "Note", "Penalty", "Worst finding"], summary, right=("Pass", "Fail", "Skip", "Note", "Penalty")),
             table(["Family", "Key", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"], detail, right=("n", "Fails", "Penalty")))
 
@@ -132,7 +132,7 @@ def caps_table(d):
 
 def render_pdspec(rec, where=""):
     tl, m = rec["tally"], rec["meta"]
-    pen = sum(c["penalty"] for c in rec["checks"])
+    pen = pdspec_blob.penalty_text(pdspec_blob.total_penalty(rec["checks"]))
     end = rec["end"] + (f" ({rec['why']})" if rec["why"] else "")
     out = [head("PD Spec", end, tally_text(**{k: tl[k] for k in ("pass", "fail", "skip", "unverified")}) or "no result",
                 f"score {pen} (0 = ideal)", f"source rev {m['revision_text']}", f"cable {tight(m['cable_text'])}", f"families {m['families_text']}", where)]

@@ -622,8 +622,8 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(ms.refusal_reason("refused: refused: PD or load active (a PD contract"), "PD or load active")
 
     def test_score_band(self):
-        self.assertEqual([ms.score_band(s) for s in (None, 0, 1, 9, 10, 49, 50, 199, 200)],
-                         ["none", "0", "1-9", "1-9", "10-49", "10-49", "50-199", "50-199", "200+"])
+        self.assertEqual([ms.score_band(s) for s in (None, 0, 1, 9, 10, 29, 30, 99, 100)],
+                         ["none", "0", "1-9", "1-9", "10-29", "10-29", "30-99", "30-99", "100+"])
 
 
 STEPS = [{"group": "pd", "protocol": "pd3x-fixed", "target_mv": 5000, "measured_mv": 5080, "result": "pass", "reason": "none"},
