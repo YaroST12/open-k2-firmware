@@ -1664,6 +1664,7 @@ struct PdTriggerSnapshot {
     // result = SinkResult::NotOffered: the level `pd attach` was asked (mA 0 = any current) and the most the offers have at that
     // voltage, 0 = they do not have the voltage (appended after cable_asked).
     uint16_t asked_mv = 0, asked_ma = 0, offered_ma = 0;
+    uint16_t cable_seq = 0;            // port_cable::saved_seq(): the library id behind cable 0xFF, 0 = not a saved clone `pd attach` set (appended after offered_ma)
 };
 // PD_DETACH: result = pd::CmdDetach; 0 and 1 carry t_ms and vbus_mv, any other is a refusal (Busy + the byte).
 struct PdDetachResult { uint8_t result = 0; uint32_t t_ms = 0; uint16_t vbus_mv = 0; };

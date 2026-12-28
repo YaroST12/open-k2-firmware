@@ -29,6 +29,7 @@ struct Want {
 };
 
 std::uint8_t shown();   // what the K2 presents: the PD_TRIGGER_STATUS byte, whoever armed it
+std::uint16_t saved_seq();   // the library id of the saved clone set here and still armed, 0 = none
 bool holds();           // the armed identity is the one set here
 
 // Before `want` is applied: a spoof someone else armed stays, and a cable that answered on this attach cannot be stood in for.

@@ -6568,7 +6568,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
     10: "The K2 is powered from this port, so it cannot present a cable.",
     11: "The K2 holds a pinned Rd, so it cannot present a cable." };
   function cableLabel(id) {
-    if (id === "saved") return "saved cable";
+    if (typeof id === "string") return id;   // a saved clone
     var c = CABLES.filter(function (x) { return x.id === id; })[0];
     return c ? c.label : "built-in " + id;
   }
@@ -6577,12 +6577,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
     var p = [mv & 255, mv >> 8, 0, 0, 0];
     return cable === undefined ? p : p.concat([cable === null ? 0 : cable + 1]);
   }
-  // PD_TRIGGER_STATUS bytes 34 (the same encoding, 0xFF = a saved clone) and 35 (the charger asked the cable on this attach).
+  // PD_TRIGGER_STATUS bytes 34 (the same encoding, 0xFF = a saved clone) and 35 (the charger asked the cable on this attach);
+  // bytes 42..43 are the clone's library id where the firmware sends it: "saved:N", else "other".
   // A shorter reply = firmware without them: it could drop a cable byte and attach bare, so none is ever sent there.
   function cableOf(status) {
     if (status.length <= STATUS_CABLE) return undefined;
     var c = status[STATUS_CABLE];
-    return c === SAVED ? "saved" : c ? c - 1 : null;
+    var seq = status.length >= 44 ? status[42] | status[43] << 8 : 0;
+    return c === SAVED ? (seq ? "saved:" + seq : "other") : c ? c - 1 : null;
   }
   // the charger offers no fixed level above 3 A: it sees no 5 A cable
   function threeAmpOnly(words) {
@@ -7010,7 +7012,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
     this.state = null;
     this.status = null;
     this.has = { detach: false, cable: false, trace: false, lease: true, power: true };
-    this.cable = undefined;          // null, a built-in id or "saved"; undefined = the firmware has no port cable
+    this.cable = undefined;          // null, a built-in id, "saved:N" or "other"; undefined = the firmware has no port cable
     this.asked = false;
     this.seq = null;
     this.wire = -1e9;                // page ms of the last PD or VBUS record
@@ -7253,8 +7255,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
       await u.begin();
       u.early.splice(0).forEach(function (x) { u.trace(x[0], x[1]); });
       // a cable set elsewhere: the slot shows what the port presents
-      if (u.cable === "saved" || typeof u.cable === "number") slot.cable = u.cable;
-      else if (slot.cable === "saved") slot.cable = null;
+      if (typeof u.cable === "string" || typeof u.cable === "number") slot.cable = u.cable;
+      else if (typeof slot.cable === "string") slot.cable = null;
       return { slot: slot };
     } catch (e) {
       if (u) await this.lose(u.device);
@@ -7335,7 +7337,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Vendors;
         if (!u.has.cable) await u.k2.pdAttach(5000);
         else {
           // a plain attach keeps the port's cable; the byte goes along only to change it
-          var change = what === "cable" || (cable !== u.cable && cable !== "saved");
+          var change = what === "cable" || (cable !== u.cable && typeof cable !== "string");
           await u.link.call(P.CMD.PD_ATTACH, attachPayload(5000, change ? cable : undefined));
           var why = change ? await this.presented(u, cable) : null;
           if (why) { tr.mark = null; return { error: why }; }
