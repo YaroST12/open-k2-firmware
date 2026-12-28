@@ -892,8 +892,7 @@ void SettingsPage::paint_identity() {
     kit::Ident id;
     id.name = "K2";
     id.head.put(ver.substr(0, d2));
-    id.side.put("serial ");
-    id.side.put(device_serial::text(device_serial::value()).data());
+    id.side.fmt<"serial %s">(device_serial::text(device_serial::value()).data());
     if (d2 != std::string_view::npos) {
         std::string_view hash = ver.substr(d2 + 1);
         const std::size_t d3 = hash.find('-');
