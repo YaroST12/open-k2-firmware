@@ -271,6 +271,12 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**One start-up handover in a phone reads as "input cuts out repeatedly"**~~ (2026-12-28, 1.4.3-500, 48 V K2 HW Q7.03, UGREEN 65W, a phone inline on PPS, two attaches with two
+  cables). The phone starts at 9 V fixed, moves to PPS about 2 s after its first contract, climbs to 2.3 A, falls to 0.2 A (the averaged reading) between 4 and 7 s, then ramps up for
+  minutes. Diag: `0 mA in 3 of 1034 windows from 0:04`, `3 of 106 windows from 0:04` on the second attach, and the amber warning stayed on Graphs and Diag. One cut-out marks up to
+  3 windows (fall, next, return) and the threshold was 3 windows; that the three are one handover is inferred. **Fixed** on k2/input-cuts (055468a3): 7 cut windows, which proves a third
+  cut-out. One or two cut-outs are no longer reported. **Not verified on hardware.** Validate: the same phone and charger, two attaches of 2 min each, no `input cuts out` on Diag or
+  Graphs; a device that keeps cutting its input (a laptop under CPU load on a charger too small for it) still warns.
 - ~~**The hand-over from a PD-silent unit back to PD can end in a Hard Reset**~~ (2026-12-24, 1.4.3-482, 48 V K2, UGREEN 65W, mixed soak: 2 of 201 `unit hold: Rd kept, Soft_Reset`; one more in the soak of 1.4.3-406).
   The charger was resending its list as Auto-CRC came on. Once the list got our GoodCRC, the Soft_Reset left all the same, a Request on the old list went out
   ahead of the Accept, that Accept was misread (next entry) and the PS_RDY ignored: our Hard Reset. Once the Soft_Reset met the resend, never left in 31 ms and
