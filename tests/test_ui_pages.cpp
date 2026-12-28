@@ -1871,6 +1871,85 @@ static void test_pd_trigger_says_when_the_new_list_does_not_offer_it() {
     }
 }
 
+// Hardware 2026-12-28 (Baseus 140W, 1 of 20 early asks): 'pd attach 9000' came while the K2's own Request after a new list was
+// out, the driver answered busy, and the level was dropped as "the charger went away, or the port is taken".
+static void own_request_out(Ui &ui, uint32_t &t) {   // the new list is in, our 5 V Request is on the wire
+    fill_raw_pdos();
+    g_stub.cc = 1;
+    g_stub.pm = {}; g_stub.pm.vbus_mv = 5100;
+    g_stub.sink = {};
+    g_stub.sink.state = pd::SinkState::Requesting; g_stub.sink.held = g_stub.sink.auto_hold = true;
+    g_stub.request_err = pd::Err::Busy;
+    g_stub.busy = pd::BusyWhy::Negotiating;
+    g_stub.requests = 0;
+    ui.tick(t);
+}
+static void own_request_granted() {   // Accept, PS_RDY: the K2's own 5 V contract stands
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+    g_stub.request_err = pd::Err::Ok;
+    g_stub.busy = pd::BusyWhy::None;
+}
+
+static void test_a_level_asked_during_the_k2s_own_request_waits_for_it() {
+    for (const pd::BusyWhy own : {pd::BusyWhy::Negotiating, pd::BusyWhy::Prepare}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        own_request_out(ui, t);
+        g_stub.busy = own;
+        CHECK_EQ(int(ui.send_request({2, 0, 0}, true)), int(pd::Err::Ok));   // no busy answer
+        CHECK_EQ(ui.asked().pending(), true);
+        CHECK_EQ(ui.asked().mv(), 9000);
+        ui.request_tick();
+        CHECK_EQ(g_stub.requests, 1);                                       // the refused try; nothing beside ours
+        own_request_granted();
+        ui.request_tick();
+        CHECK_EQ(g_stub.requests, 2);
+        CHECK_EQ(g_stub.last_choice.pos, 2);
+        g_stub.sink.auto_hold = false; g_stub.sink.pos = 2; g_stub.sink.mv = 9000;
+        ui.request_tick();
+        CHECK_EQ(ui.asked().pending(), false);
+        CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::None));
+    }
+    // The same limit as a wait for a list.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        own_request_out(ui, t);
+        CHECK_EQ(int(ui.send_request({2, 0, 0}, true)), int(pd::Err::Ok));
+        for (int i = 0; i < 11000 && ui.asked().pending(); i++) ui.request_tick();   // the stub clock moves 1 ms a reading
+        CHECK_EQ(ui.asked().pending(), false);
+        CHECK_EQ(int(ui.asked().why()), int(pd::SinkResult::Timeout));
+        CHECK_EQ(g_stub.requests, 1);
+    }
+    // A port somebody else holds still refuses at once.
+    for (const pd::BusyWhy taken : {pd::BusyWhy::Identify, pd::BusyWhy::Probe, pd::BusyWhy::Legacy}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        own_request_out(ui, t);
+        g_stub.busy = taken;
+        CHECK_EQ(int(ui.send_request({2, 0, 0}, true)), int(pd::Err::Busy));
+        CHECK_EQ(ui.asked().pending(), false);
+    }
+    g_stub.request_err = pd::Err::Ok;
+    g_stub.busy = pd::BusyWhy::None;
+}
+
+static void test_the_trigger_page_says_not_offered() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 50000;
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm = {}; g_stub.pm.vbus_mv = 5100;
+    g_stub.sink = {};
+    open_pd_trigger(ui, t);
+    settle(ui, t += 100);
+    ui.asked().not_offered(28000, 0, 0);   // `pd attach 28000` from the shell
+    ui.tick(t += 300);
+    settle(ui, t);
+    CHECK_STR(ui.context().toast.text, "Not offered");
+    ui.pop_menu(t += 10);
+}
+
 // A failed fast-charge trigger (or a "failed" adapter detection) is over: it neither stops the second ask nor turns a granted level
 // into "aborted".
 static void test_a_failed_fast_charge_does_not_end_a_request() {
@@ -4612,7 +4691,7 @@ int main() {
     test_pd_trigger_says_when_the_new_list_does_not_offer_it();
     test_a_failed_fast_charge_does_not_end_a_request();
     test_a_reset_ends_a_waiting_request();
-    test_the_trigger_page_opens_without_an_old_refusal();
+    test_the_trigger_page_opens_without_an_old_refusal(); test_a_level_asked_during_the_k2s_own_request_waits_for_it(); test_the_trigger_page_says_not_offered();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_pd_trigger_wake_without_answer();

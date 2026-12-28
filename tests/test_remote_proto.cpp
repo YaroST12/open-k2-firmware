@@ -3101,6 +3101,10 @@ static void test_pd_attach_wire() {
     run(f, request(0x48, 9, {0x88, 0x13}), r);
     check_header(r, 0x48, 9, Status::Busy, 1);
     check_bytes(r, kRspHeader, {6});
+    f.attach_verdict = {Status::Busy, 6, 3};                                      // the driver's gate is named (pd::BusyWhy)
+    run(f, request(0x48, 9, {0x88, 0x13}), r);
+    check_header(r, 0x48, 9, Status::Busy, 2);
+    check_bytes(r, kRspHeader, {6, 3});
     f.attach_verdict = {Status::NeedConfirm, 0};                                  // above 5 V without the flag
     run(f, request(0x48, 10, {0x28, 0x23}), r);
     check_header(r, 0x48, 10, Status::NeedConfirm, 1);

@@ -830,18 +830,23 @@ static remote::PdOpResult pd_result(pd::Err e) {
     return r;
 }
 
+// A Busy names its gate: the status alone cannot tell a running test from an identify or a request still in flight.
+remote::PdOpResult Remote::refusal(pd::Err e) {
+    remote::PdOpResult r = pd_result(e);
+    if (e == pd::Err::Busy) {
+        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : guard::hw::service().holds() ? pd::BusyWhy::Guard : fusb302::busy_why();
+        r.why = static_cast<uint8_t>(why);
+        K2LOG("[RMT] pd busy: %s\n", pd::busy_why_name(why));
+    }
+    return r;
+}
+
 remote::PdOpResult Remote::pd_request(uint8_t pos, uint16_t mv, uint16_t ma, bool confirm, bool over_load) {
     K2LOG("[RMT] pd request pos=%d mv=%d ma=%d confirm=%d over_load=%d\n", static_cast<int>(pos), static_cast<int>(mv),
                  static_cast<int>(ma), confirm ? 1 : 0, over_load ? 1 : 0);
     const Ui::TriggerOutcome o = ui_.trigger({pos, mv, ma}, systick::millis(), confirm, over_load);
     if (o.need_confirm) return {remote::Status::NeedConfirm, 0};
-    remote::PdOpResult r = pd_result(o.err);
-    if (o.err == pd::Err::Busy) {   // name the gate: the status alone cannot tell a running test from a request still in flight
-        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : guard::hw::service().holds() ? pd::BusyWhy::Guard : fusb302::busy_why();
-        r.why = static_cast<uint8_t>(why);
-        K2LOG("[RMT] pd request busy: %s\n", pd::busy_why_name(why));
-    }
-    return r;
+    return refusal(o.err);
 }
 
 remote::PdOpResult Remote::pd_release() {
@@ -1006,7 +1011,7 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
 }
 
 // The request half of `pd attach`, on the list that is there.
-remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised) {
+remote::PdOpResult Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised) {
     const pd::SourceCaps& caps = pd::active_caps();
     const std::int32_t cap_mv = power::max_request_mv();
     // A level somebody named is asked as named or refused, 5 V held either way; the bench supply takes the nearest offer.
@@ -1015,21 +1020,25 @@ remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, boo
     const pd::Choice c = p.c;
     if (c.pos == 0) {
         K2LOG("[RMT] pd attach: no suitable PDO for %d mV\n", static_cast<int>(target_mv));
-        return remote::Status::Ok;
+        return {};
     }
     const uint16_t chosen_mv = c.mv != 0 ? c.mv : caps.pdos[c.pos - 1].max_mv;
     if (chosen_mv > pd::kAttachDefaultMv && !confirm) {
         K2LOG("[RMT] pd attach refused: confirm needed (chosen pos=%d %d mV)\n", static_cast<int>(c.pos), static_cast<int>(chosen_mv));
-        return remote::Status::NeedConfirm;
+        return {remote::Status::NeedConfirm};
     }
     const pd::Err e = own ? fusb302::sink_request(c, confirm) : ui_.send_request(c, confirm);   // the guard follows its own level
     if (e != pd::Err::Ok) K2LOG("[RMT] pd attach: sink_request err=%s\n", pd::err_name(e));
+    if (!own) ui_.asked().any_offer(target_mv, target_ma);   // a level that waits for our own Request is of any list
     raised = e == pd::Err::Ok && chosen_mv > pd::kAttachDefaultMv;
     if (p.refused) {
         ui_.asked().not_offered(target_mv, target_ma, p.top_ma);
         ui_.log_not_offered();
-    } else if (!own && !raised && target_mv > pd::kAttachDefaultMv) ui_.asked().refuse(pd::SinkResult::Aborted);
-    return remote::Status::Ok;
+        return {};
+    }
+    if (own || e == pd::Err::Ok) return {};   // the guard judges its own level itself
+    ui_.asked().refuse(pd::SinkResult::Aborted);   // the Trigger page says so; the reply names the reason
+    return refusal(e);
 }
 
 remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own) {
@@ -1090,8 +1099,8 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         ui_.present_for_list();
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
         raised = keep() && target_mv > pd::kAttachDefaultMv;
-    } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, own, raised); s != remote::Status::Ok) {
-        return {s, 0, {}};
+    } else if (const remote::PdOpResult r = attach_select(target_mv, target_ma, confirm, own, raised); r.status != remote::Status::Ok) {
+        return {r.status, r.err, {}, false, r.why};
     }
     return {remote::Status::Ok, 0, pd_trigger(), raised};
 }

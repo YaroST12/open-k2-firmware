@@ -1149,6 +1149,8 @@
   "1152": "[PD] caps got our GoodCRC before our Soft_Reset left: answered, no reset\n",
   "1153": "[PD] PS_RDY id %u after id %u: the Accept between them was not read\n",
   "1154": "[PD] pd attach refused: %u mV at %u mA is not offered (offered %u mA, ceiling %d mV), 5 V held\n",
-  "1155": "[PDSPEC] full run kept on card no=%u, this partial run is not saved\n"
+  "1155": "[PDSPEC] full run kept on card no=%u, this partial run is not saved\n",
+  "1156": "[RMT] pd busy: %s\n",
+  "1157": "[PD] asked %u mV: waits for our own Request\n"
  }
 }

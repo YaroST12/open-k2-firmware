@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The level somebody asked for (`pd attach <mv>`, `pd request`, the Trigger page), followed until the source has given or refused it.
-// It is kept when there is no list yet, when the list in hand is from before the K2 took its Rd off, and when the source attached
+// It waits (queue()) while a Request, EPR entry or re-announce of the K2's own is under way. It is kept when there is no list yet, when the list in hand is from before the K2 took its Rd off, and when the source attached
 // anew instead of answering; it is asked once more when a new list has been answered with the K2's own 5 V contract.
 // It belongs to the charger it was asked of: only the list it was asked from, with offers added at its end at most, is asked again
 // (so at the same position), and an Rp gone for longer than the K2's own detach explains ends it. A list may grow in a second step
@@ -49,10 +49,17 @@ public:
         drop();
         const pd::Pdo& d = caps.pdos[c.pos - 1u];
         if (d.type == pd::PdoType::Unknown || (d.type == pd::PdoType::Fixed && d.max_mv <= pd::kAttachDefaultMv)) return;
-        begin(old_list ? Phase::ListOld : Phase::Sent, d.type == pd::PdoType::Fixed || !c.mv ? d.max_mv : c.mv, c.ma, now, caps_seq);
-        pos_ = c.pos;
-        n_ = caps.num_pdos < 7 ? caps.num_pdos : std::uint8_t(7);   // the SPR part: every attach starts with it, EPR offers follow an entry
-        id_ = list_id(caps, n_);
+        keep(old_list ? Phase::ListOld : Phase::Sent, caps, c, now, caps_seq);
+    }
+    // The driver is busy with our own message: `c` is asked when that ends, 5 V too (the level on its way may be a higher one).
+    void queue(const pd::SourceCaps& caps, const pd::Choice& c, std::uint32_t now, std::uint32_t caps_seq) {
+        drop();
+        keep(Phase::Queued, caps, c, now, caps_seq);
+        listed_ = true;
+    }
+    // `pd attach`'s queued level is not tied to the list in hand.
+    void any_offer(std::uint16_t mv, std::uint16_t ma) {
+        if (phase_ == Phase::Queued) { pos_ = 0; mv_ = mv; ma_ = ma; }
     }
     void drop() { phase_ = Phase::Off; why_ = pd::SinkResult::None; }
     // `pd attach` on a list in hand that does not have the level: nothing waits, the end is kept like any other.
@@ -64,7 +71,7 @@ public:
     // Another control command or a link reset: a level that waits is over, one that is out is only watched (not asked again), an old
     // end is forgotten.
     [[gnu::noinline]] void other_command() {
-        if (unlisted()) refuse(pd::SinkResult::Aborted);
+        if (phase_ >= Phase::Queued) refuse(pd::SinkResult::Aborted);   // not sent yet
         else if (phase_ == Phase::Sent) phase_ = Phase::Again;
         else if (phase_ == Phase::Off) why_ = pd::SinkResult::None;
     }
@@ -83,7 +90,7 @@ public:
         const bool dark = f.vbus_mv >= 0 && f.vbus_mv < kGoneMv;
         const bool own_5v = s.held && s.auto_hold;   // the driver answered a new list by itself
         Act a = Act::Wait;
-        if (!unlisted()) {
+        if (phase_ < Phase::Queued) {
             if (f.preparing) return Act::Wait;
             const bool idle = s.state == pd::SinkState::Idle;
             if (!own_5v && !(idle && (s.result == pd::SinkResult::None || s.result == pd::SinkResult::TxFailed))) {
@@ -99,17 +106,17 @@ public:
             a = Act::Listen;
         }
         if (f.blocked) return refuse(pd::SinkResult::Aborted);
-        if (s.state == pd::SinkState::Ready && pd::user_hold(s))   // somebody else asked for a level: maybe the same
+        if (phase_ != Phase::Queued && s.state == pd::SinkState::Ready && pd::user_hold(s))   // somebody else asked for a level: maybe the same
             return refuse(s.mv == mv_ ? pd::SinkResult::None : pd::SinkResult::Aborted);
         const std::uint16_t now = static_cast<std::uint16_t>(f.now);
         if (static_cast<std::uint8_t>(f.caps_seq) != seq_) {
             seq_ = static_cast<std::uint8_t>(f.caps_seq);
             mark_ = now;
             listed_ = true;
-            phase_ = Phase::ListUp;
+            if (phase_ != Phase::Queued) phase_ = Phase::ListUp;
         }
         if (dark) {
-            if (phase_ == Phase::ListUp) return refuse(pd::SinkResult::Aborted);
+            if (phase_ == Phase::ListUp || phase_ == Phase::Queued) return refuse(pd::SinkResult::Aborted);
             phase_ = Phase::List;
         } else if (phase_ == Phase::List && f.vbus_mv >= kUpMv) phase_ = Phase::ListUp;
         if (static_cast<std::uint16_t>(now - at_) >= kWaitMs) return refuse(pd::SinkResult::Timeout);
@@ -132,7 +139,7 @@ public:
         if (!exact && !grown) return a;
         return offered ? Act::Ask : refuse(pos_ ? pd::SinkResult::BadChoice : pd::SinkResult::NotOffered);
     }
-    void asked() { phase_ = Phase::Again; }
+    void asked() { phase_ = phase_ == Phase::Queued ? Phase::Sent : Phase::Again; }   // queued: this was its first time
     Act refuse(pd::SinkResult why) {
         phase_ = Phase::Off;
         why_ = why;
@@ -140,15 +147,22 @@ public:
     }
 
 private:
-    // Again: asked on the new list, not a third time. List*: waiting for a list; VBUS has not been up since, is up (its fall is the
+    // Again: asked on the new list, not a third time. Queued: not sent yet, its list is in hand. List*: waiting for a list; VBUS has not been up since, is up (its fall is the
     // source leaving), or is still the last attach's (it may fall).
-    enum class Phase : std::uint8_t { Off, Sent, Again, List, ListUp, ListOld };
+    enum class Phase : std::uint8_t { Off, Sent, Again, Queued, List, ListUp, ListOld };
     static constexpr std::int32_t kUpMv = 4000, kGoneMv = 3000;
     // The first n slots, an empty one is 0: a shorter list never matches.
     [[gnu::noinline]] static std::uint16_t list_id(const pd::SourceCaps& caps, unsigned n) {
         std::uint32_t h = 0;
         for (unsigned i = 0; i < n; i++) h = ((h << 5 | h >> 27) ^ caps.pdos[i].raw) * 2654435761u;
         return static_cast<std::uint16_t>(h >> 16);
+    }
+    void keep(Phase p, const pd::SourceCaps& caps, const pd::Choice& c, std::uint32_t now, std::uint32_t seq) {
+        const pd::Pdo& d = caps.pdos[c.pos - 1u];
+        begin(p, d.type == pd::PdoType::Fixed || !c.mv ? d.max_mv : c.mv, c.ma, now, seq);
+        pos_ = c.pos;
+        n_ = caps.num_pdos < 7 ? caps.num_pdos : std::uint8_t(7);   // the SPR part: every attach starts with it, EPR offers follow an entry
+        id_ = list_id(caps, n_);
     }
     void begin(Phase p, std::uint16_t mv, std::uint16_t ma, std::uint32_t now, std::uint32_t seq) {
         phase_ = p; pos_ = 0; listed_ = false; top_ = 0;

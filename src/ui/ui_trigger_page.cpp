@@ -540,7 +540,8 @@ void TriggerPage::update(uint32_t now_ms) {
         toast = t.c_str();
     }
     if (const pd::SinkResult why = ctx_.ui->asked().why(); !pd_ && why != pd::SinkResult::None)
-        toast = why == pd::SinkResult::BadChoice ? K2_P("List changed. Ask again") : K2_P("Not given. Ask again");
+        toast = why == pd::SinkResult::BadChoice ? K2_P("List changed. Ask again")
+              : why == pd::SinkResult::NotOffered ? K2_P("Not offered") : K2_P("Not given. Ask again");
     if (toast) ctx_.toast.show(tone, toast, ctx_.now);
 }
 

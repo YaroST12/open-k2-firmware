@@ -65,7 +65,7 @@ CMD_USB_LINK = 0x46  # USB / Thunderbolt link from sniffed PD
 CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off
 CMD_PD_RELEASE = 0x44       # back to 5 V
 CMD_PD_DETACH = 0x4F       # no payload: Rd and Ra off, held until `pd attach` -> [result, t_ms u32, vbus_mv u16]; refused = Busy + [result]
-CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err]
+CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err] [+ pd::BusyWhy of a busy]
 CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]; lab hand-back (arms the automatic one early)
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
@@ -441,7 +441,7 @@ class RemoteError(RuntimeError):
         if cmd in (CMD_PD_REQUEST, CMD_PD_RESET, CMD_PD_RELEASE, CMD_PD_ATTACH) and payload and payload[0] < len(PD_ERRS) and payload[0]:
             if payload[0] != PD_ERR_BUSY:
                 text += f" ({PD_ERRS[payload[0]]})"
-            elif cmd == CMD_PD_REQUEST and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
+            elif cmd in (CMD_PD_REQUEST, CMD_PD_ATTACH) and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
                 text += f" ({BUSY_WHYS[payload[1]]})"
         if cmd == CMD_EM_LIB and status == STATUS_BUSY:
             text += " (a protocol scan or an FC release owns the link: the library waits for it)"

@@ -762,7 +762,7 @@ enum class Cmd : uint8_t {
     PdMatch = 0x45,         // passive wants-vs-offers verdict -> MatchSnapshot (see encode_match)
     UsbLink = 0x46,         // USB / Thunderbolt link classified from sniffed PD -> UsbLinkSnapshot (see encode_usb_link)
     PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms -> RereadInfo (see above)
-    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] [cable u8, optional: core/port_cable.hpp; absent = keep] -> PdTriggerSnapshot (the reply to a cable change may come before the attach: poll PD_TRIGGER_STATUS); mv 0 = 5000 mV; a level that no offer has, or above the unit's request ceiling (36 V INA226, 48 V INA228/237), is refused: 5 V held, result = not offered; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte
+    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] [cable u8, optional: core/port_cable.hpp; absent = keep] -> PdTriggerSnapshot (the reply to a cable change may come before the attach: poll PD_TRIGGER_STATUS); mv 0 = 5000 mV; a level that no offer has, or above the unit's request ceiling (36 V INA226, 48 V INA228/237), is refused: 5 V held, result = not offered; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte [+ pd::BusyWhy of a Busy]
     PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; lab hand-back, arms the automatic one early (see k2/core/handback.hpp)
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
@@ -1636,7 +1636,7 @@ struct IdentitySnapshot {
 };
 
 // Result of a trigger operation: the status the dispatcher answers with and the pd::Err value.
-// `why` (pd::BusyWhy, 0 = none) is the optional second PD_REQUEST payload byte of a Busy refusal.
+// `why` (pd::BusyWhy, 0 = none) is the optional second PD_REQUEST / PD_ATTACH payload byte of a Busy refusal.
 struct PdOpResult { Status status = Status::Ok; uint8_t err = 0; uint8_t why = 0; };
 // Result of the lab hand-back: the verdict (pd::HandbackVerdict) rides the reply payload, allowed or refused.
 struct HandbackResult { Status status = Status::Ok; uint8_t verdict = 0; };
@@ -1670,7 +1670,7 @@ struct PdDetachResult { uint8_t result = 0; uint32_t t_ms = 0; uint16_t vbus_mv 
 // snapshot is not sent. `raised` (not on the wire): the attach actually started or holds a contract above 5 V (a request
 // above 5 V was accepted by the sink engine). An attach that only presented Rd, found no PDO, or whose request failed
 // raised nothing, so the dead-man lease must not arm for it.
-struct PdAttachResult { Status status = Status::Ok; uint8_t err = 0; PdTriggerSnapshot snapshot{}; bool raised = false; };
+struct PdAttachResult { Status status = Status::Ok; uint8_t err = 0; PdTriggerSnapshot snapshot{}; bool raised = false; uint8_t why = 0; };
 // PD_MATCH payload (ui_match.hpp verdict): [caps_seen, request_seen, sink_ok, flags, verdict, rows,
 // want_pos, want_mv u16, want_ma u16, need_ma u16, have_ma u16, src_max_mv u16, src_max_w u16 (watts),
 // row state per PDO (rows bytes)]. Row states: 0 unknown, 1 selected, 2 selected low, 3 ok, 4 low, 5 no,
@@ -2713,7 +2713,11 @@ template <Backend B>
         const uint16_t target_mv = rd16(&p[0]);
         const uint16_t target_ma = p.size() >= 4 ? rd16(&p[2]) : 0;
         const PdAttachResult res = backend.pd_attach(target_mv, target_ma, (flags & kPdFlagConfirm) != 0, cable);
-        if (res.status != Status::Ok) return rsp_byte(q.buf, res.status, res.err);
+        if (res.status != Status::Ok) {   // as pd request: [pd::Err] and, for a Busy, its [pd::BusyWhy]
+            q.buf[0] = res.err;
+            q.buf[1] = res.why;
+            return rsp_buf(res.status, res.why != 0 ? 2u : 1u);
+        }
         if (res.raised) backend.lease_arm();
         return static_cast<int32_t>(encode_pd_trigger(q.span(), res.snapshot));
     }

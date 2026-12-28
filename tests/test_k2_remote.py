@@ -1905,6 +1905,8 @@ class ActivePd(unittest.TestCase):
         self.assertIn("inline: a live sink is attached", str(e))     # inline: no Rd, no TX
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_ATTACH, bytes([6]))
         self.assertIn("busy", str(e))
+        e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_ATTACH, bytes([6, 3]))   # the gate is named, as for pd request
+        self.assertIn("identify running", str(e))
         e = kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_PD_ATTACH, bytes([0]))
         self.assertIn("needs --confirm", str(e))
 

@@ -266,7 +266,8 @@ private:
     Slot queue_[kQueueDepth];
     void stream_ripple(uint8_t seq);
     void lease_tick();
-    remote::Status attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised);   // pick and Request; NeedConfirm or Ok
+    remote::PdOpResult attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised);   // pick and Request
+    [[gnu::noinline]] remote::PdOpResult refusal(pd::Err e);   // the reply of a PD command, Busy with its pd::BusyWhy
 };
 
 }  // namespace k2

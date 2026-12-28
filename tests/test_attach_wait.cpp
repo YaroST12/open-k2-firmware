@@ -347,6 +347,47 @@ void a_level_lost_twice_is_given_up() {
     CHECK_COND(x.w.why() == SinkResult::TxFailed);
 }
 
+// 'pd attach' while the K2's own Request is out: queued, then asked of the list in hand, or of a newer one.
+void a_queued_level_waits_for_our_request() {
+    for (const bool relisted : {false, true}) {
+        World x;
+        x.short_list(); x.own_5v(); x.s.state = SinkState::Requesting;
+        x.w.queue(x.caps, {2, 0, 0}, 1000, x.f.caps_seq);
+        x.w.any_offer(9000, 2000);
+        CHECK_COND(x.w.pending());
+        CHECK_COND(!x.w.unlisted());                 // the list in hand has it
+        CHECK_COND(x.at(1001) == Act::Wait);
+        if (relisted) x.list({fixed(5000), fixed(12000), fixed(9000, 2000)});   // the vendor chain's new list
+        x.own_5v();
+        CHECK_COND(x.at(1060) == Act::Ask);
+        CHECK_EQ(x.ask.pos, relisted ? 3 : 2);
+        CHECK_EQ(x.ask.ma, 2000);
+        x.sent(); x.w.asked();
+        x.granted(); x.s.mv = 9000;
+        CHECK_COND(x.at(1100) == Act::None);
+        CHECK_COND(x.w.why() == SinkResult::None);
+    }
+    {   // a level of ours was on its way: its contract is a user hold, the queued newer one is still asked
+        World x;
+        x.short_list(); x.sent();
+        x.w.queue(x.caps, {1, 0, 0}, 1000, x.f.caps_seq);   // 5 V is kept too
+        x.granted(); x.s.mv = 20000;
+        CHECK_COND(x.at(1060) == Act::Ask);
+        CHECK_EQ(x.ask.pos, 1);
+    }
+    {   // another command, or the source going, ends it
+        World x;
+        x.short_list(); x.sent();
+        x.w.queue(x.caps, {2, 0, 0}, 1000, x.f.caps_seq);
+        x.w.other_command();
+        CHECK_COND(x.w.why() == SinkResult::Aborted);
+        x.w.queue(x.caps, {2, 0, 0}, 1000, x.f.caps_seq);
+        x.f.vbus_mv = 100;
+        CHECK_COND(x.at(1001) == Act::Ended);
+        CHECK_COND(x.w.why() == SinkResult::Aborted);
+    }
+}
+
 void a_prepare_is_no_loss_and_an_unplug_is_no_new_attach() {
     World x;
     x.short_list(); x.s = {};
@@ -381,5 +422,6 @@ int main() {
     what_the_source_did_to_the_request_is_kept();
     a_level_lost_twice_is_given_up();
     a_prepare_is_no_loss_and_an_unplug_is_no_new_attach();
+    a_queued_level_waits_for_our_request();
     return test_report("test_attach_wait");
 }

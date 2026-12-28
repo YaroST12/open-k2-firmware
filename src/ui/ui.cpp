@@ -1671,7 +1671,14 @@ pd::Err Ui::send_request(const pd::Choice &c, bool confirm, bool over_load) {
     const bool listed = !over_load && c.pos != 0 && c.pos <= caps.num_pdos;
     const bool old_list = listed && fusb302::list_left();   // the last attach's: nobody hears a Request, the level waits for the next one
     if (!old_list)
-        if (const pd::Err e = fusb302::sink_request(c, confirm, over_load); e != pd::Err::Ok || !listed) return e;
+        if (const pd::Err e = fusb302::sink_request(c, confirm, over_load); e != pd::Err::Ok || !listed) {
+            // Busy with a Request, EPR entry or re-announce of our own: the level waits for it. Anyone else's hold refuses.
+            const pd::BusyWhy why = fusb302::busy_why();
+            if (e != pd::Err::Busy || !listed || (why != pd::BusyWhy::Negotiating && why != pd::BusyWhy::Prepare)) return e;
+            asked_.queue(caps, c, systick::millis(), fusb302::caps_count());
+            K2LOG("[PD] asked %u mV: waits for our own Request\n", unsigned(asked_.mv()));
+            return pd::Err::Ok;
+        }
     asked_.follow(caps, c, systick::millis(), fusb302::caps_count(), old_list);
     if (old_list) present_for_list();
     return pd::Err::Ok;
