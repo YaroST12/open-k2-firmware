@@ -1077,6 +1077,68 @@ static void the_drivers_own_hold_follows_the_offer_back_up() {
     }
 }
 
+static void variable_and_battery_pdo_plan_and_decode() {
+    SourceCaps c;
+    c.valid = true;
+    c.spec_rev = 2;
+    c.num_pdos = 3;
+    c.pdos[0] = decode_pdo(0x0001912Cu);                                           // Fixed 5 V 3 A
+    c.pdos[1] = decode_pdo(0x80000000u | (300u << 20) | (180u << 10) | 300u);      // Variable 9-15 V 3 A
+    c.pdos[2] = decode_pdo(0x40000000u | (300u << 20) | (100u << 10) | 120u);      // Battery 5-15 V 30 W
+
+    const Plan pv = plan_request(c, {2, 0, 2000}, 20000, false);
+    CHECK_EQ(int(pv.err), int(Err::Ok));
+    CHECK_EQ(int(pv.mv), 15000);
+    CHECK_EQ(int(pv.ma), 2000);
+    const Rdo rv = decode_rdo(pv.rdo, &c.pdos[1]);
+    CHECK_EQ(int(rv.pos), 2);
+    CHECK_EQ(int(rv.kind), int(PdoType::Variable));
+    CHECK_EQ(int(rv.op_ma), 2000);
+    CHECK_EQ(int(rv.max_ma), 2000);
+    CHECK_EQ(int(plan_request(c, {2, 0, 2000}, 12000, false).err), int(Err::OverCap));
+
+    const Plan pb = plan_request(c, {3, 0, 0}, 20000, false);
+    CHECK_EQ(int(pb.err), int(Err::Ok));
+    CHECK_EQ(int(pb.mv), 15000);
+    CHECK_EQ(int(pb.ma), 2000);
+    const Rdo rb = decode_rdo(pb.rdo, &c.pdos[2]);
+    CHECK_EQ(int(rb.pos), 3);
+    CHECK_EQ(int(rb.kind), int(PdoType::Battery));
+    CHECK_EQ(rb.op_mw, 30000u);
+    CHECK_EQ(rb.max_mw, 30000u);
+    CHECK_EQ(int(plan_request(c, {3, 0, 0}, 12000, false).err), int(Err::OverCap));
+}
+
+static void qc_svid_latches_and_clears() {
+    Rig r;
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    CHECK_EQ(r.sink.status().qc_svid, false);
+    const std::uint32_t words[2] = {0xFF008042u, 0x05C60000u};
+    std::uint8_t b[8];
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 4; ++j) b[i * 4 + j] = std::uint8_t(words[i] >> (8 * j));
+    r.sink.on_message(Sop::Sop, make_header(kMsgVendorDefined, 2, 2) | (1u << 8), b, r.now);
+    CHECK_EQ(r.sink.status().qc_svid, true);
+    r.sink.on_hard_reset_rx(r.now);
+    CHECK_EQ(r.sink.status().qc_svid, false);
+}
+
+static void soft_reset_stamps_tx_and_accept_us() {
+    Rig r;
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.sink.soft_reset(r.now);
+    TxMsg m;
+    CHECK_COND(r.sink.take_tx(m));
+    CHECK_EQ(m.header & 0x1F, kCtlSoftReset);
+    r.sink.set_stamp_us(12340);
+    r.sink.on_tx_result(true, r.now);
+    CHECK_EQ(r.sink.status().sr_tx_us, 12341u);
+    CHECK_EQ(r.sink.status().sr_accept_us, 0u);
+    r.sink.set_stamp_us(15670);
+    r.ctl(kCtlAccept);
+    CHECK_EQ(r.sink.status().sr_accept_us, 15671u);
+}
+
 int main() {
     for (uint8_t wire : {1, 2, 3}) {
         Rig r;
@@ -3028,5 +3090,8 @@ int main() {
     nothing_replaces_the_accept_of_a_soft_reset();
     the_chains_get_source_cap_waits_behind_a_request();
     a_chunked_list_supersedes_the_unsent_epr_request();
+    variable_and_battery_pdo_plan_and_decode();
+    qc_svid_latches_and_clears();
+    soft_reset_stamps_tx_and_accept_us();
     return test_report("test_pd_sink");
 }

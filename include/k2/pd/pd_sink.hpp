@@ -113,6 +113,7 @@ constexpr std::uint16_t with_msg_id(std::uint16_t header, std::uint8_t id) {
 // in 20 mV units (bits 20:9), operating current in 50 mA units (bits 6:0); AVS: voltage in 25 mV
 // units rounded down to 100 mV, current as PPS. Bit 22 = EPR mode capable, bit 24 = no USB suspend.
 std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max_ma, bool epr);
+std::uint32_t rdo_battery(std::uint8_t pos, std::uint32_t op_mw, std::uint32_t max_mw, bool epr = false);
 std::uint32_t rdo_pps(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr);
 std::uint32_t rdo_avs(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr = true);
 
@@ -310,6 +311,7 @@ struct SinkStatus {
     // last Request's TX_START (req_us), the Accept's and PS_RDY's RX interrupt edges (accept_us, ps_rdy_us; see pd_rxstamp.hpp). A
     // new Request clears the two answers. Diagnostics and scoring only, no decision reads them.
     std::uint32_t req_us = 0, accept_us = 0, ps_rdy_us = 0;
+    std::uint32_t sr_tx_us = 0, sr_accept_us = 0;   // Soft_Reset TX_START and its Accept RX edge (us, 0 = none)
     // What the source did to us, saturating counts since boot (the PD Stress run takes differences): Wait / Reject / Soft_Reset received
     // (a Wait or Reject counts whatever the state), and Source_Capabilities inside a contract that our own Get_Source_Cap / Soft_Reset
     // did not ask for.
@@ -324,6 +326,7 @@ struct SinkStatus {
     bool xiaomi_svid = false;    // the source listed SVID 0x2717 this session (the auth chain is expected, ~0.7 s after the contract)
     bool xiaomi_authed = false;  // the SVID 0x2717 auth chain completed this session
     bool oppo_svid = false;      // the source listed SVID 0x22D9 (OPPO) in its Discover SVIDs ACK this session: a note only, no VDM is sent
+    bool qc_svid = false;        // the source listed SVID 0x05C6 (Qualcomm) in its Discover SVIDs ACK this session
 };
 
 // A hold somebody asked for (a trigger, `pd attach`, a run's step): held, and not the driver's own PDO 1 answer.
@@ -559,6 +562,10 @@ public:
     // result on the first free pass, nothing is sent on this attach.
     void set_vendor_free(bool free, vauth::End never = vauth::End::None) { vendor_free_ = free; vendor_never_ = never; }
     const vauth::Chain& vendor() const { return vc_; }
+    bool vendor_pending() const {
+        return vendor_listed_ != vauth::Kind::None && vc_.result() == vauth::End::None &&
+               !source_has_xiaomi_svid_ && !st_.epr_mode && contract_ && answers_requests();
+    }
     std::uint8_t vendor_asks() const { return vendor_asks_; }   // chains started since the boot (wraps)
     std::uint8_t tool_resets() const { return tool_resets_; }   // hard_reset() and soft_reset() calls since the boot (wraps)
     // A vendor exchange must not be cut into: the Xiaomi chain, or our vendor question's answer is still out.

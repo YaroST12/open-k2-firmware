@@ -2195,6 +2195,11 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **Charger-test gaps Batch 1 and Batch 2: caps ceiling, OEM over-5 A, cable lanes, vauth, Variable/Battery PDOs, QC SVID and Soft_Reset stamps** (2026-12-28, `k2/ct-gaps`, Batch 1 `00e722d9`; host tests and ARM build only, **not verified on hardware**).
+  - Batch 1 (`00e722d9`, image text `790196 -> 790624 B`, +428 B, .bss +0): raised `pd::kCapsMaxMa` from 6000 to 9000 mA so OEM offers (Motorola 6.25 A, Lenovo 6.75..8.5 A) pass PD Spec / Device Twin plausibility; added `ctcable::lenovo_fixed_ma()`, `vendor_over5_ma()` (Xiaomi 6000 mA, OnePlus/Motorola 6500 mA), and `Facts::over5_ma`, threaded through `charger_test::Input` (including physical cables across `emark_keep` re-attaches) so >5 A PPS rows and unlocked Xiaomi 6 A modes run; fixed `fell_back()` so 8.00/8.05 A fixed retries no longer collide with PPS sweep markers; matched Xiaomi/OnePlus by VID in `report_card::cable_class()` and routed PD Spec real-cable class selection through `physical_cable_cls()`.
+  - Batch 2 (`k2/ct-gaps`): lets Motorola (`0x22B8`) and Richtek (`0x29CF`) `vauth::Chain` run during Charger Test's probe window (when not self-powered, inline, or barred by `VendorOnce`, bounded at 4 s, then calls `regrow_plan`); adds Variable and Battery PDO support (`rdo_battery`, `plan_request`, `lookup_held`, `current_limit_ma`, `pass_band`, `averages_band`, `find_offer`, `plan_unit`); latches Qualcomm SVID `0x05C6` (`SinkStatus::qc_svid`, `Evidence::seen` bit `SeenQcSvid`) and records `Soft_Reset` TX/Accept microsecond stamps (`sr_tx_us`, `sr_accept_us`).
+  - Validate: on a K2 with real chargers (not verified): C135 / C140 / C170 fixed >5 A rows and PD Spec plausibility; Xiaomi 6 A cable unlocking 6 A modes; Motorola / Richtek charger running `vauth` in Charger Test without resetting other chargers; a Variable / Battery PDO source if available.
+
 - **A failing PD Spec check adds its weight by the share of its fails** (2026-12-28, user decision; d3c358ff, published scores df77abd6,
   mixsoak bands 4efa3d51; host tests and ARM build only, **not verified on hardware**). x1 under 4 % of the check's measurements,
   x5 up to 33 %, x10 from there, x1 under 20 measurements; until now weight x fails (`PD_SPEC_CHECK.md` "Score"). The recorded Anker
@@ -3726,7 +3731,7 @@ Per-charger results are in `CHARGER_QUIRKS.md`.
 - **QC4 / QC4+ / QC5 detection by what the charger answers** (2026-12-23, user question). Now: a label only, from the Discover Identity VID 0x05C6 plus a PPS
   range (`report_card::qc_label`); a certified charger that reports its maker's own VID never gets it. Public charger-chip notes (NXP AN12139 and the
   TEA19051BT data sheet) define QC4 as PD 3.0 + PPS + QC4 VDMs and QC4+ as that plus QC2 and QC3; the VDMs let the sink read the connector and adapter
-  temperatures. Steps: (1) look for SVID 0x05C6 in the Discover SVIDs answer too (assumed, not confirmed, that a QC4 charger lists it), keep it on the card like OPPO's
+  temperatures. Steps: (1) look for SVID 0x05C6 in the Discover SVIDs answer too (assumed, not confirmed, that a QC4 charger lists it; latch in `pd_sink`/`Evidence::seen` is now in place on `k2/ct-gaps`, card bit and QC4 vs QC4+ split pending), keep it on the card like OPPO's
   (`kSrcOppoSvid`), and say QC4+ only when QC2 / QC3 answered as well; (2) capture a Snapdragon phone inline on a certified QC4+ charger to get the VDM header and commands (nothing
   sent by the K2); (3) then ask for the temperatures ourselves, never inline. Without a charger that answers, "likely" at most. Needs: a certified QC4+ / QC5 charger, a Snapdragon phone.
 

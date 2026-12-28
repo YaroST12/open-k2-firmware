@@ -92,6 +92,11 @@ std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max
            (std::uint32_t(std::min<unsigned>(op_ma / 10u, 1023u)) << 10) | std::min<unsigned>(max_ma / 10u, 1023u);
 }
 
+std::uint32_t rdo_battery(std::uint8_t pos, std::uint32_t op_mw, std::uint32_t max_mw, bool epr) {
+    return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) |
+           (std::uint32_t(std::min<unsigned>(op_mw / 250u, 1023u)) << 10) | std::min<unsigned>(max_mw / 250u, 1023u);
+}
+
 std::uint32_t rdo_pps(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr) {
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) | (std::uint32_t((mv / 20u) & 0xFFF) << 9) |
            std::min<unsigned>(ma / 50u, 127u);
@@ -146,9 +151,10 @@ std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_
     return std::uint32_t(std::max<std::int32_t>(std::min(max_request_mv, max_vbus_mv), std::int32_t(kVsafe5vMv)));
 }
 
-// The most current a Request for `mv` on the offer at `pos` may ask. EPR AVS is limited by the source's power.
+// The most current a Request for `mv` on the offer at `pos` may ask. EPR AVS and Battery are limited by the source's power.
 static std::uint32_t offer_ma(const Pdo& d, unsigned pos, std::uint32_t mv) {
-    if (d.type == PdoType::Fixed) return d.max_ma;
+    if (d.type == PdoType::Fixed || d.type == PdoType::Variable) return d.max_ma;
+    if (d.type == PdoType::Battery && d.max_mw && mv) return std::min<std::uint32_t>(10230u, math::mul_div_u32(d.max_mw, 1000u, mv));
     if (d.type == PdoType::Avs && pos >= 8 && d.max_mw && mv) return std::min<std::uint32_t>(5000, d.max_mw * 1000u / mv);
     return current_limit_ma(d, static_cast<std::uint16_t>(mv));
 }
@@ -187,11 +193,23 @@ Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool e
     p.type = d.type;
     p.needs_epr = c.pos >= 8;
     switch (d.type) {
-        case PdoType::Fixed: {
+        case PdoType::Fixed:
+        case PdoType::Variable: {
             if (!fits_monitor(d.max_mv, cap_mv)) { p.err = Err::OverCap; return p; }
             p.mv = d.max_mv;
             p.ma = c.hunt ? std::min<unsigned>(c.ma ? c.ma : d.max_ma, 10230) : (c.ma && c.ma < d.max_ma ? c.ma : d.max_ma);
             p.rdo = rdo_fixed(c.pos, p.ma, p.ma, epr_mode);
+            break;
+        }
+        case PdoType::Battery: {
+            if (!fits_monitor(d.max_mv, cap_mv)) { p.err = Err::OverCap; return p; }
+            p.mv = d.max_mv;
+            const std::uint32_t limit = offer_ma(d, c.pos, d.max_mv);
+            p.ma = std::uint16_t(c.hunt ? std::min<unsigned>(c.ma ? c.ma : limit, 10230) : (c.ma && c.ma < limit ? c.ma : limit));
+            std::uint32_t mw = std::min<std::uint32_t>(d.max_mw, math::mul_div_u32(p.mv, p.ma, 1000u));
+            if (d.max_mw >= 250 && mw < 250) mw = 250;
+            if (mw < 250) { p.err = Err::BadChoice; return p; }
+            p.rdo = rdo_battery(c.pos, mw, mw, epr_mode);
             break;
         }
         case PdoType::Pps:
@@ -228,7 +246,7 @@ Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, P
         const Pdo& d = caps.pdos[i];
         if (type == PdoType::Fixed) {
             if (d.type == PdoType::Fixed && d.max_mv == mv) { c.pos = std::uint8_t(i + 1); c.mv = mv; c.ma = ma; return c; }
-        } else if (type == PdoType::Pps || type == PdoType::Avs) {
+        } else if (type == PdoType::Pps || type == PdoType::Avs || type == PdoType::Variable || type == PdoType::Battery) {
             if (d.type == type && mv >= d.min_mv && mv <= d.max_mv) { c.pos = std::uint8_t(i + 1); c.mv = mv; c.ma = ma; return c; }
         }
     }
@@ -393,6 +411,8 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     source_has_xiaomi_svid_ = false;
     st_.xiaomi_svid = false;
     st_.oppo_svid = false;
+    st_.qc_svid = false;
+    st_.sr_tx_us = st_.sr_accept_us = 0;
     xiaomi_cmd_ = 0;
     source_asked_identity_ = false;
     xiaomi_adapter_id_ = 0;
@@ -475,6 +495,7 @@ K2_COLD void Sink::soft_reset(std::uint32_t now, bool yields) {
     ka_silence_ = KaSilence::Off;
     sr_wait_ = true;
     sr_at_ = now + kSrCapsWaitMs;
+    st_.sr_tx_us = st_.sr_accept_us = 0;
     ap_.reset();
 #if K2_OPPO_PROBE
     link_reset(oppo::End::SoftReset, false);   // a Soft Reset keeps the data role
@@ -939,7 +960,7 @@ K2_COLD void Sink::release(std::uint32_t now) {
 void Sink::after_ps_rdy(std::uint32_t now) {
     const std::int32_t drop_mv = contract_ ? std::int32_t(st_.mv) - std::int32_t(plan_.mv) : 0;   // the step down, for the descent window
     if (!contract_ && early_list_) {   // heard before the K2 was the sink: this charger is asked for its own list
-        early_list_ = source_has_xiaomi_svid_ = st_.xiaomi_svid = st_.oppo_svid = false;
+        early_list_ = source_has_xiaomi_svid_ = st_.xiaomi_svid = st_.oppo_svid = st_.qc_svid = false;
         vendor_listed_ = vauth::Kind::None;
     }
     contract_ = true;
@@ -1245,6 +1266,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 
     switch (type) {
         case kCtlAccept:
+            if (sr_wait_ && st_.state == SinkState::Idle) { st_.sr_accept_us = edge_us; break; }
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Accepted, now); break; }   // our DR_Swap's answer (one AMS at a time)
 #endif
@@ -1395,6 +1417,7 @@ void Sink::on_tx_result(bool ok, std::uint32_t now) {
         }
         if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
+        if (!ext && type == kCtlSoftReset && last_tx_.len == 0) { st_.sr_tx_us = start_us; st_.sr_accept_us = 0; }
         return;
     }
     if (!critical) return;  // keep-alives and chunk requests are simply sent again by their timers
@@ -1672,6 +1695,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             const std::uint32_t svid_vdo = k2::le::get32(&payload[i * 4]);
             for (const std::uint16_t s : {std::uint16_t(svid_vdo >> 16), std::uint16_t(svid_vdo)}) {   // a word carries two SVIDs
                 if (s == 0x22D9) st_.oppo_svid = true;   // only recorded (a passive note: nothing is sent to it)
+                if (s == 0x05C6) st_.qc_svid = true;     // Qualcomm SVID: passive note only
                 if (vendor_listed_ == vauth::Kind::None) vendor_listed_ = vauth::kind_of(s);   // asked when the link is free (vendor_tick)
             }
             if (svid_vdo >> 16 == 0x2717 && !xiaomi_listed) {

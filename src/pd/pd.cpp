@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "k2/core/hot.h"
+#include "k2/core/math_opt.hpp"
 #include "k2/pd/vendor_pack.hpp"
 #include "k2/pd/vendor_table.hpp"
 #include "k2/core/strpack.hpp"
@@ -182,6 +183,8 @@ Pdo decode_pdo(std::uint32_t raw) {
 std::uint16_t current_limit_ma(const Pdo& p, std::uint16_t mv) {
     if (p.type == PdoType::Avs && (p.raw >> 28) == 0xE)
         return static_cast<std::uint16_t>((mv <= 15000 ? (p.raw >> 10) & 0x3FF : p.raw & 0x3FF) * 10);
+    if (p.type == PdoType::Battery)
+        return p.max_mw && mv ? static_cast<std::uint16_t>(std::min<std::uint32_t>(10230u, math::mul_div_u32(p.max_mw, 1000u, mv))) : 0;
     return p.max_ma;
 }
 

@@ -1923,6 +1923,72 @@ static void test_source_probe_only_in_a_pd_contract_and_once() {
     g.tick(rg, 3000);
     CHECK_EQ(g.probe_stops >= 1, true);
 }
+static void test_vendor_probe_waits_and_regrows_plan() {
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 2;
+    f.in.probe_done = true; f.in.vendor_busy = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    for (unsigned n = 0; n < 300 && f.probe_starts == 0; ++n) f.tick(r, 100);
+    CHECK_EQ(f.probe_starts, 1);
+    const uint32_t t_start = f.in.now;
+    f.tick(r, 1500);                                            // past kProbeMaxMs (1000 ms)
+    CHECK_EQ(f.probe_stops, 0);
+    CHECK_EQ(r.probing(), true);
+    CHECK_EQ(f.in.now - t_start >= ct::kProbeMaxMs, true);
+    f.in.vendor_busy = false;
+    f.tick(r, 500);
+    CHECK_EQ(f.probe_stops, 1);
+    CHECK_EQ(r.probing(), false);
+}
+static void test_variable_and_battery_pdo_run_in_range() {
+    const uint32_t var_pdo = 0x80000000u | (300u << 20) | (180u << 10) | 300u;   // Variable 9-15 V 3 A
+    const uint32_t bat_pdo = 0x40000000u | (300u << 20) | (100u << 10) | 120u;   // Battery 5-15 V 30 W
+    {
+        Fake f; f.caps = caps_of({0x0001912Cu, var_pdo, bat_pdo});
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        for (const auto& s : r.steps()) CHECK_EQ(s.reason == ct::Reason::NotImplemented, false);
+        const ct::Step* sv = nullptr; const ct::Step* sb = nullptr;
+        for (const auto& s : r.steps()) {
+            if (s.pdo == var_pdo) sv = &s;
+            if (s.pdo == bat_pdo) sb = &s;
+        }
+        CHECK_EQ(sv != nullptr && sv->verdict == ct::Verdict::Pending, true);
+        CHECK_EQ(sb != nullptr && sb->verdict == ct::Verdict::Pending, true);
+        if (sv) {
+            CHECK_EQ(ct::in_pass_band(*sv, 9000), true);
+            CHECK_EQ(ct::in_pass_band(*sv, 15000), true);
+            CHECK_EQ(ct::in_pass_band(*sv, 8000), false);
+        }
+        if (sb) {
+            CHECK_EQ(ct::in_pass_band(*sb, 5000), true);
+            CHECK_EQ(ct::in_pass_band(*sb, 15000), true);
+            CHECK_EQ(ct::in_pass_band(*sb, 16500), false);
+        }
+        f.tick(r, 400000);
+        CHECK_EQ(r.state(), ct::State::Done);
+    }
+    {
+        Fake f; f.caps = caps_of({0x0001912Cu, var_pdo, bat_pdo}); f.in.cap_mv = 12000;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        for (const auto& s : r.steps())
+            if (s.pdo == var_pdo || s.pdo == bat_pdo) {
+                CHECK_EQ(s.verdict, ct::Verdict::Skip);
+                CHECK_EQ(s.reason, ct::Reason::OverCap);
+            }
+    }
+}
+static void test_qc_svid_latches_across_hard_reset() {
+    Fake f; f.in.pd.qc_svid = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    f.tick(r, 500);
+    f.in.pd.qc_svid = false;
+    ++f.in.pd.source_hard_resets;
+    f.tick(r, 500);
+    CHECK_EQ((r.evidence().seen & ct::SeenQcSvid) != 0, true);
+}
 // The input is read before the poll that starts the probe, so it still says the idle probe is done: the runner must not
 // end the probe in the tick that started it (every run's card had vid 0: the probe never sent a frame).
 static void test_source_probe_not_ended_in_the_tick_it_starts() {
@@ -10758,6 +10824,7 @@ int main() {
     test_vivo_plan_runs_the_engine();
     test_pd_bundles();
     test_source_probe_costs_at_most_a_second(); test_source_probe_only_in_a_pd_contract_and_once(); test_source_probe_skipped_without_a_contract(); test_source_probe_not_ended_in_the_tick_it_starts();
+    test_vendor_probe_waits_and_regrows_plan(); test_variable_and_battery_pdo_run_in_range(); test_qc_svid_latches_across_hard_reset();
     test_mi_chain_row_is_planned_once_last_of_the_pd_unit(); test_preview_counts_the_chain_row_with_the_svid();
     test_preview_counts_skips_as_results_does();
     test_planned_tests_scale_with_depth(); test_planned_tests_of_the_widest_list_fit_a_byte();

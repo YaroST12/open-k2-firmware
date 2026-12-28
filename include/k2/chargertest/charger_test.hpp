@@ -576,6 +576,7 @@ struct Input {
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
     bool probe_done = false;   // the source probe the runner asked for has finished (answered, refused or timed out)
+    bool vendor_busy = false;  // Motorola/Richtek vendor login is pending or running during the probe window
     bool epr_proof = false;    // set by the Runner, not the caller: the source accepted EPR entry earlier in this run (cable proven)
     const pd::SourceCaps* epr_info = nullptr;   // the list the source answered to an SPR-mode EPR_Get_Source_Cap (valid + epr once answered)
     const pd::XiaomiTrace* xm = nullptr;        // the sink's chain / Request trace (null = none: a refused hunt row still records what it can)
@@ -593,6 +594,7 @@ struct Input {
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
+inline constexpr uint32_t kProbeVendorMaxMs = 4000;   // bound when Motorola/Richtek vauth runs inside the probe window
 // A row waits this long for its level before it is judged as it stands (a Requesting timeout).
 inline constexpr uint32_t kRequestTimeoutMs = 12000;
 inline constexpr uint32_t kCapsReturnMs = 8000;   // how long an invalid cap list (hard reset, re-announce) is tolerated
@@ -630,7 +632,7 @@ enum EvidenceFlag : uint8_t {
     PhysicalCable = 32, PartialEpr = 64, SpoofOn = 128
 };
 // What the source's own messages showed during the run (Evidence::seen); latched by the Runner, passive notes only.
-enum SeenFlag : uint8_t { SeenOppoSvid = 1 };
+enum SeenFlag : uint8_t { SeenOppoSvid = 1, SeenQcSvid = 2 };
 // PS_RDY timing quirks the engine tolerates and no verdict reads (Evidence::timing, OR over the run's PD rows; one [CT] ps_rdy line
 // names the row). PsRdyOutOfBand = PS_RDY arrived while VBUS sat outside the row's band (FH22: PS_RDY at a 21 V contract with 19.42 V
 // delivered); PsRdyInferred = no PS_RDY came and the sink took the contract as ready from a settled VBUS (no PS_RDY on a down-step);

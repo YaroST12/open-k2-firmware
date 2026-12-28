@@ -233,6 +233,7 @@ void set_idle_wake(bool on) { g_stub.idle_wake = on; }
 bool idle_wake() { return g_stub.idle_wake; }
 bool vdm_chain_active() { return g_stub.xiaomi_chain; }
 const pd::vauth::Chain& vendor_login() { static const pd::vauth::Chain none; return none; }
+bool vendor_pending() { return false; }
 void set_run_owner(bool on) { g_stub.run_owner = on; }
 bool run_owner() { return g_stub.run_owner; }
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
@@ -573,7 +574,7 @@ namespace survey {
 void on_refresh(rescan::Result r, bool) { g_stub.survey_refreshes++; g_stub.survey_last = r; }
 void on_link_reset() { g_stub.survey_link_resets++; }
 bool user_asked() { return false; }
-void poll(bool, pd::SvWhy, bool) {}
+void poll(bool, pd::SvWhy, bool, bool) {}
 bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }

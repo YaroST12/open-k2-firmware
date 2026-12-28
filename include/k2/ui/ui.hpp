@@ -427,6 +427,7 @@ public:
     // True when the current page covers the strip (the QR code): its four labels are not drawn (GET_STATE part 3).
     bool strip_hidden() { return current().hides_strip(); }
     [[gnu::noinline]] bool charger_test_busy() const { return charger_test_.busy(); }   // 31 callers: one copy
+    bool charger_test_vendor_window() const { return charger_test_.vendor_window(); }
     // Host tests: how often Running's window bar took a new scale (0 off the page).
     unsigned charger_test_bar_rescales() const {
         return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->bar_rescales() : 0;

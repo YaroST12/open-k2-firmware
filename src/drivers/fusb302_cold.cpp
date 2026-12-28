@@ -2998,6 +2998,7 @@ pd::BusyWhy busy_why() {
 bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }
 const pd::vauth::Chain& vendor_login() { return sink().vendor(); }
+bool vendor_pending() { return sink().vendor_pending(); }
 std::uint8_t vendor_asks() { return sink().vendor_asks(); }
 std::uint8_t tool_resets() { return sink().tool_resets(); }
 bool idle_wake() { return g_st.idle_wake.enabled(); }
