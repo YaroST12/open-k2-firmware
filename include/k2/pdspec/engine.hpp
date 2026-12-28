@@ -464,9 +464,12 @@ struct EngineState {
     Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
     std::uint8_t ov_polls_ = 0;
     bool same_ = false;
+    bool lost_pend_ = false, lost_dark_ = false;   // a contract lost with no Hard Reset (lost): counted once VBUS went dark and the source is back
+    std::uint8_t loss_a_ = 0, loss_b_ = 0, lost_a_ = 0, lost_b_ = 0;   // source_reset's where (result.hpp kLossPos), counted / pending
 
     std::uint16_t mask_ = kFamAll;
     std::uint16_t tgt_mv_ = 0;
+    std::uint16_t lvl_mv_ = 0;          // the level asked for in mV, a fixed PDO's too (kept: the list is gone once the contract is)
     std::uint16_t rej0_ = 0, wait0_ = 0;
     std::uint16_t cw_busy_ms_ = 0;                      // ... the window's age at the last one (ms)
     std::uint16_t unheld_ = 0;          // the window's levels in doubt not held (holds_pass_ used up): logged at its probes' end
@@ -723,6 +726,7 @@ private:
     void after(const Snapshot& s, std::uint32_t now);
     void refused(std::uint32_t now);
     void lost(const Snapshot& s, std::uint32_t now);
+    void note_loss();
     void live_band(const Snapshot& s, std::uint32_t now);
     void ka_wait(const Snapshot& s, std::uint32_t now);
     void reset_watch(const Snapshot& s, std::uint32_t now);

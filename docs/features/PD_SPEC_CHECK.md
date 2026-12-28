@@ -50,8 +50,18 @@ A run goes through the families in this order. The operator picks any subset (Se
 | Hard Reset | the K2 sends a Hard Reset from the top fixed level and follows VBUS down, dark, back up and the first capabilities | `hr_safe0v` `hr_recover` `hr_turn_on` `hr_caps` |
 | Detach | the K2 takes its Rd away at the top fixed level, follows VBUS to 0 V, puts Rd back and waits for a 5 V contract | `detach_safe0v` `reattach` `reattach_caps` |
 
-`source_reset` runs over the whole run: a Hard Reset sent by the source where none was due, that is outside a keep-alive wait
-(the K2's own Hard Reset is not counted). The family it hits ends there and the run goes on once the source is back at 5 V.
+`source_reset` runs over the whole run and counts each time the source dropped the link unasked, outside a keep-alive wait:
+- a Hard Reset sent by the source where none was due (the K2's own Hard Reset is not counted);
+- an accepted contract dropped with no Hard Reset from either side: VBUS goes under vSafe0V and the source comes back by itself
+  (`latch-off-low-pps` in [CHARGER_QUIRKS](CHARGER_QUIRKS.md)). A source that stays dark reads as an unplug: the run ends with
+  "source did not come back" and nothing is counted.
+
+A fixed or EPR family it hits ends there; the PPS/AVS family resumes first (see "Resume after a reset"). The run goes on once the
+source is back at 5 V. The cell says where: `a` bits 0-3 the PDO, bit 4 the level is past 25.5 V, bit 5 VBUS cut without a Hard
+Reset (sticky over the run), bit 7 the family or probe stage ended there, so what it had left was not run; `b` the level asked for in
+100 mV (a fixed PDO: its voltage). The last loss is named, except that one which ended something stays over later ones that did not.
+The reports read `PDO 6 3.3 V, VBUS cut, 3 times, rest not run`, the K2 toast `3x cut 3.3V, rest not run`. A run saved before has
+`a` = 0 and shows the count alone.
 
 ### Keys and ids
 
@@ -127,7 +137,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | P80, A80, E80 | `pps_overshoot`, `avs_overshoot`, `eavs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
 | P90, A90, E90 | `pps_transient`, `avs_transient`, `eavs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
-| R10 | `source_reset` | Hard Resets from the source that were not due | 0 |
+| R10 | `source_reset` | Hard Resets from the source that were not due, and accepted contracts it dropped without one (VBUS dark, then back) | 0 |
 | R20 | `hr_safe0v` | the K2's Hard Reset to VBUS under vSafe0V (0.8 V) | tPSHardReset + tSafe0V: 685 ms (derived) |
 | R30 | `hr_recover` | VBUS off time | tSrcRecover, 660 to 1000 ms (1085 to 1425 ms when the reset leaves EPR mode) |
 | R40 | `hr_turn_on` | VBUS back to vSafe5V (4.75 V) | tSrcTurnOn, 275 ms |
@@ -381,6 +391,8 @@ the levels a pass already measured: no extra request, no extra time. The engine 
   - A level within a quarter of its own step of its request follows too (after a high landing the next request lands on itself).
   - Example, UGREEN 65W APDO 5: 10.0 -> 10.5 V lands at 10.49 V and steps to 10.59 V ~35 ms later (unsteady). 11.0 V is judged from 10.0 V (`shape_range_unsteady_level_bridged`; it read `eff 5.0-10.0 V (plateau)` before).
   - The cell's value is the effective top. `lo` is the advertised top less one step (the limit), `hi` the advertised bottom, `b` the effective bottom (100 mV). `a` bits 4-5 are the class, bit 6 the window cut at the K2's monitor ceiling (readers add "K2 max"; the K2 toast reads `K2 max 36.0V, eff 15.0-35.0V`, its 30 cells hold no more), bit 7 a fold.
+  - A window split at 5 V has its passes from 5 V up first, so `b` claims no bottom under 5.0 V until the part below runs and
+    lowers it. A source cut before that reads `adv 3.3-21.0 V, eff 5.0-21.0 V`.
 - PS_RDY early: the capture's first sample at or after the PS_RDY edge (as F30 / F40), on every move with a level, slams included.
 - An AVS source that reads 25 mV units as 20 mV runs at 1.25 x its request: the step guard (the level + 10 % + 1 V) stops the run on its
   first AVS move (11.25 V for 9 V), so only the 0.80 case reaches the gain check (`shape_avs_units_bug`). The guard stays as it is.
@@ -440,7 +452,8 @@ start or resume takes it back and drops PD Spec's finished result first.
 
 **Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) ends the family on a host-powered K2 only after the resume budget runs out.
 - The K2 notes the level (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`) and waits for 5 V and the settled list.
-- It goes on from the next step of the pass, reached by a setup move. The level that reset is not asked again.
+- It goes on from the next step of the pass, reached by a setup move. The level that reset is not asked again, except a pass's
+  first level: the pass starts there, so a source that cannot take it is asked it once per resume (the C135 at 3.3 V: three times).
 - At most 2 resumes per pass (and per window's probes). The third reset ends the family. `source_reset` counts every one.
 - A self-powered K2 and an EPR AVS window keep the old way: the family ends at the first reset.
 - In a probe stage the third reset ends that stage, not the family. The entry and handoff give way to the passes, and a window's probes to the next window.

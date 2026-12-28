@@ -303,6 +303,8 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   took a frame the charger had its GoodCRC for. Fixed (f9fcbd3b): CRC_CHK is read twice, one register read (~0.1 ms) apart. The late flag is inferred from the bytes, not seen on a chip:
   **verified on hardware** 2026-12-25, 1.4.3-492-91d941c5, the same K2 and charger: no `rx CRC bad` in 8 h (two in 6.2 h before). Validate: a soak of the same length with no `rx CRC bad` whose header is a piece of the charger's list.
 - ~~**The recorder files PD trace lines 71.6 min too early on a K2 that is up longer**~~ (2026-12-24, 1.4.3-482, a K2 2 h up: trace 3,048,998 ms beside log 7,342,452 ms). The trace ring stamps in 32-bit microseconds and `k2_stream.py` counted only the wraps it saw itself, so `timeline.txt` put the lines beside the wrong log lines; after a link loss on such a K2, and after more than 35.8 min without a PD record (seen: 179 records), new trace records were dropped as a replay of the history. **Fixed**: the stamp is placed on the clock of the other kinds (`test_k2_stream.py`). Recordings made before: add 4,294,967 ms to a trace stamp for each 71.6 min the K2 was up when the recording started.
+- **PD Spec hides a source that accepts a setup move and never sends PS_RDY** (found 2026-12-28 by reading the code, not seen on a charger): VBUS stays up, the K2 sends the
+  Hard Reset, the family can end with every check passing and `source_reset` at 0. Wanted: `pps_ps_rdy` (or the fixed one) fails with "never" at that level.
 - **The PPS settle row sees fewer settled steps since the faster meter capture** (2026-12-28, 48 V K2 HW Q7.03, Lenovo C135, PD Spec, EPR 50V 5A
   identity): `pps_settle` 8 of 360 steps over the limit or not seen on 1.4.3-512, 116 on 1.4.3-554. The row is unverified and not scored; the score was 46
   on both. Likely (not checked): the mean of 4 samples now spans about 4 ms of a noisier reading, so it leaves the 10 mV band more often.
@@ -2198,6 +2200,20 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 - **Eyes on the panel** (3): Black band left over the page after a toast (bug); Shared column/rect streaming API + 2-bit AA 12x12 icons; Draw protocol: damage boxes.
 
 ### Entries
+
+- **PD Spec: a source that cuts its output at an offered level is a `source_reset` fail that names the level** (2026-12-28, 8954608b;
+  **verified on hardware** 2026-12-28, 1.4.3-584-150982e5, 48 V K2 HW Q7.03, C135, EPR 50V 5A identity, no load: the report, the K2's Results
+  toast and `eff 5.0-21.0 V` read as below, score 42 with 20 for the cut; an unplug mid-run not seen).
+  - Found on the Lenovo C135 (PPS 3.3-21 V, `latch-off-low-pps`): three silent cuts at 3300 mV, while `source_reset` passed (it counted
+    only the source's Hard Resets) and `pps_range` read `eff 3.3` (the advertised bottom, not a measured one).
+  - A contract dropped with no Hard Reset either side now counts when VBUS went under vSafe0V and the source came back. The cell carries
+    PDO, level, cut or Hard Reset, and whether the rest ran; reports read `PDO 6 3.3 V, VBUS cut, 3 times, rest not run`, the K2 toast
+    `3x cut 3.3V, rest not run`. A split PPS/AVS window claims its bottom from 5 V until the part below 5 V runs.
+  - Limits: a source that latches off and never returns ends "source did not come back" and is not counted (the same signal as an
+    unplug); an unplug and replug inside the recovery window counts as a cut.
+  - Validate: C135, EPR 50V 5A identity on the top plug, no load, PD Spec PPS/AVS family. The report names PPS 3.3 V, VBUS cut, 3 times,
+    rest not run; Results OK on Source reset toasts it; `pps_range` reads `eff 5.0`. Then unplug a charger mid-run: "source did not
+    come back" and `source_reset` passes.
 
 - **Charger-test gaps: lists to 9 A, OEM offers above 5 A, maker cable lanes, the vendor question in the test, Variable /
   Battery offers** (2026-12-28, 00e722d9, 804553d3, 8490798c, 64bfd89f, 1199a1d5, 0cf5e781; host tests;
