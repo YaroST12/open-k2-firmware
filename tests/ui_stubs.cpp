@@ -48,12 +48,17 @@
 #include "k2/core/lim_comeback.hpp"
 #include "k2/core/memstat.hpp"
 #include "k2/core/hw_revision.hpp"
+#include "k2/core/device_serial.hpp"
 #include "k2/core/idle_hw.hpp"
 
 StubState::StubState() { k2::held::reset(); }
 StubState g_stub;
 
 namespace k2 {
+
+namespace device_serial {
+std::uint32_t value() { return g_stub.serial; }
+}  // namespace device_serial
 
 namespace hw_revision {
 Info current() { return {0x11, power::Chip::Ina226, true, 3}; }
