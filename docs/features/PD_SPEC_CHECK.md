@@ -6,6 +6,7 @@
 
 Updated 2026-12-13: prose pass
 Updated 2026-12-19: PD Spec runs alone (no "Then PD Spec" chain); the PPS and AVS sweeps live only here; page name Validate PD Spec
+Updated 2026-12-28: INA237 K2s capture single conversions, as the INA226
 
 PD Spec Check runs a no-load pass of spec checks over the attached PD charger.
 - It steps the charger through every pair of its fixed levels, up and down.
@@ -30,7 +31,9 @@ state machine over an `Env` seam, `result.hpp` the checks, limits, weights and t
   - The keep-alive checks stop sending a keep-alive the source asked for. The spec allows a sink to do that, and the source answers with a Hard Reset. The sink bounds that silence itself.
 - No load. The run draws nothing from the output. A current above 100 mA for 5 polls stops the run ("load on the output").
 - Not a certification tool.
-  - The figures are the K2's own measurements from its INA226 (about 4.5 ms per sample) and the transition capture.
+  - The figures are the K2's own measurements from its power monitor and the transition capture. Live readings come from a
+    16-sample average (4.5 ms on an INA226, 4.8 ms on an INA237). A capture takes single conversions (a value every 0.28 /
+    0.30 ms) and reads one about every 1 ms.
   - Every timed value carries the uncertainty of its sample spacing. A measurement fails only when the whole bracket lies outside the limit.
 - One run owns the link. The tool refuses to start while another tool holds the ports.
 
@@ -109,7 +112,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | F30 | `ps_rdy_low` | up-step: VBUS when PS_RDY arrives (the first capture sample at or after its edge: VBUS only rises, so a gap in the K2's samples never fails a source) | at or over the new level's vSrcNew bottom (nominal - 5 %) |
 | F40 | `ps_rdy_early` | down-step: VBUS when PS_RDY arrives (the first sample at or after its edge, as F30) | at or under the new level's vSrcNew top (nominal + 5 %) |
 | P10, A10, E10 | `pps_accuracy`, `avs_accuracy`, `eavs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
-| P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | Each measured level: max - min of the mean of four samples. The span runs from the step's transition limit and the ramp's end to the window's end, plus the hold when the K2 watched it longer. The ramp's end is the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV). Inferred, no specification figure. A clean step spreads 9-20 mV with the monitor's scatter |
+| P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | Each measured level: max - min of the mean of four samples. The span runs from the step's transition limit and the ramp's end to the window's end, plus the hold when the K2 watched it longer. The ramp's end is the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV). Inferred, no specification figure. A clean step spreads 9-20 mV with the monitor's scatter (measured on an INA226) |
 | P25, A25, E25 | `pps_toggle`, `avs_toggle`, `eavs_toggle` | Each measured level of a pass: its residual (mean - request) against the median residual of its 7 neighbours each side within 700 mV (fewer than 4: not judged), and its spread (`include/k2/pdspec/toggle.hpp`). A hit is looked at again (see "Toggle map") | Inferred (K2 figures, judged like `*_stable`, weight 3). A steady offset over 60 mV either way (PPS and AVS) fails. A steady 30-40 mV offset is inside accuracy. A spread over 30 mV PPS / 60 mV AVS fails (a held level's from its hold). A level in doubt that the pass's holds no longer reach is not judged on spread, because it may still be settling. The cell keeps whichever is nearer its limit. Meter drift moves the neighbours too and stays quiet |
 | P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | Each measured move whose level held still: the new settled level against the last one | Same or higher on a move up, same or lower on a move down. 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
 | P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | Per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V). The cell shows the gain error (0.01 %) and the line's offset at 0 V | Gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
@@ -263,6 +266,8 @@ Each fixed step and each measured programmable move arms the transition capture 
 When someone else holds the capture, the run goes on without it. The times then come from the sink's edge stamps and live VBUS polling, each widened by the monitor's sample age (5 ms) and the poll spacing. The checks that need the waveform read "capture busy". A run overwrites the last transition capture (`pd_trace.py transition`).
 
 The PPS settle time is a measurement-floor case. A 20 mV step is two of the monitor's noise widths: single INA226 samples at 1 kHz scatter by about 3.5 mV (sd) around a steady level, and single ones by up to 13 mV. Judged sample by sample against +-10 mV, a step "settled" at the last noise spike of its 300 ms window. The Anker IQ4 read 183-268 ms for a level that arrived 5 ms after the Accept (`tests/fixtures/pdspec/iq4_pps_7000_7020.csv`). So the settle is judged on the mean of the last four samples (about 2 ms of lag), and the check stays unverified while its limit is inferred.
+
+An INA237 K2 captures single 150 us conversions since 2026-12-28; before, it captured a 4.8 ms average, hid most of the source's ripple and counted about half as many `pps_stable` and `pps_toggle` fails as an INA226 K2. Its own noise there is inferred from the datasheet, not measured: 13.4 noise-free bits at 150 us, tabulated for the shunt input only, which on VBUS would be about 19 mV peak to peak (3 mV sd), much as the INA226's above.
 
 Two figures the specification gives are not measured.
 - The PPS slew rate is not measurable. With no load and a monitor whose noise is a large part of a 20 mV step, the 1 kHz samples do not resolve a rate.
@@ -739,7 +744,7 @@ The result blob (`result.hpp`, magic `PSC2`) holds, in order:
 
 - One source port, no load: power reallocation on a multi-port charger cannot be provoked, and a PPS supply that needs a load to
   regulate shows as "level refused".
-- The INA226 samples every ~4.5 ms; timings under ~10 ms rest on the PD edge stamps, not on VBUS.
+- Live readings average ~4.5 ms (INA226) or 4.8 ms (INA237); timings under ~10 ms rest on the PD edge stamps, not on VBUS.
 - The EPR keep-alive and Hard Reset reference points are the K2's own stamps of its last message; the figures marked inferred above are
   the K2's reading of the specification, to be checked against more chargers.
 
