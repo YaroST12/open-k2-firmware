@@ -1088,6 +1088,30 @@ static void on_drawn(const Font *, std::string_view s, int, int ky, int, int, in
     g_drawn.push_back({std::string(s), ky});
 }
 
+// The K2 page names this K2 by its serial, on the version's row, in every rotation.
+static void test_k2_page_shows_the_serial() {
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        g_stub.serial = 0x0A1B2C3D;
+        ui.set_rotation(rot, g_stub.ms);
+        ui.context().keep.settings_sel = 0;
+        g_drawn.clear();
+        trunc::set_text_hook(on_drawn);
+        ui.goto_page(static_cast<uint8_t>(Page::Settings), 20000);
+        for (uint32_t t = 20100; t < 21000; t += 100) ui.tick(t);
+        trunc::set_text_hook(nullptr);
+        if (std::getenv("K2_DUMP")) dump_ui("k2_serial", rot);
+        int version_y = -1, serial_y = -2;
+        for (const Drawn &d : g_drawn) {
+            if (d.text == "1.0.0-0") version_y = d.y;
+            if (d.text == "serial 0A1B2C3D") serial_y = d.y;
+        }
+        CHECK_EQ(serial_y, version_y);
+    }
+    g_stub.serial = 0x4ED13138;
+    fresh_ui();
+}
+
 // The D+/D- row says what the data lines carry. A PD source's summary belongs to the verdict chips only (hardware
 // 2026-11-23: a phone charging inline on PPS showed "PD 3.x 105W" in that row).
 static void test_lines_dpdm_row_is_the_lines() {
@@ -4680,6 +4704,7 @@ int main() {
     test_still_pages_dim_arrows();
     test_short_presses_do_not_page();
     test_back_goes_home();
+    test_k2_page_shows_the_serial();
     test_press_flash();
     test_reboot_hold_card();
     test_pd_list_with_seven_pdos();

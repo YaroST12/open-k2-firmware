@@ -10,6 +10,7 @@
 #include "k2/ui/value_edit.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/idle_hw.hpp"
+#include "k2/core/device_serial.hpp"
 #include "k2/ui/ui_lines.hpp"
 #include "k2/ui/ui_tools.hpp"
 #include "k2/ui/text/connection.hpp"
@@ -883,14 +884,16 @@ void SettingsPage::draw_static() {
     }
 }
 
-// The K2's identity, the kit's section over y0..47: K2 and the hash chip (amber on a dirty build), the version, then
-// "up 1h05m  USB HID+WebUSB" (minutes, so it repaints once a minute).
+// The K2's identity, the kit's section over y0..47: K2 and the hash chip (amber on a dirty build), the version with this
+// K2's serial, then "up 1h05m  USB HID+WebUSB" (minutes, so it repaints once a minute).
 void SettingsPage::paint_identity() {
     const std::string_view ver(kFwVersion);
     const std::size_t d1 = ver.find('-'), d2 = d1 == std::string_view::npos ? d1 : ver.find('-', d1 + 1);
     kit::Ident id;
     id.name = "K2";
     id.head.put(ver.substr(0, d2));
+    id.side.put("serial ");
+    id.side.put(device_serial::text(device_serial::value()).data());
     if (d2 != std::string_view::npos) {
         std::string_view hash = ver.substr(d2 + 1);
         const std::size_t d3 = hash.find('-');
