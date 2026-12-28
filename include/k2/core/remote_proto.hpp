@@ -366,7 +366,7 @@
 //                                    offset(2), answers like op 0 with offsets inside the slot (next, head
 //                                    = slot length) and flags bit3 = still recording; op 6 clear captures.
 //   0x71 TRANSCAP    req op(1) [args] rsp per op
-//                                    The transition capture (k2/pd/transcap.hpp): VBUS (fast INA226) and CC1/CC2
+//                                    The transition capture (k2/pd/transcap.hpp): VBUS (fast power monitor) and CC1/CC2
 //                                    at ~1 kHz around a PD voltage step, PD messages as markers. Ops:
 //                                    0 status: rsp state(1) reason(1) flags(1) samples(2) markers(1) lost(4)
 //                                      span_us(4) max_gap_us(4) trigger_age_ms(4) saved_seq(4) (26 bytes);

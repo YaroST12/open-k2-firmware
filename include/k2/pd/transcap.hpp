@@ -30,7 +30,7 @@ const char* name(ArmResult r);
 struct Status {
     State state = State::Off;
     Reason reason = Reason::None;
-    bool fast = false;                 // power monitor in fast mode (INA226)
+    bool fast = false;                 // power monitor in fast mode
     bool keep = false;                 // a persist is pending for the capture
     std::uint16_t samples = 0;
     std::uint8_t markers = 0;
