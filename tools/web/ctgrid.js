@@ -255,7 +255,7 @@ var CtGrid = (function () {
   // always, the others when not zero. adv is the tone's alone, never a word.
   // A PD kind the source never offered (result_layout::never_offered, the "None" row) is no skip: the device's header leaves it out.
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
-  var CLASS_A = "Class A only (12 V max)";
+  var CLASS_A = "Class A only (no 20 V)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
   // A finished QC Class B row of a Class A charger (result_layout.cpp is_class_a_ramp): 20 V (and QC3B's down leg) "Class A only", no
   // level failed or pending. Its 5 / 12 V passes are plain QC2 / QC3: the row is one "Class A" word and the best line never names it.
@@ -293,7 +293,7 @@ var CtGrid = (function () {
       case "physical cable limit": return "cable";
       case "EPR entry refused": return "refused";
       case "no contract": return "no PD";
-      case "Class A only (12 V max)": return "Class A";
+      case "Class A only (no 20 V)": return "Class A";
       case "not unlocked": return s.detail === 157 ? "cable" : "locked";
       case "needs load": return "needs load";
       default: return "";
@@ -359,6 +359,18 @@ var CtGrid = (function () {
     return out;
   }
 
+  // QC3's measured maximum (result_layout.cpp qc3_top_mv): where the run's 20 V climb (QC3 Class B's 20 V row) ended. 0 = a QC3 level
+  // did not pass, nothing climbed (the 12 V row's stop is the K2's, not the charger's), or the reading was lost below 12 V.
+  function qc3Top(steps) {
+    var top = 0, held = 0, failed = false;
+    steps.forEach(function (s) {
+      var mv = (s.raw && s.raw.measured_mv) || 0;
+      if (s.alg === "qc3b" && s.mv === 20000) { if (s.result === "pass" || (s.result === "skip" && s.reason === CLASS_A)) top = mv; }
+      else if (s.alg === "qc3") { if (s.result === "pass") held = Math.max(held, mv); else if (!s.fcSweep) failed = true; }
+    });
+    return !failed && top >= 11400 ? Math.max(top, held) : 0;
+  }
+
   function layout(wire, opts) {
     opts = opts || {};
     var split = !opts.live && (opts.split !== undefined ? !!opts.split : !!opts.fold);
@@ -386,7 +398,7 @@ var CtGrid = (function () {
       return steps.every(function (s) { return s.hunt || s.sweep || !isPd(s.alg) || REVISIONS[s.alg] || (s.result === "skip" && s.reason === "not advertised"); });
     }
     var skippedOnly = function (a) { var xs = of(a); return xs.length > 0 && xs.every(function (s) { return s.result === "skip"; }); };
-    var classAOnly = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "Class A only (12 V max)"; }); };
+    var classAOnly = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "Class A only (no 20 V)"; }); };
     var noQc3Plus = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "no QC3+ response"; }); };
 
     // keys: one per row of the plan, in plan order. Every PD step (fixed, PPS, AVS and their deep sweeps) shares the one PD block key.
@@ -483,8 +495,11 @@ var CtGrid = (function () {
     function legacyRow(row, a) {
       if (linesOpenUnit(a)) { word(row, "No D+/D-", "caution"); return; }   // as legacy_row: one cell, the cause
       var seen = {};
+      var top = a === "qc3" ? qc3Top(steps) : 0;
+      if (top) chip(row, "max " + Math.floor((top + 50) / 100) / 10 + "V", "pass",
+                    steps.filter(function (s) { return s.alg === a && !s.fcSweep; }), 0, { word: true });
       // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
-      var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
+      var order = top ? [] : a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
       order.forEach(function (x) {
         var key = levelKey(x);   // an SCP level above 5 V is its volts and its current (result_layout same_level)
         if (x.alg !== a || !x.mv || x.scpSweep || x.fcSweep || seen[key]) return;   // the SCP sweep is the label's mark, never a level chip
@@ -493,7 +508,7 @@ var CtGrid = (function () {
         steps.forEach(function (y) {
           if (y.alg !== a || levelKey(y) !== key || y.scpSweep || y.fcSweep) return;
           at.push(y);
-          classA = classA || (y.result === "skip" && y.reason === "Class A only (12 V max)");
+          classA = classA || (y.result === "skip" && y.reason === "Class A only (no 20 V)");
           hsOk = hsOk || (y.result === "pass" && y.detail === 14);
           detected = detected || (y.result === "pass" && y.detail === 15);
           count(t, y);

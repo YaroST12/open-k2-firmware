@@ -81,12 +81,17 @@ another. The runner does this:
   - The K2's own limits stay in front of the 20 V request (the run's voltage cap and the monitor ceiling: a cap below 20 V
     gives `OverCap` before any pulse).
   - A Class A charger that stops at 12 V does not follow the 20 V request. The 20 V row (a request that times out or lands
-    outside the band) is `Skip` with `Reason::ClassAOnly` ("Class A only (12 V max)", reason 35, after `PdGaveUp` = 34,
+    outside the band) is `Skip` with `Reason::ClassAOnly` ("Class A only (no 20 V)", reason 35, after `PdGaveUp` = 34,
     schema 1 maps it to "not advertised"). The rows that follow it in the ramp skip with the same reason, and no transition
     capture is stored.
   - Results and the card show the row dim with a neutral "Class A" chip (QC3B: one dim "Class A" word for the whole ramp
     once no level failed, its 5/12 V passes being plain QC3). The group stays Pass on its Class A rows. Every "Class A only"
     step counts as not offered (never a skip), and the host summary never counts it as a failure.
+  - **QC3's maximum** (2026-12-28). The 20 V row's climb ends where VBUS stops moving, and that reading is the charger's QC3
+    top; its record keeps it (`measured_mv`), Class A skip or pass. When every QC3 level passed, Results, cards, the web and
+    the JSON summary (`qc3_max_mv`) read the QC3 line as one word, `max 12.3V`, rounded to 0.1 V. The 12 V row stops within a
+    pulse of 12 V, so it is never read as the maximum. A failed or missed level keeps the level chips, and so does a run that
+    never climbed (Light, QC3 Class B not selected). The Steps list keeps every step and reading.
   - A Class B charger that reaches 20 V shows a normal pass. Its chips read low to high (5V 12V 20V) on the K2, the cards
     and the web, and the Steps list follows plan order.
 - The legacy/QC section of the results and of the report card shows a passive "QC4+" / "QC5" label from the card's facts

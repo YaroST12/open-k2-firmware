@@ -70,7 +70,7 @@ const char* name(Reason r) {
         "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused",
         "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered",
         "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START",
-        "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target",
+        "Class A only (no 20 V)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target",
         "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution",
         "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load",
         "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable",   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
@@ -211,7 +211,7 @@ constexpr ReasonText kBrief[] = {
     {Reason::ShutOff, K2_P("source off: replug")},
     {Reason::CutRecovered, K2_P("VBUS cut, recovered")},
     {Reason::PdGaveUp, K2_P("PD gone before START")},
-    {Reason::ClassAOnly, K2_P("Class A: 12V max")},
+    {Reason::ClassAOnly, K2_P("Class A: no 20V")},
     {Reason::WrongVoltage, K2_P("wrong V, 5V contract")},
     {Reason::Loop, K2_P("HID loop: 5V lock")},
     {Reason::PortCuts, K2_P("port cuts at no load")},
@@ -565,7 +565,7 @@ namespace {
 bool averages_band(const Step& s) {
     return s.group == Group::Pd && (bit(s.algorithm) & kPdFixedAlgorithms) && s.mv != 5000;
 }
-// The 20 V level of a QC Class B row. A Class A charger (12 V max) never gets there, so a request or timeout failure on this level
+// The 20 V level of a QC Class B row. A Class A charger never gets there, so a request or timeout failure on this level
 // is a neutral "Class A only" skip. The 5 V / 12 V levels of the QC3 Class B ramp stay real rows (a failure there is a failure).
 bool is_class_b_peak(const Step& s) {
     return (s.algorithm == Algorithm::Qc2ClassB || s.algorithm == Algorithm::Qc3ClassB) && s.mv == 20000;
@@ -1669,6 +1669,7 @@ void Runner::request(const Input& in) {
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
     a_band_ms_ = 0;
+    climb_mv_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
     state_ = State::Requesting;
@@ -1995,6 +1996,8 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     int measured = in.vbus_mv;
     if ((v == Verdict::Pass || r == Reason::Timeout || r == Reason::Voltage) && averages_band(s))
         if (const int mean = band_.mean(); mean >= 0) measured = mean;
+    // The engine releases D+/D- as it gives the climb up: the charger's top is the reading before that.
+    if (r == Reason::ClassAOnly && climb_mv_) measured = climb_mv_;
     s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535));
     // A row that never settled and ended above the spec's own ceiling (not a down-step: an unloaded source cannot discharge to a lower
     // level) is the over-spec finding, not a plain timeout.
@@ -3573,6 +3576,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {
+            climb_mv_ = static_cast<uint16_t>(std::min(in.vbus_mv, 65535));
             if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
             else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
         }

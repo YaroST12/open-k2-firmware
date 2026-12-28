@@ -625,11 +625,13 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
   - The head strip's skip count is in steps, as its pass and fail counts and the `34/34` beside it (`result_layout::skipped_count`),
     so it can be higher than the entries these lines list: VOOC is one word and three steps. A listed PD offer, `None` and
     `Class A` are not skips.
-  - Running keeps every level on its unit's line in plan order with the Skip look; its strip counts the same.
-  - Steps keeps one row per level with the skip mark and the note "Listed" or "Not run"; the toast gives the claimed watts.
+  - Running keeps every level on its unit's line in plan order with the Skip look; its strip counts the same.  - Steps keeps one row per level with the skip mark and the note "Listed" or "Not run"; the toast gives the claimed watts.
   - A `PortCuts` skip ("port cuts without load": a USB-A port that cut its own 5 V twice in one row) is a plain Skip: the row
     was not measured and nothing was advertised.
   - The kit's Noted verdict belongs to the other pages (Device twins, PD Spec, Limit, Compat, the Steps fact grids).
+- **The QC3 line reads its maximum** (2026-12-28): one green word, `max 12.3V`, where the run's 20 V climb ended, on Results,
+  cards with steps, the web and the share pages. A failed or missed level, or a run without that climb, keeps the level chips
+  (`result_layout.cpp` `qc3_top_mv`, `ctgrid.js` `qc3Top`).
 
 - Label font: 16 in a cell 22 px or taller, else 12. The label is centred.
 - Glyph size: the cell's short side minus 4, at most 12.

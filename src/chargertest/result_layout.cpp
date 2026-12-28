@@ -574,6 +574,39 @@ bool fc_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, A a, Ton
 bool same_level(const ct::Step& x, const ct::Step& y) {
     return y.mv == x.mv && (x.algorithm != A::Scp || x.mv <= 5000 || y.ma == x.ma);
 }
+// Levels at 0.1 V: 19419 -> "19.4", 21000 -> "21".
+void put_level(step_label::Text& t, unsigned mv) {
+    const unsigned d = mv / 100;
+    report_card::detail::Out o{t.s, step_label::kMax, t.len};
+    o.u(d / 10);
+    if (d % 10) { o.ch('.'); o.u(d % 10); }
+    t.len = o.n;
+}
+void put_word(step_label::Text& t, const char* w) {
+    if (strpack::is_packed(w)) {
+        strpack::Reader r(w);
+        for (int c; t.len + 1 < step_label::kMax && (c = r.next()) >= 0;) t.s[t.len++] = char(c);
+        t.s[t.len] = 0;
+        return;
+    }
+    while (*w && t.len + 1 < step_label::kMax) t.s[t.len++] = *w++;
+    t.s[t.len] = 0;
+}
+// QC3's measured maximum in mV: where the run's 20 V climb (QC3 Class B's 20 V row) ended. 0 when a QC3 level did not pass (the chips
+// stay) or nothing climbed: the 12 V row stops within a pulse of 12 V, which is the K2's stop and not the charger's.
+[[gnu::noinline]] unsigned qc3_top_mv(std::span<const ct::Step> s) {
+    unsigned top = 0, held = 0;
+    for (const auto& y : s) {
+        const bool pass = y.verdict == ct::Verdict::Pass;
+        if (y.algorithm == A::Qc3ClassB && y.mv == 20000) {
+            if (pass || (y.verdict == ct::Verdict::Skip && y.reason == ct::Reason::ClassAOnly)) top = y.measured_mv;
+        } else if (y.algorithm == A::Qc3) {
+            if (pass) held = std::max<unsigned>(held, y.measured_mv);
+            else if (!ct::is_fc_sweep(y)) return 0;
+        }
+    }
+    return top >= unsigned(ct::kClassAStuckLoMv) ? std::max(top, held) : 0u;   // under the 12 V band: the reading was lost
+}
 // The SCP levels never include the sweep row (its mv ends at the peak's setpoint): it is the label's mark.
 [[gnu::noinline]] void legacy_row(TokenBuf& b, std::span<const ct::Step> s, A a) {
     // A unit whose detection step got no reply (every row a no-answer skip) is one dim cell, as soon as that step settles: the
@@ -589,6 +622,16 @@ bool same_level(const ct::Step& x, const ct::Step& y) {
     if (first && silent) {
         if (Token* k = b.token(false, open ? Tone::Caution : Tone::Dim)) { k->mv = first->mv; put_text(*k, open ? K2_P("No D+/D-") : K2_P("No reply")); }   // a word, not a chip: a chip splits at its space
         return;
+    }
+    if (a == A::Qc3) {
+        if (const unsigned top = qc3_top_mv(s)) {   // one word, not a chip (a chip splits at its space): "max 12.3V"
+            step_label::Text t;
+            put_word(t, K2_P("max "));
+            put_level(t, top + 50);   // to the nearest 0.1 V
+            put_word(t, "V");
+            if (Token* k = b.token(false, Tone::Pass)) put_text(*k, t.c_str());
+            return;
+        }
     }
     // QC3 Class B climbs to 20 V first; its chips read low to high like every other row (coordinator 2026-12-08).
     const bool up = a == A::Qc3ClassB;
@@ -706,24 +749,6 @@ Reach reach_of(std::span<const ct::Step> s, A a, uint8_t pos) {
     r.listed = t.adv && !t.pass && !t.fail && !t.capped;
     r.needs_load = needs_load && !t.fail;   // a plain failure in the range is the headline, never hidden behind "needs load"
     return r;
-}
-// Levels at 0.1 V: 19419 -> "19.4", 21000 -> "21".
-void put_level(step_label::Text& t, unsigned mv) {
-    const unsigned d = mv / 100;
-    report_card::detail::Out o{t.s, step_label::kMax, t.len};
-    o.u(d / 10);
-    if (d % 10) { o.ch('.'); o.u(d % 10); }
-    t.len = o.n;
-}
-void put_word(step_label::Text& t, const char* w) {
-    if (strpack::is_packed(w)) {
-        strpack::Reader r(w);
-        for (int c; t.len + 1 < step_label::kMax && (c = r.next()) >= 0;) t.s[t.len++] = char(c);
-        t.s[t.len] = 0;
-        return;
-    }
-    while (*w && t.len + 1 < step_label::kMax) t.s[t.len++] = *w++;
-    t.s[t.len] = 0;
 }
 }  // namespace
 

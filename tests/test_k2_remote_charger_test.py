@@ -108,6 +108,23 @@ class ChargerTest(unittest.TestCase):
                          "  1: pd-pps 9000 mV -> 0 mV running (none; none)\n"
                          "  2: afc 12000 mV -> 0 mV fail (request failed; no response)")
 
+    def test_export_names_the_qc3_maximum(self):
+        """QC3 5/9/12 V pass and QC3 Class B's 20 V climb ending at 13561 mV (a Class A charger): the export says so."""
+        ok, ca = kr.TEST_RESULTS.index("pass"), kr.TEST_REASONS.index("Class A only (no 20 V)")
+        def row(alg, mv, measured, result=ok, why=0):
+            return struct.pack("<BBBHHHBBBI", kr.TEST_ALGORITHMS.index(alg), 0, 1, mv, 0, measured, result, why, 0, 0)
+        rows = [row("qc3", 5000, 5005), row("qc3", 9000, 8798), row("qc3", 12000, 11794),
+                row("qc3b", 20000, 13561, kr.TEST_RESULTS.index("skip"), ca)]
+        meta = bytearray(HEADER2)
+        meta[11], meta[12] = len(rows), len(rows)
+        meta[15:19] = struct.pack("<I", kr.TEST_ALL)   # the rows run
+        meta = bytes(meta)
+        link = Link([meta, *[page(meta, n, [r]) for n, r in enumerate(rows)], meta])
+        self.assertEqual(kr.cmd_charger_test(link, self.args("results"))["qc3_max_mv"], 13561)
+        failed = [rows[0], row("qc3", 9000, 6100, kr.TEST_RESULTS.index("fail"), kr.TEST_REASONS.index("timeout")), *rows[2:]]
+        link = Link([meta, *[page(meta, n, [r]) for n, r in enumerate(failed)], meta])
+        self.assertNotIn("qc3_max_mv", kr.cmd_charger_test(link, self.args("results")))
+
     def test_empty_and_maximum_bounded_results(self):
         empty = bytes([1]) + bytes(14)
         link = Link([empty, empty])

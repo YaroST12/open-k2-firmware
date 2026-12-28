@@ -30,14 +30,14 @@ export function deep() {
   for (const mv of [5000, 3400, 4400, 5500]) s.push(S("ufcs", mv, "pass", { pdo: ufcsMode(3400, 5500, 1000, 3000), ma: 3000, measured: m(mv) }));
   for (const mv of [8200, 11000]) s.push(S("ufcs", mv, "pass", { pdo: ufcsMode(5500, 11000, 1000, 4000), ma: 4000, measured: m(mv) }));
   for (const a of ["qc2", "qc3"]) for (const mv of [5000, 9000, 12000]) s.push(S(a, mv, "pass", { measured: m(mv) }));
-  s.push(S("qc2", 20000, "skip", { reason: "Class A only (12 V max)", measured: 11989 }));
-  s.push(S("qc3", 20000, "skip", { reason: "Class A only (12 V max)", measured: 11989 }));
-  s.push(S("qc3", 12000, "skip", { reason: "Class A only (12 V max)" }));
+  s.push(S("qc2", 20000, "skip", { reason: "Class A only (no 20 V)", measured: 11989 }));
+  s.push(S("qc3", 20000, "skip", { reason: "Class A only (no 20 V)", measured: 11989 }));
+  s.push(S("qc3", 12000, "skip", { reason: "Class A only (no 20 V)" }));
   s.push(S("vooc", 5000, "skip", { reason: NOOFFER }));
   return withIndex(s);
 }
 // The evidence panels' words a Deep run must show, word for word (none of them with "none"; Mode reads as its kv row).
-export const DEEP_NOTES = ["Xiaomi chain / done, verified", "now PPS 5-11V 5A", "Mode: 3.4-5.5V 1-3A", "Mode: 5.5-11V 1-4A", "deep sweep (71 points)", "deep sweep (121 points)", "Class A only (12 V max)", "request failed", "not advertised"];
+export const DEEP_NOTES = ["Xiaomi chain / done, verified", "now PPS 5-11V 5A", "Mode: 3.4-5.5V 1-3A", "Mode: 5.5-11V 1-4A", "deep sweep (71 points)", "deep sweep (121 points)", "Class A only (no 20 V)", "request failed", "not advertised"];
 // Failures and skips with the longest reasons the K2 sends.
 export function failing() {
   const s = baseus().map((r) => ({ ...r, measured_mv: r.result === "fail" ? 7412 : r.target_mv ? m(r.target_mv) : 0 }));
