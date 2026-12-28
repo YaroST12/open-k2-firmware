@@ -4,6 +4,7 @@
 // FUSB302 and power monitor. Everything here runs in the main loop; the USB callback only queues.
 #include "k2/core/remote.hpp"
 #include "k2/core/remote_keys.hpp"
+#include "k2/core/device_serial.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/survey.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
@@ -185,7 +186,7 @@ bool Remote::button_down(Button b, uint32_t now_ms) {
 remote::PingInfo Remote::ping() {
     const hw_revision::Info hw = hw_revision::current();
     return {systick::millis(), sv(kGitHash), sv(kFwVersion), hw.accelerometer_id,
-            static_cast<std::uint8_t>(hw.monitor), hw.minor_valid, hw.minor};
+            static_cast<std::uint8_t>(hw.monitor), hw.minor_valid, hw.minor, device_serial::value()};
 }
 
 remote::CalibrationInfo Remote::calibration_info() {

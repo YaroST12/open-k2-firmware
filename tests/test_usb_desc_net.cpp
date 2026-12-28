@@ -5,9 +5,11 @@
 // class triple. Strings 4 (network name) and 5 (MAC) exist only in this mode.
 #include "../src/drivers/usb_descriptors.cpp"
 #include "usb_desc_check.hpp"
+#include "k2/drivers/usb.hpp"
 
 int main() {
     k2::usbcfg::current = {.hid = true, .net = true};
+    k2::usb::set_net_mac();   // as usb::init() does before the network starts
     // device: golden bytes except class / subclass / protocol = EF/02/01
     const std::uint8_t* d = tud_descriptor_device_cb();
     auto g = golden::device;
@@ -44,7 +46,7 @@ int main() {
     CHECK_EQ(s4 != nullptr && (s4[0] & 0xFF) == 2 * 15 + 2 && s4[1] == 'O', 1);
     const std::uint16_t* s5 = tud_descriptor_string_cb(5, 0x409);
     CHECK_EQ(s5 != nullptr && (s5[0] & 0xFF) == 2 * 12 + 2, 1);
-    const char* mac = "024B32000000";
+    const char* mac = "024B4ED13138";   // 02 4B and the serial: every K2 its own
     bool ok = s5 != nullptr;
     for (int i = 0; ok && i < 12; i++) ok = s5[1 + i] == mac[i];
     CHECK_EQ(ok, 1);

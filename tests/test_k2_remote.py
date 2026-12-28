@@ -174,6 +174,18 @@ class Decoders(unittest.TestCase):
                          {"hw": "Q6.03", "accel": "SC7A20", "monitor": "INA226", "minor": "03"})
         self.assertEqual(kr.decode_ping_hw(bytes([0x33, 3, 0xFF, 0]))["hw"], "N7.--")
 
+    def test_ping_hardware_part_carries_the_serial(self):
+        # appended to the 4 hardware bytes (u32 LE): older clients read the 4, older firmware sends only them
+        r = kr.decode_ping_hw(bytes([0x11, 2, 3, 1, 0x38, 0x31, 0xD1, 0x4E]))
+        self.assertEqual((r["hw"], r["serial"]), ("Q6.03", "4ED13138"))
+        self.assertEqual(kr.decode_ping_hw(bytes([0x11, 2, 3, 1, 9, 0, 0, 0]))["serial"], "00000009")
+        self.assertNotIn("serial", kr.decode_ping_hw(bytes([0x11, 2, 3, 1])))
+
+    def test_ping_and_info_text_show_the_serial(self):
+        r = {"proto": 1, "uptime_ms": 0, "git": "abc", "version": "1.0", "hw": "Q6.03", "serial": "4ED13138"}
+        for name in ("ping", "info"):
+            self.assertEqual(kr.render(name, r), "K2 firmware 1.0 HW Q6.03 serial 4ED13138 git abc proto 1 uptime 0.0 s")
+
     def test_ping_text_shows_the_full_version(self):
         r = {"proto": 1, "uptime_ms": 2000, "git": "v1.0-435-g26b245ac", "version": "1.0.0-435-26b245ac"}
         self.assertEqual(kr.render("ping", r), "K2 firmware 1.0.0-435-26b245ac git v1.0-435-g26b245ac proto 1 uptime 2.0 s")

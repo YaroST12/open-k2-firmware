@@ -1181,6 +1181,7 @@ struct PingInfo {
     std::uint8_t monitor_chip = 0;
     bool minor_valid = false;
     std::uint8_t minor = 0;
+    std::uint32_t serial = 0;   // k2::device_serial; after the hardware bytes, so older clients do not see it
 };
 
 struct ChargerTestSnapshot {

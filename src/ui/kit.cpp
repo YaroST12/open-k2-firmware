@@ -750,7 +750,9 @@ void ident_rows(Section &s, SecOut &o, const void *ctx) {
     for (int i = 0; i < id.n; i++) s.add(id.chip[i].t.view(), id.chip[i].k);
     SecRow r;
     r.v.put(id.head.view());
+    r.w.put(id.side.view());
     o.row(r);
+    r.w.clear();
     r.v.set<"%s">(id.line.view());
     r.ink = SecRow::Dim;
     o.row(r);

@@ -654,7 +654,7 @@
   };
 
   // ---- the slots --------------------------------------------------------------------------------------------------------
-  // env: now() in page ms, sleep(ms), random(), timeoutMs, names (slot names to start with)
+  // env: now() in page ms, sleep(ms), random(), timeoutMs, names, cables and serials (what each slot had last time)
   function Rig(env) {
     env = env || {};
     this.env = { now: env.now || function () { return performance.now(); },
@@ -665,17 +665,20 @@
     this.slots = [];
     for (var i = 0; i < MAX_SLOTS; i++)
       this.slots.push({ id: String(i + 1), name: (env.names && env.names[i]) || "", cable: env.cables && typeof env.cables[i] === "number" ? env.cables[i] : null,
+                        serial: (env.serials && env.serials[i]) || null, known: false,
                         unit: null, track: null, sig: null, info: null, confirmed: 0, doubt: false });
     this.queue = Promise.resolve();
   }
-  Rig.prototype.nameOf = function (s) { return s.name || "K2 " + s.id; };
+  Rig.prototype.nameOf = function (s) { return s.name || "K2 " + ((s.info && s.info.serial) || s.id); };
   Rig.prototype.slot = function (id) { return this.slots[Number(id) - 1]; };
   function sigOf(info) { return [info.hw, info.monitor, info.git].join(" "); }
-  // Is the K2 behind `u` already in a slot? A random lease length set on the new link and read on the old ones: every K2
-  // reports serial 0001 and the browser hides the USB port, so nothing else tells two of them apart.
+  // Is the K2 behind `u` already in a slot? Its serial says. Firmware without one: a random lease length set on the new
+  // link and read on the old ones, since those K2s all report serial 0001 and the browser hides the USB port.
   Rig.prototype.duplicate = async function (u) {
     var live = this.slots.filter(function (s) { return s.unit; });
     for (var i = 0; i < live.length; i++) if (live[i].unit.device === u.device) return live[i];
+    if (u.info.serial) return live.filter(function (s) { return s.info.serial === u.info.serial; })[0] || null;
+    live = live.filter(function (s) { return !s.info.serial; });
     if (!live.length) return null;
     var mark = 31 + Math.floor(this.env.random() * 29);
     try { await u.k2.lease(mark); }
@@ -715,12 +718,17 @@
       if (dup) { await u.close(false); return { error: "This K2 is in slot " + dup.id + " already.", duplicate: dup }; }
       var slot = this.pick(u, want);
       if (!slot) { await u.close(false); return { error: "All three slots are in use." }; }
-      var same = slot.track && slot.sig === sigOf(u.info);
+      var serial = u.info.serial || null;
+      var another = !!(serial && slot.serial && slot.serial !== serial);   // the slot remembers a different K2
+      var known = !!serial && slot.serial === serial;
+      var same = slot.track && !another && slot.sig === sigOf(u.info);
       var continued = same && Math.abs(slot.upAt + (this.env.now() - slot.seenAt) - u.k2Now()) < 2000;
-      // two K2s of one hardware and build look the same: after both went away, or on a fresh page with names, check them
-      var twins = this.slots.filter(function (x) { return x !== slot && x.sig === sigOf(u.info); }), doubt = false;
-      if (!continued && slot.track) doubt = twins.some(function (x) { return !x.unit || x.doubt; });
-      else if (!continued && twins.length && twins.concat(slot).some(function (x) { return x.name; })) {
+      // two K2s of one hardware and build look the same unless the slot knows their serials: after both went away, or on a
+      // fresh page with names, check them
+      var twins = this.slots.filter(function (x) { return x !== slot && !x.known && x.sig === sigOf(u.info); }), doubt = false;
+      var sure = continued || known;
+      if (!sure && slot.track) doubt = twins.some(function (x) { return !x.unit || x.doubt; });
+      else if (!sure && twins.length && twins.concat(slot).some(function (x) { return x.name; })) {
         doubt = true;
         twins.forEach(function (x) { x.doubt = true; });
       }
@@ -728,6 +736,8 @@
       var track = slot.track || new Track();
       if (slot.track && !continued) track.reboot(s.up);
       slot.doubt = doubt;
+      if (serial) this.slots.forEach(function (x) { if (x !== slot && x.serial === serial) { x.serial = null; x.known = false; } });
+      slot.serial = serial; slot.known = known;
       slot.unit = u; slot.track = track; slot.info = u.info; slot.sig = sigOf(u.info);
       u.track = track;
       track.clock().add(s.up, s.got - s.up, s.sent - s.up - 1);
@@ -748,11 +758,14 @@
   };
   Rig.prototype.pick = function (u, want) {
     if (want) { var w = this.slot(want); if (!w.unit) return w; }
-    var sig = sigOf(u.info), now = this.env.now();
-    var mine = this.slots.filter(function (s) { return !s.unit && s.sig === sig; });
+    var sig = sigOf(u.info), now = this.env.now(), serial = u.info.serial;
+    var free = this.slots.filter(function (s) { return !s.unit; });
+    var known = serial && free.filter(function (s) { return s.serial === serial; })[0];
+    if (known) return known;
+    var mine = free.filter(function (s) { return s.sig === sig && !(serial && s.serial); });
     // a K2 that did not restart says which slot it was by its uptime
     mine.sort(function (a, b) { return Math.abs(a.upAt + now - a.seenAt - u.k2Now()) - Math.abs(b.upAt + now - b.seenAt - u.k2Now()); });
-    return mine[0] || this.slots.filter(function (s) { return !s.unit && !s.sig; })[0] || this.slots.filter(function (s) { return !s.unit; })[0] || null;
+    return mine[0] || free.filter(function (s) { return !s.sig && !s.serial; })[0] || free.filter(function (s) { return !s.sig; })[0] || free[0] || null;
   };
   // The device went away (unplug, reboot, a dead link): its slot keeps the name, the lane and the hardware it expects.
   Rig.prototype.lose = async function (device) {
@@ -771,7 +784,7 @@
     var s = this.slot(id), u = s.unit;
     s.unit = null;
     if (u) await u.close(true);   // stops the stream, then closes
-    s.track = null; s.sig = null; s.info = null; s.confirmed = 0; s.doubt = false;
+    s.track = null; s.sig = null; s.info = null; s.serial = null; s.known = false; s.confirmed = 0; s.doubt = false;
     this.actions = this.actions.filter(function (a) { return a.id !== id; });
     if (!this.slots.some(function (x) { return x.track; })) this.t0 = null;
   };

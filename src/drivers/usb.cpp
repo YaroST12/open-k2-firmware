@@ -166,7 +166,10 @@ void init() {
     const tusb_rhport_init_t rh_init{.role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL};
     tusb_init(0, &rh_init);
 #if K2_NET
-    if (usbcfg::current.net) net::init();
+    if (usbcfg::current.net) {
+        set_net_mac();
+        net::init();
+    }
 #endif
     g_st.hid_off = !usbcfg::current.hid;
     g_st.route = !g_st.hid_off ? Route::Hid : Route::Vendor;

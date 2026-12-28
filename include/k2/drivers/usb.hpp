@@ -57,6 +57,9 @@ void park();
 // Detach for 150 ms, start the 48 MHz USB clock, enable the core and connect. Call once.
 void init();
 
+// Net mode (K2_NET=1): the host-side MAC from this K2's serial (src/drivers/usb_descriptors.cpp). init() calls it.
+void set_net_mac();
+
 // Leave the bus for good before a reset: stop the stack, disable the USB interrupts and core clock,
 // drive D+/D- low (SE0) and hold it for `hold_ms` so the host registers a disconnect. After this
 // the driver is dead (poll()/service() do nothing) until the next reset. Queued log reports

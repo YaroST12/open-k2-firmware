@@ -148,7 +148,8 @@ on the place page.
   - OK opens nothing (the Black Box row went with its page, 2026-12-12).
 - Status words that start a phrase use sentence case (`None on either port`, `Not read`, `No session, 3 captures`);
   units and values keep their case (`mV`, `5.27V`).
-- **K2**: the identity section (0.3): `K2` and the hash chip (amber on a dirty build) in the heading, the version, then
+- **K2**: the identity section (0.3): `K2` and the hash chip (amber on a dirty build) in the heading, the version with
+  `serial 4ED13138` dim at the right of its row (`kit::Ident::side`: this K2's USB serial), then
   `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`); the settings list from y48. The USB Link row's note is `usbcfg::link_note` (`HID+WebUSB
   active`, `USB link off` or `HID after a replug`), the same truth the USB Link page's footer states.
   The identity section shows while the focus is on the rows down to Long Back; below that it scrolls away and the list takes the whole body (8 rows). The Display, Home boxes,

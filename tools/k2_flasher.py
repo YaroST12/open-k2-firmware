@@ -1208,6 +1208,20 @@ def enumerate_all():
     return devs
 
 
+def target_line():
+    """Which K2 a flash is about to write, by serial and USB port; None when the PC shows none, or several with none chosen."""
+    port = k2_select.current()
+    hits = [k for k in k2_select.list_k2s() if port in (None, k["port"])]
+    if len(hits) != 1:
+        return None
+    k = hits[0]
+    if k["mode"] == "bootloader":
+        return f"K2 on USB port {k['port']}: in the bootloader, which does not report its serial"
+    serial = k2_select.serial_of(k)
+    return (f"K2 serial {serial} on USB port {k['port']}" if serial
+            else f"K2 on USB port {k['port']}: its firmware gives no serial of its own")
+
+
 def check_reboot(out=None, err=None, enumerate_fn=None, limit_s=10.0, sleep=time.sleep, clock=time.monotonic):
     """After reboot command 23: 0 once the K2 no longer enumerates as the bootloader, else 7 with the reason. USB
     strings only (the reset gives no reply)."""
@@ -1733,6 +1747,9 @@ def run(args, log):
             print(f"Backup folder refused: {e}. Nothing was done to the K2.", file=sys.stderr)
             sys.exit(1)
 
+    if args.command in ("flash", "restore-native") and (line := target_line()):
+        print(line)                   # read now: once in the bootloader it has no serial of its own
+
     transport = None
     if args.command == "flash" and args.auto_dfu:
         try:
@@ -1787,6 +1804,8 @@ def run(args, log):
             if not args.no_reboot and check_reboot():
                 print("WARNING: the image is written and verified, but the K2 did not leave the bootloader; replug it "
                       "without a button held")
+            elif not args.no_reboot and (line := target_line()):
+                print(line)
 
             if args.monitor and not args.no_reboot:
                 transport.close()

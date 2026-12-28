@@ -26,6 +26,8 @@ import sys
 FLASH, FLASH_SIZE, APP = 0x08000000, 0x100000, 0x08003800
 RAM, RAM_SIZE = 0x20000000, 0x40000
 INSN_PER_MS = 60000              # below the real 240000 cycles: a slower CPU than the K2's, which only delays things
+UID = 0x1FFFF7E8                   # the chip's 96-bit unique ID (the K2's serial number is a hash of it); ...F7E8..F7F3
+UID_BYTES = bytes.fromhex("785634120df0bc9a03020107")   # any ID but all 0 or all F; the last byte is the series (07: F403A)
 CYC_PER_READ = 60                # a cycle-counter read moves time on, so busy waits on it end
 WALK_FROM_MS = 1500              # the walk starts once boot is over
 WALK_STEP_MS = 160
@@ -134,6 +136,7 @@ def run(elf, ms_total, seed, flash=None, verbose=False):
     m.mem_write(RAM, rng.randbytes(RAM_SIZE))                  # nothing may rely on SRAM the startup code did not write
     m.mem_map(0x1FFFE000, 0x2000)
     m.mem_write(0x1FFFE000, b"\xff" * 0x2000)
+    m.mem_write(UID, UID_BYTES)
     board = Board(seed)
     err, now, seen = [], [0], set()
 

@@ -216,7 +216,8 @@ size_t encode_ping(std::span<uint8_t> out, const PingInfo &p) {
 size_t encode_ping_hw(std::span<uint8_t> out, const PingInfo &p) {
     using T = PingInfo;
     return pack_out(out, &p, kPack<
-        K2_F(T, accelerometer_id, 1), K2_F(T, monitor_chip, 1), K2_F(T, minor, 1), K2_F(T, minor_valid, 1)>.data());
+        K2_F(T, accelerometer_id, 1), K2_F(T, monitor_chip, 1), K2_F(T, minor, 1), K2_F(T, minor_valid, 1),
+        K2_F(T, serial, 4)>.data());
 }
 
 namespace {

@@ -444,6 +444,7 @@ struct Ident {
     struct Chip { StrBuf<13> t; Kind k = Plain; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *name = "";   // the heading: CHARGER, CABLE, SINK, BATTERY, K2
     StrBuf<16> head;   // the headline row
+    StrBuf<16> side;   // dim, right-aligned on the headline row: "serial 4ED13138"
     bool dim = false;
     Chip chip[3];
     int n = 0;
@@ -493,7 +494,7 @@ struct SecRow {
     const char *key = "";   // the badge word: PD, PPS, 5A, USB ...
     StrBuf<40> v;           // "5/9/12/15V 3A", "5-11V 5A \xE2\x86\x92 9.02V 2.65A", "+4 more"
     Tone ink = Units;
-    StrBuf<6> w;            // "100W": dim, right-aligned
+    StrBuf<16> w;           // "100W": dim, right-aligned (the identity's headline row: "serial 4ED13138")
     bool live = false;      // the active mode
 };
 struct Section {

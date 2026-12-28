@@ -33,6 +33,7 @@
 struct StubState {
     StubState();   // also forgets what the Charger and Cable tabs held (k2/core/held.hpp): a new stub is a new charger and cable
     uint32_t ms = 1000;
+    uint32_t serial = 0x4ED13138;   // this K2's serial (device_serial::value)
     // The charger-test journal as the boot finds it (load() answers journal_load) and what the page wrote back.
     k2::charger_journal::Replay journal{};
     bool journal_load = false, rd_inherited = false;

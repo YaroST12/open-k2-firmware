@@ -684,8 +684,11 @@ def decode_ping_hw(p):
     monitor = CHIPS.get(monitor_chip, f"0x{monitor_chip:02X}")
     digit = {1: "8", 2: "6", 3: "7"}.get(monitor_chip, "?")
     minor = f"{minor_raw:02d}" if flags & 1 else "--"
-    return {"hw": ("Q" if accel_id == 0x11 else "N") + digit + "." + minor,
-            "accel": accelerometer, "monitor": monitor, "minor": minor}
+    out = {"hw": ("Q" if accel_id == 0x11 else "N") + digit + "." + minor,
+           "accel": accelerometer, "monitor": monitor, "minor": minor}
+    if len(p) >= 8:   # the K2's serial number, the same as its USB one; older firmware stops after 4 bytes
+        out["serial"] = f"{int.from_bytes(p[4:8], 'little'):08X}"
+    return out
 
 
 def direction_of(current_ma):
@@ -4466,7 +4469,7 @@ class CdcStream:
 def find_cdc_port():
     """The K2 shell's tty on Linux: the /dev/serial/by-id entry of the Open-K2 Logger, else None."""
     import glob
-    if k2_select.current():     # two K2s share one by-id name (same serial): the selected K2's tty comes from sysfs
+    if k2_select.current():     # K2s with older firmware share one by-id name: the selected K2's tty comes from sysfs
         return k2_select.cdc_port()
     hits = sorted(glob.glob("/dev/serial/by-id/usb-WITRN_Open-K2_Logger_*-if*"))
     return hits[0] if hits else None
@@ -7515,6 +7518,7 @@ def _render(name, r):
         return "\n".join(lines)
     if name == "ping":
         return (f"K2 firmware {r['version']}" + (f" HW {r['hw']}" if "hw" in r else "") +
+                (f" serial {r['serial']}" if "serial" in r else "") +
                 f" git {r['git']} proto {r['proto']} "
                 f"uptime {r['uptime_ms'] / 1000:.1f} s")
     if name == "info":
