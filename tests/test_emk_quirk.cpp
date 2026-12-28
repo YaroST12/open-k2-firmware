@@ -224,7 +224,7 @@ static void test_seen_log() {
 }
 
 static void test_builtin_quirks_are_valid() {
-    for (unsigned id = 0; id < emrec::kBuiltinCount; id++) {
+    for (unsigned id : emrec::kBuiltinIds) {
         Quirks q;
         q.count = 1;   // proves the call overwrites what was there
         emk_quirk::builtin_quirks(id, q);
@@ -239,6 +239,23 @@ static void test_builtin_quirks_are_valid() {
     CHECK_EQ(none.empty(), true);
 }
 
+// The Lenovo slim-tip cable as it answered: Discover Identity ACKs the five words, Discover SVIDs gets a NAK.
+static void test_lenovo_slim_tip_answers() {
+    Quirks q;
+    emk_quirk::builtin_quirks(emrec::kLenovoId, q);
+    const emrec::Record rec = emrec::builtin_cable(emrec::kLenovoId);
+    const auto word0 = [](const emk_spoof::Outcome& o) {
+        return std::uint32_t(o.frame.t[7]) | (std::uint32_t(o.frame.t[8]) << 8) | (std::uint32_t(o.frame.t[9]) << 16) |
+               (std::uint32_t(o.frame.t[10]) << 24);
+    };
+    const auto id = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A001u}), 0);
+    CHECK_EQ(id.how == emk_spoof::Match::Identity, true);
+    CHECK_EQ(word0(id), 0xFF00A041u);
+    const auto svids = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A002u}), 1);
+    CHECK_EQ(svids.how == emk_spoof::Match::Row, true);
+    CHECK_EQ(word0(svids), 0xFF00A082u);
+}
+
 int main() {
     test_ack_row();
     test_version_and_object_position_are_ignored_and_copied();
@@ -247,6 +264,7 @@ int main() {
     test_first_match_wins_and_sop_mask();
     test_request_vdo_masks();
     test_discover_identity_stays_byte_exact();
+    test_lenovo_slim_tip_answers();
     test_unmatched_policy();
     test_message_id_echo();
     test_block_roundtrip_and_validation();

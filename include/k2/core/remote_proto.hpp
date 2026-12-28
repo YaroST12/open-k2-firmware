@@ -762,7 +762,7 @@ enum class Cmd : uint8_t {
     PdMatch = 0x45,         // passive wants-vs-offers verdict -> MatchSnapshot (see encode_match)
     UsbLink = 0x46,         // USB / Thunderbolt link classified from sniffed PD -> UsbLinkSnapshot (see encode_usb_link)
     PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms -> RereadInfo (see above)
-    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] [cable u8, optional: core/port_cable.hpp; absent = keep] -> PdTriggerSnapshot (the reply to a cable change may come before the attach: poll PD_TRIGGER_STATUS); mv 0 = 5000 mV; a level that no offer has, or above the unit's request ceiling (36 V INA226, 48 V INA228/237), is refused: 5 V held, result = not offered; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte [+ pd::BusyWhy of a Busy]
+    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] [cable u8, optional: core/port_cable.hpp; absent = keep] [seq u16, only and always with cable = kSaved: a saved clone, BadArg with a zero err byte when the id names none] -> PdTriggerSnapshot (the reply to a cable change may come before the attach: poll PD_TRIGGER_STATUS); mv 0 = 5000 mV; a level that no offer has, or above the unit's request ceiling (36 V INA226, 48 V INA228/237), is refused: 5 V held, result = not offered; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte [+ pd::BusyWhy of a Busy]
     PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; lab hand-back, arms the automatic one early (see k2/core/handback.hpp)
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
@@ -1005,8 +1005,8 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 //   SPOOF   req [5, 0]              rsp [err, active, requests u16, replies u16, seq u16, built-in id + 1] (9 bytes; 8 before)  status
 //           req [5, 1, seq u16]     arm that cable;  req [5, 2]   disarm (same response)
 //           req [5, 3, id]          arm a built-in cable (emrec::builtin_cable ids: 0 generic 5 A/20 V, 1 EPR 50V 5A,
-//                                   2 Xiaomi 6A, 4 OnePlus 100W; 3 is the retired OnePlus 100W (mag) and arms 4; 5, 6
-//                                   and 7, removed sniffed identities, arm 1); an id past 7 is BadArg
+//                                   2 Xiaomi 6A, 4 OnePlus 100W, 8 Lenovo 135W; 3 is the retired OnePlus 100W (mag) and
+//                                   arms 4; 5, 6 and 7, removed sniffed identities, arm 1); an id past 8 is BadArg
 //   LEARN   (blocks: a run takes seconds; refused with kEmErrBusy while a PD tool is active)
 //           req [6, 0]              rsp summary (k2::emk_learn::kSummaryBytes = 20, bytes 13..16 are the answered
 //                                   tail, 17..18 the read tail, 19 the pull-down verdict; absent on older firmware): the last run, outcome 0 = none yet
@@ -2164,7 +2164,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.lease(u8, u16) } -> std::same_as<LeaseInfo>;   // op 0 status, op 1 set the length (seconds); returns the state
     { b.pd_hard_reset(u8) } -> std::same_as<PdOpResult>;   // flags byte: kPdFlagConfirm | kPdFlagResetInline (0 for the shell/UI paths)
     { b.pd_handback(u8) } -> std::same_as<HandbackResult>;  // flags byte: kPdFlagConfirm only; the verdict is the reply payload
-    { b.pd_attach(u16, u16, on, u8) } -> std::same_as<PdAttachResult>;   // mv, ma, confirm, cable (port_cable::kKeep = none sent): refusal = status + err, no snapshot
+    { b.pd_attach(u16, u16, on, std::declval<port_cable::Want>()) } -> std::same_as<PdAttachResult>;   // mv, ma, confirm, cable (port_cable::kKeep = none sent): refusal = status + err, no snapshot
     { b.pd_trigger() } -> std::same_as<PdTriggerSnapshot>;
     { b.match_info() } -> std::same_as<MatchSnapshot>;
     { b.usb_link() } -> std::same_as<UsbLinkSnapshot>;
@@ -2708,8 +2708,13 @@ template <Backend B>
     case Cmd::PdAttach: {
         const uint8_t flags = p.size() >= 5 ? p[4] : uint8_t{0};
         if (flags & ~uint8_t(kPdFlagConfirm)) return kErrBadArg;
-        const uint8_t cable = p.size() == 6 ? p[5] : port_cable::kKeep;
-        if (p.size() == 6 && cable > port_cable::kLast) return kErrBadArg;
+        if (p.size() > 6 && p.size() != 8) return kErrBadLen;
+        port_cable::Want cable{p.size() >= 6 ? p[5] : port_cable::kKeep};
+        if (p.size() == 6 && cable.cable > port_cable::kLast) return kErrBadArg;
+        if (p.size() == 8) {   // a saved clone: kSaved and its library id
+            cable.seq = rd16(&p[6]);
+            if (cable.cable != port_cable::kSaved || cable.seq == 0) return kErrBadArg;
+        }
         const uint16_t target_mv = rd16(&p[0]);
         const uint16_t target_ma = p.size() >= 4 ? rd16(&p[2]) : 0;
         const PdAttachResult res = backend.pd_attach(target_mv, target_ma, (flags & kPdFlagConfirm) != 0, cable);
@@ -3309,7 +3314,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
     case Cmd::Button: case Cmd::BootInfo: return 0x08;               // 3
     case Cmd::ChargerCable: case Cmd::DebugLcd: return 0x09;         // 0 or 3
     case Cmd::FlashDump: case Cmd::DebugFault: return 0x20;          // 5
-    case Cmd::PdAttach: return 0x74;                                 // 2, 4, 5 or 6 (with the cable byte)
+    case Cmd::PdAttach: return 0xF4;                                 // 2, 4, 5, 6 (the cable byte) or 8 (a saved cable)
     case Cmd::PdRequest: return 0x40;                                // 6
     case Cmd::DebugCcProbe: return 0x50;                             // 4 or 6
     case Cmd::DebugPdMsg: return 0xF8;                               // 3 and up

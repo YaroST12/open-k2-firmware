@@ -290,10 +290,11 @@ static const Captured kCaptured[] = {
     {1, "[EPR 50V 5A]", "EPR 50V 5A", {0xFF00A041u, 0x18002B01u, 0x00000910u, 0x40516910u, 0x000A2640u}, 0x2B01, 0x4051, 5, 50, true, false},
     {2, "[Xiaomi 6A]", "Xiaomi 6A", {0xFF00A041u, 0x18602717u, 0x00000000u, 0x00000000u, 0x00082040u}, 0x2717, 0x0000, 5, 20, false, false},
     {4, "[OnePlus 100W]", "OnePlus 100W", {0xFF00A041u, 0x180022D9u, 0x00000000u, 0x61160000u, 0x80082A40u}, 0x22D9, 0x6116, 5, 20, false, true},
+    {8, "[Lenovo 135W]", "Lenovo 135W", {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u}, 0x17EF, 0xA4AA, 5, 20, false, false},
 };
 
 static void test_builtin_table_round_trips() {
-    CHECK_EQ(kBuiltinCount, 5u);                            // the table's ids 0..4: 0 generic, 1 2 4 captured, 3 retired
+    CHECK_EQ(kBuiltinIds.size(), 5u);                       // the table's rows: 0 generic, 1 2 4 8 captured (3 retired, 5..7 removed)
     for (const Captured& c : kCaptured) {
         const Record r = builtin_cable(c.id);
         CHECK_EQ(valid(r), true);
@@ -325,7 +326,7 @@ static void test_builtin_table_ratings() {
         CHECK_EQ(((cable >> 17) & 1) != 0, c.epr);
         CHECK_EQ(((cable >> 11) & 3) != 0, c.vconn);        // VCONN required bit
         CHECK_EQ((cable >> 21) & 7, 0u);                    // VDO version 1.0
-        CHECK_EQ((cable >> 13) & 15, 1u);                   // latency <10 ns
+        CHECK_EQ((cable >> 13) & 15, c.id == kLenovoId ? 2u : 1u);   // latency <10 ns; the slim-tip cable says <20 ns
     }
     char buf[600];
     const std::size_t n = describe(builtin_cable(1), buf);
@@ -346,9 +347,9 @@ static void test_builtin_ids_out_of_range_fall_back_to_generic() {
     CHECK_EQ(builtin_cable(kBuiltinIdEnd) == builtin_cable(0), true);
     CHECK_EQ(builtin_cable(255) == builtin_cable(0), true);
     CHECK_EQ(builtin_info(kBuiltinIdEnd).label == builtin_info(0).label, true);
-    for (unsigned id = 0; id < kBuiltinCount; ++id)
-        for (unsigned other = id + 1; other < kBuiltinCount; ++other)
-            if (id != kRetiredMagId && other != kRetiredMagId) CHECK_EQ(builtin_cable(id) == builtin_cable(other), false);   // every live entry is distinct
+    for (unsigned id : kBuiltinIds)
+        for (unsigned other : kBuiltinIds)
+            if (id != other) CHECK_EQ(builtin_cable(id) == builtin_cable(other), false);   // every live entry is distinct
 }
 
 // Id 3 was "OnePlus 100W (mag)", a duplicate of id 4 (same OPPO VID, 30 V 5 A). The id stays reserved: a stored or remote 3
@@ -360,13 +361,16 @@ static void test_retired_mag_id_reads_as_oneplus_100w() {
     CHECK_EQ(builtin_cable(3) == builtin_cable(4), true);
     CHECK_EQ(builtin_info(3).label == std::string_view("OnePlus 100W"), true);
     CHECK_EQ(vdo(builtin_cable(3), 3) >> 16, 0x6116u);
-    for (unsigned id = 0; id < kBuiltinCount; ++id) CHECK_EQ(builtin_info(id).label == std::string_view("OnePlus 100W (mag)"), false);
+    for (unsigned id : kBuiltinIds) CHECK_EQ(builtin_info(id).label == std::string_view("OnePlus 100W (mag)"), false);
 }
 // Ids 5, 6 and 7 were sniffed identities (the Xiaomi-VID cable, now id 2's words; the Xiaomi VID with an EPR VDO; the Kowsi
 // clone) on unreleased test builds, removed 2026-11-17. A stored or remote 5, 6 or 7 reads as the default EPR 50V 5A (id 1), never
-// as another cable and never as past the table; the id space ends at 8.
+// as another cable and never as past the table. Id 8 is the Lenovo slim-tip cable's: the retired numbers are not reused.
 static void test_removed_xiaomi_ids_read_as_the_epr_cable() {
-    CHECK_EQ(kBuiltinIdEnd, 8u);
+    CHECK_EQ(kBuiltinIdEnd, 9u);
+    CHECK_EQ(kLenovoId, 8u);
+    CHECK_EQ(canonical_builtin_id(kLenovoId), 8u);
+    CHECK_EQ(builtin_info(0).label == std::string_view("generic 20V 5A"), true);   // stored ids keep their cables
     for (unsigned id : {5u, 6u, 7u}) {
         CHECK_EQ(canonical_builtin_id(id), 1u);
         CHECK_EQ(builtin_cable(id) == builtin_cable(1), true);
@@ -379,7 +383,21 @@ static void test_removed_xiaomi_ids_read_as_the_epr_cable() {
         CHECK_EQ(l.find("Kowsi") == std::string_view::npos && l.find("2717 EPR") == std::string_view::npos, true);
     }
 }
+// Every id a byte can carry (a stored setting, an old card, a remote frame) names a built-in: no lookup returns a null or
+// empty text, which the K2 would print as garbage.
+static void test_every_byte_has_a_name() {
+    for (unsigned id = 0; id < 256; ++id) {
+        const BuiltinInfo& b = builtin_info(id);
+        for (std::string_view s : {b.record_name, b.label, b.detail}) {
+            CHECK_EQ(s.data() != nullptr, true);
+            CHECK_EQ(s.empty(), false);
+        }
+        CHECK_EQ(valid(builtin_cable(id)), true);
+    }
+}
+
 int main() {
+    test_every_byte_has_a_name();
     test_builtin_cable();
     test_retired_mag_id_reads_as_oneplus_100w();
     test_builtin_table_round_trips();

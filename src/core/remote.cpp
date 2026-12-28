@@ -993,11 +993,20 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     return {remote::Status::Ok, uint8_t(v)};
 }
 
+// A saved clone for the port's cable, read here and not kept: its Entry and Quirks stay out of the attach's frames. With
+// `at_ms` it goes on the detached port, else it is only checked.
+[[gnu::noinline]] static bool saved_cable(uint16_t seq, const uint32_t *at_ms) {
+    emlib::Entry ent;
+    emk_quirk::Quirks quirks;
+    if (!storage::lib_get(seq, ent, quirks)) return false;
+    return at_ms ? port_cable::change_saved(seq, ent.rec, quirks, *at_ms) : emk_spoof::usable(ent.rec, quirks);
+}
+
 // The port's cable (core/port_cable.hpp): refused before anything changes. Another cable is a detach, the detach gap, then
 // the attach (port_cable::poll), all from this one command; with no byte the port keeps what it has.
-[[gnu::noinline]] pd::Err Remote::pd_attach_cable(uint8_t cable, bool& changed) {
-    if (cable == port_cable::kKeep) return pd::Err::Ok;
-    if (const pd::Err e = port_cable::check(cable); e != pd::Err::Ok) return e;
+[[gnu::noinline]] pd::Err Remote::pd_attach_cable(port_cable::Want cable, bool& changed) {
+    if (cable.cable == port_cable::kKeep) return pd::Err::Ok;
+    if (const pd::Err e = port_cable::check(cable.cable); e != pd::Err::Ok) return e;
     if (!port_cable::differs(cable)) return pd::Err::Ok;
     switch (static_cast<pd::CmdDetach>(pd_detach().result)) {
         case pd::CmdDetach::Done: case pd::CmdDetach::Already: break;
@@ -1006,7 +1015,8 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
         case pd::CmdDetach::SelfPowered: return pd::Err::SelfPowered;
         case pd::CmdDetach::Pinned: return pd::Err::PinnedRd;
     }
-    changed = port_cable::change(cable, fusb302::cmd_detached_ms() + pd::kRdHoldMs);
+    const uint32_t at = fusb302::cmd_detached_ms() + pd::kRdHoldMs;
+    changed = cable.cable == port_cable::kSaved ? saved_cable(cable.seq, &at) : port_cable::change(cable.cable, at);
     return changed ? pd::Err::Ok : pd::Err::Inline;
 }
 
@@ -1041,7 +1051,7 @@ remote::PdOpResult Remote::attach_select(uint16_t target_mv, uint16_t target_ma,
     return refusal(e);
 }
 
-remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own) {
+remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, port_cable::Want cable, bool own) {
     // The verdict runs before anything touches the link: a refused attach puts no Rd on CC and sends nothing.
     // No target = 5 V; above 5 V needs the confirm flag exactly like `pd request`; inline (a sink behind the K2,
     // a sink Rd or a foreign Request on the wire) and busy (a charger test or an FC release owns the ports) are
@@ -1065,10 +1075,16 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         return {r.status, r.err, {}};
     }
 
+    // BadArg with no pd::Err: the id names no cable that can be presented.
+    if (cable.cable == port_cable::kSaved && !saved_cable(cable.seq, nullptr)) {
+        K2LOG("[RMT] pd attach refused: no saved cable %u\n", static_cast<unsigned>(cable.seq));
+        return {remote::Status::BadArg, 0, {}};
+    }
+
     ui_.asked().drop();   // a new attach replaces the level an older one kept
     bool changed = false;
     if (const pd::Err e = pd_attach_cable(cable, changed); e != pd::Err::Ok) {
-        K2LOG("[RMT] pd attach refused: cable %u: %s\n", static_cast<unsigned>(cable), pd::err_name(e));
+        K2LOG("[RMT] pd attach refused: cable %u: %s\n", static_cast<unsigned>(cable.cable), pd::err_name(e));
         return {e == pd::Err::Inline ? remote::Status::BadArg : remote::Status::Busy, static_cast<uint8_t>(e), {}};
     }
     port_cable::poll(systick::millis(), false);   // a change whose gap has already passed attaches now

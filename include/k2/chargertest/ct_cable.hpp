@@ -4,7 +4,7 @@
 // shared by the page, the remote protocol and the host tests.
 //
 // Off          no spoof and no Ra: today's behaviour, a spoof the user armed elsewhere stays as it is.
-// Builtin      a built-in passive cable, `seq` = its emrec::builtin_cable() id (1, 2 or 4, see kDialogIds), answered on SOP'.
+// Builtin      a built-in passive cable, `seq` = its emrec::builtin_cable() id (1, 2, 4 or 8, see kDialogIds), answered on SOP'.
 //              Seq 0 is the older spelling of the default built-in (kBuiltinKind), seq 3 the retired "OnePlus 100W (mag)"
 //              (now id 4), seq 5, 6 and 7 removed identities (now the default); canonical() maps them all.
 // Saved        a clone from the e-marker library (`seq` = its library id).
@@ -21,10 +21,10 @@ namespace k2::ctcable {
 enum class Kind : uint8_t { Off = 0, Builtin = 1, Saved = 2 };
 
 constexpr unsigned kBuiltinKind = 1;                       // the default built-in: the hardware-proven EPR 50 V / 5 A cable
-// The dialog / Spoof list shows the built-in ids 1, 2 and 4 (id 0, generic, is remote only; id 3 is retired, see emrec.hpp).
-constexpr unsigned kDialogBuiltins = 3;
-constexpr unsigned kDialogIds[kDialogBuiltins] = {1, 2, emrec::kOnePlusId};
-static_assert(kDialogBuiltins == emrec::kBuiltinCount - 2);   // every table id but 0 (generic, remote-only) and 3 (retired)
+// The dialog / Spoof list shows the built-in ids 1, 2, 4 and 8 (id 0, generic, is remote only; 3 and 5..7 are retired, see emrec.hpp).
+constexpr unsigned kDialogBuiltins = 4;
+constexpr unsigned kDialogIds[kDialogBuiltins] = {emrec::kEprId, emrec::kXiaomi6aId, emrec::kOnePlusId, emrec::kLenovoId};
+static_assert(kDialogBuiltins == emrec::kBuiltinIds.size() - 1);   // every table row but 0 (generic, remote-only)
 constexpr unsigned dialog_id(unsigned row) { return kDialogIds[row < kDialogBuiltins ? row : 0]; }   // built-in id of dialog row `row` (0-based)
 constexpr int dialog_row(unsigned id) {   // 0-based dialog row of built-in `id` (a retired id reads as its successor); not in the list: row 0
     id = emrec::canonical_builtin_id(id);

@@ -127,7 +127,7 @@ constexpr int kRunningStage = 5;   // Stage::Running
 constexpr int kResumeStage = 9;    // Stage::Resume
 constexpr int kRefuseY = k2::runlay::kRefuseRowsY;      // the Refuse stage's answer rows start here (under the alert band and its two lines)
 // Cable rows (the one identity list): 0 Off, 1..3 the three built-in chips (ids 1, 2, 4), 4.. the saved clones.
-constexpr int kOffRow = 0, kBuiltinRow = 1, kSavedRow = 4;
+constexpr int kOffRow = 0, kBuiltinRow = 1, kSavedRow = 5;
 // Pick a cable-identity row from the top of the Cable step: it selects the choice and advances to Review (nothing is armed).
 static void pick_row(Ui& ui, int row, uint32_t now = 1200) {
     top(ui, now); move(ui, row, now); press(ui, Button::Ok, now); settle(ui, now);
@@ -4158,10 +4158,10 @@ static void test_cable_list_rows_and_default() {
     press(ui, Button::Back, 1500);
     CHECK_EQ(ui.charger_test_stage(), 2);
     ui.tick(1600); settle(ui, 1600);
-    CHECK_EQ(ui.list_state().count, kSavedRow + 2);      // Off, three built-ins, two saved clones
+    CHECK_EQ(ui.list_state().count, kSavedRow + 2);      // Off, four built-ins, two saved clones
     CHECK_EQ(ui.charger_test_cursor(), 0);               // the cursor sits on the pick in force
     check_row_text(0, "Off (real cable)", kText, kFocusFill, 0, kNoTailRoom); check_radio(0, true, 0, kFocusFill);
-    static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus"};
+    static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus", "Lenovo"};
     for (unsigned r = 0; r < ctcable::kDialogBuiltins; ++r)
         check_row_text(kBuiltinRow + int(r), kShort[r], kText, kBg, 0, kit::kCol2X - 4 - kit::kTextX);
     check_row_text(kSavedRow, "Host identity 1", kText, kBg, 0, kSavedRoom);
@@ -4549,10 +4549,10 @@ static void test_cable_dialog_saved_clone() {
 // Each built-in row presents its own captured identity (spoof record, name, Ra) and the dialog remembers it.
 static void test_cable_dialog_every_builtin_row() {
     for (unsigned r = 0; r < ctcable::kDialogBuiltins; ++r) {
-        const unsigned id = ctcable::dialog_id(r);       // ids 1, 2, 4: id 3 is retired and has no row
+        const unsigned id = ctcable::dialog_id(r);       // ids 1, 2, 4, 8: the retired ids have no row
         rd_fixture(); g_stub.lib = {saved(1)};
         Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); cable(ui);
-        static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus"};   // the Cable step's short names
+        static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus", "Lenovo"};   // the Cable step's short names
         const int row = kBuiltinRow + int(r);
         pick_row(ui, row, 1300);                         // a pick selects and goes on to Review
         CHECK_EQ(ui.charger_test_stage(), 4);
@@ -4571,19 +4571,19 @@ static void test_cable_dialog_every_builtin_row() {
         CHECK_EQ(named(info, emrec::builtin_info(id).label.data()), true);
     }
 }
-// Three built-ins plus ten saved clones overflow the 7-row list: the view follows the cursor and keeps its rows.
+// Four built-ins plus ten saved clones overflow the 7-row list: the view follows the cursor and keeps its rows.
 static void test_cable_dialog_scrolls_with_many_clones() {
     rd_fixture();
     for (unsigned n = 1; n <= 10; ++n) g_stub.lib.push_back(saved(n));
     Ui ui; open(ui); cable(ui);
-    CHECK_EQ(ui.list_state().count, 14); CHECK_EQ(ui.list_state().visible, 8); CHECK_EQ(ui.list_state().offset, 0);
+    CHECK_EQ(ui.list_state().count, 15); CHECK_EQ(ui.list_state().visible, 8); CHECK_EQ(ui.list_state().offset, 0);
     ui.tick(1350); settle(ui, 1350);
     check_row_text(0, "Off (real cable)", kText, kFocusFill, 0, kNoTailRoom);   // the cursor starts on the pick in force (Off), its note open
     check_row_text(3, "OnePlus", kText, kBg, 0, kit::kCol2X - 4 - kit::kTextX);
     move(ui, 7, 1400);                                   // row 7 is still in the 8-row window
     CHECK_EQ(ui.charger_test_cursor(), 7); CHECK_EQ(ui.list_state().offset, 0);
     move(ui, 7, 1400);
-    CHECK_EQ(ui.charger_test_cursor(), 13); CHECK_EQ(ui.list_state().offset, 6);   // the last row is the bottom row
+    CHECK_EQ(ui.charger_test_cursor(), 14); CHECK_EQ(ui.list_state().offset, 7);   // the last row is the bottom row
     ui.tick(1500); settle(ui, 1500);
     check_row_text(0, "Host identity 3", kText, kBg, 7, kSavedRoom);    // names come from the cache filled when the window moved
     check_row_text(6, "Host identity 9", kText, kBg, 7, kSavedRoom);
@@ -4594,6 +4594,26 @@ static void test_cable_dialog_scrolls_with_many_clones() {
     CHECK_EQ(g_stub.spoof_on, true); CHECK_EQ(g_stub.spoof_record == g_stub.lib[9].rec, true);
     const Choice want{Kind::Saved, 10};
     CHECK_EQ(ui.charger_test_cable_info().run == want, true);
+}
+// The Lenovo row with its note open, on the Cable step and on Tools -> Spoof, in all four rotations (a cut fails the run).
+// K2_DUMP: cable_step_lenovo_rot<r>, spoof_lenovo_rot<r>.
+static void test_the_lenovo_row_fits_every_rotation() {
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        const int row = ctcable::dialog_row(emrec::kLenovoId) + kBuiltinRow;
+        char name[40];
+        {
+            fixture(); g_stub.lib = {saved(1), saved(2)};
+            Ui ui; open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050); cable(ui);
+            move(ui, row, 1400); ui.tick(1500); settle(ui, 1500);
+            CHECK_EQ(ui.charger_test_cursor(), row);
+            std::snprintf(name, sizeof name, "cable_step_lenovo_rot%u", rot); dump_screen(name);
+        }
+        fixture(); g_stub.lib = {saved(1), saved(2)};
+        Ui ui; open(ui); ui.set_rotation(rot, 1050); settle(ui, 1050);
+        ui.push_menu(Menu::Spoof, 1300); ui.tick(1310); settle(ui, 1310);
+        move(ui, row, 1400); ui.tick(1500); settle(ui, 1500);
+        std::snprintf(name, sizeof name, "spoof_lenovo_rot%u", rot); dump_screen(name);
+    }
 }
 static void test_cable_dialog_refusals() {
     { // Ra refused (a contract, a busy tool ...): nothing stays armed, nothing starts, Review stays
@@ -9235,6 +9255,7 @@ int main() {
     test_cable_dialog_saved_clone();
     test_cable_dialog_every_builtin_row();
     test_cable_dialog_scrolls_with_many_clones();
+    test_the_lenovo_row_fits_every_rotation();
     test_cable_dialog_refusals();
     test_cable_dialog_back_during_confirm_goes_passive();
     test_confirm_window_back_and_expiry_touch_nothing();

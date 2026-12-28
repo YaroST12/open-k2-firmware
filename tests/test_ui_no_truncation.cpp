@@ -1281,7 +1281,7 @@ void test_reach_words() {
 // The built-in cables (src/pd/emrec.cpp, a table other work edits): the label is a wizard / list row title (the USE pill takes
 // 6 cells of the 26), the detail is the Cable stage's footer note.
 void test_builtin_cables() {
-    for (unsigned id = 0; id < emrec::kBuiltinCount; ++id) {
+    for (unsigned id : emrec::kBuiltinIds) {
         const auto &b = emrec::builtin_info(id);
         const std::string label(b.label), detail(b.detail);
         const bool ok_label = fits_px(kSmallAdvPx, label, 208 - 6 * 8), ok_detail = fits_px(kSmallAdvPx, detail, kFooterTextPx);
