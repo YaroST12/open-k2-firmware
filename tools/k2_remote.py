@@ -2574,16 +2574,19 @@ CABLE_KINDS = ["off", "builtin", "saved"]   # k2::ctcable::Kind in enum order
 
 # The firmware's built-in cables (k2::emrec::builtin_cable ids): captured from real cables except 0.
 # Id 3 ("OnePlus 100W (mag)") is retired: the firmware reads a 3 as 4 and always answers 4, so 3 has no label of its own.
-BUILTIN_LABELS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W", 8: "Lenovo 135W"}
+BUILTIN_LABELS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W",
+                  8: "Lenovo 135W", 9: "Lenovo 140W", 10: "Lenovo 150W", 11: "Lenovo 170W"}
 # 5, 6 and 7 (mi-2717, mi-2717-epr, kowsi-6a) were removed 2026-11-17 (5's words are id 2's now); the device reads them as 1
 BUILTIN_NAMES = {"generic": 0, "epr-50v": 1, "generic-epr": 1, "xiaomi-6a": 2, "cuktech-6a": 2, "cuktech-240w": 2,
-                 "oneplus-mag": 4, "oneplus": 4, "lenovo-135w": 8}   # spellings; cuktech-6a (id 2's name until 2026-11-17), cuktech-240w and generic-epr are older names, oneplus-mag the retired one
-DIALOG_BUILTINS = (1, 2, 4, 8)                     # the ids the charger-test START dialog lists (3 is a retired alias of 4)
+                 "oneplus-mag": 4, "oneplus": 4, "lenovo-135w": 8, "lenovo-140w": 9, "lenovo-150w": 10,
+                 "lenovo-170w": 11}   # spellings; cuktech-6a (id 2's name until 2026-11-17), cuktech-240w and generic-epr are older names, oneplus-mag the retired one
+DIALOG_BUILTINS = (1, 2, 4, 8, 9, 10, 11)          # the ids the charger-test START dialog lists (3 is a retired alias of 4)
 
 
 CABLE_TRIGGER_LEN = 35        # PD_TRIGGER_STATUS shorter than this: firmware without `pd attach --cable`
 CABLE_OTHER = 0xFF            # an armed identity that is not a built-in (a saved clone)
-CABLE_NAMES = {0: "generic", 1: "epr-50v", 2: "xiaomi-6a", 4: "oneplus", 8: "lenovo-135w"}   # the spelling `--cable` takes back
+CABLE_NAMES = {0: "generic", 1: "epr-50v", 2: "xiaomi-6a", 4: "oneplus",
+               8: "lenovo-135w", 9: "lenovo-140w", 10: "lenovo-150w", 11: "lenovo-170w"}   # the spelling `--cable` takes back
 CABLE_SAVED = 0xFE            # PD_ATTACH: a saved clone, its library id (u16) follows
 
 
@@ -2624,7 +2627,7 @@ def spoof_target(t, what):
     if t in BUILTIN_NAMES or t.startswith(("builtin:", "built-in:")):
         bid = parse_builtin(t.partition(":")[2]) if ":" in t else BUILTIN_NAMES[t]
         if bid is None:
-            raise FcRefused("built-in cable: builtin:0..4, 8 or " + ", ".join(BUILTIN_NAMES))
+            raise FcRefused("built-in cable: builtin:0..4, 8..11 or " + ", ".join(BUILTIN_NAMES))
         return twin_proto.IQ_SPOOF_BUILTIN, bid
     try:
         q = int(t)
@@ -2637,7 +2640,7 @@ def spoof_target(t, what):
 
 def parse_cable(text):
     """'off' -> (0, 0); 'builtin' (the default built-in, EPR 50V 5A), 'builtin:N' or 'builtin:<name>' -> (1, id);
-    'saved:3' (a library id; 'clone:3' too) -> (2, 3). 'off' is the no-spoof default. Built-in ids 1, 2, 4 and 8 are the dialog's rows (3 is the retired spelling of 4); 0 is remote-only."""
+    'saved:3' (a library id; 'clone:3' too) -> (2, 3). 'off' is the no-spoof default. Built-in ids 1, 2, 4 and 8..11 are the dialog's rows (3 is the retired spelling of 4); 0 is remote-only."""
     t = text.strip().lower()
     if t in ("", "off", "none"):
         return 0, 0
@@ -2650,7 +2653,7 @@ def parse_cable(text):
             bid = 4                      # the retired id: the device reads it as 4 and answers 4
         if bid in BUILTIN_LABELS:
             return 1, bid
-        raise FrameError(f"unknown built-in cable '{seq}' (ids 0..4, 8 or " + ", ".join(BUILTIN_NAMES) + ")")
+        raise FrameError(f"unknown built-in cable '{seq}' (ids 0..4, 8..11 or " + ", ".join(BUILTIN_NAMES) + ")")
     if kind in ("saved", "clone") and seq.isdigit() and 0 < int(seq) <= 0xFFFF:
         return 2, int(seq)
     raise FrameError(f"unknown cable identity '{text}' (off, builtin, builtin:<id|name> or saved:<library id>)")
@@ -7818,8 +7821,8 @@ def build_parser():
     cu = sub.add_parser("charger-units", help="set the test units (and their order) of the NEXT charger run; reset by every START")
     cu.add_argument("units", help="comma list, e.g. qc2,qc3,pd (names: " + ", ".join(TEST_UNITS) + "); 'default' = the default order")
     cc = sub.add_parser("charger-cable", help="cable identity the charger-test START dialog opens on (no argument: read it back)")
-    cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4, 8 | epr-50v | xiaomi-6a | oneplus | lenovo-135w> | "
-                    "saved:<library id>; Ra mode + spoof for the run unless off")
+    cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4, 8..11 | epr-50v | xiaomi-6a | oneplus | "
+                    "lenovo-135w | lenovo-140w | lenovo-150w | lenovo-170w> | saved:<library id>; Ra mode + spoof for the run unless off")
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the QC3, UFCS and SCP deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
@@ -7864,7 +7867,8 @@ def build_parser():
     er.add_argument("id", type=int)
     er.add_argument("name")
     ep = es.add_parser("spoof", help="arm a saved cable as e-marker, or off / status")
-    ep.add_argument("target", help="saved-cable id, a built-in (builtin:0..4 or 8, or generic, epr-50v, xiaomi-6a, oneplus, lenovo-135w; "
+    ep.add_argument("target", help="saved-cable id, a built-in (builtin:0..4 or 8..11, or generic, epr-50v, xiaomi-6a, oneplus, "
+                    "lenovo-135w, lenovo-140w, lenovo-150w, lenovo-170w; "
                     "older names generic-epr = epr-50v, cuktech-6a = cuktech-240w = xiaomi-6a, oneplus-mag = oneplus, id 3 = id 4), off or status")
     el = es.add_parser("learn", help="power the cable in the BOTTOM port (no charger) and record what it answers: Discover "
                        "Identity / SVIDs / Modes plus the seeds; --save stores the clone with those replies")
@@ -8024,7 +8028,7 @@ def build_parser():
     sa.add_argument("ma", type=int, nargs="?", default=0, help="target current in mA (default 0 = PDO max)")
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
     sa.add_argument("--cable", metavar="NAME", help="the cable the port shows the charger: none, epr-50v, xiaomi-6a, oneplus, "
-                                                    "lenovo-135w, generic (or the built-in id), or saved:N (a saved cable); "
+                                                    "lenovo-135w, lenovo-140w, lenovo-150w, lenovo-170w, generic (or the built-in id), or saved:N (a saved cable); "
                                                     "kept over `pd detach` / `pd attach`, cleared by "
                                                     "`none`, `stop`, a reboot and a port left without a charger for 30 s; the charger "
                                                     "has to be straight in the top plug")

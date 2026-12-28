@@ -92,7 +92,8 @@ var K2Card = (function () {
   var LENOVO_VID = 0x17EF;
   var GUARDS = ["unknown", "none", "cable", "direct", "one-wire"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
-    8: "Lenovo 135W (built-in)", 255: "real cable"};
+    8: "Lenovo 135W (built-in)", 9: "Lenovo 140W (built-in)", 10: "Lenovo 150W (built-in)",
+    11: "Lenovo 170W (built-in)", 255: "real cable"};
 
   // A reader's error: `code` is stable (tests and the page switch on it), `message` is for the person.
   function CardError(code, message) {

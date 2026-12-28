@@ -41,7 +41,8 @@
   // "saved" = a saved clone armed on the K2, which this page does not offer.
   var CABLES = [{ id: null, label: "None" }, { id: 1, label: "EPR 50V 5A" }, { id: 0, label: "generic 20V 5A" },
                 { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" },
-                { id: 8, label: "Lenovo 135W" }];
+                { id: 8, label: "Lenovo 135W" }, { id: 9, label: "Lenovo 140W" },
+                { id: 10, label: "Lenovo 150W" }, { id: 11, label: "Lenovo 170W" }];
   var SAVED = 0xFF, STATUS_CABLE = DETACH_LEN, STATUS_ASKED = DETACH_LEN + 1;
   var CABLE_REFUSALS = {            // pd::Err after k2proto's last
     8: "An e-marker spoof is on at the K2. Stop it on the K2 first.",

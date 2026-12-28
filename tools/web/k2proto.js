@@ -110,7 +110,9 @@ var K2Proto = (function () {
   var CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"];
   var CT_CABLE_KINDS = ["off", "builtin", "saved"];   // ctcable::Kind
   // The built-in cables the START dialog lists (k2_remote.py DIALOG_BUILTINS / BUILTIN_LABELS).
-  var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }, { id: 8, label: "Lenovo 135W" }];
+  var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" },
+                     { id: 8, label: "Lenovo 135W" }, { id: 9, label: "Lenovo 140W" },
+                     { id: 10, label: "Lenovo 150W" }, { id: 11, label: "Lenovo 170W" }];
   // raguard::kRefusalText (include/k2/pd/ra_guard.hpp): the Refuse stage after START with a spoofed cable through a cable.
   var CT_GUARD_REFUSAL = "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
   // raguard::kPulseRefusalText / kPulseFooter: the Refuse stage's USB-A variant (a port that pulses VBUS with no sink), told apart by
@@ -1924,7 +1926,8 @@ var K2Proto = (function () {
   var CABLE_SEEN = ["not-read", "emarker", "no-emarker", "spoof"];
   var CABLE_SPEEDS = ["USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)"];
   // emrec builtin_info labels by id (report_card.py PROV_BUILTINS): the PD Spec blob's tail sends no name beside the record
-  var PROV_BUILTINS = { 0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W", 8: "Lenovo 135W" };
+  var PROV_BUILTINS = { 0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W",
+                        8: "Lenovo 135W", 9: "Lenovo 140W", 10: "Lenovo 150W", 11: "Lenovo 170W" };
   function decodeProv(b) {
     if (b.length < 30 || b[0] !== 1 || (b[1] & 0xC0) || b[26] >= CABLE_SPEEDS.length) return null;
     var f = b[1], hex = ("0000000" + u32(b, 8).toString(16)).slice(-8), it = b[5] | (b[6] << 8) | (b[7] << 16);
@@ -1973,11 +1976,11 @@ var K2Proto = (function () {
     if (!p.length || p[0]) return null;
     return decodeProv(p.subarray ? p.subarray(1) : p.slice(1));
   };
-  // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4 or 8: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus, 8 = Lenovo)
+  // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4 or 8..11: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus, 8..11 = Lenovo 135W/140W/150W/170W)
   K2Remote.prototype.emSpoof = async function (target) {
     var bi = typeof target === "string" ? /^builtin:(\d+)$/.exec(target) : null;
-    if (typeof target === "string" && target.indexOf("builtin:") === 0 && !(bi && (+bi[1] <= 4 || +bi[1] === 8)))
-      throw new RangeError("built-in cable id must be 0..4 or 8");
+    if (typeof target === "string" && target.indexOf("builtin:") === 0 && !(bi && (+bi[1] <= 4 || (+bi[1] >= 8 && +bi[1] <= 11))))
+      throw new RangeError("built-in cable id must be 0..4 or 8..11");
     var b = target === "status" ? [5, 0] : target === "off" ? [5, 2] : bi ? [5, 3, +bi[1]] : [5, 1, target & 255, target >> 8];
     return decodeEmSpoof((await this.link.call(CMD.EM_LIB, b)).payload);
   };
@@ -4042,7 +4045,7 @@ var K2Proto = (function () {
     return { choice: CT_CABLE_KINDS[p[0]], choice_seq: v.getUint16(1, true),
              run: CT_CABLE_KINDS[p[3]], run_seq: v.getUint16(4, true), run_name: cstr(p.subarray(6, 30)) };
   }
-  // choice: undefined / null = read; { kind: "off" | "builtin" | "saved", seq } = set (builtin seq 1, 2, 4, 8; saved = a library id).
+  // choice: undefined / null = read; { kind: "off" | "builtin" | "saved", seq } = set (builtin seq 1, 2, 4, 8, 9, 10, 11; saved = a library id).
   K2Remote.prototype.chargerCable = async function (choice) {
     var payload = [];
     if (choice) {

@@ -65,6 +65,15 @@ constexpr std::array<BuiltinInfo, kBuiltinIds.size()> kBuiltins{{
     // Lenovo's slim-tip cable as it answered: cable VDO 0x00084040 = 5 A, 20 V, latency <20 ns, no VCONN.
     {"[Lenovo 135W]", "Lenovo 135W", "Lenovo VID 20V 5A",
      {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u}, 2},
+    // Lenovo 140 W EPR profile (17EF:A4AA, XID 0x36E5): SVDM 2.1, 50 V 5 A EPR, VCONN required, latency 7 (not verified on hardware).
+    {"[Lenovo 140W]", "Lenovo 140W", "Lenovo VID, EPR 50V 5A",
+     {0xFF00A841u, 0x186017EFu, 0x000036E5u, 0xA4AA0000u, 0x000AEE40u}, 2},
+    // Lenovo 150 W 3-port 7 A profile (17EF:A721): SVDM 2.1, 50 V 5 A EPR, no VCONN, latency 2 (not verified on hardware).
+    {"[Lenovo 150W]", "Lenovo 150W", "Lenovo 3-port, EPR 50V 5A",
+     {0xFF00A841u, 0x180017EFu, 0x00000000u, 0xA7210000u, 0x000A4640u}, 2},
+    // Lenovo C170 8.5 A profile (17EF:A574, XID 0x1518): SVDM 2.0, 50 V 5 A EPR, no VCONN, latency 2 (not verified on hardware).
+    {"[Lenovo 170W]", "Lenovo 170W", "Lenovo C170, EPR 50V 5A",
+     {0xFF00A041u, 0x180017EFu, 0x00001518u, 0xA5740000u, 0x000A4640u}, 2},
 }};
 // k2-plain-end
 // A row short would leave a null label, which the K2 prints as garbage rather than crashing.

@@ -47,6 +47,9 @@ Record make(std::span<const std::uint32_t> vdos, std::uint8_t spec_rev, std::str
 //   4 OnePlus 100W      0x22D9:0x6116  C-to-C, 5 A, Max VBUS 01b (deprecated 30 V: reads 20 V), VCONN required, no certification id
 //   8 Lenovo 135W       0x17EF:0xA4AA  Lenovo's slim-tip cable, 20 V 5 A by its VDO. A Lenovo C135 reads it before its first list and
 //                       offers 20 V 6.75 A on this identity (2026-12-28). It NAKs Discover SVIDs (emk_quirk::builtin_quirks).
+//   9 Lenovo 140W       0x17EF:0xA4AA  XID 0x36E5, SVDM 2.1, passive EPR 50 V 5 A, VCONN required, latency 7 (not verified on hardware).
+//  10 Lenovo 150W       0x17EF:0xA721  SVDM 2.1, passive EPR 50 V 5 A, no VCONN, latency 2 (3-port 7 A, not verified on hardware).
+//  11 Lenovo 170W       0x17EF:0xA574  XID 0x1518, SVDM 2.0, passive EPR 50 V 5 A, no VCONN, latency 2 (C170 8.5 A, not verified on hardware).
 // Id 3 was "OnePlus 100W (mag)" (0x22D9:0x1196), a duplicate of id 4 (same VID, same ratings) and is retired. Ids are on the
 // wire and in stored data (remote spoof / cable choice, report card kind, /cable.cfg), so the numbering stays: id 3 is a
 // reserved alias that reads as id 4 (canonical_builtin_id()), and no table row or UI row carries it any more.
@@ -54,16 +57,20 @@ Record make(std::span<const std::uint32_t> vdos, std::uint8_t spec_rev, std::str
 // with the EPR 50 V 5 A VDO; 7 the Kowsi "Mi 6A" clone 0x2B01:0x4052), removed 2026-11-17. They may still sit in stored data or
 // come from an older client, so they stay in the id space (builtin_id_known()) and read as the default EPR 50V 5A (id 1); no row
 // carries them. A new cable takes a new id at the end.
-inline constexpr unsigned kBuiltinIdEnd = 9;        // every id ever used: 0..8 (3 an alias, 5..7 removed)
+inline constexpr unsigned kBuiltinIdEnd = 12;       // every id ever used: 0..11 (3 an alias, 5..7 removed)
 inline constexpr unsigned kEprId = 1;
 inline constexpr unsigned kXiaomi6aId = 2;
 inline constexpr unsigned kRetiredMagId = 3;
 inline constexpr unsigned kOnePlusId = 4;
 inline constexpr unsigned kLenovoId = 8;
+inline constexpr unsigned kLenovo140Id = 9;
+inline constexpr unsigned kLenovo150Id = 10;
+inline constexpr unsigned kLenovo170Id = 11;
 // The Lenovo slim-tip cable's identity (row kLenovoId, or a clone of the real cable).
 inline constexpr std::uint16_t kSlimTipVid = 0x17EF, kSlimTipPid = 0xA4AA;
 // The table's rows, in order.
-inline constexpr std::array<std::uint8_t, 5> kBuiltinIds{0, kEprId, kXiaomi6aId, kOnePlusId, kLenovoId};
+inline constexpr std::array<std::uint8_t, 8> kBuiltinIds{
+    0, kEprId, kXiaomi6aId, kOnePlusId, kLenovoId, kLenovo140Id, kLenovo150Id, kLenovo170Id};
 
 // An id the firmware ever used for a built-in (the table's own and the retired ones); anything else is the caller's to refuse.
 constexpr bool builtin_id_known(unsigned id) { return id < kBuiltinIdEnd; }

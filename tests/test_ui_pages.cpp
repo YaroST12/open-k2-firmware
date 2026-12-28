@@ -843,7 +843,8 @@ static void test_spoof_tool() {
     }
     CHECK_EQ(cl.selected() == builtin(2), true);
     CHECK_EQ(cl.row(2).mark == Mark::Test, true);                // the pick on the Spoof screen: hollow, the "test" tail
-    for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 30710 + i);   // the saved clone, row 5
+    for (int i = 0; i < CableIdentityList::kFirstSaved - 2; ++i)
+        ui.on_button(Button::Plus, ButtonEvent::Short, 30710 + i);   // the saved clone, row kFirstSaved
     ui.on_button(Button::Ok, ButtonEvent::Short, 30720);
     CHECK_EQ(g_stub.spoof_on ? 1 : 0, 1);
     CHECK_EQ(cl.armed_choice().kind == ctcable::Kind::Saved, true);
