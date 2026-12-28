@@ -295,11 +295,17 @@ bool Analyzer::settled() const {
     return s.contract && now_ms_ - s.contract_ms > kSettleMs && !wait_psrdy_ && pend_ != kPendRequest && pend_ != kPendPr;
 }
 
-// The contract band: the spec's 5 % around the contract voltage.
-static void band_of(std::uint16_t c_mv, std::uint32_t& lo, std::uint32_t& hi) {
-    const std::uint32_t band = spec::band_mv(c_mv);
-    lo = c_mv > band ? c_mv - band : 0;
-    hi = c_mv + band;
+// The contract band: the spec's 5 % around the contract voltage (a range contract: below its bottom, above its top).
+static void band_of(std::uint32_t floor, std::uint32_t c_mv, std::uint32_t& lo, std::uint32_t& hi) {
+    const std::uint32_t band = spec::band_mv(floor);
+    lo = floor > band ? floor - band : 0;
+    hi = c_mv + spec::band_mv(c_mv);
+}
+
+// The lowest voltage the contract promises: its own, a Variable or Battery contract's range starts lower.
+std::uint32_t Analyzer::floor_mv() const {
+    const Session& s = cur_;
+    return s.range ? decode_pdo(src_pdos_[(s.rdo >> 28) - 1]).min_mv : s.c_mv;
 }
 
 // A capture that starts mid-session (a stream run started late, a boot onto a live bus): VBUS already up, before any
@@ -375,7 +381,7 @@ void Analyzer::power_window(std::uint32_t ts_us, const Window& in) {
     if ((settled() && s.c_mv) || unseen) {
         if (s.win_n < 0xFFFF) s.win_n++;
         std::uint32_t lo = kLostMv, hi;
-        if (!unseen && !s.pps) band_of(s.c_mv, lo, hi);
+        if (!unseen && !s.pps) band_of(floor_mv(), s.c_mv, lo, hi);
         const bool v_up = w.vmin >= kLostMv && w.vmin >= lo;
         if (v_up && w.imin < std::int16_t(kDrawMa) &&
             (w.imax >= std::int16_t(kDropFromMa) || prev_imax_ >= std::int16_t(kDropFromMa))) {
@@ -391,13 +397,14 @@ void Analyzer::band(std::uint16_t vmin, std::uint16_t vmax, std::uint16_t ma) {
     Session& s = cur_;
     if (!settled() || !s.c_mv || vmin < kLostMv || s.pps) return;
     std::uint32_t lo, hi;
-    band_of(s.c_mv, lo, hi);
+    const std::uint32_t floor = floor_mv();
+    band_of(floor, s.c_mv, lo, hi);
     // a low reading waits kUnplugMs: VBUS falling through the band ahead of a CC detach is an unplug
     if (vmin < lo && (!plow_ || vmin < plow_mv_)) {
         if (!plow_) plow_ms_ = now_ms_;
         plow_ = true;
         plow_mv_ = vmin;
-        plow_c_ = s.c_mv;
+        plow_c_ = std::uint16_t(floor);
         plow_ma_ = ma;
     }
     if (vmax > hi && vmax - s.c_mv > s.high_mv - s.high_c) {
@@ -656,11 +663,13 @@ void Analyzer::feed_record(std::uint8_t type, std::uint32_t ts_us, std::span<con
     Session& s = cur_;
     const unsigned pos = s.rdo >> 28 & 0xF;
     s.c_mv = s.c_ma = s.c_pdo_ma = 0;
+    s.range = false;
     s.pps = false;
     if (pos == 0 || pos > s.n_src) return;
     const Pdo pdo = decode_pdo(src_pdos_[pos - 1]);
     const Rdo r = decode_rdo(s.rdo, &pdo);
     s.c_mv = r.mv;
+    s.range = pdo.type == PdoType::Variable || pdo.type == PdoType::Battery;
     s.c_ma = r.op_ma;
     s.c_pdo_ma = pdo.max_ma;
     s.pps = pdo.type == PdoType::Pps || pdo.type == PdoType::Avs;

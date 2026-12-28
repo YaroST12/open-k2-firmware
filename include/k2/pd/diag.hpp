@@ -196,6 +196,7 @@ struct Session {
     bool cable_answered = false;
     bool have_v : 1 = false;
     bool heard : 1 = false;                // the partner said anything: a frame received, or a GoodCRC to one the K2 sent
+    bool range : 1 = false;                // a Variable or Battery contract: c_mv is the range's top
     std::uint8_t over_fault = 0;           // bit0 VBUS fell out of band or was lost after the first over-draw, bit1 hard
                                            // reset after it, bit2 a peak above the offer's own maximum current
     std::uint8_t lost = 0;
@@ -307,6 +308,7 @@ private:
     bool settled() const;
     void message(bool rx, std::uint8_t token, std::uint16_t hdr, std::span<const std::uint8_t> objs, std::uint32_t crc);
     void contract_from_rdo();
+    std::uint32_t floor_mv() const;
     void close_burst();
     void ps_rdy();
     void gap();

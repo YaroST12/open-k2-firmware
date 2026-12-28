@@ -99,6 +99,20 @@ struct Rig {
     int err() const { return std::abs(int(f.mv) - s.supply().goal_mv()); }
 };
 
+// A Variable or Battery offer gives no chosen voltage: no level of the supply comes from one.
+void test_pick_takes_no_variable_or_battery() {
+    Rig r;
+    r.caps.pdos = {fixed(5000, 3000, 1u << 23), pd::Pdo{pd::PdoType::Variable, 9000, 15000, 3000, 2u << 30, 45000},
+                   pd::Pdo{pd::PdoType::Battery, 9000, 15000, 0, 1u << 30, 45000}};
+    r.caps.num_pdos = 3;
+    r.f.caps = &r.caps;
+    r.f.info = nullptr;
+    for (const int mv : {9000, 12000, 15000, 20000}) {
+        const Level l = pick(r.f, std::uint16_t(mv), 1000);
+        CHECK_EQ(l.pos, 1); CHECK_EQ(l.mv, 5000);
+    }
+}
+
 void test_pick() {
     Rig r;
     r.f.caps = &r.caps; r.f.info = &r.info;
@@ -391,6 +405,7 @@ void test_a_refused_trim_keeps_the_level() {
 
 int main() {
     test_pick();
+    test_pick_takes_no_variable_or_battery();
     test_confirm_rules();
     test_cv_corrects_an_offset_and_stops_in_the_dead_band();
     test_cv_cable_drop_and_a_load_that_leaves();

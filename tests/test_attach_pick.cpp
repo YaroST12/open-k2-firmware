@@ -40,7 +40,21 @@ SourceCaps novoo() {
 
 }  // namespace
 
+// A Variable or Battery offer gives no chosen voltage: `pd attach <mV>` never asks one for a level.
+static void test_no_variable_or_battery() {
+    SourceCaps c;
+    c.valid = true; c.num_pdos = 3;
+    c.pdos[0] = decode_pdo(0x0001912Cu);                                             // 5 V 3 A
+    c.pdos[1] = decode_pdo(2u << 30 | (15000 / 50) << 20 | (9000 / 50) << 10 | 300u);   // Variable 9-15 V
+    c.pdos[2] = decode_pdo(1u << 30 | (15000 / 50) << 20 | (9000 / 50) << 10 | 120u);   // Battery 9-15 V
+    for (const unsigned mv : {9000u, 12000u, 15000u, 20000u}) {
+        CHECK_EQ(int(pick_attach_pdo(c, mv, 3000, 36000).pos), 1);
+        CHECK_EQ(attach_request(c, mv, 1000, 36000).refused, true);
+    }
+}
+
 int main() {
+    test_no_variable_or_battery();
     const SourceCaps n = novoo();
     {   // the hardware case: 5 V is fixed PDO 1, never the PPS range
         const Choice c = pick_attach_pdo(n, 5000, 0, 36000);
