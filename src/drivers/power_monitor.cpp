@@ -31,9 +31,9 @@ constexpr std::uint16_t kIdTi = 0x5449;
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
     bool fast_valid{};
-    bool fast{};   // transition capture's fast VBUS mode is on (INA226: 0x0007 instead of 0x4407)
+    bool fast{};   // transition capture's fast VBUS mode is on
     bool restore{};
-    bool settling{};
+    std::uint8_t settle_ms{};   // reads fail until more than this has passed since cfg_ms; 0 = settled
     std::uint16_t die_id{};
     std::int32_t fast_raw{};    // VBUS of the latest sample, not averaged
     std::int32_t raw_ma{};      // forward current of the latest sample, not averaged, no dead band
@@ -45,12 +45,25 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 smoothing::Readout g_disp;  // One Euro filters behind read_display()
-// INA226 leaving the fast mode (1 -> 16 averages). A config write that lands as a conversion ends can publish that one sample
-// divided by the new 16 (soak 2026-12-04: 313 mV read on a 5.0 V bus right after a transcap freeze), and the register keeps it
-// until the next full 16-sample period, ~4.5-5 ms later. So fast_end() only asks (g_st.restore); poll() writes the normal setup
-// right after its own reads, and the next poll, a loop period (20 ms) later, finds a complete average. A read off that
-// cadence within kSettleMs of the write fails like a bus error (the caller keeps its last value).
-constexpr std::uint32_t kSettleMs = 6;   // &gt; 16 x 2 x 154 us (max conversion) + the pair in flight
+// Leaving the fast mode (INA226 / INA237: 1 -> 16 averages). On the INA226 a config write that lands as a conversion ends can
+// publish that one sample divided by the new 16 (soak 2026-12-04: 313 mV read on a 5.0 V bus right after a transcap freeze),
+// and the register keeps it until the next full period of the new setup; the INA237 / INA228 get the same care. So fast_end()
+// only asks (g_st.restore); poll() writes the normal setup right after its own reads, and the next poll, a loop period (20 ms)
+// later, finds a complete average. A read off that cadence within the settle time of the write fails like a bus error (the
+// caller keeps its last value).
+constexpr std::uint8_t kSettleMs = 6;         // > 16 x 2 x 154 us (INA226 max) and 4.8 ms (INA237), + the pair in flight
+constexpr std::uint8_t kSettle228Ms = 10;     // > 2 x 4.12 ms
+// Entering it, INA228 / INA237: the registers keep the old average until the first fast pair is done, 0.3 ms after the write;
+// more than 1 tick is at least 1 ms. The INA226 reads on: its 0.28 ms is about one bus transaction.
+constexpr std::uint8_t kEnterMs = 1;
+
+// The one register per chip that holds conversion times and averaging, normal and fast. INA228 / INA237 ADC_CONFIG, one
+// layout: MODE 0xB (continuous shunt + bus) | VBUSCT | VSHCT | VTCT | AVG.
+constexpr std::uint16_t kIna226Normal = 0x4407;   // 16 averages, 140 us: 4.48 ms a value
+constexpr std::uint16_t kIna226Fast = 0x0007;     // 1 average, 140 us: 0.28 ms
+constexpr std::uint16_t kIna228Normal = 0xBFF8;   // 1 average, 4120 us: 8.24 ms
+constexpr std::uint16_t kIna237Normal = 0xB492;   // 16 averages, 150 us: 4.8 ms
+constexpr std::uint16_t kTiFast = 0xB490;         // 1 average, 150 us: 0.30 ms (INA228: untested, no unit)
 
 bool read16(std::uint8_t reg, std::uint16_t& out) {
     std::uint8_t b[2];
@@ -66,9 +79,9 @@ bool write16(std::uint8_t reg, std::uint16_t val) {
 
 // Big-endian 2- or 3-byte register.
 bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
-    if (g_st.settling) {
-        if (systick::millis() - g_st.cfg_ms <= kSettleMs) return false;
-        g_st.settling = false;
+    if (g_st.settle_ms) {
+        if (systick::millis() - g_st.cfg_ms <= g_st.settle_ms) return false;
+        g_st.settle_ms = 0;
     }
     std::uint8_t b[3];
     const std::size_t n = static_cast<std::size_t>(reg_bytes(chip));
@@ -78,19 +91,29 @@ bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
     return true;
 }
 
+bool write_adc(Chip chip, bool fast) {
+    if (chip == Chip::Ina226) return write16(kConfig, fast ? kIna226Fast : kIna226Normal);
+    return write16(kAdcConfig, fast ? kTiFast : chip == Chip::Ina228 ? kIna228Normal : kIna237Normal);
+}
+
+void settle(std::uint8_t ms) {
+    g_st.settle_ms = ms;
+    g_st.cfg_ms = systick::millis();
+}
+
 bool chip_setup(Chip chip) {
     switch (chip) {
     case Chip::Ina228:
         return write16(kConfig, 0x0010)        // ADCRANGE = 1, +-40.96 mV
-            && write16(kAdcConfig, 0xBFF8);    // continuous VBUS+VSHUNT, 1052 us, no averaging
+            && write_adc(chip, false);
     case Chip::Ina237:
         if (!write16(kConfig, 0x8000)) return false;  // reset
         systick::delay_ms(25);   // real ms; 10 nominal was ~27 real
         return write16(kConfig, 0x0010)        // ADCRANGE = 1
-            && write16(kAdcConfig, 0xB492);
+            && write_adc(chip, false);
     case Chip::Ina226:
         return write16(kConfig, 0x8000)        // reset
-            && write16(kConfig, 0x4407);       // 16 averages, continuous
+            && write_adc(chip, false);
     default:
         return false;
     }
@@ -106,6 +129,7 @@ bool detect() {
 
     g_st.chip = found;
     g_st.fast = g_st.restore = false;
+    g_st.settle_ms = 0;
     g_st.die_id = id;
     g_st.avg_v.reset();
     g_st.avg_i.reset();
@@ -114,9 +138,6 @@ bool detect() {
     K2LOG("[PWR] detected %s id=%X\n", name(found), static_cast<unsigned>(id));
     return true;
 }
-
-constexpr std::uint16_t kIna226Normal = 0x4407;   // 16 averages, 140 us, continuous shunt + bus
-constexpr std::uint16_t kIna226Fast = 0x0007;     // 1 average, 140 us, continuous shunt + bus
 
 }  // namespace
 
@@ -149,9 +170,8 @@ void poll() {
         return;  // a failed sample is skipped; the window keeps the old values
     if (g_st.restore) {   // after the reads (still the fast setup's, valid): see g_st.restore
         g_st.restore = false;
-        write16(kConfig, kIna226Normal);
-        g_st.settling = true;
-        g_st.cfg_ms = systick::millis();
+        write_adc(g_st.chip, false);
+        settle(g_st.chip == Chip::Ina228 ? kSettle228Ms : kSettleMs);
     }
     g_st.avg_i.push(align_shunt(g_st.chip, reg_i));
     g_st.avg_v.push(align_vbus(g_st.chip, reg_v));
@@ -176,7 +196,10 @@ std::optional<Metrics> sample_now() {
 bool fast_begin() {
     if (g_st.chip == Chip::None) return false;
     // A restore still pending: the chip never left the fast setup.
-    if (g_st.chip == Chip::Ina226 && !g_st.fast && !g_st.restore && !write16(kConfig, kIna226Fast)) return false;
+    if (!g_st.fast && !g_st.restore) {
+        if (!write_adc(g_st.chip, true)) return false;
+        if (g_st.chip != Chip::Ina226) settle(kEnterMs);
+    }
     g_st.fast = true;
     g_st.restore = false;
     return true;
@@ -185,7 +208,7 @@ bool fast_begin() {
 void fast_end() {
     if (!g_st.fast) return;
     g_st.fast = false;
-    g_st.restore = g_st.chip == Chip::Ina226;
+    g_st.restore = true;
 }
 
 bool fast_active() { return g_st.fast; }

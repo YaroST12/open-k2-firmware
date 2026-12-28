@@ -1112,7 +1112,7 @@ stretches of the run. It only reads.
 ```
 python3 tools/k2_remote.py pdos                                   # N = the position of the 20 V offer
 python3 tools/k2_remote.py pd request N --confirm --lease 600
-python3 tools/k2_remote.py --json ripple-cal --seconds 60         # INA237 (48 V K2): add --ina-us 1050
+python3 tools/k2_remote.py --json ripple-cal --seconds 60         # INA237 (48 V K2): add --ina-us 4800
 python3 tools/k2_remote.py ripple --code 7 --png <run dir>/pa1.png
 python3 tools/k2_remote.py pd release
 ```

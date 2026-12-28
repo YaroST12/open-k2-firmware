@@ -8292,7 +8292,7 @@ def build_parser():
     src = sub.add_parser("ripple-cal", help="measure PA1 counts per VBUS volt on a source with slow ripple (docs/dev/HW_TEST_PROCEDURES.md)")
     src.add_argument("--seconds", type=float, default=60, metavar="S", help="how long to read (default 60)")
     src.add_argument("--ina-us", type=int, default=4500, metavar="US",
-                     help="averaging time of the K2's meter chip: 4500 for the INA226 (36 V K2, default), 1050 for the INA237 (48 V K2)")
+                     help="averaging time of the K2's meter chip: 4500 for the INA226 (36 V K2, default), 4800 for the INA237 (48 V K2)")
     sbb = sub.add_parser("blackbox", help="PD black box ring control (read it with tools/pd_trace.py)")
     sbbs = sbb.add_subparsers(dest="bb_cmd", required=True)
     sbbs.add_parser("status", help="ring fill and frozen state")
@@ -8311,7 +8311,7 @@ def build_parser():
                                     "read-only; offline: tools/pd_trace.py diagnose)")
     stc = sub.add_parser("transcap", help="transition capture: arm / trigger / status (dump and plot: tools/pd_trace.py transition)")
     stcs = stc.add_subparsers(dest="tc_cmd", required=True)
-    for nm, hp in (("status", "state, sample count, spacing"), ("arm", "start recording VBUS and CC (fast INA226 mode)"),
+    for nm, hp in (("status", "state, sample count, spacing"), ("arm", "start recording VBUS and CC (fast monitor mode)"),
                    ("trigger", "freeze after the 400 ms post window"), ("disarm", "stop and drop the capture"),
                    ("save", "write the frozen capture to the volume"), ("list", "the stored captures"),
                    ("clear", "delete the stored captures")):
