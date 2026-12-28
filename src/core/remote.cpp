@@ -21,6 +21,7 @@
 #include "k2/core/eekeep.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
+#include "k2/core/mcu_heat.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/loop_stats.hpp"
 #include "k2/core/stage_meter.hpp"
@@ -401,6 +402,7 @@ remote::StateInfo Remote::state() {
         s.mcu_temp_deci_c = static_cast<int16_t>(a->mcu.deci_c);
         s.adc_flags = 1u | (a->temp.valid ? 2u : 0u) | (a->temp.calibrated ? 4u : 0u) | (a->mcu.valid ? 8u : 0u);
     }
+    s.adc_flags |= (mcuheat::monitor.hot() ? remote::kStateMcuHot : 0u) | (mcuheat::monitor.injected() ? remote::kStateMcuInjected : 0u);
     s.fc = static_cast<uint8_t>(fastcharge::label());   // SVOOC while a proven session is live, like Home
     const pd::Link &link = ui_.link();
     const uint32_t now = systick::millis();
@@ -1353,6 +1355,14 @@ remote::Status Remote::debug_fake_pdos(uint8_t n) {
 remote::Status Remote::debug_vbus_glitch() {
     if (!ui_.charger_test_busy()) return remote::Status::Busy;
     ChargerTestSession::debug_vbus_glitch();
+    return remote::Status::Ok;
+}
+
+// The "K2 is hot" warning's input only: the measured temperature the log and GET_STATE report stays the sensor's.
+remote::Status Remote::debug_mcu_temp(std::int16_t deci_c) {
+    mcuheat::monitor.inject(deci_c);
+    if (deci_c == mcuheat::kNoInject) K2LOG("[HEAT] lab reading off\n");
+    else K2LOG("[HEAT] lab reading %d dC\n", int(deci_c));
     return remote::Status::Ok;
 }
 

@@ -2201,6 +2201,18 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **"K2 is hot": an amber warning from the MCU temperature sensor** (2026-12-28, 6675fd22, b8592a17, 747584fb, ac77145a;
+  **verified on hardware with an injected reading** 2026-12-28, 1.4.3-595-22d3dfb3, 48 V K2 HW Q7.03, Lenovo C135, no load: 80 C sets it after
+  4.0 s, 72 C keeps it, 60 C clears it after 4.0 s; seen on Home, Graphs, K2 and Spoof; a Medium charger test with it on gives the usual 18 pass,
+  1 fail, 15 skip and clean Results. Not seen: a K2 that is really hot).
+  - On at 75 C, off below 70 C, 5 readings in a row one second apart; both figures are **provisional** (docs/hardware/K2.md).
+    It only warns: no VBUS change, detach, request or anything on the wire. An invalid reading never raises it, and 5 in a
+    row clear it.
+  - Home says it in the diagnosis row and Graphs in the diagnosis word, other pages in a standing line at the bottom; not
+    over a red alert, the charger test, PD Spec, PD Stress, a stored card, a twin's Details or a QR code. State: `mcu_hot`, `mcu_temp_injected`.
+  - Validate: (a) `k2_remote debug mcu-temp 80` shows the warning on the panel after the hold (about 4 s), 72 keeps it, 60
+    clears it, `off` returns to the sensor. (b) Open: a load at 5 to 6 A for 20 to 30 min, to set the final limit.
+
 - **PD Spec: a source that cuts its output at an offered level is a `source_reset` fail that names the level** (2026-12-28, 8954608b;
   **verified on hardware** 2026-12-28, 1.4.3-584-150982e5, 48 V K2 HW Q7.03, C135, EPR 50V 5A identity, no load: the report, the K2's Results
   toast and `eff 5.0-21.0 V` read as below, score 42 with 20 for the cut; an unplug mid-run not seen).

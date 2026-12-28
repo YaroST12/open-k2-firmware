@@ -660,6 +660,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/pdspec/caps_rules.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/oem_watts.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/mi_unlock.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/core/mcu_heat.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
