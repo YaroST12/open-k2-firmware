@@ -8,6 +8,8 @@
 #include <string_view>
 
 #include "fake_lcd.h"
+#include "k2/core/mcu_heat.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -419,6 +421,30 @@ void test_details_bank_pdp() {
     ui.set_rotation(0, g_t);
     settle_ui(ui);
     press(ui, Button::Back);
+    press(ui, Button::Back);
+}
+
+// A device's Details page is a results grid: the "K2 is hot" line stays off it and comes back after.
+void test_details_no_heat_line() {
+    reset();
+    stub_twin_add("Device 15W", {0x1A01912Cu});
+    g_stub.twin_gen++;
+    mcuheat::monitor = {};
+    Ui &ui = open_page();
+    open_twin(ui, 0);
+    mcuheat::monitor.inject(800);
+    for (int i = 0; i < 8; i++) step(ui, 1000);
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning) ? 1 : 0, 1);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    for (int i = 0; i < 40; i++) step(ui, 100);
+    CHECK_EQ(ui.twin_page().in_details() ? 1 : 0, 1);
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning) ? 1 : 0, 0);
+    press(ui, Button::Back);
+    for (int i = 0; i < 40; i++) step(ui, 100);
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning) ? 1 : 0, 1);
+    mcuheat::monitor = {};
+    step(ui, 50);
     press(ui, Button::Back);
 }
 
@@ -1701,6 +1727,7 @@ int main() {
     test_wake_then_prove();
     test_wake_refused_without_a_charger();
     test_details_bank_pdp();
+    test_details_no_heat_line();
     test_details_kind_badges();
     test_wake_no_offer();
     test_learn_inline_hint();

@@ -2418,12 +2418,18 @@ void Ui::refresh(uint32_t now_ms) {
 }
 
 // Home and Graphs say "K2 is hot" in their own warning row. The shared line says it elsewhere, but not over a charger test or a
-// PD Spec / PD Stress run and its results, a QR code, or a red diagnosis. A page's own status pill goes over it.
+// PD Spec / PD Stress run and its results, a stored card or a twin's Details, a QR code, or a red diagnosis. A page's own
+// status pill goes over it.
 bool Ui::heat_line_wanted() const {
     if (!mcuheat::monitor.hot() || page_ == Page::ChargerTest || current().hides_strip()) return false;
     if (!depth_) return page_ != Page::Home && page_ != Page::Graphs;
     const Menu m = menu();
     if (m == Menu::Diagnosis) return DiagnosisPage::stamp_of(pd::diag::live::report()) != kit::Verdict::Fail;
+    // A results grid runs to the bottom: an open card, a twin's Details.
+    if (m == Menu::Cards) return find<CardsPage>(Menu::Cards)->mode() == CardsPage::Mode::List;
+#if K2_TWIN
+    if (m == Menu::Twin) return !find<TwinPage>(Menu::Twin)->in_details();
+#endif
     return m != Menu::PdSpec && m != Menu::PdStress && m != Menu::Share && m != Menu::QrTest;
 }
 
