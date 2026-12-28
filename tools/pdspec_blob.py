@@ -885,6 +885,8 @@ def decode_blob(b):
                        "n": n, "fails": fails,
                        "penalty": check_penalty(d, n, fails, marg),
                        "worst": None if not n else worst, "lo": lo, "hi": hi, "a": a, "b": bb} | ({"marginal": True} if marg else {}))
+        if d["key"] == "source_reset" and a:   # for --json: the level and whether the rest ran, in words
+            checks[-1]["at_text"] = loss_text(checks[-1])
     o = hdr + n_checks * AGG
     w = struct.unpack_from("<8I", b, o)
     timers = {"pps_ka_ms": _t32(w[0]), "epr_ka_ms": _t32(w[1]),
@@ -1367,11 +1369,22 @@ def fmt_limit(c):
     return f"{fmt_value(u, lo)} .. {fmt_value(u, hi)}"
 
 
+def loss_text(c):
+    """source_reset's where (result.hpp kLossPos in a / b): the PDO and the level the source dropped the link at, how, how often (the
+    value, when the reader has it) and whether what was left there was not run."""
+    a, n = c["a"], c.get("worst")
+    mv = (c["b"] + (256 if a & 0x10 else 0)) * 100
+    return (f"PDO {a & 15} {mv / 1000:.1f} V, {'VBUS cut' if a & 0x20 else 'Hard Reset'}" + (f", {n} times" if n and n > 1 else "")
+            + (", rest not run" if a & 0x80 else ""))
+
+
 def fmt_at(k, c, version=2, passes=None):
     """Where the worst value came from: a PDO pair (transition checks), an APDO move (PSC2: position, step class, direction and the
     level asked for; PSC1: an APDO point), a PDO or the source (timers). accept_time is shared by both kinds of move: a programmable
     one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind."""
     fam = next(d["fam"] for d in load_tables()["checks"] if d["key"] == c["key"])   # the key's family (k: the wire index, unused)
+    if c["key"] == "source_reset" and c["a"]:
+        return loss_text(c)
     if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
@@ -1426,7 +1439,8 @@ def render_record_text(d):
         if c["verdict"] in ("pending", "skip"):
             continue
         lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {'marginal' if c.get('marginal') else c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
-                     f"fails {c['fails']:<3}" + (f"  penalty {penalty_text(c['penalty'])}" if c["penalty"] != 0 else ""))
+                     f"fails {c['fails']:<3}" + (f"  penalty {penalty_text(c['penalty'])}" if c["penalty"] != 0 else "")
+                     + (f"  at {c['at_text']}" if c["key"] == "source_reset" and c["a"] else ""))
     lines += matrix_lines(d.get("matrix"))
     lines += probe_lines(d.get("probe_lists"))
     return "\n".join(lines)

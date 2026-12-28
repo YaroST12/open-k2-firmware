@@ -425,6 +425,37 @@ class Decode(unittest.TestCase):
         self.assertEqual((pb.fmt_at(k.index("pdp_avs"), c), pb.fmt_limit(c)), ("PDO 7", "PDP 100W, ext"))
         self.assertEqual(pb.cell_text("pdp_avs", "count", c["worst"], c["b"]), "15-20V want 5A")
 
+    def test_source_reset_names_what_was_lost(self):
+        # result.hpp kLossPos in the cell's a / b: the PDO, the level, VBUS cut or Hard Reset, how often (the value), the rest not run
+        t = pb.load_tables()
+        k = next(d["id"] for d in t["checks"] if d["key"] == "source_reset")
+
+        def decoded(count, a, b):
+            blob = bytearray(self.blob)
+            o = pb.HEADER3 + k * pb.AGG
+            blob[o:o + 4] = bytes([t["verdicts"].index("fail"), 0, a, b])
+            struct.pack_into("<HHiii", blob, o + 4, 1, 1, count, -pb.OPEN, 0)
+            return pb.decode_blob(bytes(blob))
+
+        cases = [((3, 0x80 | 0x20 | 6, 33), "PDO 6 3.3 V, VBUS cut, 3 times, rest not run"),
+                 ((1, 3, 150), "PDO 3 15.0 V, Hard Reset"),
+                 ((2, 0x80 | 0x20 | 0x10 | 8, 480 - 256), "PDO 8 48.0 V, VBUS cut, 2 times, rest not run"),
+                 ((2, 0, 0), "the source")]   # a run saved before: the count alone
+        for (count, a, b), want in cases:
+            r = decoded(count, a, b)
+            c = next(c for c in r["checks"] if c["key"] == "source_reset")
+            self.assertEqual(pb.fmt_at(k, c), want)
+            self.assertEqual(c.get("at_text"), want if a else None)   # --json
+            self.assertIn(f"fails 1   at {want}", pb.render_text(r))
+        node = shutil.which("node")
+        if node:
+            args = [{"key": "source_reset", "worst": n, "a": a, "b": b} for (n, a, b), _ in cases]
+            src = ("const P=require(%s);const D=require(%s);const c=JSON.parse(process.argv[1]);console.log(JSON.stringify("
+                   "c.map(x=>[P.pdSpecAt(x),D.fmtAt(2,x.key,x.a,x.b,x.worst)])))"
+                   % (json.dumps(str(ROOT / "tools/web/k2proto.js")), json.dumps(str(ROOT / "docs/site/r/deep.js"))))
+            out = json.loads(subprocess.run([node, "-e", src, json.dumps(args)], capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(out, [[want, want] for _, want in cases])
+
     def test_timers_and_records(self):
         t = self.r["timers"]
         self.assertEqual((t["pps_ka_ms"], t["epr_ka_ms"], t["hr_from_mv"], t["hr_off_ms"], t["hr_dark_ms"], t["hr_on_ms"]),
@@ -667,6 +698,15 @@ class Fixtures(unittest.TestCase):
                 self.assertEqual(r["score"], min(0xFFFF, sum(c["penalty"] for c in r["checks"])))
                 self.assertEqual(sum(r["tally"].values()), len(r["checks"]))
                 self.assertIn("PD Spec Check", pb.render_text(r))
+
+
+class RecordText(unittest.TestCase):
+    def test_source_reset_says_where_in_a_saved_record(self):
+        d = pb.decode_tool_record(bytes.fromhex((ROOT / "tests/fixtures/pdspec/tool_v7_gold.hex").read_text()))
+        c = next(c for c in d["checks"] if c["key"] == "source_reset")
+        c.update(verdict="fail", worst=3, text="3", n=1, fails=1, a=0x80 | 0x20 | 6, b=33, at_text="PDO 6 3.3 V, VBUS cut, 3 times, rest not run")
+        line = next(l for l in pb.render_record_text(d).splitlines() if " source_reset " in l)
+        self.assertIn("at PDO 6 3.3 V, VBUS cut, 3 times, rest not run", line)
 
 
 class RecordV7(unittest.TestCase):

@@ -3687,6 +3687,9 @@ var K2Proto = (function () {
   function pdSpecAt(c, k, version, passes) {
     version = version || 2;
     var d = PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0], fam = d ? d.fam : "";   // the key's family (k: unused)
+    if (c.key === "source_reset" && c.a)   // pdspec::kLossPos: the PDO and level the source dropped the link at, how, how often, the rest
+      return "PDO " + (c.a & 15) + " " + ((c.b + (c.a & 0x10 ? 256 : 0)) / 10).toFixed(1) + " V, " + (c.a & 0x20 ? "VBUS cut" : "Hard Reset") +
+        (c.worst > 1 ? ", " + c.worst + " times" : "") + (c.a & 0x80 ? ", rest not run" : "");
     if (c.key === "pdo_order") return (c.a ? "PDO " + c.a : "the source") + (c.b ? ", rev " + (c.b >> 4) + "." + (c.b & 15) : "");   // the PD revision, heard or asked
     if (PDSPEC_CAPS_KEYS[c.key]) return c.a ? "PDO " + c.a : "the source";   // b is the want, shown in the finding
     if (PDSPEC_GAIN_KEYS[c.key] || PDSPEC_RANGE_KEYS[c.key]) {   // a whole pass: its APDO and step (b is the offset / the effective bottom)

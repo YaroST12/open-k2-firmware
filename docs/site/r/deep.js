@@ -227,7 +227,10 @@ var K2Deep = (function () {
     return w[3].replace("#", want + w[2]);
   }
 
-  function fmtAt(cls, key, a, b) {
+  function fmtAt(cls, key, a, b, n) {
+    if (key === "source_reset" && a)   // k2proto.js pdSpecAt: where the source dropped the link, how often, the rest not run
+      return "PDO " + (a & 15) + " " + ((b + (a & 0x10 ? 256 : 0)) / 10).toFixed(1) + " V, " + (a & 0x20 ? "VBUS cut" : "Hard Reset") +
+        (n > 1 ? ", " + n + " times" : "") + (a & 0x80 ? ", rest not run" : "");
     if (cls === 3) return (a ? "PDO " + a : "the source") + (b ? ", rev " + (b >> 4) + "." + (b & 15) : "");
     if (cls === 0 && b < 16) return "PDO " + a + " to " + b;
     if (cls === 2) return a ? "PDO " + a : "the source";
@@ -280,7 +283,7 @@ var K2Deep = (function () {
           if (name === "fail" || (ext && name === "unverified" && word)) {
             if (name === "fail") cell.fails = r.get(8);
             var a = r.get(8), b = r.get(8);
-            cell.at_text = fmtAt(d[3], d[0], a, b);
+            cell.at_text = fmtAt(d[3], d[0], a, b, cell.value);
             if (CAPS_KEY.test(d[0]) && cell.value !== NEVER) cell.value_text = capsText(d[0], cell.value, b);
           }
         }

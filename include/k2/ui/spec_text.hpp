@@ -272,6 +272,15 @@ inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
     put_v1(s, specsec::dequantize(sc::Unit::Mv, c.value));
 }
 
+// source_reset's finding: how often the source dropped the link, how, the level (a / b, result.hpp kLossPos) and whether what was
+// left there was not run: "3x cut 3.3V, rest not run", "1x reset 15.0V".
+inline void put_loss(StrBufBase& s, const specsec::Cell& c) {
+    const std::int32_t n = specsec::dequantize(sc::Unit::Count, c.value);
+    s.fmt<"%ux%s">(static_cast<std::uint32_t>(n < 99 ? n : 99), c.a & sc::kLossCut ? K2_R(" cut ") : K2_R(" reset "));
+    put_v1(s, sc::loss_mv(c.a, c.b));
+    if (c.a & sc::kLossEnded) s.fmt<", rest not run">();
+}
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
@@ -280,6 +289,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
         if (b && !is_caps(k)) s.fmt<", rev %r">(b);
         return true;
     }
+    if (k == static_cast<int>(sc::Check::SourceReset)) { s.fmt<"the source">(); return false; }   // its level: put_loss
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (gain_check(k) || range_check(k)) {   // a whole pass: its APDO and step class (b is the offset / the effective bottom)
         s.fmt<"APDO %u c%u">(a & 0x0Fu, (a >> 4) & 3u);
@@ -345,6 +355,10 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
         if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b, c.lo);
         else put_word(s, check, c.value, c.b, c.lo);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
+    }
+    if (check == static_cast<int>(sc::Check::SourceReset) && c.detailed() && c.a) {
+        put_loss(s, c);
+        return FooterTone::Error;
     }
     const bool marg = v == sc::Verdict::Unverified && sc::marginal_check(static_cast<sc::Check>(check));
     if (marg) s.fmt<"Marginal ">();
