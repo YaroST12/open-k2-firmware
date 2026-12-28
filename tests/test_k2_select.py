@@ -4,6 +4,7 @@
 flasher's bootloader wait on the same port, the stream and screenshot ports, and the mixsoak child command lines.
 Nothing here reads the real /sys or the real /tmp lock."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import tempfile
 import time
 import types
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -113,6 +114,108 @@ class Listing(Fake):
         remove_k2(self.root, "3-2")
         add_k2(self.root, "3-2", 3, 25, "hidraw4", None, product="WITRN.K2", serial="20230727")
         self.assertEqual({k["port"]: k["mode"] for k in sel.list_k2s()}, {"3-2": "bootloader", "7-1.4": "app"})
+
+
+class Serials(Fake):
+    """K2s with serials of their own: 3-2 is 4ED13138, 7-1.4 is 0A1B2C3D."""
+
+    def setUp(self):
+        super().setUp()
+        put(self.root / "bus" / "usb" / "devices" / "3-2" / "serial", "4ED13138")
+        put(self.root / "bus" / "usb" / "devices" / "7-1.4" / "serial", "0A1B2C3D")
+
+    def to_bootloader(self, port="3-2"):
+        remove_k2(self.root, port)
+        add_k2(self.root, port, 3, 25, "hidraw4", None, product="WITRN.K2", serial="20230727")
+
+    def test_a_serial_selects_in_any_case(self):
+        for s in ("4ED13138", "4ed13138", " 4Ed13138 "):
+            self.assertEqual(sel.find(s)["port"], "3-2", s)
+        self.assertEqual(sel.find("0a1b2c3d")["port"], "7-1.4")
+
+    def test_digits_only_serial_is_no_port_path(self):
+        put(self.root / "bus" / "usb" / "devices" / "3-2" / "serial", "12345678")
+        self.assertEqual(sel.find("12345678")["port"], "3-2")
+
+    def test_apply_pins_the_port_which_a_flash_keeps(self):
+        self.assertEqual(sel.apply("4ed13138"), "3-2")
+        self.assertEqual(os.environ["K2_DEVICE"], "3-2")     # children get the port, never the serial
+        self.to_bootloader()                                  # the bootloader reports its own fixed serial
+        self.assertEqual(sel.current(), "3-2")
+
+    def test_the_environment_serial_is_pinned_for_children_too(self):
+        os.environ["K2_DEVICE"] = "4ED13138"
+        self.assertEqual(sel.current(), "3-2")
+        self.assertEqual(os.environ["K2_DEVICE"], "3-2")
+        self.to_bootloader()
+        sel._pinned.clear()                                   # as in a child process
+        self.assertEqual(sel.current(), "3-2")
+
+    def test_an_unknown_serial_lists_what_is_there(self):
+        with self.assertRaises(sel.NoSuchK2) as cm:
+            sel.find("DEADBEEF")
+        for text in ("DEADBEEF", "3-2", "serial 4ED13138", "7-1.4", "serial 0A1B2C3D"):
+            self.assertIn(text, str(cm.exception))
+        self.assertNotIn("bootloader", str(cm.exception))
+
+    def test_a_serial_of_a_k2_in_the_bootloader_says_why_it_is_not_found(self):
+        self.to_bootloader()
+        with self.assertRaises(sel.NoSuchK2) as cm:
+            sel.find("4ED13138")
+        self.assertIn("in the bootloader does not report its serial", str(cm.exception))
+
+    def test_the_old_shared_serial_still_selects(self):
+        put(self.root / "bus" / "usb" / "devices" / "7-1.4" / "serial", "0001")
+        self.assertEqual(sel.find("0001")["port"], "7-1.4")
+        self.assertEqual(sel.find("4ED13138")["port"], "3-2")
+
+    def test_only_an_app_k2_with_new_firmware_has_a_serial_of_its_own(self):
+        put(self.root / "bus" / "usb" / "devices" / "7-1.4" / "serial", "0001")
+        self.assertEqual([sel.serial_of(k) for k in sel.list_k2s()], ["4ED13138", None])
+        self.to_bootloader()
+        self.assertEqual(sel.serial_of(sel.find("3-2")), None)
+
+    def test_the_k2_behind_a_shell_port(self):
+        self.assertEqual(sel.k2_of_tty("/dev/ttyACM1")["port"], "7-1.4")
+        self.assertIsNone(sel.k2_of_tty("/dev/ttyACM7"))
+        by_id = self.root.parent / "usb-WITRN_Open-K2_Logger_4ED13138-if02"
+        os.symlink("/dev/ttyACM0", by_id)
+        self.assertEqual(sel.k2_of_tty(str(by_id))["port"], "3-2")
+
+    def list_text(self, *args, reply=None):
+        out = io.StringIO()
+        answer = types.SimpleNamespace(returncode=0, stdout=json.dumps(reply or {}), stderr="")
+        with redirect_stdout(out), patch.object(sel.subprocess, "run", return_value=answer):
+            self.assertEqual(sel.main(["list", *args]), 0)
+        return out.getvalue()
+
+    def test_list_shows_the_serial_and_with_ping_the_hardware(self):
+        self.assertIn("serial 4ED13138", self.list_text())
+        text = self.list_text("--ping", reply={"version": "1.4.3-9-abc", "hw": "Q7.03"})
+        self.assertIn("fw 1.4.3-9-abc  HW Q7.03", text)
+        self.assertNotIn("HW", self.list_text("--ping", reply={"version": "1.0"}))
+        k = json.loads(self.list_text("--json", "--ping", reply={"version": "1.0", "hw": "Q6.03"}))[0]
+        self.assertEqual((k["serial"], k["fw"], k["hw"]), ("4ED13138", "1.0", "Q6.03"))
+
+    def test_the_flasher_names_the_k2_it_flashes(self):
+        os.environ["K2_DEVICE"] = "3-2"
+        self.assertEqual(kf.target_line(), "K2 serial 4ED13138 on USB port 3-2")
+        put(self.root / "bus" / "usb" / "devices" / "3-2" / "serial", "0001")
+        self.assertEqual(kf.target_line(), "K2 on USB port 3-2: its firmware gives no serial of its own")
+        self.to_bootloader()
+        self.assertEqual(kf.target_line(), "K2 on USB port 3-2: in the bootloader, which does not report its serial")
+        remove_k2(self.root, "3-2")
+        self.assertIsNone(kf.target_line())
+        os.environ.pop("K2_DEVICE")
+        self.assertEqual(kf.target_line(), "K2 serial 0A1B2C3D on USB port 7-1.4")   # the only one left
+
+    def test_the_recorder_guard_resolves_a_serial(self):
+        pg = ("101 python3 tools/k2_stream.py record --k2 4ed13138 --out a\n"
+              "102 python3 tools/k2_stream.py record --k2 0A1B2C3D --out b\n"
+              "103 python3 tools/k2_stream.py record --k2 FFFF0000 --out c\n")
+        lines = pg.splitlines()
+        self.assertEqual(ms.recorders_on_this_k2(pg, "3-2"), lines[0])
+        self.assertEqual(ms.recorders_on_this_k2("\n".join(lines[1:]), "3-2"), lines[2])   # unknown: might be this one
 
 
 def add_program(proc, pid, comm, target):

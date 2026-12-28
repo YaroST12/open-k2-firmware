@@ -216,7 +216,8 @@ size_t encode_ping(std::span<uint8_t> out, const PingInfo &p) {
 size_t encode_ping_hw(std::span<uint8_t> out, const PingInfo &p) {
     using T = PingInfo;
     return pack_out(out, &p, kPack<
-        K2_F(T, accelerometer_id, 1), K2_F(T, monitor_chip, 1), K2_F(T, minor, 1), K2_F(T, minor_valid, 1)>.data());
+        K2_F(T, accelerometer_id, 1), K2_F(T, monitor_chip, 1), K2_F(T, minor, 1), K2_F(T, minor_valid, 1),
+        K2_F(T, serial, 4)>.data());
 }
 
 namespace {
@@ -834,7 +835,8 @@ size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s) {
         K2_F(T, trial_line, 1), K2_F(T, trial_moves, 1), K2_F(T, auto_hold, 1), K2_F(T, obs_flags, 1),
         K2_F(T, obs_pos, 1), K2_F(T, obs_mv, 2), K2_F(T, obs_ma, 2), K2_F(T, con_valid, 1),
         K2_F(T, con_mv, 2), K2_F(T, con_ma, 2), K2_F(T, cut_line, 1), K2_F(T, detached, 1),
-        K2_F(T, cable, 1), K2_F(T, cable_asked, 1), K2_F(T, asked_mv, 2), K2_F(T, asked_ma, 2), K2_F(T, offered_ma, 2)>.data());
+        K2_F(T, cable, 1), K2_F(T, cable_asked, 1), K2_F(T, asked_mv, 2), K2_F(T, asked_ma, 2), K2_F(T, offered_ma, 2),
+        K2_F(T, cable_seq, 2)>.data());
 }
 
 size_t encode_pd_detach(std::span<uint8_t> out, const PdDetachResult &r) {

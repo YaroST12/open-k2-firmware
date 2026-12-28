@@ -642,9 +642,10 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         p = mock.patch.dict(os.environ, {"K2_LOCK_FILE": self.lockfile})
         p.start()
         self.addCleanup(p.stop)
-        for name, val in (("CONTROL", ks.CONTROL), ("PORT_SCAN", ks.PORT_SCAN), ("POLL_S", ks.POLL_S)):
+        for name, val in (("CONTROL", ks.CONTROL), ("PORT_SCAN", ks.PORT_SCAN), ("POLL_S", ks.POLL_S), ("OWNER", ks.OWNER)):
             self.addCleanup(setattr, ks, name, val)
         ks.POLL_S = 0.05
+        ks.OWNER = lambda path: (None, None)   # no K2 in sysfs behind a pty
 
     def _lock_free(self):
         import fcntl
@@ -799,6 +800,43 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         self.assertTrue(any("stream is off" in g["text"] for g in gaps), gaps)
         self.assertTrue(any(g["marker"]["marker"] == "link_back" and not g["marker"]["restarted"] for g in gaps), gaps)
         self.assertNotEqual(code, 2)
+
+    def _owners(self, first, later):
+        """sysfs behind the ptys: `first` owns the port the recording starts on, `later` every other one."""
+        seen = []
+
+        def owner(path):
+            seen.append(path)
+            return first if path == seen[0] else later
+
+        ks.OWNER = owner
+
+    def test_the_meta_names_the_k2_by_serial_and_port(self):
+        import os
+        self._owners(("3-2", "4ED13138"), ("3-2", "4ED13138"))
+        r = self._run(["--until-run-end", "--settle", "0.2"], self.DEV_A, self.DEV_B, lambda m: os.close(m))
+        self._assert_followed(*r)
+        meta = json.loads((r[3] / "meta.json").read_text())
+        self.assertEqual((meta["serial"], meta["usb_port"]), ("4ED13138", "3-2"))
+
+    def test_a_flash_from_older_firmware_is_followed_and_brings_the_serial(self):
+        import os
+        self._owners(("3-2", None), ("3-2", "4ED13138"))
+        r = self._run(["--until-run-end", "--settle", "0.2"], self.DEV_A, self.DEV_B, lambda m: os.close(m))
+        self._assert_followed(*r)
+        self.assertEqual(json.loads((r[3] / "meta.json").read_text())["serial"], "4ED13138")
+
+    def test_another_k2_on_the_port_is_not_recorded(self):
+        import os
+        self._owners(("3-2", "4ED13138"), ("3-2", "0A1B2C3D"))
+        code, out, state, d = self._run(["--reconnect-wait", "0.6"], self.DEV_A, self.DEV_B, lambda m: os.close(m))
+        self.assertEqual(code, 1, out)
+        self.assertEqual(state["calls"].count(state["calls"][0]), 1, state["calls"])   # the other K2 is not touched
+        self.assertEqual(len(state.get("starts", [])), 1)
+        texts = [g["text"] for g in rows(d, "gaps")]
+        self.assertTrue(any("another K2 (serial 0A1B2C3D)" in t for t in texts), texts)
+        self.assertEqual(json.loads((d / "meta.json").read_text())["serial"], "4ED13138")
+        self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 1])
 
     def test_a_k2_that_never_comes_back_ends_at_the_reconnect_wait(self):
         import os

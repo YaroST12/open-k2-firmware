@@ -69,6 +69,7 @@ ProtoInfo from_pd(const ProtoSource &s) {
         if (!p.mv) p.mv = o.max_mv;
         if (o.max_ma) p.ma = o.max_ma;
         p.used_ma = p.ma && s.ctr.op_ma > p.ma ? p.ma : s.ctr.op_ma;
+        if (o.type != pd::PdoType::Fixed) p.lo_mv = o.min_mv;   // Variable / Battery: mv is the range's top, no level to sag from
         break;
     }
     return p;

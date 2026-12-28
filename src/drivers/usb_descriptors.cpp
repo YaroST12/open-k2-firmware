@@ -7,6 +7,8 @@
 #include <cstdint>
 
 #include "tusb.h"
+#include "k2/core/device_serial.hpp"
+#include "k2/drivers/usb.hpp"
 #include "k2/drivers/usb_pma.hpp"
 #include "k2/drivers/usbcfg.hpp"
 #include "k2/drivers/usb_webusb.hpp"
@@ -196,24 +198,29 @@ constexpr bool has_net(const k2::usbcfg::Setting& c) { return k2::usbcfg::kNetBu
 constexpr bool has_shell(const k2::usbcfg::Setting& c) { return c.shell && (c.hid || has_webusb(c)) && !has_net(c); }
 
 #if K2_NET
-// Indexed by STR_*; null entries are answered with a stall (STR_LANGID, STR_MAC are special).
+// Indexed by STR_*; a null entry stalls (STR_LANGID, STR_SERIAL and STR_MAC are built when asked).
 constexpr std::array<const char*, STR_NET + 1> kStrings{
-    nullptr, "WITRN", "Open-K2 Logger", "0001", "Open-K2 Network",   // k2-plain: UTF-16 descriptor source
+    nullptr, "WITRN", "Open-K2 Logger", nullptr, "Open-K2 Network",   // k2-plain: UTF-16 descriptor source
 };
 #else
 constexpr std::array<const char*, STR_SERIAL + 1> kStrings{
-    nullptr, "WITRN", "Open-K2 Logger", "0001",   // k2-plain: UTF-16 descriptor source
+    nullptr, "WITRN", "Open-K2 Logger", nullptr,   // k2-plain: UTF-16 descriptor source
 };
 #endif
 
 }  // namespace
 
 #if K2_NET
-// MAC the host sees on its side (locally administered, unicast), read by TinyUSB by name and
+// MAC the host sees on its side (device_serial::mac: one per K2), read by TinyUSB by name and
 // announced in string STR_MAC. The device side of the link (src/net/net.cpp) uses the same address
 // with the low bit flipped.
 extern "C" std::uint8_t tud_network_mac_address[6];
-std::uint8_t tud_network_mac_address[6] = {0x02, 0x4B, 0x32, 0x00, 0x00, 0x00};
+std::uint8_t tud_network_mac_address[6];
+
+void k2::usb::set_net_mac() {
+    const auto m = k2::device_serial::mac(k2::device_serial::value());
+    __builtin_memcpy(tud_network_mac_address, m.data(), m.size());
+}
 #endif
 
 // ---- TinyUSB descriptor callbacks (C linkage: looked up by name) ----
@@ -271,13 +278,19 @@ const std::uint16_t* tud_descriptor_string_cb(std::uint8_t index, std::uint16_t)
         }
 #endif
     } else {
+        std::array<char, k2::device_serial::kChars + 1> serial;
+        const char* s = index < kStrings.size() ? kStrings[index] : nullptr;
+        if (index == STR_SERIAL) {   // from the chip's ID, asked at every enumeration: nothing to set up first
+            serial = k2::device_serial::text(k2::device_serial::value());
+            s = serial.data();
+        }
         // The network name exists only in the net mode (and a K2_NET=1 build): the other modes answer it with a stall.
-        if (index >= kStrings.size() || !kStrings[index]
+        if (!s
 #if K2_NET
             || (index == STR_NET && !net)
 #endif
         ) return nullptr;
-        for (const char* s = kStrings[index]; *s && n < 31; s++) desc[1 + n++] = *s;
+        for (; *s && n < 31; s++) desc[1 + n++] = *s;
     }
 
     desc[0] = (TUSB_DESC_STRING << 8) | (2 * n + 2);

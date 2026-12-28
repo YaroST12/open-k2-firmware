@@ -183,8 +183,9 @@
     this.version = o.version || "1.5.0-9-abc1234";
     this.monitor = o.monitor || 2;
     this.hwMinor = o.minor === undefined ? 3 : o.minor;
+    this.serial = o.serial || "";     // "": firmware from before the serial
     this.features = Object.assign({ detach: true, cable: true, trace: true, lease: true, power: true }, o.features);
-    this.cable = null;                 // the cable the port presents: null, a built-in id, "saved"
+    this.cable = null;                 // the cable the port presents: null, a built-in id, "saved:N", "other"
     this.epr = [];                     // the EPR list the K2 read on this attach
     this.takes = true;                 // false: the K2 answers Ok to a cable and keeps the old one
     this.drops = false;                // true: the K2 finds a real cable after the attach and drops the identity
@@ -349,15 +350,18 @@
     while (p.length < 27) p.push(0);
     p = p.concat([this.pos ? 1 : 0], bytes(2, mv), bytes(2, ma), [0]);
     if (this.features.detach) p.push(this.detached ? 1 : 0);
-    if (this.features.detach && this.features.cable) p.push(this.cable === null ? 0 : this.cable === "saved" ? 0xFF : this.cable + 1,
-                                                            this.cable === 1 && this.list.length ? 1 : 0);
+    if (this.features.detach && this.features.cable) {
+      var clone = typeof this.cable === "string";   // "saved:N" or "other"
+      p.push(this.cable === null ? 0 : clone ? 0xFF : this.cable + 1, this.cable === 1 && this.list.length ? 1 : 0);
+      if (clone) p = p.concat(bytes(6, 0), bytes(2, Number(this.cable.split(":")[1] || 0)));   // no level asked, the library id
+    }
     return p;
   };
   FakeK2.prototype.answer = function (cmd, p) {
     var ok = function (data) { return [0, data || []]; }, unknown = [1], self = this;
     switch (cmd) {
       case 1:
-        if (p[0] === 1) return ok([0x11, this.monitor, this.hwMinor, 1]);
+        if (p[0] === 1) return ok([0x11, this.monitor, this.hwMinor, 1].concat(this.serial ? bytes(4, parseInt(this.serial, 16)) : []));
         var git = str(this.git);
         while (git.length < 24) git.push(0);
         return ok([1].concat(bytes(4, Math.floor(this.millis())), git, str(this.version)));

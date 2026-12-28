@@ -4,6 +4,7 @@
 // FUSB302 and power monitor. Everything here runs in the main loop; the USB callback only queues.
 #include "k2/core/remote.hpp"
 #include "k2/core/remote_keys.hpp"
+#include "k2/core/device_serial.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/survey.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
@@ -185,7 +186,7 @@ bool Remote::button_down(Button b, uint32_t now_ms) {
 remote::PingInfo Remote::ping() {
     const hw_revision::Info hw = hw_revision::current();
     return {systick::millis(), sv(kGitHash), sv(kFwVersion), hw.accelerometer_id,
-            static_cast<std::uint8_t>(hw.monitor), hw.minor_valid, hw.minor};
+            static_cast<std::uint8_t>(hw.monitor), hw.minor_valid, hw.minor, device_serial::value()};
 }
 
 remote::CalibrationInfo Remote::calibration_info() {
@@ -1152,6 +1153,7 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
     t.cut_line = lt.cut;         // pattern vbus-cut-rp-stays: the line our Rd is held on after the source cut VBUS
     t.detached = fusb302::cmd_detached();
     t.cable = port_cable::shown();
+    t.cable_seq = port_cable::saved_seq();
     t.cable_asked = fusb302::cable_asked();
     const pd::Contract &c = fusb302::contract();
     if (fusb302::inline_mode() && c.valid) {   // inline: the live contract is the sniffed one, not our own sink's

@@ -973,6 +973,7 @@ void rescan() {
     }
     if (rescan_running()) return;
     K2LOG("[PD] Rescan requested: Cycling CC lines\n");
+    sink().note_own_cut();
     if (g_st.retry_lock == emk_retry::Lock::Owned) retry_preempt(__builtin_return_address(0));
     auto& r = g_st.retry;
     r = {};
@@ -988,6 +989,7 @@ bool cc_open(std::uint32_t ms) {
     if (downstream_now() || ms < 1 || ms > 1000) return false;
     rescan_finish();
     K2LOG("[PD] CC open %u ms\n", static_cast<unsigned>(ms));
+    sink().note_own_cut();
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
 #ifndef K2_HOST_PINS
@@ -2029,7 +2031,7 @@ bool ra_set(bool on, bool take_over) {
         return true;
     }
     if (!ra_allowed(take_over)) return false;
-    if (g_st.active_cc != 0 && g_st.pin_rd == 0) detach_reset(0);
+    if (g_st.active_cc != 0 && g_st.pin_rd == 0) { sink().note_own_cut(); detach_reset(0); }
     g_st.ra = true;
     g_st.ra_early = false;
     g_st.force_cc = emkra::kLine;
@@ -2698,6 +2700,7 @@ void unit_detach() {
     const bool pinned = g_st.pin_rd != 0;   // a K2 on the brick's VBUS: opening the path would be the Rd glitch that killed it (hardware 2026-11-06)
     self_power_leave();
     set_rd_for_run(false, true);
+    sink().note_own_cut();
     g_st.rd_op = false;
     g_st.rd_gate.reset();
     reset_contract_linger();
@@ -2718,6 +2721,7 @@ void unit_attach(bool legacy) {
     g_st.reread_made_contract = false;
     g_st.legacy_only = legacy;
     self_power_restore();
+    sink().note_own_cut();
     sink().detach();
     g_st.detach.reset();
     g_st.engine.reset_source();
@@ -2739,6 +2743,7 @@ void unit_hold(bool legacy) {
     reread().abort();
     g_st.prep.abort();
     g_st.legacy_only = legacy;
+    sink().note_own_cut();
     sink().detach();
     if (!legacy) sink().soft_reset(systick::millis(), true);
     g_st.detach.reset();
@@ -2998,6 +3003,8 @@ pd::BusyWhy busy_why() {
 bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }
 const pd::vauth::Chain& vendor_login() { return sink().vendor(); }
+bool vendor_pending() { return sink().vendor_pending(); }
+bool vendor_busy() { return sink().vendor_busy(); }
 std::uint8_t vendor_asks() { return sink().vendor_asks(); }
 std::uint8_t tool_resets() { return sink().tool_resets(); }
 bool idle_wake() { return g_st.idle_wake.enabled(); }
@@ -3444,6 +3451,7 @@ bool set_rd_for_run(bool on, bool keep_scan) {
     if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
     if (g_st.rd_start == on) return true;
     if (!on) emark_keep_k2_off();   // the run's Rd off (a unit gap, a pause, the release before a chained tool): the K2's own detach
+    if (!on) sink().note_own_cut();
     if (on && !g_st.legacy_only && !g_st.sop_prime_hook && g_st.pin_rd == 0) {
         g_st.attach_at_ms = systick::millis();
         g_st.attach_sniff_done = false;

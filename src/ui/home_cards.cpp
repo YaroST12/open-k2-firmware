@@ -62,7 +62,9 @@ uint32_t contract_mw(const ProtoInfo &p) {
 uint32_t sag_level_mv(const ProtoInfo &p, uint32_t qc3_target_mv) {
     if (p.measured) return 0;
     switch (p.kind) {
-    case ProtoKind::PdFixed: case ProtoKind::PdEpr: case ProtoKind::Pps: case ProtoKind::Avs: case ProtoKind::Qc2:
+    case ProtoKind::PdFixed: case ProtoKind::PdEpr:
+        return p.lo_mv ? 0 : p.mv;   // a range offer (Variable / Battery) promises no one voltage
+    case ProtoKind::Pps: case ProtoKind::Avs: case ProtoKind::Qc2:
         return p.mv;
     case ProtoKind::TypeC: case ProtoKind::Dcp:
         return 5000;

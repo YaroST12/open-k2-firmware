@@ -663,6 +663,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/core/device_serial.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/guard/guard.cpp $(SRC_DIR)/guard/supply.cpp $(SRC_DIR)/guard/guard_wire.cpp
 TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 
@@ -747,6 +748,7 @@ $(HOST_DIR)/test_power_monitor: $(OBJ_DIR)/tests/test_power_monitor.o $(OBJ_DIR)
 # real HID-cable loop guard (src/core/loop_guard.cpp) on the world's aux rail and VBUS.
 WORLD_SRCS    = tests/test_world_replay.cpp tests/world_sim.cpp tests/ui_stubs.cpp $(SRC_DIR)/core/main_loop.cpp $(SRC_DIR)/core/main_loop_cold.cpp
 WORLD_SRCS    += $(SRC_DIR)/core/boot_pd.cpp $(SRC_DIR)/core/lim_comeback.cpp $(SRC_DIR)/core/rd_comeback.cpp $(SRC_DIR)/core/loop_guard.cpp
+WORLD_SRCS    += $(SRC_DIR)/core/survey.cpp
 WORLD_OBJS     = $(patsubst %.cpp, $(OBJ_DIR)/world/%.o, $(WORLD_SRCS)) $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302.o $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302_cold.o
 WORLD_OBJS    += $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(SRC_DIR)/drivers/power_monitor.cpp $(SRC_DIR)/drivers/accelerometer.cpp)
 HOST_WORLD_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -MMD -MP -c $< -o $@
@@ -760,7 +762,7 @@ $(HOST_DIR)/test_world_replay: $(WORLD_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/u
 # and ui_stubs' stand-ins for the trigger hooks (fctrig, shell_hw, link) that tests/world_svooc.cpp provides instead.
 WSVOOC_SRCS    = tests/test_world_svooc.cpp tests/world_svooc.cpp tests/world_sim.cpp tests/ui_stubs.cpp $(SRC_DIR)/core/main_loop.cpp $(SRC_DIR)/core/main_loop_cold.cpp
 WSVOOC_SRCS   += $(SRC_DIR)/core/boot_pd.cpp $(SRC_DIR)/core/lim_comeback.cpp $(SRC_DIR)/core/rd_comeback.cpp $(SRC_DIR)/core/loop_guard.cpp
-WSVOOC_SRCS   += $(SRC_DIR)/fastcharge/svooc_trig.cpp
+WSVOOC_SRCS   += $(SRC_DIR)/fastcharge/svooc_trig.cpp $(SRC_DIR)/core/survey.cpp
 WSVOOC_OBJS    = $(patsubst %.cpp, $(OBJ_DIR)/wsvooc/%.o, $(WSVOOC_SRCS)) $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302.o $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302_cold.o
 WSVOOC_OBJS   += $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(SRC_DIR)/drivers/power_monitor.cpp $(SRC_DIR)/drivers/accelerometer.cpp)
 HOST_WSVOOC_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -DK2_WORLD_SVOOC -MMD -MP -c $< -o $@

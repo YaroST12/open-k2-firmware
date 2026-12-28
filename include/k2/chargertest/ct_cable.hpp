@@ -61,12 +61,27 @@ constexpr Choice canonical(Choice c) {
 struct Facts {
     uint16_t vid = 0, pid = 0, max_mv = 20000, max_ma = 3000;
     uint16_t fixed_ma = 0;   // what this identity opens on a fixed offer above max_ma, 0 = nothing
+    uint16_t over5_ma = 0;   // OEM PPS / unlocked-mode allowance above a 5 A VDO, 0 = none
 };
 // Lenovo's identities whose brick offers more on a fixed level than the cable VDO's 5 A, told apart by PID and cable VDO (ids 8
 // and 9 share the PID). 6.75 A is seen on a C135; the others are their bricks' figures, not verified.
 struct Opens { uint32_t cable; uint16_t pid, fixed_ma; };
 inline constexpr Opens kLenovoOpens[] = {{0x00084040u, emrec::kSlimTipPid, 6750}, {0x000AEE40u, emrec::kSlimTipPid, 7000},
                                          {0x000A4640u, 0xA721, 7000}, {0x000A4640u, 0xA574, 8500}};
+constexpr uint16_t lenovo_fixed_ma(uint16_t vid, uint16_t pid, uint32_t cable_vdo) {
+    if (vid == emrec::kLenovoVid)
+        for (const Opens& o : kLenovoOpens)
+            if (o.pid == pid && o.cable == cable_vdo) return o.fixed_ma;
+    return 0;
+}
+// A gate only, never a current that is asked: a row above 5 A asks what the offer lists, when the figure here lets it go (a
+// Xiaomi mode must fit under it; a PPS offer needs it above 5 A). OnePlus / Motorola 6500 mA is assumed, not measured; see ROADMAP.
+constexpr uint16_t vendor_over5_ma(uint16_t vid, uint16_t max_ma) {
+    if (max_ma < 5000) return 0;
+    if (vid == emrec::kXiaomiVid) return 6000;
+    if (vid == emrec::kOnePlusVid || vid == emrec::kMotorolaVid) return 6500;
+    return 0;
+}
 inline Facts facts(const emrec::Record& rec) {
     Facts f;
     f.vid = static_cast<uint16_t>(emrec::vdo(rec, 1) & 0xFFFF);
@@ -75,9 +90,8 @@ inline Facts facts(const emrec::Record& rec) {
     const bool svdm2 = ((emrec::vdo(rec, 0) >> 13) & 3) != 0;   // as pd.cpp parse_emarker: an SVDM 1.0 answer reads 20 V
     f.max_mv = svdm2 && ((cable >> 9) & 3) == 3 ? 50000 : 20000;
     f.max_ma = ((cable >> 5) & 3) == 2 ? 5000 : 3000;
-    if (f.vid == emrec::kLenovoVid)
-        for (const Opens& o : kLenovoOpens)
-            if (o.pid == f.pid && o.cable == cable) f.fixed_ma = o.fixed_ma;
+    f.fixed_ma = lenovo_fixed_ma(f.vid, f.pid, cable);
+    f.over5_ma = vendor_over5_ma(f.vid, f.max_ma);
     return f;
 }
 

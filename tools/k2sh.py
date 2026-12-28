@@ -131,10 +131,14 @@ class CdcShell:
 
     def _open(self):
         if self.port is None:
-            ports = self.ports() if self.ports else (
-                [p] if k2_select.current() and (p := k2_select.cdc_port()) else sorted(glob.glob("/dev/ttyACM*")))
+            if self.ports:
+                ports = self.ports()
+            elif k2_select.current():   # the selected K2's own port or none: any other ttyACM may be another K2
+                ports = [p] if (p := k2_select.cdc_port()) else []
+            else:
+                ports = sorted(glob.glob("/dev/ttyACM*"))
             if not ports:
-                raise OSError("no /dev/ttyACM* (the K2 CDC shell): is the K2 in a mode with the shell?")
+                raise OSError("no /dev/ttyACM* of this K2 (its CDC shell): is it in a mode with the shell?")
             if self.opener is None:
                 import proto_lab
                 self.opener = proto_lab.SerialPort

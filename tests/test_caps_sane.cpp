@@ -51,9 +51,10 @@ int main() {
     }
     // The Xiaomi 55 W bank's short announce (5 objects, the PPS ones not yet in): sane.
     CHECK(caps_sane(make({F5, F9, 0x0003C12C, F15, 0x000640C8})));
-    // A 6 A offer (the Xiaomi 6 A mode) is real: allowed. 6.5 A is not.
-    CHECK(caps_sane(make({F5, (400u << 10) | 600u})));
-    CHECK(caps_check(make({F5, (400u << 10) | 650u})).fault == CapsFault::OverCurrent);
+    // OEM offers above 5 A (Xiaomi 6 A, Motorola 6.25 A, Lenovo 6.75 / 7 / 8.5 A) are real; 9.5 A is not.
+    for (std::uint32_t c10 : {600u, 625u, 675u, 700u, 850u})
+        CHECK(caps_sane(make({F5, (400u << 10) | c10})));
+    CHECK(caps_check(make({F5, (400u << 10) | 950u})).fault == CapsFault::OverCurrent);
     // The corrupt UGREEN list of 2026-11-28 (epr run): PDO 5 AVS 0-2 V 36 A, PDO 6 fixed 40.90 V 0 A.
     {
         const SourceCaps c = make({F5, F9, F15, f20_325, 0xD0000000u | (20u << 17) | 90u, 818u << 10});

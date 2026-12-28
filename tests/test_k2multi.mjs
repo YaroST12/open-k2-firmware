@@ -24,7 +24,8 @@ const flush = () => new Promise((r) => setImmediate(r));
 function setup(o = {}) {
   const world = new F.World(o);
   let n = 0;
-  const rig = new M.Rig({ now: () => world.t, sleep: (ms) => { world.advance(ms); return flush(); }, random: () => (n++ % 29) / 29, timeoutMs: 0 });
+  const rig = new M.Rig({ now: () => world.t, sleep: (ms) => { world.advance(ms); return flush(); }, random: () => (n++ % 29) / 29, timeoutMs: 0,
+                          names: o.names, serials: o.serials });
   async function run(ms, step = 50) {
     for (let t = 0; t < ms; t += step) { world.advance(step); await flush(); await rig.tick(); await flush(); }
   }
@@ -344,6 +345,55 @@ test("twins: a name is doubted after both K2s went away, and after a reload with
   assert.deepEqual(s.rig.slots.map((x) => x.doubt), [true, true, false]);
 });
 
+const SER_A = "0A1B2C3D", SER_B = "4ED13138";
+const leaseSets = (d) => d.sent.filter((x) => x[0] === P.CMD.LEASE && x[1].length).length;
+
+test("serials: K2s of one build are told apart without a lease probe, and named by serial", async () => {
+  const s = setup(), a = s.k2(1, { serial: SER_A }), b = s.k2(2, { serial: SER_B });
+  a.plug(); b.plug();
+  await s.run(2000);
+  await s.connect(a); await s.connect(b);
+  assert.deepEqual(s.rig.slots.map((x) => x.serial), [SER_A, SER_B, null]);
+  assert.deepEqual(s.rig.ports().map((p) => p.name), ["K2 " + SER_A, "K2 " + SER_B]);
+  assert.equal(leaseSets(a) + leaseSets(b), 0);
+  const dup = await s.connect(a.handle(), "3");
+  assert.match(dup.error, /in slot 1 already/);
+  s.rig.slot("1").name = "C1";
+  assert.equal(s.rig.nameOf(s.rig.slot("1")), "C1");
+});
+
+test("serials: a fresh page puts each K2 back where its name is, with no doubt", async () => {
+  const s = setup({ names: ["C1", "C2"], serials: [SER_A, SER_B] });
+  const a = s.k2(1, { serial: SER_A }), b = s.k2(2, { serial: SER_B }), c = s.k2(3, { serial: "FFFF0001" });
+  a.plug(); b.plug(); c.plug();
+  await s.run(2000);
+  await s.connect(b);
+  await s.connect(c);
+  await s.connect(a);
+  assert.deepEqual(s.rig.slots.map((x) => x.unit && x.unit.device), [a, b, c]);
+  assert.deepEqual(s.rig.slots.map((x) => x.doubt), [false, false, false]);
+  await s.rig.remove("1");
+  assert.equal(s.rig.slot("1").serial, null);
+});
+
+test("serials: names the page has no serial for are doubted until checked", async () => {
+  const s = setup({ names: ["C1", "C2"] }), a = s.k2(1, { serial: SER_A }), b = s.k2(2, { serial: SER_B });
+  a.plug(); b.plug();
+  await s.run(2000);
+  await s.connect(a); await s.connect(b);
+  assert.deepEqual(s.rig.slots.map((x) => x.doubt), [true, true, false]);
+});
+
+test("serials: older firmware beside a new one keeps the slot number as its name", async () => {
+  const s = setup(), a = s.k2(1, { serial: SER_A }), b = s.k2(2);
+  a.plug(); b.plug();
+  await s.run(2000);
+  await s.connect(a); await s.connect(b);
+  assert.deepEqual(s.rig.ports().map((p) => p.name), ["K2 " + SER_A, "K2 2"]);
+  const dup = await s.connect(b.handle(), "3");
+  assert.match(dup.error, /in slot 2 already/);
+});
+
 test("k2multi.html is one file with the shared sources unchanged, and k2.html links it once", () => {
   const html = readFileSync(path.join(web, "k2multi.html"), "utf8");
   for (const [tag, id, file] of [["script", "k2proto", "k2proto.js"], ["style", "k2kit", "k2kit.css"], ["script", "rigview", "rig.js"], ["script", "k2multi", "k2multi.js"]]) {
@@ -456,18 +506,21 @@ test("detach and Attach keep the cable; after a reboot Attach presents it again;
   assert.equal(s.rig.changes().at(-1).title, "C1 takes its cable away");
 });
 
-test("a saved clone armed on the K2 is shown and kept", async () => {
-  const s = setup({ needCable: true }), a = s.k2(1);
-  a.plug();
-  await s.run(2000);
-  a.cable = "saved";
-  await s.connect(a);
-  assert.equal(s.rig.slot("1").cable, "saved");
-  a.sent.length = 0;
-  await s.rig.act("1", "attach");
-  assert.deepEqual(attaches(a), [[0x88, 0x13, 0, 0, 0]]);
-  assert.equal(M.cableLabel("saved"), "saved cable");
-});
+// "saved:N": a clone `pd attach` set, by its library id. "other": one armed with `emarker spoof`, or older firmware.
+for (const cable of ["saved:258", "other"]) {
+  test(`a saved clone armed on the K2 is shown and kept: ${cable}`, async () => {
+    const s = setup({ needCable: true }), a = s.k2(1);
+    a.plug();
+    await s.run(2000);
+    a.cable = cable;
+    await s.connect(a);
+    assert.equal(s.rig.slot("1").cable, cable);
+    a.sent.length = 0;
+    await s.rig.act("1", "attach");
+    assert.deepEqual(attaches(a), [[0x88, 0x13, 0, 0, 0]]);
+    assert.equal(M.cableLabel(cable), cable);
+  });
+}
 
 test("firmware without the port cable never gets the cable byte", async () => {
   for (const features of [{ cable: false }, { cable: false, detach: false }]) {

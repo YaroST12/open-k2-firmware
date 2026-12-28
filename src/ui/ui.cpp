@@ -438,17 +438,19 @@ void Ui::set_page(Page p, uint32_t now_ms) {
     paint_incoming(now_ms, t0, blank);
 }
 
-bool Ui::port_owner_busy() const {
-    return ports_busy() || reset_gap_ || fusb302::listen_active() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+bool Ui::port_owner_busy(bool own_test) const {
+    const bool owners = own_test ? fc_release_.busy() || twin_live_busy() || pdstress_active() || pdspec_active() || loop_probe_busy()
+                                 : ports_busy();
+    return owners || reset_gap_ || fusb302::listen_active() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
            fctrig::ufcs_exiting() || fctrig::svooc_running() || dpsniff::armed();
 }
 
-pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok) const {
+pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok, bool own_test) const {
     if (link_reset_inline()) return pd::SvWhy::Inline;
     // The Ra up (a tool's, or a presented read's until its survey), or the charger talking to an armed spoof (an SOP' message within
     // pd::kSopQuietMs: the survey's SOP questions share the transmitter with the spoof's answers): the read is not ours. A spoof
     // armed with no SOP' traffic (no Ra, nobody asks the cable) blocks nothing.
-    if (port_owner_busy() || busy_why(asked) != BusyWhy::None || survey::attach_blocks(spoof_ok) || present_.ra_phase())
+    if (port_owner_busy(own_test) || busy_why(asked || own_test, own_test) != BusyWhy::None || survey::attach_blocks(spoof_ok) || present_.ra_phase())
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
 }
@@ -618,10 +620,10 @@ bool Ui::loop_probe_busy() const {
 // What keeps an identity (or a START) out, said as a footer line (at most 24 characters) that names the cause and the way out;
 // nullptr = nothing does. An identity armed in Tools -> Spoof is not one of them either: START disarms whatever is armed and
 // the pick takes over ("Off" arms nothing).
-BusyWhy Ui::busy_why(bool hold_ok) const {
+BusyWhy Ui::busy_why(bool hold_ok, bool own_test) const {
     const auto& sink = fusb302::sink_status();
     const auto fs = fctrig::status();
-    if (charger_test_busy()) return BusyWhy::TestRunning;
+    if (!own_test && charger_test_busy()) return BusyWhy::TestRunning;
     if (twin_live_busy()) return BusyWhy::TwinRun;
     if (pdstress_active()) return BusyWhy::PdStress;   // PD Stress: running or resuming
     if (pdspec_active()) return BusyWhy::PdSpec;

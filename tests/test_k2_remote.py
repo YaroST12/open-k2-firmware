@@ -174,6 +174,18 @@ class Decoders(unittest.TestCase):
                          {"hw": "Q6.03", "accel": "SC7A20", "monitor": "INA226", "minor": "03"})
         self.assertEqual(kr.decode_ping_hw(bytes([0x33, 3, 0xFF, 0]))["hw"], "N7.--")
 
+    def test_ping_hardware_part_carries_the_serial(self):
+        # appended to the 4 hardware bytes (u32 LE): older clients read the 4, older firmware sends only them
+        r = kr.decode_ping_hw(bytes([0x11, 2, 3, 1, 0x38, 0x31, 0xD1, 0x4E]))
+        self.assertEqual((r["hw"], r["serial"]), ("Q6.03", "4ED13138"))
+        self.assertEqual(kr.decode_ping_hw(bytes([0x11, 2, 3, 1, 9, 0, 0, 0]))["serial"], "00000009")
+        self.assertNotIn("serial", kr.decode_ping_hw(bytes([0x11, 2, 3, 1])))
+
+    def test_ping_and_info_text_show_the_serial(self):
+        r = {"proto": 1, "uptime_ms": 0, "git": "abc", "version": "1.0", "hw": "Q6.03", "serial": "4ED13138"}
+        for name in ("ping", "info"):
+            self.assertEqual(kr.render(name, r), "K2 firmware 1.0 HW Q6.03 serial 4ED13138 git abc proto 1 uptime 0.0 s")
+
     def test_ping_text_shows_the_full_version(self):
         r = {"proto": 1, "uptime_ms": 2000, "git": "v1.0-435-g26b245ac", "version": "1.0.0-435-26b245ac"}
         self.assertEqual(kr.render("ping", r), "K2 firmware 1.0.0-435-26b245ac git v1.0-435-g26b245ac proto 1 uptime 2.0 s")
@@ -1923,8 +1935,9 @@ class ActivePd(unittest.TestCase):
             return types.SimpleNamespace(payload=self.status.pop(0) if len(self.status) > 1 else self.status[0])
 
     @staticmethod
-    def snap(cable=0, asked=0, detached=0, state=5, length=36, pos=0):
-        return (bytes([state]) + bytes(3) + bytes([pos]) + bytes(28) + bytes([detached, cable, asked]))[:length]
+    def snap(cable=0, asked=0, detached=0, state=5, length=36, pos=0, seq=0):
+        return (bytes([state]) + bytes(3) + bytes([pos]) + bytes(28) + bytes([detached, cable, asked]) + bytes(6)
+                + seq.to_bytes(2, "little"))[:length]
 
     def cable_attach(self, link, text="epr-50v", **kw):
         now = iter(range(1000))
@@ -1986,6 +1999,20 @@ class ActivePd(unittest.TestCase):
         self.assertIn("cable=saved:258 (charger asked it)", kr.render("pd", {"pd_cmd": "attach", **r}))
         with self.assertRaisesRegex(kr.FcRefused, "--cable takes"):
             self.cable_attach(self.CableLink(self.snap()), "saved:0")
+
+    def test_a_saved_cable_is_named_by_its_id(self):
+        named = self.snap(cable=0xFF, asked=1, pos=1, length=44, seq=258)
+        r = kr.decode_pd_trigger(named)
+        self.assertEqual(r["cable"], "saved:258")
+        self.assertIn("cable=saved:258 (charger asked it)", kr.render("pd", {"pd_cmd": "status", **r}))
+        # older firmware, or a clone armed by `emarker spoof` (no id): "other", as before
+        for st in (self.snap(cable=0xFF), self.snap(cable=0xFF, length=42), self.snap(cable=0xFF, length=44)):
+            self.assertEqual(kr.decode_pd_trigger(st)["cable"], "other")
+        r = self.cable_attach(self.CableLink(self.snap(detached=1, cable=0xFF, state=0), named), "saved:258")
+        self.assertEqual(r["cable"], "saved:258")
+        other = self.snap(cable=0xFF, asked=1, pos=1, length=44, seq=7)
+        with self.assertRaisesRegex(kr.FcRefused, "'saved:258' was dropped, the port has 'saved:7'"):
+            self.cable_attach(self.CableLink(self.snap(), other), "saved:258")
 
     def test_attach_saved_cable_refusals(self):
         class Refusing(self.CableLink):

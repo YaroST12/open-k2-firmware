@@ -22,7 +22,7 @@ import struct
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from boot_emu import APP, FLASH, FLASH_SIZE, RAM, RAM_SIZE, Board, Elf   # noqa: E402
+from boot_emu import APP, FLASH, FLASH_SIZE, RAM, RAM_SIZE, UID, UID_BYTES, Board, Elf   # noqa: E402
 
 WINDOW_END = 0x08040000
 COLD = 3.3
@@ -275,6 +275,7 @@ class Emu:
         m.mem_write(RAM, random.Random(seed).randbytes(RAM_SIZE))
         m.mem_map(0x1FFFE000, 0x2000)
         m.mem_write(0x1FFFE000, b"\xff" * 0x2000)
+        m.mem_write(UID, UID_BYTES)
         b = self.b = TimedBoard(seed)
         for base, size in ((0x40000000, 0x30000), (0x50000000, 0x40000), (0xE0000000, 0x100000)):
             m.mmio_map(base, size, lambda _, off, n, bb: b.read(bb + off, n), base, lambda _, off, _s, v, bb: b.write(bb + off, v), base)

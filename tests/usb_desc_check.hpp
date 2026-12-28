@@ -35,7 +35,8 @@ inline constexpr std::array<std::uint8_t, 27> report = {
 inline constexpr std::array<std::uint16_t, 2> str0 = {0x0304, 0x0409};
 inline constexpr std::array<std::uint16_t, 6> str1 = {0x030C, 'W', 'I', 'T', 'R', 'N'};
 inline constexpr std::array<std::uint16_t, 15> str2 = {0x031E, 'O', 'p', 'e', 'n', '-', 'K', '2', ' ', 'L', 'o', 'g', 'g', 'e', 'r'};
-inline constexpr std::array<std::uint16_t, 5> str3 = {0x030A, '0', '0', '0', '1'};
+// The serial of the stand-in chip (ui_stubs: device_serial::value() is 0x4ED13138).
+inline constexpr std::array<std::uint16_t, 9> str3 = {0x0312, '4', 'E', 'D', '1', '3', '1', '3', '8'};
 
 }  // namespace golden
 
