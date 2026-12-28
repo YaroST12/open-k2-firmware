@@ -1005,8 +1005,9 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 //   SPOOF   req [5, 0]              rsp [err, active, requests u16, replies u16, seq u16, built-in id + 1] (9 bytes; 8 before)  status
 //           req [5, 1, seq u16]     arm that cable;  req [5, 2]   disarm (same response)
 //           req [5, 3, id]          arm a built-in cable (emrec::builtin_cable ids: 0 generic 5 A/20 V, 1 EPR 50V 5A,
-//                                   2 Xiaomi 6A, 4 OnePlus 100W, 8 Lenovo 135W; 3 is the retired OnePlus 100W (mag) and
-//                                   arms 4; 5, 6 and 7, removed sniffed identities, arm 1); an id past 8 is BadArg
+//                                   2 Xiaomi 6A, 4 OnePlus 100W, 8 Lenovo 135W, 9 Lenovo 140W, 10 Lenovo 150W,
+//                                   11 Lenovo 170W; 3 is the retired OnePlus 100W (mag) and arms 4; 5, 6 and 7,
+//                                   removed sniffed identities, arm 1); an id past 11 is BadArg
 //   LEARN   (blocks: a run takes seconds; refused with kEmErrBusy while a PD tool is active)
 //           req [6, 0]              rsp summary (k2::emk_learn::kSummaryBytes = 20, bytes 13..16 are the answered
 //                                   tail, 17..18 the read tail, 19 the pull-down verdict; absent on older firmware): the last run, outcome 0 = none yet

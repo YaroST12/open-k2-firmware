@@ -43,13 +43,20 @@ static void test_canonical_builtin_ids() {
     CHECK_EQ((ctcable::canonical(Choice{Kind::Saved, 3}) == Choice{Kind::Saved, 3}), true);   // a clone's library id 3 is untouched
     CHECK_EQ(ctcable::canonical(Choice{}) == Choice{}, true);
     CHECK_EQ(ctcable::kBuiltinKind, 1u);                          // the default row stays the proven EPR 50 V / 5 A cable
-    CHECK_EQ(ctcable::kDialogBuiltins, 4u);                       // rows: ids 1, 2, 4, 8; the generic cable (0) is remote only
+    CHECK_EQ(ctcable::kDialogBuiltins, 7u);                       // rows: ids 1, 2, 4, 8..11; the generic cable (0) is remote only
     CHECK_EQ(ctcable::dialog_id(0), 1u);
     CHECK_EQ(ctcable::dialog_id(1), 2u);
     CHECK_EQ(ctcable::dialog_id(2), 4u);
     CHECK_EQ(ctcable::dialog_id(3), 8u);
+    CHECK_EQ(ctcable::dialog_id(4), 9u);
+    CHECK_EQ(ctcable::dialog_id(5), 10u);
+    CHECK_EQ(ctcable::dialog_id(6), 11u);
     CHECK_EQ(ctcable::dialog_row(8), 3);
-    CHECK_EQ((ctcable::canonical(Choice{Kind::Builtin, 8}) == Choice{Kind::Builtin, 8}), true);
+    CHECK_EQ(ctcable::dialog_row(9), 4);
+    CHECK_EQ(ctcable::dialog_row(10), 5);
+    CHECK_EQ(ctcable::dialog_row(11), 6);
+    for (uint16_t id : {uint16_t(8), uint16_t(9), uint16_t(10), uint16_t(11)})
+        CHECK_EQ((ctcable::canonical(Choice{Kind::Builtin, id}) == Choice{Kind::Builtin, id}), true);
     CHECK_EQ(ctcable::dialog_row(1), 0);
     CHECK_EQ(ctcable::dialog_row(2), 1);
     CHECK_EQ(ctcable::dialog_row(3), 2);                          // retired: the OnePlus row
@@ -65,7 +72,8 @@ static void test_facts_of_every_dialog_builtin() {
     struct Row { unsigned id, vid, pid, mv, ma; };
     const Row rows[] = {{1, 0x2B01, 0x4051, 50000, 5000}, {2, 0x2717, 0x0000, 20000, 5000},   // 2: the Xiaomi-VID cable, no EPR
                         {3, 0x22D9, 0x6116, 20000, 5000}, {4, 0x22D9, 0x6116, 20000, 5000},
-                        {8, 0x17EF, 0xA4AA, 20000, 5000}};
+                        {8, 0x17EF, 0xA4AA, 20000, 5000}, {9, 0x17EF, 0xA4AA, 50000, 5000},
+                        {10, 0x17EF, 0xA721, 50000, 5000}, {11, 0x17EF, 0xA574, 50000, 5000}};
     // 3 is retired and reads as 4, whose Max VBUS 01b is the deprecated 30 V: 20 V. 8's VDO says 5 A; a charger offers 6.75 A
     // on its identity.
     for (const Row& r : rows) {

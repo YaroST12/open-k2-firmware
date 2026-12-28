@@ -239,21 +239,29 @@ static void test_builtin_quirks_are_valid() {
     CHECK_EQ(none.empty(), true);
 }
 
-// The Lenovo slim-tip cable as it answered: Discover Identity ACKs the five words, Discover SVIDs gets a NAK.
+// The Lenovo cables: Discover Identity ACKs each profile's exact VDM header, Discover SVIDs gets a NAK.
 static void test_lenovo_slim_tip_answers() {
-    Quirks q;
-    emk_quirk::builtin_quirks(emrec::kLenovoId, q);
-    const emrec::Record rec = emrec::builtin_cable(emrec::kLenovoId);
     const auto word0 = [](const emk_spoof::Outcome& o) {
         return std::uint32_t(o.frame.t[7]) | (std::uint32_t(o.frame.t[8]) << 8) | (std::uint32_t(o.frame.t[9]) << 16) |
                (std::uint32_t(o.frame.t[10]) << 24);
     };
-    const auto id = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A001u}), 0);
-    CHECK_EQ(id.how == emk_spoof::Match::Identity, true);
-    CHECK_EQ(word0(id), 0xFF00A041u);
-    const auto svids = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A002u}), 1);
-    CHECK_EQ(svids.how == emk_spoof::Match::Row, true);
-    CHECK_EQ(word0(svids), 0xFF00A082u);
+    const struct { unsigned id; std::uint32_t hdr; } kRows[] = {
+        {emrec::kLenovoId, 0xFF00A041u},
+        {emrec::kLenovo140Id, 0xFF00A841u},
+        {emrec::kLenovo150Id, 0xFF00A841u},
+        {emrec::kLenovo170Id, 0xFF00A041u},
+    };
+    for (const auto& row : kRows) {
+        Quirks q;
+        emk_quirk::builtin_quirks(row.id, q);
+        const emrec::Record rec = emrec::builtin_cable(row.id);
+        const auto id = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A001u}), 0);
+        CHECK_EQ(id.how == emk_spoof::Match::Identity, true);
+        CHECK_EQ(word0(id), row.hdr);
+        const auto svids = emk_spoof::respond(rec, q, emk_quirk::kSopP, 0x108F, bytes({0xFF00A002u}), 1);
+        CHECK_EQ(svids.how == emk_spoof::Match::Row, true);
+        CHECK_EQ(word0(svids), 0xFF00A082u);
+    }
 }
 
 int main() {

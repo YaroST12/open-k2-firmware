@@ -1966,13 +1966,15 @@ class ActivePd(unittest.TestCase):
             self.assertEqual(kr.decode_pd_trigger(self.snap(cable=2, length=n))["cable"], name)
 
     def test_the_lenovo_cable_is_a_built_in_everywhere(self):
-        self.assertEqual(kr.parse_port_cable("lenovo-135w"), 9)
-        self.assertEqual(kr.parse_port_cable("builtin:8"), 9)
-        self.assertEqual(kr.cable_name(9), "lenovo-135w")
-        self.assertEqual(kr.parse_cable("builtin:lenovo-135w"), (1, 8))
-        self.assertEqual(kr.spoof_target("lenovo-135w", "spoof")[1], 8)
-        self.assertEqual(kr.BUILTIN_LABELS[8], "Lenovo 135W")
-        self.assertIn(8, kr.DIALOG_BUILTINS)
+        for slug, bid, label in (("lenovo-135w", 8, "Lenovo 135W"), ("lenovo-140w", 9, "Lenovo 140W"),
+                                 ("lenovo-150w", 10, "Lenovo 150W"), ("lenovo-170w", 11, "Lenovo 170W")):
+            self.assertEqual(kr.parse_port_cable(slug), bid + 1)
+            self.assertEqual(kr.parse_port_cable(f"builtin:{bid}"), bid + 1)
+            self.assertEqual(kr.cable_name(bid + 1), slug)
+            self.assertEqual(kr.parse_cable(f"builtin:{slug}"), (1, bid))
+            self.assertEqual(kr.spoof_target(slug, "spoof")[1], bid)
+            self.assertEqual(kr.BUILTIN_LABELS[bid], label)
+            self.assertIn(bid, kr.DIALOG_BUILTINS)
         # the numbers that were: unchanged
         self.assertEqual([kr.BUILTIN_NAMES[n] for n in ("generic", "epr-50v", "xiaomi-6a", "oneplus")], [0, 1, 2, 4])
 

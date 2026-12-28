@@ -1910,7 +1910,11 @@ test("saved cables: spoof a built-in cable with builtin:N", async () => {
   assert.deepEqual(Array.from(sent[0].slice(5, 8)), [5, 3, 3]);
   await k.emSpoof("builtin:0");
   assert.deepEqual(Array.from(sent[1].slice(5, 8)), [5, 3, 0]);
-  await assert.rejects(() => k.emSpoof("builtin:9"), RangeError);
+  for (const id of [8, 9, 10, 11]) {
+    await k.emSpoof(`builtin:${id}`);
+    assert.deepEqual(Array.from(sent.at(-1).slice(5, 8)), [5, 3, id]);
+  }
+  await assert.rejects(() => k.emSpoof("builtin:12"), RangeError);
   await assert.rejects(() => k.emSpoof("builtin:x"), RangeError);
 });
 

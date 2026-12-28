@@ -54,7 +54,8 @@ bool decode(std::span<const std::uint8_t> raw, Quirks& out) {
 // Built-in identities with extra behaviour; every other id answers Discover Identity only.
 void builtin_quirks(unsigned id, Quirks& out) {
     out = Quirks{};
-    if (id == emrec::kLenovoId) add_row(out, svdm_row(0xFF00, 2, Kind::Nak));   // Discover SVIDs: the slim-tip cable NAKs it
+    if (id == emrec::kLenovoId || id == emrec::kLenovo140Id || id == emrec::kLenovo150Id || id == emrec::kLenovo170Id)
+        add_row(out, svdm_row(0xFF00, 2, Kind::Nak));   // Discover SVIDs: the Lenovo cables NAK it
 }
 
 std::size_t encode_seen(const SeenLog& log, unsigned index, std::span<std::uint8_t> out) {
