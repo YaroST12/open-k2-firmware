@@ -2196,6 +2196,19 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **PD Spec: a source that cuts its output at an offered level is a `source_reset` fail that names the level** (2026-12-28, 8954608b;
+  host tests and ARM build only, **not verified on hardware**).
+  - Found on the Lenovo C135 (PPS 3.3-21 V, `latch-off-low-pps`): three silent cuts at 3300 mV, while `source_reset` passed (it counted
+    only the source's Hard Resets) and `pps_range` read `eff 3.3` (the advertised bottom, not a measured one).
+  - A contract dropped with no Hard Reset either side now counts when VBUS went under vSafe0V and the source came back. The cell carries
+    PDO, level, cut or Hard Reset, and whether the rest ran; reports read `PDO 6 3.3 V, VBUS cut, 3 times, rest not run`, the K2 toast
+    `3x cut 3.3V, rest not run`. A split PPS/AVS window claims its bottom from 5 V until the part below 5 V runs.
+  - Limits: a source that latches off and never returns ends "source did not come back" and is not counted (the same signal as an
+    unplug); an unplug and replug inside the recovery window counts as a cut.
+  - Validate: C135, EPR 50V 5A identity on the top plug, no load, PD Spec PPS/AVS family. The report names PPS 3.3 V, VBUS cut, 3 times,
+    rest not run; Results OK on Source reset toasts it; `pps_range` reads `eff 5.0`. Then unplug a charger mid-run: "source did not
+    come back" and `source_reset` passes.
+
 - **Charger-test gaps: lists to 9 A, OEM offers above 5 A, maker cable lanes, the vendor question in the test, Variable /
   Battery offers** (2026-12-28, 00e722d9, 804553d3, 8490798c, 64bfd89f, 1199a1d5, 0cf5e781; host tests and ARM build only,
   **not verified on hardware**).
