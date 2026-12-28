@@ -65,6 +65,12 @@ test("every route opens without a page error, and its panels fill", { skip }, as
   assert.deepEqual([...await page.errors], []);
 });
 
+test("the K2 page and the header name this K2 by its serial beside the version", { skip }, async () => {
+  await go("k2");
+  await page.until("/Serial\\s*4ED13138/.test(document.getElementById('k2-info').textContent)", 4000, "the serial row");
+  await page.until("document.getElementById('fw').textContent === 'fw 1.0.2-fake, serial 4ED13138'", 4000, "the header");
+});
+
 test("PD: REQUEST needs two presses; the first sends nothing and the footer says what is armed", { skip }, async () => {
   await go("pdreq");
   await page.until('document.querySelectorAll("#pt-body .k-rl-row").length === 3', 4000, "the PDO list");

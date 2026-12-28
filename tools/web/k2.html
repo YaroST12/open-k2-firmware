@@ -14652,11 +14652,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   };
 
   // ---- device ------------------------------------------------------------------------------------------------------------
+  // The header's version line, with the K2's serial (firmware before it sends none).
+  function fwText(p) { return "fw " + p.version + (p.serial ? ", serial " + p.serial : ""); }
   function refreshPing() {
     S.due.ping = Date.now();
     return guarded("ping", async function () {
       var p = await S.k2.ping(); S.ping = p; S.pingAt = Date.now(); K2Kit.setCeilingMv(P.requestCeilingMv(p.monitor));
-      var f = $("fw"); f.hidden = false; f.textContent = "fw " + p.version; S.fwText = p.version; setTail("rt-k2", p.version);
+      var f = $("fw"); f.hidden = false; f.textContent = fwText(p); S.fwText = p.version; setTail("rt-k2", p.version);
     }, true);
   }
   // The dead-man lease: armed by a host command that can leave VBUS above 5 V; every request (this page's own poll, at most
@@ -16129,7 +16131,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function paintK2() {
     var p = S.ping, m = S.mem, u = S.stats.usb, r = S.stats.rst, f = S.stats.fault;
     setHtml("k2-info", KK.sectionHeadHtml("Info", "this K2") + KK.idBlockHtml("WITRN K2", p ? p.version : "") + KK.kvHtml([
-      { label: "Hardware", html: or(p && p.hw) }, { label: "Monitor", html: or(p && p.monitor) }, { label: "Accel", html: or(p && p.accel) },
+      { label: "Serial", html: or(p && p.serial) }, { label: "Hardware", html: or(p && p.hw) }, { label: "Monitor", html: or(p && p.monitor) }, { label: "Accel", html: or(p && p.accel) },
       { label: "USB link", html: or(S.via) }, { label: "Uptime", html: p ? KK.esc(P.formatUptime(p.uptime_ms + (Date.now() - S.pingAt))) : dimHtml("n/a") },
       { label: "Image free", html: m && m.ok ? KK.esc((m.image_free / 1024).toFixed(1) + " KB") : dimHtml("n/a") },
       { label: "Git", html: or(p && p.git) }, { label: "Protocol", html: or(p ? String(p.proto) : null) }]));
@@ -17637,7 +17639,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var info = await S.k2.ping();
       if (S.gen !== gen) return;
       S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now(); K2Kit.setCeilingMv(P.requestCeilingMv(info.monitor));
-      var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version; S.fwText = info.version;
+      var fw = $("fw"); fw.hidden = false; fw.textContent = fwText(info); S.fwText = info.version;
       hold(false);
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);

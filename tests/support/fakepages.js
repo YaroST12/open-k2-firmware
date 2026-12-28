@@ -51,7 +51,7 @@
       b[40] = 4 | 16; v.setUint32(41, 99999, true); v.setUint32(45, 99999, true);
       return P.decodeState(b);
     };
-    R.ping = async function () { return { version: "1.4.0-9999-489244e0", git: "489244e0-dirty", proto: 1, uptime_ms: 4294967295, hw: "Q6.03", accel: "LIS2DH12", monitor: "INA228" }; };
+    R.ping = async function () { return { version: "1.4.0-9999-489244e0", git: "489244e0-dirty", proto: 1, uptime_ms: 4294967295, hw: "Q6.03", accel: "LIS2DH12", monitor: "INA228", serial: "4ED13138" }; };
     R.identity = async function () {
       return { valid: true, epr: true, epr_partial: false, cuktech: false, xiaomi: false, vid: 0x291A, pid: 0x2000, bcd: 0x100, svids: [0xFF01],
                vendor: "Anker Innovations Limited", model: "Anker 737 Prime 300W" };

@@ -72,7 +72,7 @@
     return P.decodeMemory(p);
   };
   R.state = async function () { return P.decodeState(new Uint8Array(24)); };   // an idle K2: the page's poll loop needs it to run its tasks
-  R.ping = async function () { return { version: "1.0.2-fake", git: "fake", proto: 1, uptime_ms: 123456 }; };
+  R.ping = async function () { return { version: "1.0.2-fake", git: "fake", proto: 1, uptime_ms: 123456, serial: "4ED13138" }; };
   R.chargerTest = async function (kind) {
     F.calls.push("test:" + kind);
     if (kind === "view") {

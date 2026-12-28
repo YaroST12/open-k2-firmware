@@ -183,6 +183,7 @@
     this.version = o.version || "1.5.0-9-abc1234";
     this.monitor = o.monitor || 2;
     this.hwMinor = o.minor === undefined ? 3 : o.minor;
+    this.serial = o.serial || "";     // "": firmware from before the serial
     this.features = Object.assign({ detach: true, cable: true, trace: true, lease: true, power: true }, o.features);
     this.cable = null;                 // the cable the port presents: null, a built-in id, "saved"
     this.epr = [];                     // the EPR list the K2 read on this attach
@@ -357,7 +358,7 @@
     var ok = function (data) { return [0, data || []]; }, unknown = [1], self = this;
     switch (cmd) {
       case 1:
-        if (p[0] === 1) return ok([0x11, this.monitor, this.hwMinor, 1]);
+        if (p[0] === 1) return ok([0x11, this.monitor, this.hwMinor, 1].concat(this.serial ? bytes(4, parseInt(this.serial, 16)) : []));
         var git = str(this.git);
         while (git.length < 24) git.push(0);
         return ok([1].concat(bytes(4, Math.floor(this.millis())), git, str(this.version)));
