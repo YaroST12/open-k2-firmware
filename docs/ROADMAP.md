@@ -337,14 +337,13 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   a list replaced by a newer one or a Soft_Reset in that window: 0). After a timed-out send the repeat waits its 50 ms from the send's end (890cad34). Simulation (about 0.3 M Requests a
   case), our Hard Resets: 2 % loss 313 to 0, with VDMs 1412 to 0; 10 % loss 1635 to 0, with VDMs 4491 to 0. Host tests; **not verified on hardware** (no harm seen 2026-12-24, 1.4.3-470-3c91c115, 48 V K2 Q7.03, UGREEN 65W: 20 attaches, Re-read x3, 9 V asked 0.15 to 2.5 s after the attach, 9/15/20 V: no Hard Reset, no failed send; this charger sends no VDM and lost no message, so the fault itself was not met).
   Validate: the same runs as the entry above; in a trace with a RETRYFAIL the next new message has the next id.
-- **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155; open, a design question). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
+- **The PD Spec score of one charger moves by up to 32 points between runs** (2026-12-24, UGREEN 65W, 20 full runs on 1.4.3-380 to -419: 123 to 155 by the old rule, weight x fails). The same checks fail each time; the count moves with the charger's own chance events: `apdo_entry` 0 to 3 fails, `pps_rdy_early` 1 to 3, `pps_stable` 10 to 16, `pps_monotonic` 0 or 1. Compare two chargers by their failing checks, or by a median of runs, not by one score.
   - **Measured 2026-12-28** on 75 recorded full runs of the UGREEN 65W (1.4.3-292 to -500: 116 to 157, median 137). About 90 % of the spread is one real fault, output jumps of about 100 mV near
-    8, 10, 14 and 16 V, counted level by level under nine checks; 9 % is early PS_RDY on the large slams; threshold noise is about nil. Proposed, **not decided**: a failing check costs its weight
-    x1, x5 or x10 by the share of its measurements that failed (steps at 4 % and 33 %; under 20 measurements always x1), the fail count shown beside the score: the UGREEN reads 23 to 30, two
-    chargers keep their order in 98.6 % of the pairs as today. Records keep counts, so old ones can be rescored; the published charger files store the score.
+    8, 10, 14 and 16 V, counted level by level under nine checks; 9 % is early PS_RDY on the large slams; threshold noise is about nil. **Decided 2026-12-28**: the share rule (d3c358ff; the entry under
+    "Not verified on hardware"), by which the UGREEN reads 23 to 30 and two chargers keep their order in 98.6 % of the pairs.
     Separate: the Anker Nano Neo 65W read 887 to 1273 on the 48 V K2 and 1891 to 2277 on the 36 V one (port, cable and day not controlled). **Compared 2026-12-28** (1.4.3-512-c49a583d on both, the same charger port, direct plug, no load, full run each): 1094 on the 48 V K2 (HW Q7.03, INA237), 2249 on the 36 V one (HW Q6.03, INA226).
     So the K2 makes the difference, not the setup: `pps_stable` 213 against 413 fails of 1776, `pps_toggle` 147 against 335 of 1692, worst values alike (0.202 / 0.163 V, 0.097 / 0.102 V); everything else agrees but `pps_step` (9 of 1517 on the 48 V K2, 0 on the other). Why one unit catches more jumps is not known (meter chip, or what the unit does to the output).
-    With the proposed weights (x1 / x5 / x10 at 4 % / 33 % failing) the two runs score 36 and 35.
+    With the share rule (x1 / x5 / x10 at 4 % / 33 % failing, decided the same day, d3c358ff) the two runs score 36 and 35.
 - ~~**The shell lists a Screenshot setting the K2 no longer has, and the Vendor modes note names tests that do not run**~~ (2026-12-24, 1.4.3-419, 48 V K2):
   `k2_remote settings` printed "Screenshot: not in this build" (the row was retired 2026-12-05, its wire id stays); the note of the `Vendor modes` preset read
   "Huawei, Samsung, OPPO, vivo" with Settings > Huawei/Samsung off, where the preset runs OPPO, OnePlus and vivo only. Fixed on k2/qafix-1224 (75c5cbed): the shell and the web list
@@ -2185,6 +2184,16 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 - **Eyes on the panel** (3): Black band left over the page after a toast (bug); Shared column/rect streaming API + 2-bit AA 12x12 icons; Draw protocol: damage boxes.
 
 ### Entries
+
+- **A failing PD Spec check adds its weight by the share of its fails** (2026-12-28, user decision; d3c358ff, published scores df77abd6,
+  mixsoak bands 4efa3d51; host tests and ARM build only, **not verified on hardware**). x1 under 4 % of the check's measurements,
+  x5 up to 33 %, x10 from there, x1 under 20 measurements; until now weight x fails (`PD_SPEC_CHECK.md` "Score"). The recorded Anker
+  Nano Neo 65W runs, 1094 and 2249 before, read 36 and 35. Old runs read by the new rule from their stored counts; no format change.
+  Published lists: Enercore 12 to 3, FH22 100W 279 to 17, FH22 140W 178 to 18 and 377 to 24, Novoo 4 to 2 and 0, OnePlus 108 to 60,
+  TOPADRE 24 to 18 and 6. Open: a marginal time still costs a point per measurement. Image +36 B, .bss +0.
+  Validate: flash, run PD Spec on a charger with a failing check: the score on Results and the Lists row equals the sum of weight x1,
+  x5 or x10 over the red checks (OK on a check shows its fail count); `k2_remote --json pd-spec` status and the shared QR page show the
+  same score; if the two K2s are free, one full run each on the Anker Nano Neo 65W, same port: the two scores are close.
 
 - **The QC3 line reads the measured maximum** (2026-12-28, 7dffc29f; host tests, renders and ARM build only, **not verified on hardware**). QC3 showed fixed levels (5/9/12 V) while chargers differ in where they stop: a QOOVI bank climbed to 11.94 V on the QC3 Class B 20 V row (1.4.3-512), a Baseus Blade H1 to 13.56 V (1.4.2-1040), and both read only "Class A: 12V max". Now, when every QC3 level passed, the QC3 line is one word, `max 11.9V`, from that 20 V row's reading; it never comes from the 12 V row, whose stop is the K2's. A failed level, a Light run or a run without QC3 Class B keeps the chips. Cards with step records show it too (no format change; cards without them as before), as do the web, share pages, the summary and `qc3_max_mv` in the JSON. The skip reads "Class A only (no 20 V)".
   Validate: on a Class A charger, Medium run: QC3 reads "max" and its reading matches the QC3 Class B 20 V step on Steps; the Blade H1 (or another charger that stops above 12 V): the value above 12 V; a Class B charger: about 20 V; save the card and open its share link: same value.
