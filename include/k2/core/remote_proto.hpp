@@ -733,7 +733,7 @@ constexpr size_t kMaxVdos = 6;
 enum class Cmd : uint8_t {
     Ping = 1, Button = 2, GetState = 3, GetPdos = 4, GetEmarker = 5,
     Action = 6, SetPage = 7, Reboot = 8, Log = 9, Screenshot = 10,
-    DebugLink = 0x25,   // debug: 1 = hold the link attached, 0 = detached (until the next Rescan)
+    DebugLink = 0x25,   // debug: 1 = hold the link attached, 0 = detached (until the next Rescan); 2, 3: lab inputs (Backend)
     DebugPdos = 0x20,   // debug: load N synthetic PDOs, 0 clears
     AdcRaw = 0x21, Ripple = 0x22,
     DebugPdMsg = 0x23,  // debug: feed one PD message to the receive path: sop, header, data objects
