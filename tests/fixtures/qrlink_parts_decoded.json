@@ -730,7 +730,7 @@
     },
     {
      "a": 100,
-     "at_text": "PDO 100",
+     "at_text": "PDO 4 11.0 V, VBUS cut, 1760 times",
      "b": 110,
      "fails": 150,
      "hi": 960,
@@ -2933,7 +2933,7 @@
     },
     {
      "a": 255,
-     "at_text": "PDO 255",
+     "at_text": "PDO 15 51.1 V, VBUS cut, rest not run",
      "b": 255,
      "fails": 65395,
      "hi": 32766,

@@ -72,6 +72,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     chg_ = {};
     relist_ = false;
     hr0_ = s.source_hard_resets;
+    hard0_ = s.hard_resets;
     caps0_ = s.caps_rx;
     fam_ = Family::Transitions;
     ph_ = Ph::FamStart;
@@ -421,7 +422,8 @@ void Engine::next_family() {
 void Engine::aim(std::uint8_t pos, std::int32_t mv, std::int32_t from_mv, Ph ph, std::uint32_t now) {
     tgt_pos_ = pos;
     tgt_mv_ = static_cast<std::uint16_t>(mv);
-    allowed_mv_ = std::max(from_mv, level_mv(pos, tgt_mv_));
+    lvl_mv_ = sat16(level_mv(pos, tgt_mv_));
+    allowed_mv_ = std::max(from_mv, std::int32_t(lvl_mv_));
     phase_t_ = now;
     sent_ = false;
     ph_ = ph;
@@ -523,6 +525,8 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
     env_->capture_stop();
     if (ph_ == Ph::Probe && pb_->v.judge) move_meas(pb_->v.bits | kEnReset);   // an entry / handoff that cost the contract: its finding
     toggle_drain(true);
+    const bool restoring = (ph_ == Ph::Goto || ph_ == Ph::Settle) && after_ == After::Family;   // nothing of the family left
+    bool ended = !restoring;
     // A host-powered K2 survives the reset: the programmable family notes the level, recovers and goes on from the next step, at most
     // kMaxResumes times per pass (R10 counts every reset). In a probe stage the next reset ends that stage, not the family: the passes
     // ran before the probes existed and must not be lost to them. A self-powered K2 does not survive it; an EPR AVS window would need
@@ -537,11 +541,29 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
         env_->on_resume(tgt_pos_, tgt_mv_, pb_->v.resumes);
         hold_want_ = false;
         resume_ = true;
+        ended = rs_ == Rs::ProbeStop;
     } else {
         skip_family(fam_, Skip::Stopped);
         after_ = After::Family;
     }
+    // With no Hard Reset of the K2's, the source may have dropped the contract on its own: recover() counts that once VBUS was dark and
+    // the source is back. A source that stays dark reads as an unplug (the run ends on it, nothing counted).
+    const std::uint16_t at = tgt_pos_ ? lvl_mv_ : 5000;   // nothing asked yet: the attach's own 5 V
+    lost_a_ = static_cast<std::uint8_t>(((tgt_pos_ ? tgt_pos_ : 1) & kLossPos) | (at >= 25600 ? kLossHigh : 0) | (ended ? kLossEnded : 0));
+    lost_b_ = static_cast<std::uint8_t>(at / 100);
+    lost_pend_ = s.hard_resets == hard0_;
+    lost_dark_ = s.vbus_mv >= 0 && s.vbus_mv < pd::spec::kVSafe0VMaxMv;
     recover_begin(now);
+}
+
+// The loss source_reset names: the last one, but one that ended a family or stage stays over later ones that did not.
+void Engine::note_loss() {
+    if ((loss_a_ & kLossEnded) && !(lost_a_ & kLossEnded)) {
+        loss_a_ = static_cast<std::uint8_t>(loss_a_ | (lost_a_ & kLossCut));
+        return;
+    }
+    loss_a_ = static_cast<std::uint8_t>(lost_a_ | (loss_a_ & kLossCut));
+    loss_b_ = lost_b_;
 }
 
 void Engine::restore(std::uint32_t now) { go(1, 0, After::Family, now); }
@@ -933,7 +955,7 @@ void Engine::pass_begin(std::uint32_t now) {
     fit_.start(p.lo);
     steps_.start(step_mv(p.kind, cls_), p.kind == ProgKind::Avs);
     if (cls_ == 0) step_base_.start();   // a window's first pass; a later class starts from the last one's final level, as prev_mv_
-    range_.start(p.lo);
+    range_.start(part_lo(p, part_));   // a pass above 5 V claims no bottom under it
     if (part_ != Part::Sub) {   // the part under 5 V adds to the record its class made above it
         PassRec r;
         r.pos = p.pos;
@@ -989,6 +1011,12 @@ void Engine::prog_next(std::uint32_t now) {
 void Engine::pass_end(std::uint32_t now) {
     // The part under 5 V (run last) is not analysed on its own: its top is 5 V by design, and the main part has judged the pass.
     if (cls_ < kSlam && part_ != Part::Sub) judge_pass();
+    // The part under 5 V, run after those, is what shows the output held lower: the APDO's range cell takes its bottom (b, 100 mV).
+    if (part_ == Part::Sub && range_.seen()) {
+        Agg& g = agg_[static_cast<std::size_t>(prog().kind == ProgKind::Avs ? Check::AvsRange : Check::PpsRange)];
+        const auto lo = static_cast<std::uint8_t>(range_.eff_lo() / 100);
+        if (g.n && (g.a & 0x0F) == prog().pos && lo < g.b) g.b = lo;
+    }
     toggle_drain(true);
     if (part_ != Part::Sub && pass_raw()) n_pass_ = rec_ + 1;
     ++item_;
@@ -1553,6 +1581,7 @@ void Engine::toggle_drain(bool cut, bool landing) {
 void Engine::resume_go(std::uint32_t now) {
     cur_mv_ = 0;
     tgt_pos_ = 1;
+    lvl_mv_ = 5000;
     prev_valid_ = false;
     switch (rs_) {
         case Rs::PassStart: pass_go(now); return;
@@ -1687,7 +1716,16 @@ void Engine::reattach_judge(std::uint32_t now) {
 
 void Engine::recover(const Snapshot& s, std::uint32_t now) {
     if (fam_ == Family::Detach && rd_back_) track_.feed(now, s.vbus_mv, s.caps_rx != caps0_);
+    if (!lost_dark_ && s.hard_resets != hard0_) lost_pend_ = false;   // the K2's own Hard Reset took VBUS down: no cut of the source's
+    if (lost_pend_ && s.vbus_mv >= 0 && s.vbus_mv < pd::spec::kVSafe0VMaxMv) lost_dark_ = true;
     if (back_at_5v(s)) {
+        if (lost_pend_ && lost_dark_) {
+            ++src_resets_;
+            lost_a_ |= kLossCut;
+            note_loss();
+        }
+        lost_pend_ = false;
+        hard0_ = s.hard_resets;
         if (fam_ == Family::Detach && rd_back_) {
             reattach_judge(now);
             tm_.det_back_ms = static_cast<std::uint16_t>(now - rd_back_ > 0xFFFE ? 0xFFFE : now - rd_back_);
@@ -1848,7 +1886,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
         skip_family(Family(f), !picked ? Skip::NotSelected : f < cur ? Skip::NoData : f == cur ? Skip::Stopped : Skip::NotReached);
     }
     if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
-    meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, 0, 0});
+    meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, loss_a_, loss_b_});
     const LoopStall ls = env_->loop_stall();
     tm_.stall_ms = static_cast<std::uint16_t>(ls.us / 1000 > 0xFFFF ? 0xFFFF : ls.us / 1000);
     tm_.stall_stage = ls.stage;
@@ -1892,7 +1930,12 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
         hr0_ = s.source_hard_resets;
         ++src_resets_;
         if ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_) { ask_.cancel(); ph_ = Ph::Recover; asked_ = false; }   // the window starts over after the reset
-        else if (ph_ != Ph::Recover) { lost(s, now); return false; }
+        else if (ph_ != Ph::Recover) { lost(s, now); note_loss(); lost_pend_ = false; return false; }
+        else if (lost_pend_) {   // the Hard Reset of a cut's own way back: the one count above is that cut
+            if (lost_dark_) lost_a_ |= kLossCut;
+            note_loss();
+            lost_pend_ = false;
+        }
     }
     return true;
 }

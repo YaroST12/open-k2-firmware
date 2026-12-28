@@ -144,6 +144,23 @@ struct Sim final : Env {
     bool quirks_pps = false;
     bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
     std::uint32_t reset_at = 0;
+    // Pattern latch-off-low-pps (Lenovo C135): an accepted programmable request at or under cut_mv kills the output, cut_after_ms after
+    // the Accept (0: with no PS_RDY), with no Hard Reset and the Accept's contract gone; back cut_dark_ms later, cut_n times. cut_pos: the
+    // same for that fixed position. cut_hr: the source's own Hard Reset on its way back.
+    int cut_mv = 0, cut_n = 100, cut_after_ms = 0, cut_dark_ms = 3000;
+    std::uint8_t cut_pos = 0;
+    bool cut_hr = false;
+    std::uint32_t cut_at = 0, cut_hr_at = 0;
+    int cuts = 0;
+    void cut() {
+        ++cuts;
+        const int dark = dark_ms;
+        start_reset();
+        dark_ms = cut_dark_ms;
+        dark_after = dark;
+        if (cut_hr) cut_hr_at = t + 500;
+    }
+    int dark_after = 0;
     // ---- state ----
     std::uint32_t t = 0;
     Snapshot s{};
@@ -273,6 +290,8 @@ struct Sim final : Env {
         if (int(t) == load_at) s.ibus_ma = 500;
         if (int(t) == src_hr_at && s.attached) { ++s.source_hard_resets; start_reset(); }
         if (reset_at && t >= reset_at && s.attached) { reset_at = 0; ++s.source_hard_resets; start_reset(); }
+        if (cut_at && t >= cut_at && s.attached) { cut_at = 0; cut(); }
+        if (cut_hr_at && t >= cut_hr_at) { cut_hr_at = 0; ++s.source_hard_resets; }
         // The answers to a Request.
         if (ev == Ev::Wait && t >= ev_at) {
             s.waits_rx = std::uint16_t(s.waits_rx + 3);
@@ -323,6 +342,10 @@ struct Sim final : Env {
             if (never && no_psrdy_skip > 0) { --no_psrdy_skip; never = false; }
             ev = never ? Ev::Never : Ev::PsRdy;
             ev_at = t;
+            if (cuts < cut_n && ((cut_mv && p && level(want) <= cut_mv) || (cut_pos && want.pos == cut_pos))) {
+                if (cut_after_ms) cut_at = t + std::uint32_t(cut_after_ms);
+                else cut();
+            }
         } else if (ev == Ev::Never && t >= ev_at + 550) {   // the sink's tPSTransition ran out: its own Hard Reset
             ++s.hard_resets;
             start_reset();
@@ -412,7 +435,10 @@ struct Sim final : Env {
                 if (v == 0) { rs = never_recover ? Rs::Gone : Rs::Dark; rs_t = t; rs_until = t + std::uint32_t(dark_ms); }
                 break;
             case Rs::Dark:
-                if (t >= rs_until && !rd_is_off) { vt = 5000; ramp_at = t; rate = 100; rs = Rs::Rising; rs_t = t; }
+                if (t >= rs_until && !rd_is_off) {
+                    vt = 5000; ramp_at = t; rate = 100; rs = Rs::Rising; rs_t = t;
+                    if (dark_after) { dark_ms = dark_after; dark_after = 0; }
+                }
                 break;
             case Rs::Rising:
                 if (t - rs_t >= 150) { ++s.caps_rx; s.attached = true; rs = Rs::Caps; rs_t = t; }
@@ -958,6 +984,7 @@ void shape_clean_source() {
     CHECK_EQ(int(e.agg(Check::PpsRange).n), 2);   // ... and the 20 mV windows are no one upward pass
     CHECK_EQ(e.agg(Check::PpsRange).worst, 11000);
     CHECK_EQ(e.agg(Check::PpsRange).hi, 3300);   // the advertised bottom
+    CHECK_EQ(int(e.agg(Check::PpsRange).b), 33);   // ... and the output held it (the part under 5 V)
     CHECK_EQ(int(e.agg(Check::PpsRange).a & kRangeK2Max), 0);   // 11 V under the 36 V ceiling
     const Sim::Shape* f = shape_of(m, 0);
     CHECK_COND(f && f->res_mv >= 17 && f->res_mv <= 23 && f->flat == 0 && f->gain_e4 == 0 && f->offset_mv == 0);
@@ -1641,10 +1668,112 @@ void source_reset_mid_walk_is_counted() {
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Fail);
     CHECK_EQ(e.agg(Check::SourceReset).worst, 1);
+    CHECK_COND((e.agg(Check::SourceReset).a & kLossEnded) != 0);
+    CHECK_COND((e.agg(Check::SourceReset).a & kLossCut) == 0);   // it announced itself
+    CHECK_COND((e.agg(Check::SourceReset).a & kLossPos) != 0);
     // The walk stopped there; the later families still ran.
     CHECK_COND(e.trans().size() < 12);
     CHECK_COND(verdict(e, Check::PpsKeepAlive) == Verdict::Pass);
     CHECK_COND(verdict(e, Check::HrSafe0V) == Verdict::Pass);
+}
+
+// A source that drops an accepted contract with no Hard Reset and comes back (latch-off-low-pps) is a reset nobody announced:
+// source_reset counts it, says where, and that the family ended there.
+void source_cut_at_a_low_pps_level_is_counted() {
+    for (const bool hr : {false, true}) {   // ... and the source's own Hard Reset on its way back is no second count
+        Sim m;
+        typical(m);
+        m.cut_mv = 3400;
+        m.cut_hr = hr;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.cuts, 3);   // two resumes, the third ends the family
+        CHECK_EQ(int(m.resumes.size()), 2);
+        CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Fail);
+        const Agg& r = e.agg(Check::SourceReset);
+        CHECK_EQ(r.worst, 3);
+        CHECK_EQ(int(r.a & kLossPos), 5);
+        CHECK_EQ(int(loss_mv(r.a, r.b)), 3300);
+        CHECK_COND((r.a & kLossEnded) != 0 && (r.a & kLossCut) != 0);
+        // The passes ran from 5 V up: the range claims no bottom under it.
+        CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
+        CHECK_EQ(int(e.agg(Check::PpsRange).b), 50);
+        CHECK_EQ(e.agg(Check::PpsRange).worst, 11000);
+        CHECK_EQ(e.agg(Check::PpsRange).hi, 3300);   // the advertised bottom
+        CHECK_COND(verdict(e, Check::PpsKeepAlive) == Verdict::Pass);   // the later families still ran
+    }
+    {   // Once, inside a pass: resumed, the rest of the pass runs, one count at its level.
+        Sim m;
+        typical(m);
+        m.cut_mv = 3400;
+        m.cut_n = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_EQ(e.agg(Check::SourceReset).worst, 1);
+        CHECK_COND((e.agg(Check::SourceReset).a & kLossEnded) == 0);
+        CHECK_EQ(int(e.agg(Check::PpsRange).b), 33);   // the part under 5 V ran: the output held 3.3 V
+    }
+    {   // After PS_RDY, at a fixed level of the walk: the level was offered and held, then dropped.
+        Sim m;
+        typical(m);
+        m.cut_pos = 3;
+        m.cut_n = 1;
+        m.cut_after_ms = 150;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        const Agg& r = e.agg(Check::SourceReset);
+        CHECK_EQ(r.worst, 1);
+        CHECK_EQ(int(r.a & kLossPos), 3);
+        CHECK_EQ(int(loss_mv(r.a, r.b)), 15000);
+        CHECK_COND((r.a & kLossEnded) != 0 && (r.a & kLossCut) != 0);
+        CHECK_COND(e.trans().size() < 12);
+    }
+}
+
+// A source back from a cut with another list stops the run on it: the cut that brought the list is still counted.
+void a_cut_back_with_another_list_is_counted() {
+    Sim m;
+    typical(m);
+    m.cut_pos = 3;
+    m.cut_n = 1;
+    m.cut_after_ms = 150;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    bool swapped = false;
+    drive(m, e, 3600000, [&](std::uint32_t) {
+        if (m.cuts && m.rs == Sim::Rs::Caps && !swapped) { m.list({fixed(5000), fixed(9000)}); swapped = true; }
+    });
+    CHECK_COND(swapped);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::CapsChanged);
+    CHECK_EQ(e.agg(Check::SourceReset).worst, 1);
+    CHECK_COND((e.agg(Check::SourceReset).a & kLossCut) != 0);
+}
+
+// The same signal with no source coming back is an unplug as much as a latch-off: the run ends as before and counts nothing.
+void an_unplug_is_no_source_reset() {
+    for (const int after : {0, 100}) {
+        Sim m;
+        typical(m);
+        m.cut_mv = 3400;
+        m.cut_pos = 3;
+        m.cut_after_ms = after;
+        m.never_recover = true;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::NoRecovery);
+        CHECK_EQ(e.agg(Check::SourceReset).worst, 0);
+        CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Pass);
+    }
 }
 
 void stops() {
@@ -4238,6 +4367,9 @@ int main() {
     pps_keepalive_never_times_out();
     pps_withdrawn_after_the_timeout_reattaches_and_goes_on();
     source_reset_mid_walk_is_counted();
+    source_cut_at_a_low_pps_level_is_counted();
+    an_unplug_is_no_source_reset();
+    a_cut_back_with_another_list_is_counted();
     stops();
     family_selection();
     start_refusals();

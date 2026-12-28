@@ -591,6 +591,12 @@ struct Meas {
     std::uint8_t a = 0, b = 0;   // the item: from / to position (transitions), APDO position / point index (PPS)
 };
 
+// source_reset's where (its cell's a / b): the loss the report names. a bits 0-3 the PDO, bit 4 the level is past 25.5 V, bit 5 VBUS
+// went with no Hard Reset, bit 7 the family or probe stage ended there (what it had left was not run); b the level asked for, 100 mV.
+// a = 0: a run saved before, or no level asked yet.
+inline constexpr std::uint8_t kLossPos = 0x0F, kLossHigh = 0x10, kLossCut = 0x20, kLossEnded = 0x80;
+constexpr std::int32_t loss_mv(std::uint8_t a, std::uint8_t b) { return (std::int32_t(b) + ((a & kLossHigh) ? 256 : 0)) * 100; }
+
 // How far outside the passing range (0 = inside, counting the bracket in the measurement's favour).
 constexpr std::int32_t excess(Kind k, const Meas& m) {
     std::int32_t over = 0;

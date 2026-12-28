@@ -102,6 +102,28 @@ static void test_where_text() {
     s.clear();
     CHECK_COND(!spectext::put_where(static_cast<int>(sc::Check::SourceReset), 0, 0, s));   // no object: "the source"
     CHECK_COND(s.view() == "the source");
+    s.clear();   // its level is not an object place: the toast words it itself
+    CHECK_COND(!spectext::put_where(static_cast<int>(sc::Check::SourceReset), sc::kLossCut | 6, 33, s));
+    CHECK_COND(s.view() == "the source");
+}
+
+// source_reset names what was lost, at which level, and that the rest was not run; a run saved before keeps its count alone.
+static void test_loss_toast() {
+    StrBuf<48> s;
+    const auto toast = [&s](int n, std::uint8_t a, std::uint8_t b) {
+        sc::Agg g;
+        g.add(sc::Kind::Max, {n, 0, 0, 0, a, b});
+        return spectext::check_toast(int(sc::Check::SourceReset), specsec::cell_of(sc::Check::SourceReset, g), s);
+    };
+    CHECK_EQ(int(toast(3, sc::kLossEnded | sc::kLossCut | 6, 33)), int(FooterTone::Error));
+    CHECK_STR(s.c_str(), "3x cut 3.3V, rest not run");
+    toast(1, 3, 150);
+    CHECK_STR(s.c_str(), "1x reset 15.0V");
+    toast(120, sc::kLossEnded | sc::kLossHigh | 8, static_cast<std::uint8_t>(480 - 256));
+    CHECK_STR(s.c_str(), "99x reset 48.0V, rest not run");
+    CHECK_COND(text_cells(s.view()) <= kToastCells);
+    toast(2, 0, 0);
+    CHECK_STR(s.c_str(), "2, max 0");
 }
 
 static specsec::Cell cell_of(sc::Verdict v, unsigned fails, std::int16_t value, sc::Skip sk = sc::Skip::None) {
@@ -283,6 +305,7 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         CHECK_COND(x.size() <= kToastCells);
         // And a judged number names the limit put_limit prints from the aggregate's bounds, when the two fit the toast.
         if (!live.cells[i].measured() || spectext::is_order(check) || live.cells[i].verdict() == sc::Verdict::Unverified) continue;
+        if (check == static_cast<int>(sc::Check::SourceReset) && live.cells[i].a) continue;   // words its own finding (test_loss_toast)
         ++judged;
         StrBuf<32> ref;
         spectext::put_limit(ref, sc::kDefs[static_cast<std::size_t>(check)], a.lo, a.hi);
@@ -554,6 +577,7 @@ int main() {
     test_where_text();
     test_cell_text();
     test_check_toast();
+    test_loss_toast();
     test_shape_toast();
     test_view_groups();
     return test_report("test_spec_text");
