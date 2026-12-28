@@ -36,6 +36,19 @@ namespace {
 constexpr const char* kReattachToast = K2_P("Re-attaching to show cable");
 constexpr const char* kNotAskedToast = K2_P("Cable not asked. Run as Off");
 static_assert(fits_px_p(kLabelAdv, kReattachToast, kToastTextPx) && fits_px_p(kLabelAdv, kNotAskedToast, kToastTextPx), "a PD Spec toast must fit");
+
+std::uint8_t physical_cable_cls(const pd::CableLimits& p) {
+    report_card::Cable c;
+    const auto& em = fusb302::emarker();
+    if (p.observed && em.valid) {
+        c.vid = em.vid; c.pid = em.pid;
+        c.max_mv = static_cast<std::uint16_t>(em.max_voltage_v * 1000u);
+        c.max_ma = static_cast<std::uint16_t>(em.max_current_a * 1000u);
+    } else {
+        c.max_ma = p.observed ? p.max_ma : std::uint16_t(3000);
+    }
+    return report_card::cable_class(c);
+}
 }  // namespace
 
 // The Deep section's family mask and cell list must follow the engine: the mask selects exactly the families whose checks the cells
@@ -226,7 +239,7 @@ void PdSpecSession::cable_real(std::uint8_t id) {
         cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
         cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
     }
-    cable_cls_ = cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
+    cable_cls_ = physical_cable_cls(p);
     if (p.observed) K2LOG("[PDSPEC] cable: e-marker read on this attach, %u mA %u mV\n", unsigned(p.max_ma), unsigned(p.max_mv));
     else K2LOG("[PDSPEC] cable: none read on this attach%s\n", guess ? K2_P(", 3 A / 20 V assumed") : K2_P(", cable rules are notes"));
 }
@@ -550,8 +563,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         const std::uint8_t pick = this->pick();
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
-            const bool five = (p.observed ? p.max_ma : 3000u) > report_card::kClampMa;
-            const std::uint8_t cls = five ? report_card::kClsFiveA : report_card::kClsPlain;
+            const std::uint8_t cls = physical_cable_cls(p);
             if (free && vid_poll(now_ms)) {   // the VID first (the list check and the card know the charger by it): vid_hold_poll goes on
                 vid_hold_ = true; vid_cls_ = cls; wait_families_ = families; wait_opts_ = opts; last_start_ = 0;
                 fusb302::set_run_owner(true);

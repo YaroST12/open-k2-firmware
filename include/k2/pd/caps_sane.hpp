@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Plausibility of a received Source_Capabilities list. A frame read out of the FUSB302 FIFO before its last byte arrived, or a
 // corrupt one, decodes to PDOs no source can offer (0 V APDO, 40.9 V fixed in the SPR list, 0 A, 36 A). Checks that plan or judge
-// from the list (PD Spec) refuse such a list instead of limits derived from it. Rules are the PD 3.x field ranges, one step of
-// slack for the one proprietary current (the Xiaomi 6 A offers).
+// from the list (PD Spec) refuse such a list instead of limits derived from it. Rules are the PD 3.x field ranges, with headroom
+// for OEM currents above 5 A (Xiaomi 6 A, Motorola 6.25 A, Lenovo 6.75..8.5 A).
 #pragma once
 
 #include <cstdint>
@@ -29,7 +29,7 @@ struct CapsCheck {
     bool ok() const { return fault == CapsFault::None; }
 };
 
-inline constexpr std::uint16_t kCapsMaxMa = 6000;   // PD 3.x tops at 5 A; the Xiaomi 6 A offers are real
+inline constexpr std::uint16_t kCapsMaxMa = 9000;   // PD 3.x tops at 5 A; OEM offers reach 8.5 A (Lenovo C170)
 
 constexpr const char* caps_fault_name(CapsFault f) {
     return strpack::names<"?",

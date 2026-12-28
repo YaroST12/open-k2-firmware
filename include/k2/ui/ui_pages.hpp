@@ -638,6 +638,8 @@ private:
     uint16_t card_retry_blk_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_fixed_ma_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_over5_ma_ K2_BSS_INIT(0);
     uint16_t oppo_base_ K2_BSS_INIT(0);              // emk_spoof::oppo_auth() when the open window began
     bool entering_ K2_BSS_INIT(false);               // enter() is switching the stage: nothing of this page is on screen yet
     bool epr_differs_ K2_BSS_INIT(false);            // this run's EPR list did not match its start list (logged once, list_ kept SPR)

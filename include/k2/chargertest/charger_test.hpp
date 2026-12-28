@@ -552,6 +552,8 @@ struct Input {
     uint16_t spoof_mv = 0, spoof_ma = 0;
     // What that identity opens on a fixed offer above its VDO (ctcable::Facts::fixed_ma, 0 = nothing): fixed PD rows only.
     uint16_t spoof_fixed_ma = 0;
+    // OEM over-5 A allowance (ctcable::Facts::over5_ma) and physical cable Lenovo fixed / OEM over-5 A ratings.
+    uint16_t spoof_over5_ma = 0, cable_over5_ma = 0, cable_fixed_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
     // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the

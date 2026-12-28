@@ -90,6 +90,28 @@ static void test_fixed_current_of_an_identity() {
     }
 }
 
+static void test_over5_allowance_of_an_identity() {
+    for (unsigned id = 0; id < emrec::kBuiltinIdEnd; ++id) {
+        const unsigned cid = emrec::canonical_builtin_id(id);
+        const unsigned want = cid == emrec::kXiaomi6aId ? 6000 : cid == emrec::kOnePlusId ? 6500 : 0;
+        CHECK_EQ(ctcable::facts(emrec::builtin_cable(id)).over5_ma, want);
+    }
+    struct Clone { std::uint32_t id_header, cable; unsigned over5; };
+    const Clone clones[] = {
+        {0x18002717u, 0x00084040u, 6000},   // saved Xiaomi 5 A
+        {0x18002717u, 0x00084020u, 0},      // saved Xiaomi 3 A
+        {0x180022D9u, 0x00084040u, 6500},   // saved OnePlus 5 A
+        {0x180022B8u, 0x00084040u, 6500},   // saved Motorola 5 A
+        {0x180022B8u, 0x00084020u, 0},      // saved Motorola 3 A
+        {0x18002B01u, 0x000A4640u, 0},      // generic EPR 5 A
+        {0x180017EFu, 0x00084040u, 0},      // Lenovo 5 A
+    };
+    for (const Clone& c : clones) {
+        const std::uint32_t words[5] = {0xFF00A041u, c.id_header, 0, 0, c.cable};
+        CHECK_EQ(ctcable::facts(emrec::make(words, 2, "clone")).over5_ma, c.over5);
+    }
+}
+
 static void test_facts_of_every_dialog_builtin() {
     struct Row { unsigned id, vid, pid, mv, ma; };
     const Row rows[] = {{1, 0x2B01, 0x4051, 50000, 5000}, {2, 0x2717, 0x0000, 20000, 5000},   // 2: the Xiaomi-VID cable, no EPR
@@ -123,6 +145,7 @@ int main() {
     test_facts_of_the_builtin_cable();
     test_canonical_builtin_ids();
     test_fixed_current_of_an_identity();
+    test_over5_allowance_of_an_identity();
     test_facts_of_every_dialog_builtin();
     test_facts_read_the_vdos();
     return test_report("test_ct_cable");

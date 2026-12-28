@@ -1331,23 +1331,38 @@ static void test_each_lenovo_identity_asks_its_own_current() {
         CHECK_EQ(most_asked(f, 3), 5000u);
     }
 }
-// 8.5 A is past 160 in the detail byte's 50 mA units, where the retired step-walk and sweep marks sit.
+// 8.5 A is past 160 in the detail byte's 50 mA units, and 8.00 / 8.05 A sit right on kDetailStepWalk / kDetailSweep (PPS only).
 static void test_a_refused_8500_says_so() {
-    Fake f = lenovo_fake(fixed20(8500), emrec::builtin_cable(emrec::kLenovo170Id)); f.reject_mv = 20000; f.reject_above_ma = 5000;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
-    f.tick(r, 400000);
-    const auto asks = asks_at(f, 20000);
-    CHECK_EQ(asks.size(), 2u);
-    if (asks.size() == 2) { CHECK_EQ(asks[0].ma, 8500); CHECK_EQ(asks[1].ma, 1000); }
-    const auto* s = row_at(r, A::Pd3Fixed, 20000);
-    CHECK_EQ(s != nullptr, true);
-    if (!s) return;
-    CHECK_EQ(s->verdict, ct::Verdict::Pass);
-    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
-    char text[32];
-    ct::caution_text(*s, text);
-    CHECK_STR(text, "8.5A failed, 1A ok");
+    struct Case { unsigned ma; const char* want; };
+    for (const Case w : {Case{8500, "8.5A failed, 1A ok"}, {8000, "8A failed, 1A ok"}, {8050, "8.05A failed, 1A ok"}}) {
+        Fake f = lenovo_fake(fixed20(w.ma), emrec::builtin_cable(emrec::kLenovo170Id)); f.reject_mv = 20000; f.reject_above_ma = 5000;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        const auto asks = asks_at(f, 20000);
+        CHECK_EQ(asks.size(), 2u);
+        if (asks.size() == 2) { CHECK_EQ(asks[0].ma, w.ma); CHECK_EQ(asks[1].ma, 1000); }
+        const auto* s = row_at(r, A::Pd3Fixed, 20000);
+        CHECK_EQ(s != nullptr, true);
+        if (!s) continue;
+        CHECK_EQ(s->verdict, ct::Verdict::Pass);
+        CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+        char text[32];
+        ct::caution_text(*s, text);
+        CHECK_STR(text, w.want);
+    }
+}
+static void test_physical_lenovo_cable_asks_fixed_ma() {
+    for (const uint16_t fix_ma : {uint16_t(6750), uint16_t(0)}) {
+        Fake f; f.caps = caps_of({0x0001912C, kC135Fixed20, 0xC1A42164});
+        f.in.spoof_on = false; f.in.cable_observed = true;
+        f.in.cable_mv = 20000; f.in.cable_ma = 5000; f.in.cable_fixed_ma = fix_ma;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        CHECK_EQ(most_asked(f, 2), fix_ma ? 6750u : 5000u);
+        CHECK_EQ(most_asked(f, 3), 5000u);
+    }
 }
 static void test_lenovo_current_needs_its_identity_on_the_line() {
     // another built-in: no fixed_ma, so 5 A; the Lenovo facts with the spoof off or a real cable read: the usual rules
@@ -1585,6 +1600,34 @@ static void test_mi_mode_above_the_cable_is_a_cable_limit_skip() {
     }
     for (const auto& ch : f.choices) CHECK_EQ(ch.ma <= 5000, true);
     for (const auto& ch : g.choices) CHECK_EQ(ch.ma <= 5000, true);
+}
+static void test_xiaomi_builtin_enables_over5_pps_and_6a_modes() {
+    const auto facts = ctcable::facts(emrec::builtin_cable(emrec::kXiaomi6aId));
+    CHECK_EQ(facts.max_ma, 5000);
+    CHECK_EQ(facts.over5_ma, 6000);
+    // >5 A PPS APDO runs (not skipped as CableLimit)
+    {
+        Fake f; f.caps = pps_caps(20000, 6000); f.in.cable_observed = false;
+        f.in.spoof_on = true; f.in.spoof_mv = facts.max_mv; f.in.spoof_ma = facts.max_ma; f.in.spoof_over5_ma = facts.over5_ma;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        const auto rows = full_rows_any(r);
+        CHECK_EQ(rows.size(), 1u);
+        if (rows.size() == 1) { CHECK_EQ(rows[0].mv, 20000); CHECK_EQ(rows[0].ma, 6000); CHECK_EQ(rows[0].verdict, ct::Verdict::Pending); }
+        f.tick(r, 200000);
+        CHECK_EQ(asked(f, 2, 20000, 6000), true);
+    }
+    // Unlocked 6 A Xiaomi modes run under the built-in Xiaomi 6 A cable (spoof_ma = 5000, spoof_over5_ma = 6000)
+    {
+        const auto before = cuktech_caps(5000), after = cuktech_caps(6000);
+        Fake f; f.in.cable_observed = false;
+        f.in.spoof_on = true; f.in.spoof_mv = facts.max_mv; f.in.spoof_ma = facts.max_ma; f.in.spoof_over5_ma = facts.over5_ma;
+        ct::Runner r(f); mi_run(f, r, before, true, 1, &after);
+        const auto m = mi_mode_rows(r);
+        CHECK_EQ(m.size(), 2u);
+        for (const auto& s : m) { CHECK_EQ(s.verdict, ct::Verdict::Pass); CHECK_EQ(s.ma, 6000); }
+        CHECK_EQ(asked(f, 6, 11000, 6000), true); CHECK_EQ(asked(f, 7, 20000, 6000), true);
+    }
 }
 // A one-wire cable nobody can read (pattern ra-on-the-cable-cc, the identity dropped; user 2026-12-17 Q3): the modes the chain unlocked
 // run at their offered level (6 A asked, no load). The rule for a normal cable stays (the test above).
@@ -10726,6 +10769,8 @@ int main() {
     test_lenovo_current_needs_its_identity_on_the_line();
     test_each_lenovo_identity_asks_its_own_current();
     test_a_refused_8500_says_so();
+    test_xiaomi_builtin_enables_over5_pps_and_6a_modes();
+    test_physical_lenovo_cable_asks_fixed_ma();
     test_lenovo_row_follows_a_lowered_offer();
     test_lenovo_6750_refused_is_asked_once_more_at_1a();
     test_pps_full_current_row_of_a_2a_apdo(); test_pps_full_current_row_follows_the_apdos_rows();

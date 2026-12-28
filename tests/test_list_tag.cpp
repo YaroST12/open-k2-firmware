@@ -72,6 +72,13 @@ static void test_cable_class() {
     CHECK_EQ(rc::cable_class(clone), rc::kClsPlain);
     rc::Cable observed_kind2; observed_kind2.kind = 2; observed_kind2.max_ma = 3000;   // a kind without the spoof flag is not a spoof
     CHECK_EQ(rc::cable_class(observed_kind2), rc::kClsPlain);
+    // Saved clones and physical Xiaomi / OnePlus cables also land in their own lanes by VID.
+    for (const auto& [kind, flags] : {std::pair{std::uint8_t(0), rc::kCableSpoofed}, {rc::kCableKindReal, rc::kCableObserved}}) {
+        rc::Cable c; c.kind = kind; c.flags = flags; c.vid = emrec::kXiaomiVid; c.max_ma = 5000;
+        CHECK_EQ(rc::cable_class(c), rc::kClsXiaomi);
+        c.vid = emrec::kOnePlusVid;
+        CHECK_EQ(rc::cable_class(c), rc::kClsOnePlus);
+    }
     // The Lenovo slim-tip identity (built-in, saved clone or read) has a lane of its own: a C135 lists 20 V 6.75 A on it.
     rc::Cable slim; slim.kind = 8; slim.flags = rc::kCableSpoofed; slim.vid = 0x17EF; slim.pid = 0xA4AA; slim.max_mv = 20000; slim.max_ma = 5000;
     CHECK_EQ(rc::cable_class(slim), rc::kClsLenovo);
