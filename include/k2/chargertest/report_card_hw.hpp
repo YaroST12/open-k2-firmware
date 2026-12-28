@@ -78,6 +78,8 @@ Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* c
 // The run file of `card_no` (Store::run_size / run_read; plain file reads, no arena): 0 when none or the volume is not open.
 std::size_t run_size(std::uint16_t card_no);
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out);
+// The family mask of the card's section (Store::spec_families). False: the arena is held, ask again later.
+bool spec_families(std::uint16_t card_no, std::uint16_t& families);
 // The card a save of `id` goes to (Store::card_of; card_no 0 = none). False: the arena is held or the volume is not open, ask again.
 bool card_of(const Identity& id, std::uint16_t& card_no);
 // The newest card with a run file (Store::last_run; 0 = none). False: the arena is held, ask again later.

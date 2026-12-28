@@ -72,7 +72,7 @@ var K2Card = (function () {
   var PD_ERRS = ["ok", "no source capabilities", "bad PDO position", "above the voltage cap", "bad voltage",
     "live sink attached", "busy", "PDO advertises no current"];
   var SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
-    "dropped to 5V", "over the cap", "EPR refused", "bad choice"];
+    "dropped to 5V", "over the cap", "EPR refused", "bad choice", "not offered"];
   var EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCONN from source",
     139: "no EPR bit in RDO", 140: "source busy, retry", 141: "no EPR bit in PDO", 142: "invalid reason", 143: "invalid reason",
     144: "EPR: above K2's 36V monitor", 145: "EPR: above K2's 48V monitor", 146: "EPR: above the K2's monitor",

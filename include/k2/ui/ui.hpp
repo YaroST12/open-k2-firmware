@@ -241,6 +241,7 @@ public:
     // The Request itself, already confirmed, and what became of its level (k2/core/attach_wait.hpp). request_tick() runs once per pass.
     pd::Err send_request(const pd::Choice &c, bool confirm, bool over_load = false);
     void request_tick() { if (asked_.pending()) follow_request(); }
+    [[gnu::cold, gnu::noinline]] void log_not_offered();   // asked() ended NotOffered
     void present_for_list();   // our Rd as a fresh attach, the other CC line once if this one stays silent
     attach_wait::Wait &asked() { return asked_; }
     void trigger_release(uint32_t now_ms);       // back to 5 V

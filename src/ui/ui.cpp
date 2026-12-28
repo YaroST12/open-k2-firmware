@@ -1677,6 +1677,11 @@ pd::Err Ui::send_request(const pd::Choice &c, bool confirm, bool over_load) {
     return pd::Err::Ok;
 }
 
+void Ui::log_not_offered() {
+    K2LOG("[PD] pd attach refused: %u mV at %u mA is not offered (offered %u mA, ceiling %d mV), 5 V held\n", unsigned(asked_.mv()),
+          unsigned(asked_.ma()), unsigned(asked_.top_ma()), int(ctx_.cap_mv));
+}
+
 void Ui::present_for_list() {
     fusb302::unit_attach(false);
     fusb302::try_other_line_once();
@@ -1710,7 +1715,8 @@ void Ui::follow_request() {
     }
     case attach_wait::Act::Ended: break;
     }
-    K2LOG("[PD] asked %u mV: PDO%u %s\n", unsigned(asked_.mv()), unsigned(c.pos), asked_.pending() ? K2_P("sent again") : pd::result_name(asked_.why()));
+    if (asked_.why() == pd::SinkResult::NotOffered) log_not_offered();
+    else K2LOG("[PD] asked %u mV: PDO%u %s\n", unsigned(asked_.mv()), unsigned(c.pos), asked_.pending() ? K2_P("sent again") : pd::result_name(asked_.why()));
 }
 
 Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {

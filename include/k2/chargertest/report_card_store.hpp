@@ -186,6 +186,8 @@ public:
     // The charger test's "Last result": the card of `id` (find_card) when it keeps per-step results, else the newest card (save stamp)
     // that keeps them; 0 when none does.
     std::uint16_t last_ct(const Identity& id) const;
+    // The family mask of the card's section (specsec::wire_families); pdspec::kFamNew alone (no family) when it has none.
+    std::uint16_t spec_families(std::uint16_t card_no) const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     // The full PD Spec run of card `card_no` (which must keep a section: put_spec first): `total` bytes from `fill` (fs::Fs::write_chunks)

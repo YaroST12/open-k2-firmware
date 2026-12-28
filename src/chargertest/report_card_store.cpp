@@ -556,6 +556,11 @@ void Store::each_row(RowVisit v, void* ctx) const {
         if (idx_[i].staged && load(idx_[i], c)) v(ctx, idx_[i].card_no, &c, {});
 }
 
+std::uint16_t Store::spec_families(std::uint16_t card_no) const {
+    const auto s = spec_blob(card_no, steps_buf().first(kMaxSpecStore));
+    return specsec::wire_families(s.data(), s.size());
+}
+
 std::span<const std::uint8_t> Store::spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const {
     ensure();
     const int i = by_no(card_no);

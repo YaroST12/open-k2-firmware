@@ -275,6 +275,17 @@ constexpr unsigned wire_version(const std::uint8_t* w, std::size_t n) {
     const std::size_t tail = n - head;
     return tail % 2 == 0 && tail / 2 <= kToolExtMax && w[kToolTrailerAt + 10] == tail / 2 ? ver : 0;
 }
+// The family mask of a stored record, 0 = all of them (pdspec::fam_normal). Version 1 kept none: there were no parts of a run then.
+// Not a record: a mask of no family (kFamNew alone).
+inline std::uint16_t wire_families(const std::uint8_t* w, std::size_t n) {
+    const unsigned v = wire_version(w, n);
+    if (v == rec::kVer) {
+        rec::Index ix;
+        return rec::parse(w, n, ix) ? ix.head.families : std::uint16_t(sc::kFamNew);
+    }
+    if (v < 2) return v ? std::uint16_t(0) : std::uint16_t(sc::kFamNew);
+    return static_cast<std::uint16_t>(w[kToolTrailerAt + 1] | (w[kToolTrailerAt + 2] << 8));
+}
 // The cells a record of that version holds (0 = not a record); the rest read pending.
 constexpr std::size_t wire_cells(unsigned ver) {
     return ver == 0 ? 0 : ver == 1 ? kToolCellsV1 : ver <= 4 ? kToolCellsV4 : ver <= 6 ? kToolCellsV5 : kToolCells;

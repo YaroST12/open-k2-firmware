@@ -217,7 +217,7 @@ var K2Kit = (function () {
     if (s.hard_resets > 0) { rows[4].level = "caution"; rows[4].word = "SEEN"; }
     var tone = "info", footer = "No contract held.";
     if (held) { tone = "ok"; footer = "Holding " + req + "."; }
-    else if (s.state === "failed" || ["rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "epr-failed", "over-cap", "bad-choice"].indexOf(s.result) >= 0) {
+    else if (s.state === "failed" || ["rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "epr-failed", "over-cap", "bad-choice", "not-offered"].indexOf(s.result) >= 0) {
       tone = "error"; footer = "Last request " + s.result + ".";
     }
     return { rows: rows, tone: tone, footer: footer };
@@ -564,10 +564,11 @@ var K2Kit = (function () {
   // One note per family, in the engine's order (Transitions, PPS/AVS, PPS timeout, EPR timeout, Hard Reset, Detach).
   var SPEC_FAMILY_NOTES = ["Steps through the fixed levels", "Sweeps each PPS / AVS range in 3 step sizes, then slams it", "Waits out the PPS keep-alive", "Waits out the EPR keep-alive",
                            "Hard Resets the source", "Detaches the source"];
+  // Every box = every family (0x9FFF, the EPR AVS window included): a run the K2 keeps as the card's full one.
   function specFamilyMask(checked) {
     var m = 0;
     checked.forEach(function (on, i) { if (on) m |= 1 << i; });
-    return m;
+    return checked.every(Boolean) ? 0x9FFF : m;
   }
   function clock(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   // The status block (k2proto decodePdSpecStatus) as one footer line and its tone.
@@ -576,6 +577,7 @@ var K2Kit = (function () {
     var caution = function (t) { return { tone: r.tone === "error" ? "error" : "caution", text: r.text + " " + t }; };
     if (st.save_failed) return caution("Not saved whole to its card. Read the result now.");
     if (st.save === "summary") return caution("Only the summary was saved. This older firmware keeps the full run only on a scanned card.");
+    if (st.save === "kept") return { tone: r.tone, text: r.text + " Full run kept. This partial run is not saved." };
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }

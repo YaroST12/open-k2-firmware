@@ -1123,6 +1123,17 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
         // charger's tested card takes one list, never all of them (the second run replaced the first's).
         id_.own_list = group_run();
         if (!report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
+        // A run of a part of the families never replaces the run of all of them (user decision 2026-12-28): nothing is written.
+        if (prev != 0) {
+            std::uint16_t was = 0;
+            if (!report_card::hw::spec_families(prev, was)) return false;
+            if (sc::fam_keeps(was, engine_->fam_mask())) {
+                card_no_ = prev;
+                save_ = Save::Kept;
+                K2LOG("[PDSPEC] full run kept on card no=%u, this partial run is not saved\n", unsigned(prev));
+                return false;
+            }
+        }
         if (prev != 0 && same_as_saved(prev)) {
             report_card::RunSeen seen;
             const report_card::Err e = report_card::hw::bump_run(prev, seen);
@@ -1310,7 +1321,7 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
-    constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame};   // by Save (kSaveSummary: older firmware only)
+    constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame, kSaveKept};   // by Save (kSaveSummary: older firmware only)
     s.save = kSaveWire[static_cast<std::size_t>(save_)];
     s.seen = save_ == Save::Same ? static_cast<std::uint8_t>(std::min<std::uint16_t>(seen_, 255)) : std::uint8_t{0};
     const bool unsaved = save_ == Save::Failed || save_ == Save::Partial;   // bit7: the finished run was not saved whole

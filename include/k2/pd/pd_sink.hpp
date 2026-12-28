@@ -185,7 +185,8 @@ std::array<std::uint8_t, 24> make_skedb();
 
 enum class SinkState : std::uint8_t { Idle, EprEntering, EprWaitCaps, Requesting, Transition, Ready, Aborting, Failed };
 enum class SinkResult : std::uint8_t {
-    None, Ok, Rejected, WaitExhausted, Timeout, TxFailed, HardReset, SoftReset, Aborted, OverCap, EprFailed, BadChoice
+    None, Ok, Rejected, WaitExhausted, Timeout, TxFailed, HardReset, SoftReset, Aborted, OverCap, EprFailed, BadChoice,
+    NotOffered   // `pd attach`: the source does not offer the level asked (attach_pick.hpp)
 };
 const char* state_name(SinkState s);
 const char* result_name(SinkResult r);

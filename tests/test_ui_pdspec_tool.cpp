@@ -267,6 +267,36 @@ void test_results_stay_clear_of_a_lasting_footer() {
     stub_cards_reset();
 }
 
+// A run of a part of the families over a card's full run: Results says the full one stays.
+void test_results_say_the_full_run_is_kept() {
+    for (int rot = 0; rot < 4; rot++) {
+        fixture(); g_now = 1000; stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(uint8_t(rot), g_now);
+        PdSpecPage &p = open(ui);
+        const auto part = [&] {
+            CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+            for (int i = 0; i < 400 && ui.pd_spec().running(); i++) run(ui, 200);
+            run(ui, 1000);
+        };
+        part();                                                    // the card, with this partial run
+        static specsec::ToolWire full{};
+        static std::size_t full_len = 0;
+        specsec::ToolResult r{};                                   // the card's run becomes one of every family
+        full_len = specsec::to_wire(r, full);
+        const auto fill = [](void *, std::span<std::uint8_t> out) {
+            std::memcpy(out.data(), full.data(), full_len);
+            return full_len;
+        };
+        CHECK_EQ(int(report_card::hw::spec_section(ui.pd_spec().card_no(), fill, nullptr)), int(report_card::Err::Ok));
+        part();
+        CHECK_EQ(int(p.stage()), int(Stage::Results));
+        CHECK_STR(foot(ui).c_str(), "Full run kept");
+        dump("results_full_kept", uint8_t(rot));
+    }
+    stub_cards_reset();
+}
+
 // Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
 // byte); a short OK toasts the check.
 void test_long_ok_shares_the_result() {
@@ -1063,6 +1093,7 @@ int main() {
     test_rows_cover_every_check();
     test_results_navigation_and_toast();
     test_results_stay_clear_of_a_lasting_footer();
+    test_results_say_the_full_run_is_kept();
     test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();

@@ -1695,6 +1695,7 @@ bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spe
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }
 bool last_ct(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_ct(id); return true; }
+bool spec_families(std::uint16_t no, std::uint16_t& families) { if (scratch::held()) return false; families = g_cf->store.spec_families(no); return true; }
 bool card_of(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.card_of(id); return true; }
 bool last_run(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_run(); return true; }
 Err bump_run(std::uint16_t no, RunSeen& out) {

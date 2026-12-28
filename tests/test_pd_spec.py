@@ -791,6 +791,10 @@ class Reboot(unittest.TestCase):
         st = kr.decode_pdspec_status(bytes(p))
         self.assertEqual((st["save"], st["seen"]), ("same", 5))
         self.assertIn("seen 5 times", kr.render_pdspec({"pdspec": st}))
+        p[17], p[18] = 7, 0   # a partial run over a card's full one: nothing written
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual(st["save"], "kept")
+        self.assertIn("Full run kept: this partial run is not saved", kr.render_pdspec({"pdspec": st}))
         # a run that stopped saves nothing: the status says why (Blade H1 bank, 2026-12-16: "source list changed", save none)
         p[0], p[1], p[17], p[18] = kr.PSC_STATES.index("finished"), kr.PSC_STOPS.index("source list changed"), 0, 0
         st = kr.decode_pdspec_status(bytes(p))

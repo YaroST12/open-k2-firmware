@@ -1009,7 +1009,10 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
 remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool own, bool& raised) {
     const pd::SourceCaps& caps = pd::active_caps();
     const std::int32_t cap_mv = power::max_request_mv();
-    const pd::Choice c = pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv);
+    // A level somebody named is asked as named or refused, 5 V held either way; the bench supply takes the nearest offer.
+    const pd::AttachPick p = own ? pd::AttachPick{pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv)}
+                                 : pd::attach_request(caps, target_mv, target_ma, cap_mv);
+    const pd::Choice c = p.c;
     if (c.pos == 0) {
         K2LOG("[RMT] pd attach: no suitable PDO for %d mV\n", static_cast<int>(target_mv));
         return remote::Status::Ok;
@@ -1022,8 +1025,10 @@ remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, boo
     const pd::Err e = own ? fusb302::sink_request(c, confirm) : ui_.send_request(c, confirm);   // the guard follows its own level
     if (e != pd::Err::Ok) K2LOG("[RMT] pd attach: sink_request err=%s\n", pd::err_name(e));
     raised = e == pd::Err::Ok && chosen_mv > pd::kAttachDefaultMv;
-    if (!own && !raised && target_mv > pd::kAttachDefaultMv)   // 5 V is all it has: held, but not what was asked
-        ui_.asked().refuse(e == pd::Err::Ok ? pd::SinkResult::BadChoice : pd::SinkResult::Aborted);
+    if (p.refused) {
+        ui_.asked().not_offered(target_mv, target_ma, p.top_ma);
+        ui_.log_not_offered();
+    } else if (!own && !raised && target_mv > pd::kAttachDefaultMv) ui_.asked().refuse(pd::SinkResult::Aborted);
     return remote::Status::Ok;
 }
 
@@ -1060,13 +1065,13 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     port_cable::poll(systick::millis(), false);   // a change whose gap has already passed attaches now
     // The request ceiling of this unit (36 V INA226, 48 V INA228/237), not the chip's absolute rating (85 V: it wraps in 16 bits).
     const std::int32_t cap_mv = power::max_request_mv();
-    target_mv = pd::clamp_attach_target(target_mv, cap_mv);
+    if (own) target_mv = pd::clamp_attach_target(target_mv, cap_mv);   // a named level above the ceiling is refused, not lowered
     // With no list yet the level is kept and asked when it is in (never for the guard: its supply asks by itself). "raised"
     // arms the host's lease at once, so a host that goes away takes the level with it.
     const auto keep = [&] { return !own && ui_.asked().arm(target_mv, target_ma, systick::millis(), fusb302::caps_count()); };
     // A change's attach is port_cable's: the Rd only, never a Request on the list still in memory from before it.
     if (changed || port_cable::pending()) {
-        const bool kept = keep();
+        const bool kept = keep() && target_mv > pd::kAttachDefaultMv;
         return {remote::Status::Ok, 0, pd_trigger(), kept};
     }
     if (fusb302::cmd_detached() && !port_cable::present())
@@ -1078,11 +1083,13 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
 
     bool raised = false;
     // After `pd detach` any list still in memory is an old one: start at the Rd. With the Rd gone after an unused contract the list
-    // still says which charger is asked: attach_select() keeps the level for its next list (the guard's own ask does not wait).
-    if (fusb302::cmd_detached() || (own && fusb302::list_left()) || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
+    // still says which charger is asked: attach_select() keeps the level for its next list. A list that lacks the level does not
+    // refuse from there, the next one does; the guard's own ask does not wait.
+    if (fusb302::cmd_detached() || (fusb302::list_left() && (own || !pd::pick_exact_pdo(caps, target_mv, target_ma, cap_mv).pos)) ||
+        pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
         ui_.present_for_list();
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
-        raised = keep();
+        raised = keep() && target_mv > pd::kAttachDefaultMv;
     } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, own, raised); s != remote::Status::Ok) {
         return {s, 0, {}};
     }
@@ -1100,6 +1107,11 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
         t.state = static_cast<uint8_t>(pd::SinkState::Requesting);
         t.result = 0;
     } else if (asked.why() != pd::SinkResult::None) t.result = static_cast<uint8_t>(asked.why());
+    if (asked.why() == pd::SinkResult::NotOffered) {
+        t.asked_mv = asked.mv();
+        t.asked_ma = asked.ma();
+        t.offered_ma = asked.top_ma();
+    }
     t.held = s.held;
     t.auto_hold = s.auto_hold;
     t.epr = s.epr_mode;

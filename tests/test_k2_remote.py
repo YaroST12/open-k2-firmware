@@ -1836,17 +1836,61 @@ class ActivePd(unittest.TestCase):
         kr.cmd_pd(link, self.args(pd_cmd="attach", mv=9000, confirm=False))
         self.assertEqual(link.calls[0], (kr.CMD_PD_ATTACH, bytes([40, 35])))
 
-    def test_attach_at_another_level_warns(self):
-        # the nearest offer below is a success (exit 0), but never a silent one: a warning line and a JSON field
+    def refused(self, asked_mv, asked_ma, offered_ma, state="ready", mv=5000):
+        """PD_TRIGGER_STATUS of a refused `pd attach`: the 42-byte form with the level and what there is of it."""
+        head = bytes([kr.SINK_STATES.index(state), kr.SINK_RESULTS.index("not-offered"), 1, 0, 1]) + mv.to_bytes(2, "little")
+        return head + bytes(29) + b"".join(v.to_bytes(2, "little") for v in (asked_mv, asked_ma, offered_ma))
+
+    def test_attach_refuses_a_level_that_is_not_offered(self):
+        def attach(trig, **kw):
+            link = self.Link({kr.CMD_PD_ATTACH: trig, kr.CMD_PD_TRIGGER_STATUS: trig})
+            return kr.cmd_pd(link, self.args(pd_cmd="attach", confirm=True, **kw))
+        with self.assertRaises(kr.FcRefused) as e:
+            attach(self.refused(24000, 0, 0), mv=24000)
+        self.assertEqual(str(e.exception), "pd attach: 24000 mV is not offered; no Request for it was sent (now ready, 5000 mV)")
+        with self.assertRaises(kr.FcRefused) as e:
+            attach(self.refused(9000, 3000, 2000), mv=9000, ma=3000)
+        self.assertEqual(str(e.exception), "pd attach: 9000 mV at 3000 mA is not offered (that voltage goes up to 2000 mA); "
+                                           "no Request for it was sent (now ready, 5000 mV)")
+        with self.assertRaises(kr.FcRefused):   # a current at 5 V can be refused too
+            attach(self.refused(5000, 4000, 3000), mv=5000, ma=4000)
+
+    def test_attach_status_names_the_refused_level(self):
+        r = kr.decode_pd_trigger(self.refused(24000, 0, 0))
+        self.assertEqual((r["result"], r["asked_mv"], r["offered_ma"]), ("not-offered", 24000, 0))
+        self.assertIn("24000 mV asked, not offered", kr.render("pd", r))
+        r = kr.decode_pd_trigger(self.refused(9000, 3000, 2000))
+        self.assertIn("9000 mV at 3000 mA asked, not offered (up to 2000 mA)", kr.render("pd", r))
+        self.assertEqual(kr.decode_pd_trigger(self.TRIG)["asked_mv"], 0)     # older firmware
+        self.assertNotIn("not offered", kr.render("pd", kr.decode_pd_trigger(self.TRIG)))
+
+    def test_attach_sends_the_asked_level_unclamped(self):
+        # 50 V asked of a 36 V unit is refused by the K2, never lowered to its ceiling on the host
+        link = self.Link({kr.CMD_PD_ATTACH: self.refused(50000, 0, 0), kr.CMD_PD_TRIGGER_STATUS: self.refused(50000, 0, 0)})
+        with self.assertRaises(kr.FcRefused):
+            kr.cmd_pd(link, self.args(pd_cmd="attach", mv=50000, confirm=True))
+        self.assertEqual(link.calls[0], (kr.CMD_PD_ATTACH, (50000).to_bytes(2, "little") + bytes([0, 0, 1])))
+        with self.assertRaises(kr.FcRefused) as e:   # does not fit the wire: refused here, nothing sent
+            kr.cmd_pd(self.Link({}), self.args(pd_cmd="attach", mv=70000, confirm=True))
+        self.assertIn("70000 mV", str(e.exception))
+
+    def test_attach_with_a_cable_waits_for_the_level(self):
+        trig = self.refused(28000, 0, 0)
+        with mock.patch.object(kr, "_pd_attach_cable", return_value=kr.decode_pd_trigger(trig)):
+            with self.assertRaises(kr.FcRefused):
+                kr.cmd_pd(self.Link({}), self.args(pd_cmd="attach", mv=28000, cable="epr-50v", confirm=True))
+
+    def test_attach_warns_when_older_firmware_took_another_level(self):
+        # firmware before the refusal took the nearest offer: exit 0, but never a silent one
         def attach(mv, trig=self.TRIG):
             return kr.cmd_pd(self.Link({kr.CMD_PD_ATTACH: trig}), self.args(pd_cmd="attach", mv=mv, confirm=True))
         r = attach(24000)
         self.assertEqual((r["asked_mv"], r["mv"], r["level_met"]), (24000, 20000, False))
-        warning = kr.render("pd", r).splitlines()[-1]
-        self.assertEqual(warning, "WARNING: asked 24000 mV, the port is at 20000 mV (pd attach takes the nearest offer below)")
+        self.assertEqual(kr.render("pd", r).splitlines()[-1], "WARNING: asked 24000 mV, the port is at 20000 mV")
         met = attach(20000)
         self.assertEqual((met["asked_mv"], met["level_met"]), (20000, True))
         self.assertNotIn("WARNING", kr.render("pd", met))
+        self.assertIs(attach(20050)["level_met"], True)   # an AVS level between two steps is asked as the step below
         # no contract at all: above 5 V that is not the level either; at 5 V the attach is only not over yet
         idle = bytes(13)
         none = attach(9000, idle)
@@ -1855,19 +1899,6 @@ class ActivePd(unittest.TestCase):
         soon = attach(5000, idle)
         self.assertIsNone(soon["level_met"])
         self.assertNotIn("WARNING", kr.render("pd", soon))
-
-    def test_attach_over_the_ceiling_warns_with_the_asked_level(self):
-        # 50 V asked of a 36 V unit is sent as 36 V: the warning compares with what was typed
-        with mock.patch.object(kr, "link_ceiling_mv", return_value=36000):
-            r = kr.cmd_pd(self.Link({kr.CMD_PD_ATTACH: self.TRIG}), self.args(pd_cmd="attach", mv=50000, confirm=True))
-        self.assertEqual((r["asked_mv"], r["target_mv"], r["level_met"]), (50000, 36000, False))
-        self.assertIn("WARNING: asked 50000 mV (sent as 36000 mV, this K2's ceiling), the port is at 20000 mV", kr.render("pd", r))
-
-    def test_attach_with_a_cable_warns_too(self):
-        with mock.patch.object(kr, "_pd_attach_cable", return_value=kr.decode_pd_trigger(self.TRIG)):
-            r = kr.cmd_pd(self.Link({}), self.args(pd_cmd="attach", mv=28000, cable="epr-50v", confirm=True))
-        self.assertIs(r["level_met"], False)
-        self.assertIn("WARNING: asked 28000 mV", kr.render("pd", r))
 
     def test_attach_refusals_name_the_reason(self):
         e = kr.RemoteError(kr.STATUS_BAD_ARG, kr.CMD_PD_ATTACH, bytes([5]))
@@ -1988,25 +2019,9 @@ class ActivePd(unittest.TestCase):
         state[54] = 0x04
         self.assertTrue(kr.decode_state(bytes(state))["cable_kept_3a"])
 
-    def test_attach_clamps_to_36000mv(self):
-        link = self.Link({kr.CMD_PD_ATTACH: self.TRIG})
-        r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=40000))
-        self.assertEqual(link.calls[-1], (kr.CMD_PD_ATTACH, bytes([160, 140])))   # no hardware info answered: the 36 V default
-        self.assertEqual(r["target_mv"], 36000)
-        self.assertEqual(r["target_ma"], 0)
-
-    def test_attach_ceiling_follows_the_monitor_chip(self):
-        # INA237 / INA228: 48 V allowed (20 V and 28 V pass untouched), 50 V cut to 48 V; INA226 and unknown stay at 36 V
-        for chip, want in ((3, 48000), (1, 48000), (2, 36000), (0, 36000)):
-            link = self.Link({kr.CMD_PD_ATTACH: self.TRIG, kr.CMD_PING: bytes([0x11, chip, 3, 1])})
-            r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=50000))
-            self.assertEqual(r["target_mv"], want, chip)
-            self.assertEqual(link.calls[-1][1][:2], want.to_bytes(2, "little"))
-        link = self.Link({kr.CMD_PD_ATTACH: self.TRIG, kr.CMD_PING: bytes([0x11, 3, 3, 1])})
-        r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=28000))
-        self.assertEqual(r["target_mv"], 28000)
-        self.assertEqual(len(link.calls), 1)   # at or below 36 V the hardware info is not asked
+    def test_the_request_ceiling_per_monitor(self):
         self.assertEqual(kr.request_ceiling_mv("INA237"), 48000)
+        self.assertEqual(kr.request_ceiling_mv("INA226"), 36000)
         self.assertEqual(kr.request_ceiling_mv(None), 36000)
 
     def test_attach_only_mv_no_ma(self):

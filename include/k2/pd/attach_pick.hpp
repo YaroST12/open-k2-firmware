@@ -3,7 +3,9 @@
 #pragma once
 // The PDO choice of `pd attach` (remote.cpp), pure so the host tests pin it.
 //
-// Order, best first:
+// A level somebody named (`pd attach <mV> [mA]`, attach_request below) is asked only from an offer that has that voltage and that
+// current: a fixed PDO at exactly it, else a PPS / AVS range that holds it. Anything else is refused and 5 V is held (user decision
+// 2026-12-28). The bench supply's own ask takes the nearest offer instead (pick_attach_pdo), best first:
 //   1. a fixed PDO at exactly the target (5 V on PDO 1, 9 V on a 9 V PDO);
 //   2. a PPS / AVS range that holds the target (the target as its output voltage);
 //   3. the lowest fixed PDO above the target, at most 1 V above it;
@@ -70,6 +72,25 @@ constexpr Choice pick_attach_pdo(const SourceCaps& caps, std::uint16_t target_mv
     }
     if (fits_monitor(caps.pdos[0].max_mv, cap_mv)) return {1, 0, target_ma};  // 5. PDO 1
     return none;
+}
+
+// The offer that has `mv` and at least `ma` (0 = any current), pos 0 = none. top_ma (optional): the most current any offer has at
+// that voltage, 0 = the voltage itself is not offered (or is above the ceiling).
+Choice pick_exact_pdo(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, std::int32_t cap_mv,
+                      std::uint16_t* top_ma = nullptr);
+
+struct AttachPick {
+    Choice c{};               // what to send; refused: PDO 1, the attach's own 5 V
+    bool refused = false;     // the list is there and does not have the level
+    std::uint16_t top_ma = 0;
+};
+inline AttachPick attach_request(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, std::int32_t cap_mv) {
+    AttachPick r;
+    r.c = pick_exact_pdo(caps, mv, ma, cap_mv, &r.top_ma);
+    if (r.c.pos || !caps.valid || caps.num_pdos == 0 || cap_mv <= 0) return r;
+    r.refused = true;
+    r.c = {1, 0, 0};
+    return r;
 }
 
 }  // namespace k2::pd

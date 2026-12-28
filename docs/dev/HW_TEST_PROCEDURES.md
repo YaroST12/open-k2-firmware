@@ -68,6 +68,8 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
      goes through.
    - `R pd request` and `R pd attach` above 5 V return when the charger has given or refused the level (14 s at most), also
      across a new attach. A refusal names its reason and exits 5.
+   - `R pd attach <mV> [mA]` asks only an offer that has that voltage and current. Anything else is refused (`not offered`,
+     exit 5) and 5 V is held.
    - `pd attach` inline (a phone behind the K2) is refused outright with no Rd and nothing transmitted, like every
      other inline PD command.
    - The PD sink guard (`Sink::on_vbus` in `src/pd/pd_sink.cpp`) aborts back to 5 V when measured VBUS stays above
