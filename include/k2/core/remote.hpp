@@ -106,6 +106,7 @@ public:
     remote::Status debug_fake_pdos(uint8_t n);
     remote::Status debug_link(bool attached);
     remote::Status debug_vbus_glitch();
+    remote::Status debug_mcu_temp(std::int16_t deci_c);
     remote::Status debug_pd_msg(uint8_t sop, uint16_t header, std::span<const uint8_t> payload);
     remote::Status debug_cc_matrix(uint8_t v, uint16_t modes);
     remote::Status debug_cc_probe(const ccprobe::Args &a, ccprobe::Result &out);   // passive only, blocks a.ms; Busy for any other state

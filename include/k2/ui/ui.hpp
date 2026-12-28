@@ -698,7 +698,10 @@ private:
     void restore_pills(uint32_t now_ms);   // the rectangles of the pills that went, painted from the page in one pass
     // The FC release line (draw_release_notice): a safety line, so no toast or notice is drawn over it.
     bool release_line_up() const { return fc_release_.busy() && menu() != Menu::Trigger; }
-    void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
+    // The toast notices every page shares, and the battery recorder's running dot. `if_gone`: the heat line, which stands for
+    // minutes, is drawn only when its figure changed or it is no longer on the panel.
+    void draw_release_notice(bool if_gone = false);
+    bool heat_line_wanted() const;   // the "K2 is hot" line belongs on this page
     bool battery_dot() const;     // a battery run is in progress and the page may carry its dot
     static constexpr int16_t kBattDot = 5;
     void sync_panel();   // redraws the slots whose label changed since they were drawn
@@ -835,6 +838,7 @@ private:
     bool extremes_live_ K2_BSS_INIT(false);     // VBUS was live at the last tick: a rising edge resets the Home peaks and cards
     bool pdstress_note_ K2_BSS_INIT(false);     // a footer note (the PD Stress run's line or the loop lock) was on screen last tick
     bool batt_dot_ K2_BSS_INIT(false);          // a battery run was in progress last tick (its dot on screen, draw_release_notice)
+    std::uint8_t heat_drawn_ K2_BSS_INIT(0);    // the degrees the heat line last drew
     bool alert_over_ K2_BSS_INIT(false);        // the live W or A is over the contract (set in tick, ~100 ms cadence)
     bool replug_hint_ K2_BSS_INIT(false);       // set_replug_hint: the hand-back's "no Request" result, this attach
     bool capture_state_ K2_BSS_INIT(false);

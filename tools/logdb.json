@@ -1152,6 +1152,11 @@
   "1155": "[PDSPEC] full run kept on card no=%u, this partial run is not saved\n",
   "1156": "[RMT] pd busy: %s\n",
   "1157": "[PD] asked %u mV: waits for our own Request\n",
-  "1158": "[RMT] pd attach refused: no saved cable %u\n"
+  "1158": "[RMT] pd attach refused: no saved cable %u\n",
+  "1159": "[HEAT] hot: mcu=%dC injected=%d\n",
+  "1160": "[HEAT] clear: mcu=%dC injected=%d\n",
+  "1161": "[HEAT] clear: no MCU reading\n",
+  "1162": "[HEAT] lab reading off\n",
+  "1163": "[HEAT] lab reading %d dC\n"
  }
 }

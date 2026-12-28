@@ -12,6 +12,8 @@
 #include "card_steps_fixture.h"
 #include "fake_lcd.h"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/core/mcu_heat.hpp"
+#include "k2/drivers/pill_hold.hpp"
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/spec_row.hpp"
@@ -2037,6 +2039,31 @@ static void test_share_deep_card_with_steps() {
     stub_cards_reset();
 }
 
+// An open card is a results grid: the "K2 is hot" line stays on the list and off the card.
+static void test_heat_line_off_a_card() {
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::Card a = make_card(0x11111111, "First");
+    CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
+    mcuheat::monitor = {};
+    Ui &ui = open_cards(900000);
+    mcuheat::monitor.inject(800);
+    uint32_t t = 900200;
+    auto run = [&](int ticks, uint32_t step) {
+        for (int i = 0; i < ticks; i++) { g_stub.ms = t += step; ui.tick(t); }
+    };
+    run(100, 100);   // the page paints in slices, then 5 readings 1 s apart
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning), true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    run(40, 100);
+    CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning), false);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
+    run(40, 100);
+    CHECK_EQ(lcd::pill_hold.held(false, lcd::Pill::Warning), true);
+    mcuheat::monitor = {};
+}
+
 int main() {
     test_share_deep_card_with_steps();
     test_card_vooc_cell_names_the_unit();
@@ -2076,5 +2103,6 @@ int main() {
     test_card_toasts_page();
     test_provenance_page();
     test_scroll_reads();
+    test_heat_line_off_a_card();
     return test_report("test_ui_cards");
 }

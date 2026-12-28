@@ -11,8 +11,9 @@
 
 namespace k2::lcd {
 
-// Who draws: a held rectangle takes nothing from a lower level.
-enum class Pill : std::uint8_t { Page, Status, Toast, Safety };
+// Who draws: a held rectangle takes nothing from a lower level. Warning is a standing amber line (the K2 is hot): every other
+// pill goes over it and it comes back when that one goes.
+enum class Pill : std::uint8_t { Page, Warning, Status, Toast, Safety };
 
 class PillHold {
 public:
@@ -34,6 +35,8 @@ public:
     void drop(bool top, Pill level) {
         if (slot_[top].level == level) slot_[top].stale = true;
     }
+    // A pill of `level` or higher stands in that slot: one of `level` need not be drawn again.
+    bool held(bool top, Pill level) const { return slot_[top].level >= level && !slot_[top].stale; }
     // The slot's area is about to be painted whole by its caller: hold nothing there.
     void release(bool top) { slot_[top] = {}; }
     // Another page, a rotation, a full-screen fill: nothing on the panel is a pill's any more.

@@ -1190,6 +1190,15 @@ test("state: 40-byte form carries analog lines, temperatures and the fast-charge
   assert.equal(s.link, null);
 });
 
+test("state: the heat warning and its injected reading are bits 4 and 5 of the flags byte", () => {
+  const off = P.decodeState(u8(...STATE40));
+  assert.deepEqual([off.mcu_hot, off.mcu_temp_injected], [false, false]);
+  const p = [...STATE40];
+  p[37] = 0x3B;
+  const s = P.decodeState(u8(...p));
+  assert.deepEqual([s.mcu_hot, s.mcu_temp_injected, s.mcu_valid, s.mcu_temp_c], [true, true, true, 45.6]);
+});
+
 test("state: a 38-byte payload (no MCU temperature) still decodes", () => {
   const s = P.decodeState(u8(...STATE40.slice(0, 38)));
   assert.equal(s.cc2_mv, 400);

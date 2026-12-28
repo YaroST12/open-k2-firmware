@@ -48,6 +48,18 @@ class State(unittest.TestCase):
         self.assertEqual(s["mcu_temp_c"], 37.1)
         self.assertTrue(s["mcu_valid"])   # flags = 11: bit3 set
 
+    def test_heat_warning_bits(self):
+        s = kr.decode_state(STATE_HEAD + STATE_TAIL)
+        self.assertEqual((s["mcu_hot"], s["mcu_temp_injected"]), (False, False))
+        tail = bytearray(STATE_TAIL)
+        tail[13] = 0x3B   # flags: the older four bits, warning on (bit4), reading injected (bit5)
+        s = kr.decode_state(STATE_HEAD + bytes(tail))
+        self.assertEqual((s["mcu_hot"], s["mcu_temp_injected"], s["mcu_valid"]), (True, True, True))
+        self.assertEqual(s["mcu_temp_c"], 37.1)   # the measured one, whatever is injected
+        text = kr.render("state", dict(s))
+        self.assertIn("mcu_hot: True", text)
+        self.assertIn("mcu_temp_injected: True", text)
+
     def test_old_firmware_without_tail(self):
         s = kr.decode_state(STATE_HEAD)
         self.assertEqual(s["vbus_mv"], 20000)

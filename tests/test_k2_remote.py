@@ -285,6 +285,23 @@ class Decoders(unittest.TestCase):
             kr.COMMANDS["debug"](Link(), a)
             self.assertEqual(sent[-1], (kr.CMD_DEBUG_LINK, bytes([val])))
 
+    def test_debug_mcu_temp(self):
+        sent = []
+
+        class Link:
+            def call(self, cmd, payload=b""):
+                sent.append((cmd, payload))
+                return kr.parse_response(rsp(cmd, 1, 0, payload[:1]))
+
+        for word, deci in (("80", 800), ("71.5", 715), ("-40", -400), ("off", -32768)):
+            a = kr.build_parser().parse_args(["debug", "mcu-temp", word])
+            r = kr.COMMANDS["debug"](Link(), a)
+            self.assertEqual(sent[-1], (kr.CMD_DEBUG_LINK, bytes([3]) + deci.to_bytes(2, "little", signed=True)))
+            self.assertIn("mcu_temp", kr.render("debug", r).replace("-", "_"))
+        for bad in ("151", "-41", "nan", "inf", "hot"):
+            with self.assertRaises(SystemExit):
+                kr.build_parser().parse_args(["debug", "mcu-temp", bad])
+
     def test_debug_epr_info_and_lcd(self):
         sent = []
         replies = {

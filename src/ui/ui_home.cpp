@@ -8,6 +8,7 @@
 
 #include <span>
 #include <string_view>
+#include "k2/core/mcu_heat.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
@@ -20,6 +21,7 @@
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_emarker.hpp"
+#include "k2/ui/ui_lines.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_viewport.hpp"
 
@@ -1028,6 +1030,14 @@ void HomePage::paint_info(const Frame &f) {
         diag_fill = cross == raguard::CrossKind::Crossed ? kError : kCaution;
     } else if (row1_val_col == kError || row1_val_col == kCaution) {
         diag_fill = row1_val_col;
+    }
+    // The K2's own "hot" warning takes this row, amber, unless it already shows red (a failed link, crossed CC).
+    if (mcuheat::monitor.hot() && diag_fill != kError) {
+        row1_tag = {};
+        dt.value.clear();
+        mcu_hot_text(dt.value, mcuheat::monitor.degrees());
+        row1_val = dt.value.view();
+        diag_fill = kCaution;
     }
     const uint16_t diag_ink = diag_fill == kError ? kErrInk : kSpotInk;
     // The K2's role in words, dim lower case (a 3-letter code in caps read like a cut "PASS"): sink (a sink-mode boot, or the K2's

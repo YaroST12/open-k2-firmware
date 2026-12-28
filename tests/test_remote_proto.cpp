@@ -2595,10 +2595,39 @@ static void test_debug_link() {
     CHECK_EQ(run(f, request(0x25, 5, {2}), r), 1);   // op 2: the charger test's one-shot VBUS glitch
     check_header(r, 0x25, 5, Status::Ok, 1);
     CHECK_EQ(f.glitches, 1);
-    CHECK_EQ(run(f, request(0x25, 5, {3}), r), 1);
+    CHECK_EQ(run(f, request(0x25, 5, {4}), r), 1);
     check_header(r, 0x25, 5, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x25, 6, {}), r), 1);
     check_header(r, 0x25, 6, Status::BadLength, 0);
+    // op 3: the "K2 is hot" warning's lab reading, deci-C i16; -32768 = off; the sensor's range otherwise
+    CHECK_EQ(run(f, request(0x25, 7, {3, 0x20, 0x03}), r), 1);
+    check_header(r, 0x25, 7, Status::Ok, 1);
+    CHECK_EQ(f.mcu_inject, 800);
+    CHECK_EQ(run(f, request(0x25, 8, {3, 0x00, 0x80}), r), 1);
+    CHECK_EQ(f.mcu_inject, -32768);
+    CHECK_EQ(run(f, request(0x25, 9, {3, 0x70, 0xFE}), r), 1);   // -40.0 C, the lowest
+    CHECK_EQ(f.mcu_inject, -400);
+    CHECK_EQ(run(f, request(0x25, 10, {3, 0xDD, 0x05}), r), 1);  // 150.1 C
+    check_header(r, 0x25, 10, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x25, 11, {3, 0x6F, 0xFE}), r), 1);  // -40.1 C
+    check_header(r, 0x25, 11, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x25, 12, {3}), r), 1);
+    check_header(r, 0x25, 12, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x25, 13, {1, 0x20, 0x03}), r), 1);  // ops 0..2 are one byte
+    check_header(r, 0x25, 13, Status::BadLength, 0);
+    CHECK_EQ(f.mcu_inject, -400);
+}
+
+// The warning's two bits ride the analog flags byte beside the four older ones; the measured temperature is untouched.
+static void test_state_heat_flags() {
+    static_assert(k2::remote::kStateMcuHot == 0x10 && k2::remote::kStateMcuInjected == 0x20);
+    k2::remote::StateInfo s;
+    s.adc_flags = 1u | 8u | k2::remote::kStateMcuHot | k2::remote::kStateMcuInjected;
+    s.mcu_temp_deci_c = 415;
+    std::array<std::uint8_t, 64> out{};
+    CHECK_EQ(k2::remote::encode_state(out, s), 57u);
+    CHECK_EQ(out[37], 0x39);
+    CHECK_EQ(out[38] | out[39] << 8, 415);
 }
 
 static void test_debug_epr_info() {
@@ -4696,7 +4725,7 @@ int main() {
     test_diagnose();
     test_battery();
     test_debug_fake_pdos();
-    test_debug_link();
+    test_debug_link(); test_state_heat_flags();
     test_debug_epr_info();
     test_debug_lcd();
     test_debug_loop();
