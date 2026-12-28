@@ -2202,7 +2202,8 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 ### Entries
 
 - **PD Spec: a source that cuts its output at an offered level is a `source_reset` fail that names the level** (2026-12-28, 8954608b;
-  host tests and ARM build only, **not verified on hardware**).
+  **verified on hardware** 2026-12-28, 1.4.3-584-150982e5, 48 V K2 HW Q7.03, C135, EPR 50V 5A identity, no load: the report, the K2's Results
+  toast and `eff 5.0-21.0 V` read as below, score 42 with 20 for the cut; an unplug mid-run not seen).
   - Found on the Lenovo C135 (PPS 3.3-21 V, `latch-off-low-pps`): three silent cuts at 3300 mV, while `source_reset` passed (it counted
     only the source's Hard Resets) and `pps_range` read `eff 3.3` (the advertised bottom, not a measured one).
   - A contract dropped with no Hard Reset either side now counts when VBUS went under vSafe0V and the source came back. The cell carries
