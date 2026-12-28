@@ -191,6 +191,8 @@ Attach, Auto-CRC, Request timing and Hard Reset handling serve chargers whose ne
   - Fix: low PPS rows are planned last, and a latch-off ends the run as Done with the row marked "source shut off (needs replug)".
 - Spec (Lenovo table, 2026-11-03): PD 3.0 caps at 100 W. The 135 W mode (20 V 6.75 A) is proprietary and available only through the bundled USB-C to Slim Tip cable. Over C-to-C it is a 100 W PD charger by design, not a quirk.
 - A Lenovo laptop over C-to-C loops Discover SVIDs → Not_Supported and stays at 20 V 5 A, consistent with the above.
+- 2026-12-28, 48 V K2 HW Q7.03, 1.4.3-512-c49a583d, bottom port, its own C-to-C cable, no load. Medium: 18 pass, 1 fail, 15 skip. PD 5/9/12/15/20 V, PPS 7.72-21 V, QC2 and QC3 5/9/12 V (Class A) pass; PPS 3.3 V cut VBUS and the source came back (`latch-off-low-pps`). No QC3+ or UFCS reply.
+  - Attach trace: the charger reads the cable itself (SOP' Discover Identity, ACK 17EF:A211) 157 ms before its first Source_Capabilities, and asks the sink's identity 78 ms after PS_RDY. Discover SVIDs gets Not_Supported. So a cable identity could be what opens 20 V 6.75 A (inferred, not tested): read the slim-tip cable's e-marker, then present it from the top plug.
 - Captures: `docs/captures/lenovo-c135-*`, `docs/captures/lenovo-laptop-17EF-A4BE-*`.
 
 ### Baseus 140W PD3.1
