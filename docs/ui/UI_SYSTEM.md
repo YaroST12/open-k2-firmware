@@ -251,6 +251,14 @@ nothing outside it: fills, text and icons skip the other rows (`ContentViewport:
 line is a safety line: no toast or notice is drawn over it. A grid under a status that stays ends above it
 (`ResultGrid::set_bottom(kPillTop)`), so the focused row is never covered; a `RowList` ends above it by its geometry.
 
+**Standing warnings** (`Ui::draw_release_notice`, one bottom line, the first that holds): the FC release (safety, red once
+unsafe), the HID-cable loop 5 V lock (amber), a PD Stress or PD Spec run's line (`kBar`), then **`K2 is hot, 76C`** (amber,
+2026-12-28; `k2/core/mcu_heat.hpp`). The heat warning is the K2's own condition, so where a page has a warning row it uses
+that instead of the line: Home's diagnosis row (solid amber) and the Graphs diagnosis word. It never covers a red alert: a red
+row or word stays, and every other pill (`Pill::Status` and up) goes over the line (`Pill::Warning`), which comes back after.
+No line over the charger test, PD Spec, PD Stress, a QR code, or a PD diagnosis that shows a Fail. On other list pages the
+line covers the bottom of the list while the warning holds. It is drawn when its figure changes, not every tick.
+
 The rail stays physically anchored to the K2 bezel in every rotation: title (54 px) at the female-port end, then three telemetry
 cells (62 px each) toward the male-plug end, and the PC-link icon at the male-plug corner of the last cell (`kOppSlotLen`,
 `opp_slot_rect`, `rail_text_dir`). Flipping 180 degrees keeps the title and icon at the same physical ends, while horizontal
