@@ -141,7 +141,7 @@ def load_tables():
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
-        "marginal_weight": int(re.search(r"kMarginalWeight = (\d+)", res).group(1)),   # points per marginal fail
+        "marginal_weight": int(re.search(r"kMarginalWeight = (\d+)", res).group(1)),   # a marginal check's weight
         # the score rule's constants: fewest measurements, the two shares in %, their factors (result.hpp share_factor)
         "share": tuple(int(re.search(k + r" = (\d+)", res).group(1))
                        for k in ("kShareMinN", "kShareMidPct", "kShareHighPct", "kShareMid", "kShareHigh")),
@@ -454,17 +454,15 @@ def share_factor(n, fails):
 
 
 def check_penalty(d, n, fails, marginal=False, saturated=False):
-    """One check's points (result.hpp penalty): none for an inferred limit or no fail, a marginal one a point per measurement, else
-    weight x share_factor. saturated: fails is a u8 count that stopped at 255 (records before version 3); None when the points then
+    """One check's points (result.hpp penalty): none for an inferred limit or no fail, else weight x share_factor, the weight of a
+    marginal one being marginal_weight. saturated: fails is a u8 count that stopped at 255 (records before version 3); None when the points then
     depend on the true count."""
     if d.get("inferred") or not fails:
         return 0
-    if marginal:
-        return None if saturated else load_tables()["marginal_weight"] * fails
     f = share_factor(n, fails)
     if saturated and f != share_factor(n, max(n, fails)):
         return None
-    return d["weight"] * f
+    return (load_tables()["marginal_weight"] if marginal else d["weight"]) * f
 
 
 def total_penalty(checks):
@@ -881,7 +879,7 @@ def decode_blob(b):
         o = hdr + k * AGG
         verdict, skip, a, bb, n, fails, worst, lo, hi = struct.unpack_from("<BBBBHHiii", b, o)
         vname = _name(t["verdicts"], verdict)
-        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance: a note at kMarginalWeight a fail
+        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance: a note of weight kMarginalWeight
         checks.append({"key": d["key"], "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"],
                        "verdict": vname, "skip": _name(t["skips"], skip) if skip else None,
                        "n": n, "fails": fails,

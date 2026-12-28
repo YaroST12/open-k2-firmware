@@ -1,6 +1,7 @@
 # The PD Spec score rule (docs/features/PD_SPEC_CHECK.md "Score"), read by test_pdspec_result (C++), test_pd_spec (Python) and test_k2tools
 # (web). One failing check per line: run, check, weight, measurements, failed, penalty. Runs A and B are one charger on two testers:
-# their totals are A 36 and B 35 (the old weight x fails: 1094 and 2249).
+# their totals are A 36 and B 35 (the old weight x fails: 1094 and 2249). Run "m" is a marginal cell (a time over its limit by at most
+# the wire allowance): the weight column is the check's own, the points are weight 1 x the same factor.
 -	boundary	3	1	0	0
 -	boundary	3	1	1	3
 -	boundary	3	19	19	3
@@ -26,6 +27,15 @@
 -	33pct	3	3000	1000	30
 -	all	31	65535	65535	310
 -	all	0	500	500	0
+m	pps_ps_rdy	2	100	0	0
+m	accept_time	1	19	19	1
+m	pps_ps_rdy	2	100	3	1
+m	pps_ps_rdy	2	100	4	5
+m	pps_ps_rdy	2	100	32	5
+m	pps_ps_rdy	2	100	33	10
+m	pps_ps_rdy	2	1000	300	5
+m	avs_ps_rdy	2	600	300	10
+m	pps_status_time	1	65535	65535	10
 A	pps_band	2	786	2	2
 A	pdp_pps	3	1	1	3
 A	pps_stable	3	1776	213	15

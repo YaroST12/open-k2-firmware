@@ -38,14 +38,18 @@ class ScoreRule(unittest.TestCase):
         total = {"A": 0, "B": 0}
         for run, key, weight, n, fails, want in rows:
             d = {"key": key, "weight": int(weight), "inferred": False}
-            self.assertEqual(pb.check_penalty(d, int(n), int(fails)), int(want), (run, key, n, fails))
-            if run != "-":
+            self.assertEqual(pb.check_penalty(d, int(n), int(fails), marginal=run == "m"), int(want), (run, key, n, fails))
+            if run in total:
                 total[run] += int(want)
         self.assertEqual(total, {"A": 36, "B": 35})
 
-    def test_an_inferred_limit_adds_nothing_and_a_marginal_one_a_point_each(self):
+    def test_an_inferred_limit_adds_nothing_and_a_marginal_one_weighs_one(self):
         self.assertEqual(pb.check_penalty({"weight": 1, "inferred": True}, 990, 544), 0)
-        self.assertEqual(pb.check_penalty({"weight": 2, "inferred": False}, 600, 300, marginal=True), 300)
+        d = {"weight": 2, "inferred": False}
+        self.assertEqual(pb.check_penalty(d, 600, 300, marginal=True), 10)
+        self.assertEqual(pb.check_penalty(d, 600, 255, marginal=True, saturated=True), 10)   # x10 whatever the true count
+        self.assertIsNone(pb.check_penalty(d, 1000, 255, marginal=True, saturated=True))    # x5 at 255, x10 from 330
+
 
 DUMP_CPP = r"""
 #include <array>
@@ -342,9 +346,9 @@ class Decode(unittest.TestCase):
             out = json.loads(subprocess.run([node, "-e", src, tailed.hex()], capture_output=True, text=True, check=True).stdout)
             self.assertEqual(out, {"fw": r["fw"], "cable_seen": r["cable_seen"], "fp": 0})
 
-    def test_marginal_reads_as_a_note_at_one_point(self):
+    def test_marginal_reads_as_a_note_at_weight_one(self):
         # result.hpp marginal: a time over its limit by at most the wire allowance is stored Unverified on an allowance row. It reads
-        # "marginal <value>", counts as a note and costs kMarginalWeight per fail; pps_ps_rdy (weight 2) costs 1.
+        # "marginal <value>", counts as a note and weighs kMarginalWeight under the share rule, not the check's weight.
         t = pb.load_tables()
         self.assertEqual([d["key"] for d in t["checks"] if d["marginal"]],
                          ["accept_time", "pps_ps_rdy", "pps_status_time", "avs_ps_rdy", "eavs_ps_rdy"])
@@ -355,7 +359,7 @@ class Decode(unittest.TestCase):
         b[o] = t["verdicts"].index("unverified")
         struct.pack_into("<HHi", b, o + 4, 3, 2, 18000)   # n, fails, worst 18.0 ms over 17.0 ms
         c = next(c for c in pb.decode_blob(bytes(b))["checks"] if c["key"] == "accept_time")
-        self.assertEqual((c["verdict"], c["marginal"], c["fails"], c["penalty"]), ("unverified", True, 2, 2))
+        self.assertEqual((c["verdict"], c["marginal"], c["fails"], c["penalty"]), ("unverified", True, 2, 1))
         self.assertIn("accept_time     marginal", pb.render_text(pb.decode_blob(bytes(b))))
         u = self.check("pps_settle")   # an inferred check's unverified cell stays a plain note
         self.assertEqual((u.get("marginal"), u["penalty"]), (None, 0))

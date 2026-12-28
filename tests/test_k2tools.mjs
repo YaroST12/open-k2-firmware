@@ -46,10 +46,12 @@ test("the score rule: the vectors the firmware and the host tools read", () => {
   assert.ok(rows.length >= 30);
   const total = { A: 0, B: 0 };
   rows.forEach(([run, key, weight, n, fails, want]) => {
-    assert.equal(P.pdSpecPenalty({ key: key, weight: +weight, inferred: false }, +n, +fails), +want, run + " " + key + " " + fails + "/" + n);
-    if (run !== "-") total[run] += +want;
+    assert.equal(P.pdSpecPenalty({ key: key, weight: +weight, inferred: false }, +n, +fails, run === "m"), +want, run + " " + key + " " + fails + "/" + n);
+    if (run in total) total[run] += +want;
   });
   assert.deepEqual(total, { A: 36, B: 35 });
+  const d = { weight: 2, inferred: false };   // a marginal u8 count stuck at 255 (records before version 3)
+  assert.deepEqual([P.pdSpecPenalty(d, 600, 255, true, true), P.pdSpecPenalty(d, 1000, 255, true, true)], [10, null]);
 });
 
 test("cards: rename sends [2, no lo, no hi, name] and returns true", async () => {
