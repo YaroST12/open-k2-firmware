@@ -105,9 +105,11 @@ std::uint16_t list_hash(const ListTag& t) {
 std::uint8_t cable_class(const Cable& c) {
     // The slim-tip cable alone: the 140 W one has the same VID / PID at 50 V, and like the other EPR ones files as a 5 A cable.
     if (c.vid == emrec::kLenovoVid && c.pid == emrec::kSlimTipPid && c.max_mv < 50000) return kClsLenovo;
-    if (c.vid == emrec::kXiaomiVid || ((c.flags & kCableSpoofed) && c.kind == emrec::kXiaomi6aId)) return kClsXiaomi;
-    if (c.vid == emrec::kOnePlusVid || ((c.flags & kCableSpoofed) && c.kind == emrec::kOnePlusId)) return kClsOnePlus;
-    return c.max_ma > kClampMa ? kClsFiveA : kClsPlain;
+    // A maker's lane by VID only for its 5 A cable: a 3 A one unlocks nothing.
+    const bool five = c.max_ma > kClampMa;
+    if ((five && c.vid == emrec::kXiaomiVid) || ((c.flags & kCableSpoofed) && c.kind == emrec::kXiaomi6aId)) return kClsXiaomi;
+    if ((five && c.vid == emrec::kOnePlusVid) || ((c.flags & kCableSpoofed) && c.kind == emrec::kOnePlusId)) return kClsOnePlus;
+    return five ? kClsFiveA : kClsPlain;
 }
 
 std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak, const ListTag* list) {

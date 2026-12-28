@@ -78,6 +78,10 @@ static void test_cable_class() {
         CHECK_EQ(rc::cable_class(c), rc::kClsXiaomi);
         c.vid = emrec::kOnePlusVid;
         CHECK_EQ(rc::cable_class(c), rc::kClsOnePlus);
+        c.max_ma = 3000;   // the maker's 3 A cable is a plain cable
+        CHECK_EQ(rc::cable_class(c), rc::kClsPlain);
+        c.vid = emrec::kXiaomiVid;
+        CHECK_EQ(rc::cable_class(c), rc::kClsPlain);
     }
     // The Lenovo slim-tip identity (built-in, saved clone or read) has a lane of its own: a C135 lists 20 V 6.75 A on it.
     rc::Cable slim; slim.kind = 8; slim.flags = rc::kCableSpoofed; slim.vid = 0x17EF; slim.pid = 0xA4AA; slim.max_mv = 20000; slim.max_ma = 5000;

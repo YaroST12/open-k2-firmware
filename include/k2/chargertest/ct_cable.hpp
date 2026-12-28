@@ -74,6 +74,8 @@ constexpr uint16_t lenovo_fixed_ma(uint16_t vid, uint16_t pid, uint32_t cable_vd
             if (o.pid == pid && o.cable == cable_vdo) return o.fixed_ma;
     return 0;
 }
+// A gate only, never a current that is asked: a row above 5 A asks what the offer lists, when the figure here lets it go (a
+// Xiaomi mode must fit under it; a PPS offer needs it above 5 A). OnePlus / Motorola 6500 mA is assumed, not measured; see ROADMAP.
 constexpr uint16_t vendor_over5_ma(uint16_t vid, uint16_t max_ma) {
     if (max_ma < 5000) return 0;
     if (vid == emrec::kXiaomiVid) return 6000;

@@ -1818,7 +1818,7 @@ uint8_t ChargerTestSession::provisional_cls() const {
         c.flags = report_card::kCableSpoofed;
         c.kind = run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq) : uint8_t(0);
         c.vid = run_facts_.vid; c.pid = run_facts_.pid; c.max_mv = run_facts_.max_mv;
-        c.max_ma = 5000;
+        c.max_ma = run_facts_.max_ma;
     } else {
         const auto& em = fusb302::emarker();
         if (em.valid) { c.vid = em.vid; c.pid = em.pid; c.max_mv = uint16_t(em.max_voltage_v * 1000u); }
