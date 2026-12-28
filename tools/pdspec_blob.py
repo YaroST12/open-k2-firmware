@@ -141,7 +141,10 @@ def load_tables():
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
-        "marginal_weight": int(re.search(r"kMarginalWeight = (\d+)", res).group(1)),   # points per marginal fail
+        "marginal_weight": int(re.search(r"kMarginalWeight = (\d+)", res).group(1)),   # a marginal check's weight
+        # the score rule's constants: fewest measurements, the two shares in %, their factors (result.hpp share_factor)
+        "share": tuple(int(re.search(k + r" = (\d+)", res).group(1))
+                       for k in ("kShareMinN", "kShareMidPct", "kShareHighPct", "kShareMid", "kShareHigh")),
         "key_families": fam_order,   # the display order of the key families (result.hpp kKeyFamilies)
         "by_key": by_key_of(defs, fam_order),   # the display order
         "skips": [skip_txt[n] for n in _enum_names(res, "Skip")],
@@ -442,6 +445,84 @@ def tool_tables():
     return out
 
 
+def share_factor(n, fails):
+    """The factor on a failing check's weight by the share of its own measurements that failed (result.hpp share_factor)."""
+    min_n, mid_pct, high_pct, mid, high = load_tables()["share"]
+    if n < min_n or fails * 100 < n * mid_pct:
+        return 1
+    return mid if fails * 100 < n * high_pct else high
+
+
+def check_penalty(d, n, fails, marginal=False, saturated=False):
+    """One check's points (result.hpp penalty): none for an inferred limit or no fail, else weight x share_factor, the weight of a
+    marginal one being marginal_weight. saturated: fails is a u8 count that stopped at 255 (records before version 3); None when the points then
+    depend on the true count."""
+    if d.get("inferred") or not fails:
+        return 0
+    f = share_factor(n, fails)
+    if saturated and f != share_factor(n, max(n, fails)):
+        return None
+    return (load_tables()["marginal_weight"] if marginal else d["weight"]) * f
+
+
+def total_penalty(checks):
+    """The checks' points summed, as the engine's score (saturates at 0xFFFF); None when one is not known."""
+    pens = [c.get("penalty", 0) for c in checks]
+    return None if None in pens else min(0xFFFF, sum(pens))
+
+
+def penalty_text(p):
+    return "n/a" if p is None else str(p)
+
+
+def rescore_run(run):
+    """A stored run's scores under today's rule, in place, from its checks' own counts (a charger file written by the old rule,
+    weight x fails): each check's penalty, the score, the groups. Raises ValueError, leaving the run as it is, when it keeps no counts."""
+    t = load_tables()
+    inferred = {d["key"] for d in t["checks"] if d["inferred"]}
+    checks = run.get("checks")
+    if not checks:
+        raise ValueError("no checks")
+    if run.get("lists"):
+        raise ValueError("a merged run keeps no counts per list")
+    for c in checks:
+        if "key" not in c or any(not isinstance(c.get(k), int) for k in ("weight", "n", "fails")):
+            raise ValueError(f"check {c.get('key')} keeps no weight, n or fails")
+    groups = [(g, _group_keys(g)) for g in run.get("groups") or []]
+    for c in checks:
+        c["penalty"] = check_penalty({"weight": c["weight"], "inferred": c["key"] in inferred}, c["n"], c["fails"], bool(c.get("marginal")))
+    run["score"] = total_penalty(checks)
+    by_key = {c["key"]: c for c in checks}
+    for g, keys in groups:
+        cells = [by_key[k] for k in keys if k in by_key]
+        g["penalty"] = total_penalty(cells)
+        w = _worst_fail(cells)
+        if w is not None and (g.get("worst") or {}).get("key") != w["key"]:
+            g["worst"] = _worst_entry(w)
+
+
+def _group_keys(g):
+    """The checks of a stored group: a key family's (group_summary), or a tool group's of an older export (tool_tables, by name)."""
+    t = load_tables()
+    if g.get("fam"):
+        return [d["key"] for d in t["checks"] if d["fam"] == g["fam"]]
+    tt = tool_tables()
+    if g.get("group") not in tt["groups"]:
+        raise ValueError(f"unknown group {g.get('group')}")
+    i = tt["groups"].index(g["group"])
+    at = sum(tt["sizes"][:i])
+    return tt["order"][at:at + tt["sizes"][i]]
+
+
+def _worst_fail(cells):
+    """A group's worst finding: the failing check with the largest penalty, then the most fails."""
+    return max((c for c in cells if c["verdict"] == "fail"), key=lambda c: (c["penalty"] or 0, c["fails"]), default=None)
+
+
+def _worst_entry(c):
+    return {"key": c["key"], "label": c["label"], "text": cell_text(c["key"], c["unit"], c["worst"], c.get("b"), cell_lo(c))}
+
+
 def group_summary(checks):
     """One line per key family (result.hpp kKeyFamilies, KEY_FAMILY_NAMES) of a decoded run's checks, in key order: the counts, the
     penalty and the worst finding (the failing check with the largest penalty, then the first one). A caps rule (family C) that passed
@@ -456,13 +537,12 @@ def group_summary(checks):
             continue
         notes = [c for c in cells if (f == "C" and c["verdict"] == "pass" and c["worst"]) or c.get("marginal")]
         fails = [c for c in cells if c["verdict"] == "fail"]
-        worst = max(fails, key=lambda c: (c["penalty"], c["fails"]), default=None)
+        worst = _worst_fail(cells)
         out.append({"group": KEY_FAMILY_NAMES[f], "fam": f, "pass": sum(c["verdict"] == "pass" for c in cells),
                     "fail": len(fails), "skip": sum(c["verdict"] == "skip" for c in cells),
                     "unverified": sum(c["verdict"] == "unverified" for c in cells), "notes": len(notes),
-                    "penalty": sum(c["penalty"] for c in cells), "fails_total": sum(c["fails"] for c in fails),
-                    "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
-                                                         "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"), cell_lo(worst))}})
+                    "penalty": total_penalty(cells), "fails_total": sum(c["fails"] for c in fails),
+                    "worst": None if worst is None else _worst_entry(worst)})
     return out
 
 
@@ -601,7 +681,7 @@ def rejudge(checks, cl=None, value="worst", count="n"):
         c["verdict"] = "fail" if word_fail_bits(c["key"], bits, cl["code"], cl["legacy"]) else "unverified" if bits else "pass"
         c["fails"] = 1 if c["verdict"] == "fail" else 0
         if "penalty" in c:
-            c["penalty"] = c["weight"] * c["fails"]
+            c["penalty"] = check_penalty({"weight": c["weight"]}, c[count], c["fails"])
     return cl
 
 
@@ -799,11 +879,11 @@ def decode_blob(b):
         o = hdr + k * AGG
         verdict, skip, a, bb, n, fails, worst, lo, hi = struct.unpack_from("<BBBBHHiii", b, o)
         vname = _name(t["verdicts"], verdict)
-        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance: a note at kMarginalWeight a fail
+        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance: a note of weight kMarginalWeight
         checks.append({"key": d["key"], "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"],
                        "verdict": vname, "skip": _name(t["skips"], skip) if skip else None,
                        "n": n, "fails": fails,
-                       "penalty": 0 if d["inferred"] else (t["marginal_weight"] if marg else d["weight"]) * fails,   # inferred: unverified
+                       "penalty": check_penalty(d, n, fails, marg),
                        "worst": None if not n else worst, "lo": lo, "hi": hi, "a": a, "b": bb} | ({"marginal": True} if marg else {}))
     o = hdr + n_checks * AGG
     w = struct.unpack_from("<8I", b, o)
@@ -869,11 +949,10 @@ def decode_blob(b):
                     lists = None   # the header-only list that carries the tag
         except (ValueError, IndexError):
             lists, seg = None, None
-    if version >= 2:   # the word checks at today's rule tables (rejudge); the score follows their penalties
-        words = lambda: sum(c["penalty"] for c in checks if c["key"] == "pdo_order" or c["key"] in t["caps_keys"])
-        was = words()
+    if version >= 2:   # the word checks at today's rule tables (rejudge)
         cl = rejudge(checks, (meta or {}).get("revision") or 0)
-        score = max(0, min(0xFFFF, score - was + words()))
+    # From the checks' counts, not the header's score: a blob saved by older firmware carries weight x fails there.
+    score = total_penalty(checks)
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
     r = {"version": version, "caps_change": caps_change, "fp": fp, "fw": prov["fw"] if prov else None,
             "cable_seen": prov["cable_seen"] if prov else None, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
@@ -1091,7 +1170,7 @@ def decode_tool_record(rec):
     spec_record.hpp, cells by id and the result matrix) as a dict of the shape decode_blob gives for a PSC3 blob (meta, checks, tally,
     groups, the per-family summary), plus end / why / unconfirmed and, from version 7, matrix (kinds: the column kinds of PDO 1..11; rows:
     per check key a cell per column, na / pass / fail / skip, None where the check takes no cell). A cell the record has no entry for reads
-    pending. The penalty is weight x fails, as the engine's. Raises ValueError on a record that is not whole."""
+    pending. The penalty is check_penalty, as the engine's (None: unknown, a saturated count). Raises ValueError on a record that is not whole."""
     b = bytes(rec)
     if len(b) < 11:
         raise ValueError(f"PD Spec record is {len(b)} bytes")
@@ -1128,7 +1207,7 @@ def decode_tool_record(rec):
         marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance (result.hpp marginal)
         c = {"key": key, "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"], "verdict": vname,
              "skip": t["skips"][skip] if vname == "skip" else None, "n": cn, "fails": fails,
-             "penalty": 0 if d["inferred"] or not measured else (t["marginal_weight"] if marg else d["weight"]) * fails,
+             "penalty": check_penalty(d, cn, fails, marg, ver < 3 and fails >= 255) if measured else 0,
              "worst": deq(value) if measured and cn else None, "lo": side(lo, False), "hi": side(hi, True), "a": a, "b": bb}
         if marg:   # the key only when set (goldens)
             c["marginal"] = True
@@ -1332,7 +1411,7 @@ def caps_family_lines(fams):
 def render_record_text(d):
     """The readable form of a decode_tool_record dict: header, the per-family summary, one line per measured check."""
     tl, m = d["tally"], d["meta"]
-    pen = sum(c["penalty"] for c in d["checks"])
+    pen = penalty_text(total_penalty(d["checks"]))
     lines = [f"PD Spec run {d['end']}" + (f" ({d['why']})" if d["why"] else "") + (", return to 5 V not confirmed" if d["unconfirmed"] else ""),
              f"score {pen} (0 = ideal)  pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}",
              f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}"]
@@ -1340,14 +1419,14 @@ def render_record_text(d):
         lines.append(d["claim"]["text"])
     for g in d["groups"]:
         w = g["worst"]
-        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {penalty_text(g['penalty']):<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(d.get("caps_families"))
     for c in by_key_order(d["checks"]):
         if c["verdict"] in ("pending", "skip"):
             continue
         lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {'marginal' if c.get('marginal') else c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
-                     f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+                     f"fails {c['fails']:<3}" + (f"  penalty {penalty_text(c['penalty'])}" if c["penalty"] != 0 else ""))
     lines += matrix_lines(d.get("matrix"))
     lines += probe_lines(d.get("probe_lists"))
     return "\n".join(lines)
@@ -1472,7 +1551,7 @@ def merge_segments(results):
     checks = []
     for i, c0 in enumerate(rs[-1]["checks"]):
         cands = [(k, r["checks"][i]) for k, r in enumerate(rs) if i < len(r["checks"])]
-        best = max(cands, key=lambda kc: (rank.get(kc[1]["verdict"], 0), kc[1].get("penalty", 0), kc[1].get("n", 0), kc[0]))[1]
+        best = max(cands, key=lambda kc: (rank.get(kc[1]["verdict"], 0), kc[1].get("penalty") or 0, kc[1].get("n", 0), kc[0]))[1]
         c = dict(best)
         c["n"] = sum(x.get("n", 0) for _, x in cands)
         c["fails"] = sum(x.get("fails", 0) for _, x in cands)
@@ -1481,7 +1560,7 @@ def merge_segments(results):
         checks.append(c)
     base["checks"] = checks
     base["tally"] = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
-    base["score"] = min(0xFFFF, sum(c.get("penalty", 0) for c in checks))
+    base["score"] = total_penalty(checks)
     base["elapsed_s"] = sum(r["elapsed_s"] for r in rs)
     base["caps_change"] = rs[-1].get("caps_change")
     base["groups"] = group_summary(checks)
@@ -1513,7 +1592,7 @@ def render_text(r):
         lines.append(r["claim"]["text"])
     for g in r.get("groups") or []:
         w = g["worst"]
-        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
+        lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {penalty_text(g['penalty']):<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(r.get("caps_families"))
     lines += caps_change_lines(r.get("caps_change"), r.get("segment"))
@@ -1530,7 +1609,7 @@ def render_text(r):
         worst = cell_text(c["key"], c["unit"], c["worst"], c.get("b"), cell_lo(c))
         lines.append(f"  {c['key']:<15} {'marginal' if c.get('marginal') else c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
                      f"n {c['n']:<3} fails {c['fails']:<3} at {fmt_at(k, c, r.get('version', 2), r.get('passes'))}"
-                     + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+                     + (f"  penalty {penalty_text(c['penalty'])}" if c["penalty"] != 0 else ""))
     lines += probe_lines(r.get("probe_lists"))
     tm = r["timers"]
     ms = lambda v: "-" if v is None else f"{v} ms"

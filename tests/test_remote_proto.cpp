@@ -3087,11 +3087,24 @@ static void test_pd_attach_wire() {
     run(f, request(0x48, 15, {0x88, 0x13, 0, 0, 0, k2::port_cable::kKeep}), r);
     check_header(r, 0x48, 15, Status::BadArg, 0);
     CHECK_EQ(f.attaches, 7);
-    // only 2, 4, 5 or 6 bytes
+    // a saved cable: [.. flags, kSaved, seq u16]; every shorter frame above reads as before
+    run(f, request(0x48, 16, {0x88, 0x13, 0, 0, 0, k2::port_cable::kSaved, 0x02, 0x01}), r);
+    check_header(r, 0x48, 16, Status::Ok, 42);
+    CHECK_EQ(f.attach_cable, k2::port_cable::kSaved); CHECK_EQ(f.attach_seq, 0x0102); CHECK_EQ(f.attaches, 8);
+    run(f, request(0x48, 17, {0x88, 0x13, 0, 0, 0, k2::port_cable::kSaved, 0, 0}), r);
+    check_header(r, 0x48, 17, Status::BadArg, 0);                                 // a saved cable needs its id
+    run(f, request(0x48, 18, {0x88, 0x13, 0, 0, 0, 2, 1, 0}), r);
+    check_header(r, 0x48, 18, Status::BadArg, 0);                                 // only kSaved carries an id
+    run(f, request(0x48, 19, {0x88, 0x13, 0, 0, 0, k2::port_cable::kSaved}), r);
+    check_header(r, 0x48, 19, Status::BadArg, 0);                                 // and never goes without one
+    CHECK_EQ(f.attaches, 8);
+    f.attaches = 7;
+    // only 2, 4, 5, 6 or 8 bytes
     run(f, request(0x48, 7, {}), r);                         check_header(r, 0x48, 7, Status::BadLength, 0);
     run(f, request(0x48, 7, {0}), r);                        check_header(r, 0x48, 7, Status::BadLength, 0);
     run(f, request(0x48, 7, {0, 0, 0}), r);                  check_header(r, 0x48, 7, Status::BadLength, 0);
     run(f, request(0x48, 7, {0, 0, 0, 0, 0, 0, 0}), r);      check_header(r, 0x48, 7, Status::BadLength, 0);
+    run(f, request(0x48, 7, {0, 0, 0, 0, 0, 0, 0, 0, 0}), r); check_header(r, 0x48, 7, Status::BadLength, 0);
     CHECK_EQ(f.attaches, 7);
     f.attach_verdict = {Status::BadArg, 5};                                       // inline: the status the other inline refusals use
     run(f, request(0x48, 8, {0x88, 0x13}), r);
@@ -3101,6 +3114,10 @@ static void test_pd_attach_wire() {
     run(f, request(0x48, 9, {0x88, 0x13}), r);
     check_header(r, 0x48, 9, Status::Busy, 1);
     check_bytes(r, kRspHeader, {6});
+    f.attach_verdict = {Status::Busy, 6, 3};                                      // the driver's gate is named (pd::BusyWhy)
+    run(f, request(0x48, 9, {0x88, 0x13}), r);
+    check_header(r, 0x48, 9, Status::Busy, 2);
+    check_bytes(r, kRspHeader, {6, 3});
     f.attach_verdict = {Status::NeedConfirm, 0};                                  // above 5 V without the flag
     run(f, request(0x48, 10, {0x28, 0x23}), r);
     check_header(r, 0x48, 10, Status::NeedConfirm, 1);
@@ -4165,7 +4182,7 @@ static void test_charger_cable() {
     CHECK_EQ(f.cable_sets, 5); CHECK_EQ(f.cable_set.seq, 4);
     CHECK_EQ(run(f, request(0x0D, 22, {1, 0, 0}), r), 1); check_header(r, 0x0D, 22, Status::Ok, 30);
     CHECK_EQ(f.cable_sets, 6); CHECK_EQ(f.cable_set.seq, 0);                     // 0 stays the default built-in (older clients)
-    for (uint8_t id = 5; id < k2::emrec::kBuiltinIdEnd; ++id) {                 // 5, 6, 7 removed, read as 1 by the list
+    for (uint8_t id = 5; id < k2::emrec::kBuiltinIdEnd; ++id) {                 // 5..7 removed (read as 1); 8..11 Lenovo cables
         CHECK_EQ(run(f, request(0x0D, 23 + id, {1, id, 0}), r), 1); check_header(r, 0x0D, 23 + id, Status::Ok, 30);
     }
     // malformed requests never reach the backend

@@ -59,7 +59,7 @@ var K2Card = (function () {
     "revision cannot be forced", "select at least one test", "physical cable limit", "unsupported PDO layout",
     "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
     "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
-    "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
+    "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (no 20 V)",
     "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min"];
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
@@ -92,7 +92,8 @@ var K2Card = (function () {
   var LENOVO_VID = 0x17EF;
   var GUARDS = ["unknown", "none", "cable", "direct", "one-wire"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
-    255: "real cable"};
+    8: "Lenovo 135W (built-in)", 9: "Lenovo 140W (built-in)", 10: "Lenovo 150W (built-in)",
+    11: "Lenovo 170W (built-in)", 255: "real cable"};
 
   // A reader's error: `code` is stable (tests and the page switch on it), `message` is for the person.
   function CardError(code, message) {

@@ -68,16 +68,16 @@ std::optional<std::int32_t> vbus_fast_mv();
 // after a step on VBUS (a source switching on) the average ramps for that long. No-op while offline.
 void restart_average();
 
-// One direct register read: no software average, no deadband (the INA226's own 16-sample
-// average still applies, so a fresh value arrives about every 4.5 ms: 16 x 2 x 140 us). For short-pulse probes.
+// One direct register read: no software average, no deadband (the chip's own average still applies: a fresh value
+// about every 4.5 ms on an INA226, 4.8 ms on an INA237, 8.2 ms on an INA228). For short-pulse probes.
 std::optional<Metrics> sample_now();
 
 // Fast VBUS sampling for the transition capture (k2/pd/transcap.hpp).
-// fast_begin() switches an INA226 from 16 averages (a fresh value every ~4.5 ms) to no averaging with 140 us
-// conversions (a fresh VBUS value every ~280 us); fast_end() has the next poll() restore the normal setup after its reads (a
-// sample right after that switch can read 1/16 of VBUS, power_monitor.cpp g_restore). The INA228 / INA237 are
-// left alone, their normal conversion (~1 ms) is already fast enough. While fast the current readings are
-// noisier (the shunt average has 16 times fewer samples per value). Returns false without a chip.
+// fast_begin() switches the chip to single conversions, no averaging: a fresh VBUS value every ~280 us on an INA226 (140 us
+// conversions), ~300 us on an INA237 / INA228 (150 us), so both kinds of K2 capture alike. On INA228 / INA237 reads then fail
+// for 1-2 ms (the registers still hold the old average). fast_end() has the next poll() restore the normal setup after its
+// reads (a sample right after that switch can read 1/16 of VBUS, power_monitor.cpp). While fast the readings are noisier, the
+// current's more so (far fewer samples per value). Returns false without a chip.
 bool fast_begin();
 void fast_end();
 bool fast_active();

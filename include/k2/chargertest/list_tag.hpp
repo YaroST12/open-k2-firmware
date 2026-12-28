@@ -45,8 +45,9 @@ inline constexpr std::size_t kSideMaxV4 = kSideMax + kSideTail;
 inline constexpr std::uint8_t kIdentVersion = 1;
 inline constexpr unsigned kSprSlots = 7;                // EPR_Source_Capabilities positions 1-7 are the SPR part
 
-// Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
-inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3;
+// Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof,
+// 4 the Lenovo slim-tip identity.
+inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3, kClsLenovo = 4;
 
 struct ListTag {
     std::uint8_t n = 0;

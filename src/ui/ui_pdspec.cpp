@@ -264,9 +264,10 @@ void PdSpecSession::present_cable(bool may_detach) {
     cable_id_ = pick == sc::kPick5A ? sc::kCable5A : pick == sc::kPickEpr ? sc::kCableEpr : sc::kCableVendor;
     cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
     cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_mv / 1000, 255));
-    cable_cls_ = c.kind == ctcable::Kind::Builtin && c.seq == 2 ? report_card::kClsXiaomi
-               : c.kind == ctcable::Kind::Builtin && c.seq == 4 ? report_card::kClsOnePlus
-               : cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
+    report_card::Cable k;
+    k.flags = report_card::kCableSpoofed; k.kind = c.kind == ctcable::Kind::Builtin ? static_cast<std::uint8_t>(c.seq) : std::uint8_t{0};
+    k.vid = f.vid; k.pid = f.pid; k.max_mv = f.max_mv; k.max_ma = f.max_ma;
+    cable_cls_ = report_card::cable_class(k);
 }
 // The run's own claims on the line go: the Ra mode it owned and the spoof it armed, the run ownership of one the user armed, and the
 // forced attach line the Ra mode set (ra_set(false) leaves it, as the charger test's end frees it too): left on CC2 a charger

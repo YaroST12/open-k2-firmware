@@ -626,7 +626,7 @@ const Scene kScenes[] = {
     {"battery.live", battery_live, 5500, 2000, 0},
     {"usblink.live", usblink_live, 4000, 1500, 0},
     {"ctsettings.browse", ctsettings_browse, 56000, 15000, 500},
-    {"spoof", spoof_live, 23000, 4000, 300},
+    {"spoof", spoof_live, 29000, 4000, 300},   // 5 rows with no saved cable: all 8 presses of the walk move (4 rows: 6 did)
     {"emarker.lib", emarker_lib, 4000, 1500, 0},
     {"compat", compat_live, 4000, 1500, 0},
     {"memory", memory_live, 4000, 1500, 0},

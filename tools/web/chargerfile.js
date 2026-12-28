@@ -24,7 +24,7 @@ var K2ChargerFile = (function () {
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
   var LEVELS = ["medium", "light", "deep", "old"];   // charger_test::Level wire values (report_card.py LEVELS)
-  var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus", "Lenovo"];
   var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
   function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
@@ -447,6 +447,7 @@ var K2ChargerFile = (function () {
   // named: the folder is the charger's name, so any lists there are this charger's; else another charger's file is refused.
   function merge(entry, old, force, named) {
     var fp = fpHex(entry.card.fp);
+    if (entry.pdspec) P().pdSpecRescore(entry.pdspec);   // a file saved by an older page: its scores under today's rule
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
     var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();

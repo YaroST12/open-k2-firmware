@@ -103,6 +103,8 @@ std::uint16_t list_hash(const ListTag& t) {
 }
 
 std::uint8_t cable_class(const Cable& c) {
+    // The slim-tip cable alone: the 140 W one has the same VID / PID at 50 V, and like the other EPR ones files as a 5 A cable.
+    if (c.vid == emrec::kLenovoVid && c.pid == emrec::kSlimTipPid && c.max_mv < 50000) return kClsLenovo;
     if (c.flags & kCableSpoofed) {
         if (c.kind == 2) return kClsXiaomi;
         if (c.kind == 4) return kClsOnePlus;

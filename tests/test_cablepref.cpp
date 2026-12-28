@@ -81,7 +81,11 @@ void test_removed_xiaomi_ids_read_as_the_epr_spoof() {
         CHECK_EQ(v.f.write_file(cablepref::kPath, rec) == fs::Err::Ok, true);
         CHECK_EQ(cablepref::load(v.f) == cablepref::kDefault, 1);
     }
-    CHECK_EQ(cablepref::decode(cablepref::encode(Choice{Kind::Builtin, 8})).has_value(), false);
+    for (std::uint16_t id : {std::uint16_t(8), std::uint16_t(9), std::uint16_t(10), std::uint16_t(11)}) {
+        const Choice lenovo{Kind::Builtin, id};
+        CHECK_EQ(cablepref::decode(cablepref::encode(lenovo)) == lenovo, 1);
+    }
+    CHECK_EQ(cablepref::decode(cablepref::encode(Choice{Kind::Builtin, 12})).has_value(), false);
 }
 
 void test_save_and_reload() {

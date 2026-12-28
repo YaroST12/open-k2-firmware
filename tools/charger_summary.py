@@ -66,7 +66,7 @@ def _run_level(r):
     return r.get("level") or (r.get("selection") or {}).get("run_level") or "medium"
 
 
-CLASS_A = "Class A only (12 V max)"   # a QC Class B level a Class A charger does not offer (Reason::ClassAOnly)
+CLASS_A = "Class A only (no 20 V)"   # a QC Class B level a Class A charger does not offer (Reason::ClassAOnly)
 
 
 def _never_offered(s):
@@ -81,6 +81,23 @@ def _class_a_ramp(rows):
     """A finished QC Class B row of a Class A charger (result_layout is_class_a_ramp): any 5 / 12 V passes are plain QC2 / QC3."""
     return (rows[0]["protocol"] in ("qc2b", "qc3b") and any(s["result"] == "skip" and s["reason"] == CLASS_A for s in rows)
             and all(s["result"] in ("pass", "skip") for s in rows))
+
+
+def qc3_top_mv(steps):
+    """QC3's measured maximum (result_layout.cpp qc3_top_mv): where the run's 20 V climb (QC3 Class B's 20 V row) ended.
+    0 = a QC3 level did not pass, nothing climbed (the 12 V row's stop is the K2's, not the charger's), or the reading
+    was lost below 12 V."""
+    top = held = 0
+    for s in steps:
+        if s["protocol"] == "qc3b" and s["target_mv"] == 20000:
+            if s["result"] == "pass" or (s["result"] == "skip" and s["reason"] == CLASS_A):
+                top = s["measured_mv"]
+        elif s["protocol"] == "qc3":
+            if s["result"] == "pass":
+                held = max(held, s["measured_mv"])
+            elif not step_label.is_fc_sweep(s):
+                return 0
+    return max(top, held) if top >= 11400 else 0
 
 
 def _caution(s):
@@ -285,6 +302,12 @@ def summarize(r):
         if _class_a_ramp(rows):
             out.append(f"- {step_label.protocol(rows[0])}: Class A")   # one neutral word, as the K2 grid; never partial chips
             continue
+        top = qc3_top_mv(steps) if k[0] == "qc3" else 0
+        if top:   # every level passed and the run climbed: the maximum in place of the levels; the sweep keeps its words
+            more = [f"; {_params(s, prev_of[id(s)])} {_retry(s)}" for s in rows if _retry(s) and not step_label.is_fc_sweep(s)]
+            more += [f", {_step_text(s, prev_of[id(s)])}" for s in rows if step_label.is_fc_sweep(s)]
+            out.append(f"- {name}: max {(top + 50) // 100 / 10:g}V ✓" + "".join(more))
+            continue
         if all(s["result"] == "skip" for s in rows):
             why = _skip_why(rows[0])
             if all(_listed(s) for s in rows):   # a Light run's listing, not a skip
@@ -429,9 +452,10 @@ def _group_text(e):
 
 
 # A card's cable kind: a built-in cable's id (k2::emrec::builtin_info labels), 0 = a saved clone, 0xFF = a real cable.
-# The dialog lists ids 1, 2 and 4; id 0 (generic 20 V 5 A) is remote-only. Id 3 (the retired "OnePlus 100W (mag)")
+# The dialog lists ids 1, 2, 4 and 8..11; id 0 (generic 20 V 5 A) is remote-only. Id 3 (the retired "OnePlus 100W (mag)")
 # is the same identity as 4, so an older card with kind 3 reads as OnePlus 100W.
-CARD_BUILTIN_LABELS = {1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W"}
+CARD_BUILTIN_LABELS = {1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W",
+                       8: "Lenovo 135W", 9: "Lenovo 140W", 10: "Lenovo 150W", 11: "Lenovo 170W"}
 
 
 def _card_spoof(cable):

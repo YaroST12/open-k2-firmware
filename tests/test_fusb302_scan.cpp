@@ -9410,12 +9410,13 @@ void port_world() {
     CHECK_EQ(fusb302::active_cc() != 0, true);
 }
 // What Remote::pd_attach does with the cable byte (Remote is not built for the host).
-pd::Err port_attach(std::uint8_t want) {
+pd::Err port_attach(std::uint8_t want, std::uint16_t seq = 0, const emrec::Record* saved = nullptr) {
     if (const pd::Err e = port_cable::check(want); e != pd::Err::Ok) return e;
-    if (port_cable::differs(want)) {
+    if (port_cable::differs({want, seq})) {
         const pd::CmdDetach d = fusb302::cmd_detach({});
         CHECK_EQ(d == pd::CmdDetach::Done || d == pd::CmdDetach::Already, true);
-        CHECK_EQ(port_cable::change(want, fusb302::cmd_detached_ms() + pd::kRdHoldMs), true);
+        const std::uint32_t at = fusb302::cmd_detached_ms() + pd::kRdHoldMs;
+        CHECK_EQ(saved != nullptr ? port_cable::change_saved(seq, *saved, {}, at) : port_cable::change(want, at), true);
     }
     port_poll();
     if (!port_cable::pending() && fusb302::cmd_detached()) {
@@ -9510,7 +9511,7 @@ void test_port_cable_stays_over_detach_and_attach_and_over_a_source_cut() {
     CHECK_EQ(port_cable::pending(), false);
     port_loop(500);
     check_presented();
-    CHECK_EQ(port_cable::differs(kEprByte), false);
+    CHECK_EQ(port_cable::differs({kEprByte}), false);
     // The charger lets VBUS and CC go (a re-balance): the Ra stays with the port.
     fusb302::sink_vbus(0);
     g_lvl_nord[0] = g_lvl_nord[1] = 0;
@@ -9546,7 +9547,7 @@ void test_port_cable_none_disarms_and_attaches_without_the_ra() {
     CHECK_EQ(fusb302::cmd_detached(), false);
     CHECK_EQ(fusb302::ra_active(), false);
     CHECK_EQ(g_pin[0], false);
-    CHECK_EQ(port_cable::differs(0), false);
+    CHECK_EQ(port_cable::differs({0}), false);
     port_end();
 }
 
@@ -9563,6 +9564,39 @@ void test_port_cable_leaves_a_spoof_the_user_armed() {
     own = emrec::make(v, 2, "mine");
     CHECK_EQ(int(emk_spoof::arm(own)), int(emk_spoof::Err::Ok));
     CHECK_EQ(int(port_cable::shown()), int(port_cable::kOther));
+    port_end();
+}
+
+// A saved clone goes on the port as a built-in does: the Ra before the Rd, kept over `pd detach`, its library id telling two apart.
+void test_port_cable_saved_puts_the_ra_on() {
+    port_world();
+    const emrec::Record own = emrec::builtin_cable(emrec::kLenovoId), other = emrec::builtin_cable(emrec::kOnePlusId);
+    CHECK_EQ(int(port_attach(port_cable::kSaved, 1, &own)), int(pd::Err::Ok));
+    fusb302::sink_vbus(5000);
+    port_loop(2000);
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(fusb302::ra_active(), true);
+    CHECK_EQ(g_pin[0], true);
+    CHECK_EQ(port_cable::holds(), true);
+    CHECK_EQ(emk_spoof::matches(own), true);
+    CHECK_EQ(int(port_cable::shown()), int(port_cable::kOther));   // the status byte: not a built-in
+    CHECK_EQ(port_cable::differs({port_cable::kSaved, 1}), false);
+    CHECK_EQ(port_cable::differs({port_cable::kSaved, 2}), true);
+    CHECK_EQ(port_cable::differs({kEprByte}), true);
+    CHECK_EQ(int(port_attach(port_cable::kSaved, 2, &other)), int(pd::Err::Ok));
+    CHECK_EQ(emk_spoof::matches(other), true);
+    CHECK_EQ(int(port_attach(0)), int(pd::Err::Ok));
+    CHECK_EQ(emk_spoof::active(), false);
+    port_end();
+}
+
+// An arm from elsewhere (`emarker spoof`) keeps refusing a saved cable too.
+void test_port_cable_saved_leaves_a_spoof_the_user_armed() {
+    port_world();
+    const emrec::Record own = emrec::builtin_cable(emrec::kLenovoId);
+    CHECK_EQ(int(emk_spoof::arm(own)), int(emk_spoof::Err::Ok));
+    CHECK_EQ(int(port_attach(port_cable::kSaved, 1, &own)), int(pd::Err::SpoofArmed));
+    CHECK_EQ(fusb302::ra_active(), false);
     port_end();
 }
 
@@ -10565,6 +10599,8 @@ int main() {
     test_dark_source_giveup_restores_the_plain_sink();
     test_ra_takes_over_a_finished_runs_leftover_contract();
     test_ra_set_attached_keeps_the_source();
+    test_port_cable_saved_puts_the_ra_on();
+    test_port_cable_saved_leaves_a_spoof_the_user_armed();
     test_ra_take_over_after_a_spoofed_run_with_unit_cycles();
     test_ra_run_release_keeps_ra_until_a_real_detach();
     test_unit_detach_drops_rd_with_the_spoof_armed();

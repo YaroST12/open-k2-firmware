@@ -55,9 +55,11 @@ def generated_blocks():
               "  var PDSPEC_KEY_FAMILY_NAMES = " + _js(pdspec_blob.KEY_FAMILY_NAMES) + ";",
               "  var PDSPEC_BY_KEY = " + _js(t["by_key"]) + ";   // the display order",
               "  // result.hpp wire_allowance_us / kMarginalWeight: an unverified cell of these checks is marginal (over by at most the wire",
-              "  // allowance): a note at PDSPEC_MARGINAL_WEIGHT points per fail.",
+              "  // allowance): a note of weight PDSPEC_MARGINAL_WEIGHT.",
               "  var PDSPEC_MARGINAL = " + _js({d["key"]: 1 for d in t["checks"] if d["marginal"]}) + ", PDSPEC_MARGINAL_WEIGHT = "
-              + _js(t["marginal_weight"]) + ";"]
+              + _js(t["marginal_weight"]) + ";",
+              "  // result.hpp share_factor: [fewest measurements, the two shares in %, their factors].",
+              "  var PDSPEC_SHARE = " + _js(list(t["share"])) + ";"]
     lim = {}
     for (key, k), lh in sorted(pdspec_blob.limit_tables().items(), key=lambda kv: (kv[0][0], kv[0][1])):
         lim.setdefault(key, []).append(list(lh))

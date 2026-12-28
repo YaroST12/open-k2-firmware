@@ -1910,7 +1910,11 @@ test("saved cables: spoof a built-in cable with builtin:N", async () => {
   assert.deepEqual(Array.from(sent[0].slice(5, 8)), [5, 3, 3]);
   await k.emSpoof("builtin:0");
   assert.deepEqual(Array.from(sent[1].slice(5, 8)), [5, 3, 0]);
-  await assert.rejects(() => k.emSpoof("builtin:9"), RangeError);
+  for (const id of [8, 9, 10, 11]) {
+    await k.emSpoof(`builtin:${id}`);
+    assert.deepEqual(Array.from(sent.at(-1).slice(5, 8)), [5, 3, id]);
+  }
+  await assert.rejects(() => k.emSpoof("builtin:12"), RangeError);
   await assert.rejects(() => k.emSpoof("builtin:x"), RangeError);
 });
 
@@ -3062,18 +3066,19 @@ test("pdspec pass shape: range ends, plateau and K2 max; a step's move in whole 
   assert.equal(P.pdSpecValue("mv1", 44), "0.044 V");
 });
 
-// result.hpp marginal: an unverified cell on a wire-allowance row reads "marginal", counts as a note and costs 1 point per fail
-// (tools/pdspec_blob.py reads the same: tests/test_pd_spec.py test_marginal_reads_as_a_note_at_one_point).
-test("pdspec marginal: an unverified allowance row is marginal at 1 point per fail", () => {
+// result.hpp marginal: an unverified cell on a wire-allowance row reads "marginal", counts as a note and weighs 1 under the share rule
+// (tools/pdspec_blob.py reads the same: tests/test_pd_spec.py test_marginal_reads_as_a_note_at_weight_one).
+test("pdspec marginal: an unverified allowance row is marginal at weight 1", () => {
   const b = Uint8Array.from(Buffer.from(readFileSync(path.join(here, "fixtures/pdspec/psc3_fh22_140w.hex"), "utf8").trim(), "hex"));
   const k = P.PDSPEC_CHECKS.findIndex((d) => d.key === "pps_ps_rdy"), o = 24 + 20 * k;
   assert.equal(P.PDSPEC_CHECKS[k].weight, 2);
   const before = P.decodePdSpecBlob(b).checks[k];
   assert.equal(before.marginal, undefined);
-  assert.equal(before.penalty, 2 * before.fails);
+  assert.equal(before.penalty, P.pdSpecPenalty({ weight: 2 }, before.n, before.fails));
   b[o] = 4;   // Verdict::Unverified
   const c = P.decodePdSpecBlob(b).checks[k];
-  assert.deepEqual([c.verdict, c.marginal, c.penalty], ["unverified", true, c.fails]);
+  assert.deepEqual([c.verdict, c.marginal, c.penalty], ["unverified", true, P.pdSpecPenalty({ weight: 1 }, c.n, c.fails)]);
+  assert.equal(c.penalty, before.penalty / 2);   // the row's weight is 2
   assert.deepEqual(Object.keys(P.PDSPEC_MARGINAL).sort(), ["accept_time", "avs_ps_rdy", "eavs_ps_rdy", "pps_ps_rdy", "pps_status_time"]);
 });
 

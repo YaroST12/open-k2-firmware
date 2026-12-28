@@ -782,7 +782,7 @@ test("the tally's skip leaves out the never-offered PD placeholders, as the devi
 // Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only". One neutral
 // "Class A" word (result_layout.cpp is_class_a_ramp), never amber partial chips; the skips are never offered; QC3 leads the best line.
 test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", () => {
-  const CA = "Class A only (12 V max)";
+  const CA = "Class A only (no 20 V)";
   const ramp = [S("qc3b", 5000, "pass", { cont: true }), S("qc3b", 12000, "pass", { cont: true }), S("qc3b", 20000, "skip", { reason: CA, cont: true }),
                 S("qc3b", 12000, "skip", { reason: CA, cont: true }), S("qc3b", 5000, "skip", { reason: CA, cont: true })];
   for (const fold of [true, false]) assert.deepEqual(lines(ramp, { fold }), ["QC3B: Class A:none"]);
@@ -823,4 +823,34 @@ test("the web lays the grid out at its own width: a family is one line wherever 
   assert.ok(lay.length > 1);
   assert.ok(lay[0].cells.length > 5 - 1 && lay.every((l) => l.label === "UFCS" || !l.label), "wrapped by width, one family");   // the browser check (test_ctlayout) proves the fit
   assert.equal(CtGrid.webMetrics(720).cells, 0, "no cell cap on the web");
+});
+
+// ---- QC3's maximum (2026-12-28, result_layout.cpp qc3_top_mv): where the run's 20 V climb ended -----------------------------
+function qc3Climbed(top, classB) {
+  const res = classB ? "pass" : "skip", reason = classB ? undefined : "Class A only (no 20 V)";
+  const a = (mv, measured) => S("qc3", mv, "pass", { cont: true, measured });
+  const b = (mv, measured) => S("qc3b", mv, res, { cont: true, reason, measured });
+  return [a(5000, 5005), a(9000, 8798), a(12000, 11794), a(9000, 8998), a(5000, 5004), b(20000, top), b(12000, 0), b(5000, 0)];
+}
+const qc3Line = (steps, opts) => lines(steps, opts).find((l) => l.startsWith("QC3: "));
+test("a QC3 row whose levels all passed reads the climbed maximum", () => {
+  for (const fold of [true, false]) {
+    assert.equal(qc3Line(qc3Climbed(11944), { fold }), "QC3: max 11.9V:pass");
+    assert.equal(qc3Line(qc3Climbed(13561), { fold }), "QC3: max 13.6V:pass");
+    assert.equal(qc3Line(qc3Climbed(19960, true), { fold }), "QC3: max 20V:pass");
+  }
+  const cell = CtGrid.layout(qc3Climbed(11944), { fold: true }).find((r) => r.label === "QC3").cells[0];
+  assert.ok(cell.title !== undefined);
+});
+test("a QC3 row without a maximum keeps its levels", () => {
+  const chips = "QC3: 5V:pass 9V:pass 12V:pass";
+  const failed = qc3Climbed(11944); failed[1].result = "fail"; failed[1].reason = "timeout";
+  assert.match(qc3Line(failed, { fold: false }), /9V:(fail|partial)/);
+  const light = qc3Climbed(11944);
+  for (let i = 5; i < 8; i++) { light[i].result = "skip"; light[i].reason = "light run: not asked"; light[i].measured_mv = 0; }
+  assert.equal(qc3Line(light, { fold: false }), chips);
+  assert.equal(qc3Line(qc3Climbed(11944).slice(0, 5), { fold: false }), chips);
+  assert.equal(qc3Line(qc3Climbed(5004), { fold: false }), chips);
+  const old = qc3Climbed(11944); old.forEach((s) => { delete s.measured_mv; });   // rows with no readings
+  assert.equal(qc3Line(old, { fold: false }), chips);
 });

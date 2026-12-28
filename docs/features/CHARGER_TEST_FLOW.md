@@ -81,12 +81,17 @@ another. The runner does this:
   - The K2's own limits stay in front of the 20 V request (the run's voltage cap and the monitor ceiling: a cap below 20 V
     gives `OverCap` before any pulse).
   - A Class A charger that stops at 12 V does not follow the 20 V request. The 20 V row (a request that times out or lands
-    outside the band) is `Skip` with `Reason::ClassAOnly` ("Class A only (12 V max)", reason 35, after `PdGaveUp` = 34,
+    outside the band) is `Skip` with `Reason::ClassAOnly` ("Class A only (no 20 V)", reason 35, after `PdGaveUp` = 34,
     schema 1 maps it to "not advertised"). The rows that follow it in the ramp skip with the same reason, and no transition
     capture is stored.
   - Results and the card show the row dim with a neutral "Class A" chip (QC3B: one dim "Class A" word for the whole ramp
     once no level failed, its 5/12 V passes being plain QC3). The group stays Pass on its Class A rows. Every "Class A only"
     step counts as not offered (never a skip), and the host summary never counts it as a failure.
+  - **QC3's maximum** (2026-12-28). The 20 V row's climb ends where VBUS stops moving, and that reading is the charger's QC3
+    top; its record keeps it (`measured_mv`), Class A skip or pass. When every QC3 level passed, Results, cards, the web and
+    the JSON summary (`qc3_max_mv`) read the QC3 line as one word, `max 12.3V`, rounded to 0.1 V. The 12 V row stops within a
+    pulse of 12 V, so it is never read as the maximum. A failed or missed level keeps the level chips, and so does a run that
+    never climbed (Light, QC3 Class B not selected). The Steps list keeps every step and reading.
   - A Class B charger that reaches 20 V shows a normal pass. Its chips read low to high (5V 12V 20V) on the K2, the cards
     and the web, and the Steps list follows plan order.
 - The legacy/QC section of the results and of the report card shows a passive "QC4+" / "QC5" label from the card's facts
@@ -420,7 +425,7 @@ power on the other port) keeps up to 3 entries under one stable id (`report_card
 "One charger, several PDO lists"). Each entry is tagged with the clamped list and cable class it saw.
 
 - START warns (stage `ListWarn`) when the live list differs from the card's last one for the same cable lane (plain and 5 A cables
-  together, each OEM spoof its own; an OEM lane with no list compares with the plain list, currents clamped at 3 A).
+  together, each OEM spoof and the Lenovo slim-tip cable its own; such a lane with no list compares with the plain list, currents clamped at 3 A).
 - The charger is known by its stable id only. START reads it first when none is decoded (Discover Identity,
   Source_Capabilities_Extended, 4 s cap). With no id there is no warning (the PD default voltages say nothing about which charger it is).
 - The warning names the changed PDO with the most power and `+N` more. OK, or a repeated remote START, goes on (the tools print the

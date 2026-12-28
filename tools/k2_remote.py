@@ -65,7 +65,7 @@ CMD_USB_LINK = 0x46  # USB / Thunderbolt link from sniffed PD
 CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off
 CMD_PD_RELEASE = 0x44       # back to 5 V
 CMD_PD_DETACH = 0x4F       # no payload: Rd and Ra off, held until `pd attach` -> [result, t_ms u32, vbus_mv u16]; refused = Busy + [result]
-CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err]
+CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err] [+ pd::BusyWhy of a busy]
 CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]; lab hand-back (arms the automatic one early)
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
@@ -374,7 +374,7 @@ TEST_REASONS = ["none", "disabled", "not advertised", "over voltage cap", "not i
                 "select at least one test", "physical cable limit", "unsupported PDO layout", "charger stayed in PD",
                 "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
                 "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
-                "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
+                "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (no 20 V)",
                 "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"]
 TEST_MAX_STEPS = 112  # Runner's bounded storage: pd::kMaxPdos * 6 + 46
 # fastcharge::Protocol in enum order (include/k2/fastcharge/fastcharge_classify.hpp)
@@ -441,7 +441,7 @@ class RemoteError(RuntimeError):
         if cmd in (CMD_PD_REQUEST, CMD_PD_RESET, CMD_PD_RELEASE, CMD_PD_ATTACH) and payload and payload[0] < len(PD_ERRS) and payload[0]:
             if payload[0] != PD_ERR_BUSY:
                 text += f" ({PD_ERRS[payload[0]]})"
-            elif cmd == CMD_PD_REQUEST and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
+            elif cmd in (CMD_PD_REQUEST, CMD_PD_ATTACH) and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
                 text += f" ({BUSY_WHYS[payload[1]]})"
         if cmd == CMD_EM_LIB and status == STATUS_BUSY:
             text += " (a protocol scan or an FC release owns the link: the library waits for it)"
@@ -2574,16 +2574,20 @@ CABLE_KINDS = ["off", "builtin", "saved"]   # k2::ctcable::Kind in enum order
 
 # The firmware's built-in cables (k2::emrec::builtin_cable ids): captured from real cables except 0.
 # Id 3 ("OnePlus 100W (mag)") is retired: the firmware reads a 3 as 4 and always answers 4, so 3 has no label of its own.
-BUILTIN_LABELS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W"}
+BUILTIN_LABELS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W",
+                  8: "Lenovo 135W", 9: "Lenovo 140W", 10: "Lenovo 150W", 11: "Lenovo 170W"}
 # 5, 6 and 7 (mi-2717, mi-2717-epr, kowsi-6a) were removed 2026-11-17 (5's words are id 2's now); the device reads them as 1
 BUILTIN_NAMES = {"generic": 0, "epr-50v": 1, "generic-epr": 1, "xiaomi-6a": 2, "cuktech-6a": 2, "cuktech-240w": 2,
-                 "oneplus-mag": 4, "oneplus": 4}   # spellings; cuktech-6a (id 2's name until 2026-11-17), cuktech-240w and generic-epr are older names, oneplus-mag the retired one
-DIALOG_BUILTINS = (1, 2, 4)                        # the ids the charger-test START dialog lists (3 is a retired alias of 4)
+                 "oneplus-mag": 4, "oneplus": 4, "lenovo-135w": 8, "lenovo-140w": 9, "lenovo-150w": 10,
+                 "lenovo-170w": 11}   # spellings; cuktech-6a (id 2's name until 2026-11-17), cuktech-240w and generic-epr are older names, oneplus-mag the retired one
+DIALOG_BUILTINS = (1, 2, 4, 8, 9, 10, 11)          # the ids the charger-test START dialog lists (3 is a retired alias of 4)
 
 
 CABLE_TRIGGER_LEN = 35        # PD_TRIGGER_STATUS shorter than this: firmware without `pd attach --cable`
 CABLE_OTHER = 0xFF            # an armed identity that is not a built-in (a saved clone)
-CABLE_NAMES = {0: "generic", 1: "epr-50v", 2: "xiaomi-6a", 4: "oneplus"}   # the spelling `--cable` takes back
+CABLE_NAMES = {0: "generic", 1: "epr-50v", 2: "xiaomi-6a", 4: "oneplus",
+               8: "lenovo-135w", 9: "lenovo-140w", 10: "lenovo-150w", 11: "lenovo-170w"}   # the spelling `--cable` takes back
+CABLE_SAVED = 0xFE            # PD_ATTACH: a saved clone, its library id (u16) follows
 
 
 def cable_name(byte):
@@ -2602,6 +2606,12 @@ def parse_port_cable(text):
     return None if bid is None else (4 if bid == 3 else bid) + 1
 
 
+def saved_cable_id(text):
+    """`pd attach --cable saved:N` (or clone:N) -> the library id, else None."""
+    kind, _, seq = text.strip().lower().partition(":")
+    return int(seq) if kind in ("saved", "clone") and seq.isdigit() and 0 < int(seq) <= 0xFFFF else None
+
+
 def parse_builtin(text):
     """'4', 'oneplus-mag' ... -> the built-in id, or None when `text` is no built-in spelling (the id is not range-checked by name)."""
     t = text.strip().lower()
@@ -2617,7 +2627,7 @@ def spoof_target(t, what):
     if t in BUILTIN_NAMES or t.startswith(("builtin:", "built-in:")):
         bid = parse_builtin(t.partition(":")[2]) if ":" in t else BUILTIN_NAMES[t]
         if bid is None:
-            raise FcRefused("built-in cable: builtin:0..4 or " + ", ".join(BUILTIN_NAMES))
+            raise FcRefused("built-in cable: builtin:0..4, 8..11 or " + ", ".join(BUILTIN_NAMES))
         return twin_proto.IQ_SPOOF_BUILTIN, bid
     try:
         q = int(t)
@@ -2630,7 +2640,7 @@ def spoof_target(t, what):
 
 def parse_cable(text):
     """'off' -> (0, 0); 'builtin' (the default built-in, EPR 50V 5A), 'builtin:N' or 'builtin:<name>' -> (1, id);
-    'saved:3' (a library id; 'clone:3' too) -> (2, 3). 'off' is the no-spoof default. Built-in ids 1, 2 and 4 are the dialog's rows (3 is the retired spelling of 4); 0 is remote-only."""
+    'saved:3' (a library id; 'clone:3' too) -> (2, 3). 'off' is the no-spoof default. Built-in ids 1, 2, 4 and 8..11 are the dialog's rows (3 is the retired spelling of 4); 0 is remote-only."""
     t = text.strip().lower()
     if t in ("", "off", "none"):
         return 0, 0
@@ -2643,7 +2653,7 @@ def parse_cable(text):
             bid = 4                      # the retired id: the device reads it as 4 and answers 4
         if bid in BUILTIN_LABELS:
             return 1, bid
-        raise FrameError(f"unknown built-in cable '{seq}' (ids 0..4 or " + ", ".join(BUILTIN_NAMES) + ")")
+        raise FrameError(f"unknown built-in cable '{seq}' (ids 0..4, 8..11 or " + ", ".join(BUILTIN_NAMES) + ")")
     if kind in ("saved", "clone") and seq.isdigit() and 0 < int(seq) <= 0xFFFF:
         return 2, int(seq)
     raise FrameError(f"unknown cable identity '{text}' (off, builtin, builtin:<id|name> or saved:<library id>)")
@@ -3112,6 +3122,8 @@ def _charger_test_export(link, a):
     attach_hunt_evidence(link, meta["run_id"], rows)   # read after the export proved stable; the evidence is not part of that check
     attach_svooc_readout(link, result, rows)
     result["steps"] = rows
+    if top := charger_summary.qc3_top_mv(rows):   # QC3's measured maximum (the K2 and web Results read the same)
+        result["qc3_max_mv"] = top
     if warnings:
         result["warnings"] = warnings
     if a.test_cmd == "summary" and not getattr(a, "json", False):
@@ -3533,7 +3545,7 @@ def _card_get(link, no):
         raise CardsFailed(f"cards get: {e}") from None
 
 
-CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus")   # report_card list_tag.hpp cable classes
+CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus", "Lenovo")   # report_card list_tag.hpp cable classes
 CARD_LIST_MAX = 11   # pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR)
 
 
@@ -6502,6 +6514,8 @@ def cmd_pd(link, a):
             st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
         if mv != 5000 or ma > 0:   # a named level: given, or refused with a non-zero exit
             st = pd_outcome(link, sub, st)
+        if cable is None:
+            st = {**_pd_wait_cable(link, st), "plain_attach": True}
         return _attach_reply(mv, ma, st)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     if sub == "request":
@@ -6561,13 +6575,24 @@ CABLE_SETTLE_S = 1.0       # a one-wire cable is seen 0.5 s after the attach and
 def _pd_attach_cable(link, text, mv, ma, confirm, sleep=time.sleep, clock=time.monotonic):
     """`pd attach --cable`: never attaches without the cable silently. The K2 answers before the detach gap is over, so the
     state is polled until the port is attached, then once more; -> the trigger snapshot. Raises FcRefused."""
-    want = parse_port_cable(text)
+    seq = saved_cable_id(text)
+    want = CABLE_SAVED if seq else parse_port_cable(text)
     if want is None:
-        raise FcRefused("--cable takes none or a built-in cable: " + ", ".join(CABLE_NAMES.values()) + " (or its id 0..4)")
+        raise FcRefused("--cable takes none, a saved cable (saved:N) or a built-in one: " + ", ".join(CABLE_NAMES.values())
+                        + " (or its id 0..4, 8)")
     if len(link.call(CMD_PD_TRIGGER_STATUS).payload) < CABLE_TRIGGER_LEN:
         raise FcRefused("--cable is not supported by this firmware")
     payload = mv.to_bytes(2, "little") + ma.to_bytes(2, "little") + bytes([1 if confirm else 0, want])
-    st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
+    if seq:
+        payload += seq.to_bytes(2, "little")
+    try:
+        st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
+    except RemoteError as e:
+        if seq and e.status == STATUS_BAD_LENGTH:
+            raise FcRefused("--cable saved:N needs newer firmware") from None
+        if seq and e.status == STATUS_BAD_ARG and e.payload[:1] in (b"", b"\0"):
+            raise FcRefused(f"pd attach: no saved cable {seq} that can be presented (`emarker list`)") from None
+        raise
     deadline = clock() + CABLE_ATTACH_S
     while (st["detached"] or st["state"] != "ready") and clock() < deadline:
         sleep(0.2)
@@ -6576,10 +6601,40 @@ def _pd_attach_cable(link, text, mv, ma, confirm, sleep=time.sleep, clock=time.m
         raise FcRefused("pd attach --cable: the port is still detached (see the log)")
     sleep(CABLE_SETTLE_S)
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
-    if st["cable"] != cable_name(want):
-        raise FcRefused(f"pd attach: the cable '{cable_name(want)}' was dropped, the port has '{st['cable']}' "
+    shown = cable_name(CABLE_OTHER if seq else want)   # the status byte has no word of its own for a saved cable
+    name = f"saved:{seq}" if seq else shown
+    if st["cable"] != shown:
+        raise FcRefused(f"pd attach: the cable '{name}' was dropped, the port has '{st['cable']}' "
                         "(through a cable? the charger has to be straight in the top plug; see the log)")
+    return {**st, "cable": name}
+
+
+def _pd_wait_cable(link, st, sleep=time.sleep, clock=time.monotonic):
+    """A plain `pd attach` with a cable on the port that was not asked yet: waits for the list, which is when it is known."""
+    deadline = clock() + CABLE_ATTACH_S
+    while st["cable"] != "none" and not st["cable_asked"] and not st["pos"] and clock() < deadline:
+        sleep(0.2)
+        st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     return st
+
+
+def _cable_words(r):
+    """The port's cable in a status line. A charger reads a cable before its list, so with a contract it either has or has not."""
+    if r.get("cable", "none") == "none":
+        return ""
+    if r.get("cable_asked"):
+        return f" cable={r['cable']} (charger asked it)"
+    seen = r.get("pos") and not r.get("detached")
+    return f" cable={r['cable']}" + (" (charger did not ask for it)" if seen else "")
+
+
+def _ra_advice(r):
+    """After a `pd attach` with no --cable whose cable was not asked: `emarker spoof` arms an identity, not its Ra."""
+    if not r.get("plain_attach") or "did not ask" not in _cable_words(r):
+        return ""
+    name = "saved:N" if r["cable"] == "other" else r["cable"]
+    return ("\nNOTE: `emarker spoof` puts no Ra on, so a charger in the top plug does not ask for the cable: "
+            f"`emarker spoof off`, then `pd attach --cable {name}`")
 
 
 def cmd_identify_device(link, a, sleep=time.sleep, clock=time.monotonic):
@@ -7403,10 +7458,10 @@ def _render(name, r):
                 + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else "")
                 + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else "")
                 + (" detached by command (`pd attach` ends it)" if r.get("detached") else "")
-                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else "")
+                + _cable_words(r)
                 + ("; {} asked, not offered".format(_not_offered(r)[0]) + (f" (up to {r['offered_ma']} mA)" if r["offered_ma"] else "")
                    if r.get("result") == "not-offered" and r.get("asked_mv") else "")
-                + _attach_warning(r))
+                + _attach_warning(r) + _ra_advice(r))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
         extra += " ra" if r.get("ra") else ""
@@ -7766,8 +7821,8 @@ def build_parser():
     cu = sub.add_parser("charger-units", help="set the test units (and their order) of the NEXT charger run; reset by every START")
     cu.add_argument("units", help="comma list, e.g. qc2,qc3,pd (names: " + ", ".join(TEST_UNITS) + "); 'default' = the default order")
     cc = sub.add_parser("charger-cable", help="cable identity the charger-test START dialog opens on (no argument: read it back)")
-    cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4 | epr-50v | xiaomi-6a | oneplus> | "
-                    "saved:<library id>; Ra mode + spoof for the run unless off")
+    cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4, 8..11 | epr-50v | xiaomi-6a | oneplus | "
+                    "lenovo-135w | lenovo-140w | lenovo-150w | lenovo-170w> | saved:<library id>; Ra mode + spoof for the run unless off")
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the QC3, UFCS and SCP deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
@@ -7812,7 +7867,8 @@ def build_parser():
     er.add_argument("id", type=int)
     er.add_argument("name")
     ep = es.add_parser("spoof", help="arm a saved cable as e-marker, or off / status")
-    ep.add_argument("target", help="saved-cable id, a built-in (builtin:0..4, or generic, epr-50v, xiaomi-6a, oneplus; "
+    ep.add_argument("target", help="saved-cable id, a built-in (builtin:0..4 or 8..11, or generic, epr-50v, xiaomi-6a, oneplus, "
+                    "lenovo-135w, lenovo-140w, lenovo-150w, lenovo-170w; "
                     "older names generic-epr = epr-50v, cuktech-6a = cuktech-240w = xiaomi-6a, oneplus-mag = oneplus, id 3 = id 4), off or status")
     el = es.add_parser("learn", help="power the cable in the BOTTOM port (no charger) and record what it answers: Discover "
                        "Identity / SVIDs / Modes plus the seeds; --save stores the clone with those replies")
@@ -7972,7 +8028,8 @@ def build_parser():
     sa.add_argument("ma", type=int, nargs="?", default=0, help="target current in mA (default 0 = PDO max)")
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
     sa.add_argument("--cable", metavar="NAME", help="the cable the port shows the charger: none, epr-50v, xiaomi-6a, oneplus, "
-                                                    "generic (or the built-in id); kept over `pd detach` / `pd attach`, cleared by "
+                                                    "lenovo-135w, lenovo-140w, lenovo-150w, lenovo-170w, generic (or the built-in id), or saved:N (a saved cable); "
+                                                    "kept over `pd detach` / `pd attach`, cleared by "
                                                     "`none`, `stop`, a reboot and a port left without a charger for 30 s; the charger "
                                                     "has to be straight in the top plug")
     _add_lease_args(sa)
@@ -8239,7 +8296,7 @@ def build_parser():
     src = sub.add_parser("ripple-cal", help="measure PA1 counts per VBUS volt on a source with slow ripple (docs/dev/HW_TEST_PROCEDURES.md)")
     src.add_argument("--seconds", type=float, default=60, metavar="S", help="how long to read (default 60)")
     src.add_argument("--ina-us", type=int, default=4500, metavar="US",
-                     help="averaging time of the K2's meter chip: 4500 for the INA226 (36 V K2, default), 1050 for the INA237 (48 V K2)")
+                     help="averaging time of the K2's meter chip: 4500 for the INA226 (36 V K2, default), 4800 for the INA237 (48 V K2)")
     sbb = sub.add_parser("blackbox", help="PD black box ring control (read it with tools/pd_trace.py)")
     sbbs = sbb.add_subparsers(dest="bb_cmd", required=True)
     sbbs.add_parser("status", help="ring fill and frozen state")
@@ -8258,7 +8315,7 @@ def build_parser():
                                     "read-only; offline: tools/pd_trace.py diagnose)")
     stc = sub.add_parser("transcap", help="transition capture: arm / trigger / status (dump and plot: tools/pd_trace.py transition)")
     stcs = stc.add_subparsers(dest="tc_cmd", required=True)
-    for nm, hp in (("status", "state, sample count, spacing"), ("arm", "start recording VBUS and CC (fast INA226 mode)"),
+    for nm, hp in (("status", "state, sample count, spacing"), ("arm", "start recording VBUS and CC (fast monitor mode)"),
                    ("trigger", "freeze after the 400 ms post window"), ("disarm", "stop and drop the capture"),
                    ("save", "write the frozen capture to the volume"), ("list", "the stored captures"),
                    ("clear", "delete the stored captures")):

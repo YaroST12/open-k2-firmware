@@ -167,7 +167,7 @@ classification and the non-charging procedures remain manual. UFCS is implemente
   - EPR/AVS use already available offers. The suite does not discover absent EPR capabilities.
 - QC2 tests 5/9/12 V (Class A rows).
   - "QC2 Class B" (20 V row) and "QC3 Class B" (5/12/20/12/5 ramp) are in the default selection and run after the Class A rows.
-  - A charger that stays at 12 V shows them as a neutral skip "Class A only (12 V max)", never a failure. A 20 V miss on a
+  - A charger that stays at 12 V shows them as a neutral skip "Class A only (no 20 V)", never a failure. A 20 V miss on a
     Class A charger is expected.
   - A charger with no QC handshake at all shows QC2, QC3, QC3+ and both Class B units as a dim skip "no reply", never red.
   - QC3 and QC3+ test 5/9/12/9/5 V with retargeting on the same handshake, proving both directions (QC3 spec range 3.6-12 V).
@@ -1112,7 +1112,7 @@ stretches of the run. It only reads.
 ```
 python3 tools/k2_remote.py pdos                                   # N = the position of the 20 V offer
 python3 tools/k2_remote.py pd request N --confirm --lease 600
-python3 tools/k2_remote.py --json ripple-cal --seconds 60         # INA237 (48 V K2): add --ina-us 1050
+python3 tools/k2_remote.py --json ripple-cal --seconds 60         # INA237 (48 V K2): add --ina-us 4800
 python3 tools/k2_remote.py ripple --code 7 --png <run dir>/pa1.png
 python3 tools/k2_remote.py pd release
 ```

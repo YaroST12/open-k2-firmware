@@ -275,8 +275,8 @@ the K2's ceiling: the attach still happens and holds 5 V, no Request for another
 level is unchanged. The bench supply's own attach still takes the nearest offer. With firmware before the refusal the K2 takes
 the nearest offer, and the text ends with `WARNING: asked 24000 mV, the port is at 20000 mV` (`level_met` false in JSON).
 
-`pd attach --cable <none|epr-50v|xiaomi-6a|oneplus|generic>` (or the built-in id) sets the cable the port shows the
-charger: the built-in e-marker identity armed, and its Ra on CC1 before the Rd on CC2, so a source that looks at its cable
+`pd attach --cable <none|epr-50v|xiaomi-6a|oneplus|lenovo-135w|lenovo-140w|lenovo-150w|lenovo-170w|generic|saved:N>` (or the built-in id) sets the cable the
+port shows the charger: the built-in or saved e-marker identity armed, and its Ra on CC1 before the Rd on CC2, so a source that looks at its cable
 as it attaches finds it and offers what that cable carries (20 V 5 A and EPR with `epr-50v`). Without it, the K2 plugged
 straight into a charger shows no cable and gets 3 A. The cable is a property of the port: `pd detach` takes it off with
 the Rd, a plain `pd attach` brings it back, `--cable none`, `stop` and a reboot clear it, and nothing is stored. Another
@@ -286,7 +286,20 @@ attach is over. It needs the charger straight in the K2's top plug: through a ca
 drop it too; `pd release` keeps it. Refused (exit 5): a spoof armed on the K2 (`emarker spoof off` or `stop` first), a cable that answered on
 this attach, an inline sink, a busy port, a K2 powered from that port, a pinned Rd. A firmware without it: "--cable is
 not supported by this firmware", nothing sent. `pd status` and `state` JSON have `cable` (the name, `none`, or `other`
-for a saved identity armed on the K2) and `cable_asked` (the source sent SOP' on this attach).
+for a saved identity armed on the K2) and `cable_asked` (the source sent SOP' on this attach). Once a list is in and the
+source did not ask, `pd status` says `(charger did not ask for it)`; a `pd attach` without `--cable` then adds a note,
+because `emarker spoof` arms an identity without its Ra: use `emarker spoof off`, then `pd attach --cable saved:N`.
+
+`lenovo-135w` (built-in id 8) is the identity of Lenovo's slim-tip cable. Its cable VDO says 5 A; a Lenovo C135 offers
+20 V 6.75 A on it (`docs/features/CHARGER_QUIRKS.md`). `lenovo-140w` (id 9, `17EF:A4AA`, XID `0x36E5`), `lenovo-150w`
+(id 10, `17EF:A721`) and `lenovo-170w` (id 11, `17EF:A574`, XID `0x1518`) are 50 V 5 A EPR identities for the C140, the
+150 W 3-port and the C170, none verified on hardware. The charger test asks a fixed offer up to 6.75 A (id 8), 7 A
+(ids 9 and 10) or 8.5 A (id 11). All these are above the K2's 6 A continuous rating (10 A peaks, `docs/hardware/K2.md`)
+and nothing warns, so the person picking one decides what flows.
+
+PD_ATTACH is `[mv u16, ma u16]`, then optionally `flags`, then optionally the cable byte (0 none, n = built-in id n-1).
+A saved cable is the 8-byte form `[mv, ma, flags, 0xFE, seq u16]`; an id that names no cable is BadArg with a zero reason
+byte, and firmware without the form answers BadLength. `saved:N` is in the status as `other`.
 
 `press` retries while the firmware answers Busy (the previous virtual press still runs) for the press time + 0.5 s, so presses chain in scripts. `action` waits up to 15 s (an e-marker scan blocks the main loop). On a timeout the client pings once: an answer means "did not finish in time", silence gives the DFU hint. The PING git field is 24 bytes.
 

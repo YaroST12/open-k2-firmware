@@ -70,7 +70,7 @@ const char* name(Reason r) {
         "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused",
         "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered",
         "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START",
-        "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target",
+        "Class A only (no 20 V)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target",
         "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution",
         "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load",
         "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable",   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
@@ -211,7 +211,7 @@ constexpr ReasonText kBrief[] = {
     {Reason::ShutOff, K2_P("source off: replug")},
     {Reason::CutRecovered, K2_P("VBUS cut, recovered")},
     {Reason::PdGaveUp, K2_P("PD gone before START")},
-    {Reason::ClassAOnly, K2_P("Class A: 12V max")},
+    {Reason::ClassAOnly, K2_P("Class A: no 20V")},
     {Reason::WrongVoltage, K2_P("wrong V, 5V contract")},
     {Reason::Loop, K2_P("HID loop: 5V lock")},
     {Reason::PortCuts, K2_P("port cuts at no load")},
@@ -440,24 +440,33 @@ uint16_t used_cable_ma(const Input& in) { return spoof_cable(in) ? std::min<uint
 // What the cable is vouched for above 5 A (0 = nothing): a cable VDO tops out at 5 A, so only a read cable that says more, or the
 // spoofed identity the run presents, lets a row ask beyond it (a PPS APDO of 6.25 A, e.g. Motorola TurboPower).
 uint16_t over5_cable_ma(const Input& in) { return spoof_cable(in) ? in.spoof_ma : in.cable_observed ? in.cable_ma : uint16_t(0); }
+// A fixed offer behind a presented identity that opens more than its VDO says (the Lenovo ones, ctcable::kLenovoOpens).
+uint16_t fixed_ma(const Input& in) { return spoof_cable(in) ? in.spoof_fixed_ma : uint16_t(0); }
+bool fixed_row(uint32_t pdo) { return pd::decode_pdo(pdo).type == pd::PdoType::Fixed; }
+uint16_t row_cable_ma(const Input& in, const pd::Pdo& p) {
+    return p.type == pd::PdoType::Fixed ? std::max(used_cable_ma(in), fixed_ma(in)) : used_cable_ma(in);
+}
 // A cable that was read and is not 50 V / 5 A: no EPR entry is attempted. An unread cable does not block the attempt (the START
 // skips the SOP' scan while a source's Rp is on the line), the source's own cable check answers it.
 bool epr_cable_unfit(const Input& in) { return in.cable_observed && !epr_cable(in); }
 // A planned PD row asks the offer's maximum: when a re-announce changes the word after the plan (the Xiaomi 0x2717 chain lifts PPS
 // 5-11 V 3 A to 5 A; a shared port re-splits its budget), its current is taken again from the word in hand. The above-5 A row, the
 // Xiaomi mode rows, the step walk, the sweeps and a row fallen back to 1 A (detail set) keep their own current.
-bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma && s.ma <= 5000; }
+bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma && (s.ma <= 5000 || fixed_row(s.pdo)); }
 // A row the source Rejects, or resets on, is worth one more ask at kFallbackRowMa. While it runs, the current first asked rides
 // in detail (50 mA units); fell_back() reads it back.
 bool asks_maximum(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma > kFallbackRowMa; }
-uint8_t fell_back(const Step& s) {
-    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail < kDetailStepWalk
+uint8_t fell_back(const Step& s) {   // 8.5 A is 170, past the two row marks: they are excluded by value
+    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail != kDetailStepWalk &&
+                   s.detail != kDetailSweep
                ? s.detail : uint8_t(0);
 }
-// Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, used_cable_ma).
+// Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, row_cable_ma).
 void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
-    if (follows_offer(s) && s.pdo != raw)
-        s.ma = static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(pd::decode_pdo(raw), s.mv), used_cable_ma(in)) / 50 * 50);
+    if (follows_offer(s) && s.pdo != raw) {
+        const pd::Pdo p = pd::decode_pdo(raw);
+        s.ma = static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, s.mv), row_cable_ma(in, p)) / 50 * 50);
+    }
     s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
 }
 // FNV-1a over the list (valid, count, raw PDO words): tells "the same offer list" from a list that grew or changed.
@@ -565,7 +574,7 @@ namespace {
 bool averages_band(const Step& s) {
     return s.group == Group::Pd && (bit(s.algorithm) & kPdFixedAlgorithms) && s.mv != 5000;
 }
-// The 20 V level of a QC Class B row. A Class A charger (12 V max) never gets there, so a request or timeout failure on this level
+// The 20 V level of a QC Class B row. A Class A charger never gets there, so a request or timeout failure on this level
 // is a neutral "Class A only" skip. The 5 V / 12 V levels of the QC3 Class B ramp stay real rows (a failure there is a failure).
 bool is_class_b_peak(const Step& s) {
     return (s.algorithm == Algorithm::Qc2ClassB || s.algorithm == Algorithm::Qc3ClassB) && s.mv == 20000;
@@ -736,7 +745,7 @@ struct Levels { uint8_t volts[5]; uint8_t n; bool cont; };
 }
 
 [[gnu::noinline]] uint16_t pdo_current(const pd::Pdo& p, const Input& in, unsigned mv) {
-    return static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, mv), used_cable_ma(in)) / 50 * 50);
+    return static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, mv), row_cable_ma(in, p)) / 50 * 50);
 }
 
 // The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
@@ -1637,7 +1646,8 @@ void Runner::request(const Input& in) {
     const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
-    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s));
+    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s)) &&
+                       !(s.ma <= fixed_ma(in) && fixed_row(s.pdo));
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
@@ -1669,6 +1679,7 @@ void Runner::request(const Input& in) {
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
     a_band_ms_ = 0;
+    climb_mv_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
     state_ = State::Requesting;
@@ -1995,6 +2006,8 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     int measured = in.vbus_mv;
     if ((v == Verdict::Pass || r == Reason::Timeout || r == Reason::Voltage) && averages_band(s))
         if (const int mean = band_.mean(); mean >= 0) measured = mean;
+    // The engine releases D+/D- as it gives the climb up: the charger's top is the reading before that.
+    if (r == Reason::ClassAOnly && climb_mv_) measured = climb_mv_;
     s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535));
     // A row that never settled and ended above the spec's own ceiling (not a down-step: an unloaded source cannot discharge to a lower
     // level) is the over-spec finding, not a plain timeout.
@@ -3573,6 +3586,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {
+            climb_mv_ = static_cast<uint16_t>(std::min(in.vbus_mv, 65535));
             if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
             else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
         }

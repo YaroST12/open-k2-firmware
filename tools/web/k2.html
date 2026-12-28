@@ -1355,7 +1355,9 @@ var K2Proto = (function () {
   var CT_STOPPED = ["nothing", "run", "wait", "confirmation", "refusal", "resume"];
   var CT_CABLE_KINDS = ["off", "builtin", "saved"];   // ctcable::Kind
   // The built-in cables the START dialog lists (k2_remote.py DIALOG_BUILTINS / BUILTIN_LABELS).
-  var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }];
+  var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" },
+                     { id: 8, label: "Lenovo 135W" }, { id: 9, label: "Lenovo 140W" },
+                     { id: 10, label: "Lenovo 150W" }, { id: 11, label: "Lenovo 170W" }];
   // raguard::kRefusalText (include/k2/pd/ra_guard.hpp): the Refuse stage after START with a spoofed cable through a cable.
   var CT_GUARD_REFUSAL = "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
   // raguard::kPulseRefusalText / kPulseFooter: the Refuse stage's USB-A variant (a port that pulses VBUS with no sink), told apart by
@@ -1371,7 +1373,7 @@ var K2Proto = (function () {
                       "timeout", "voltage outside band", "hard reset", "source lost", "cancelled", "5V release failed",
                       "offers changed", "PD active: use QC port", "revision cannot be forced", "select at least one test",
                       "physical cable limit", "unsupported PDO layout",
-                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"];
+                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (no 20 V)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"];
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
@@ -3169,7 +3171,8 @@ var K2Proto = (function () {
   var CABLE_SEEN = ["not-read", "emarker", "no-emarker", "spoof"];
   var CABLE_SPEEDS = ["USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)"];
   // emrec builtin_info labels by id (report_card.py PROV_BUILTINS): the PD Spec blob's tail sends no name beside the record
-  var PROV_BUILTINS = { 0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W" };
+  var PROV_BUILTINS = { 0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W",
+                        8: "Lenovo 135W", 9: "Lenovo 140W", 10: "Lenovo 150W", 11: "Lenovo 170W" };
   function decodeProv(b) {
     if (b.length < 30 || b[0] !== 1 || (b[1] & 0xC0) || b[26] >= CABLE_SPEEDS.length) return null;
     var f = b[1], hex = ("0000000" + u32(b, 8).toString(16)).slice(-8), it = b[5] | (b[6] << 8) | (b[7] << 16);
@@ -3218,11 +3221,11 @@ var K2Proto = (function () {
     if (!p.length || p[0]) return null;
     return decodeProv(p.subarray ? p.subarray(1) : p.slice(1));
   };
-  // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus)
+  // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4 or 8..11: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus, 8..11 = Lenovo 135W/140W/150W/170W)
   K2Remote.prototype.emSpoof = async function (target) {
     var bi = typeof target === "string" ? /^builtin:(\d+)$/.exec(target) : null;
-    if (typeof target === "string" && target.indexOf("builtin:") === 0 && !(bi && +bi[1] <= 4))
-      throw new RangeError("built-in cable id must be 0..4");
+    if (typeof target === "string" && target.indexOf("builtin:") === 0 && !(bi && (+bi[1] <= 4 || (+bi[1] >= 8 && +bi[1] <= 11))))
+      throw new RangeError("built-in cable id must be 0..4 or 8..11");
     var b = target === "status" ? [5, 0] : target === "off" ? [5, 2] : bi ? [5, 3, +bi[1]] : [5, 1, target & 255, target >> 8];
     return decodeEmSpoof((await this.link.call(CMD.EM_LIB, b)).payload);
   };
@@ -4027,8 +4030,10 @@ var K2Proto = (function () {
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
   var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_spec", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
   // result.hpp wire_allowance_us / kMarginalWeight: an unverified cell of these checks is marginal (over by at most the wire
-  // allowance): a note at PDSPEC_MARGINAL_WEIGHT points per fail.
+  // allowance): a note of weight PDSPEC_MARGINAL_WEIGHT.
   var PDSPEC_MARGINAL = {"accept_time": 1, "pps_ps_rdy": 1, "pps_status_time": 1, "avs_ps_rdy": 1, "eavs_ps_rdy": 1}, PDSPEC_MARGINAL_WEIGHT = 1;
+  // result.hpp share_factor: [fewest measurements, the two shares in %, their factors].
+  var PDSPEC_SHARE = [20, 4, 33, 5, 10];
   // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
   // [lo, hi] in the cell's units.
   var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_backlash": [[0, 20]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_toggle": [[0, 3], [0, 6]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_backlash": [[0, 20]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_toggle": [[0, 3], [0, 6]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_backlash": [[0, 4]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770], [0, 3270]], "pps_rdy_spec": [[0, 270]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_toggle": [[0, 3], [0, 6]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
@@ -4070,16 +4075,75 @@ var K2Proto = (function () {
       var cells = PDSPEC_BY_KEY.filter(function (k) { return fam[k] === f && by[k]; }).map(function (k) { return by[k]; });
       if (!cells.length) return;
       var caps = f === "C" ? cells : [];
-      var fails = cells.filter(function (c) { return c.verdict === "fail"; }), worst = null;
-      fails.forEach(function (c) { if (!worst || c.penalty > worst.penalty || (c.penalty === worst.penalty && c.fails > worst.fails)) worst = c; });
+      var fails = cells.filter(function (c) { return c.verdict === "fail"; }), worst = pdSpecWorstFail(cells);
       var cnt = function (v) { return cells.filter(function (c) { return c.verdict === v; }).length; };
       out.push({ group: PDSPEC_KEY_FAMILY_NAMES[f], fam: f, pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
                  notes: caps.filter(function (c) { return c.verdict === "pass" && c.worst; }).length + cells.filter(function (c) { return c.marginal; }).length,
-                 penalty: cells.reduce(function (s, c) { return s + c.penalty; }, 0), fails_total: fails.reduce(function (s, c) { return s + c.fails; }, 0),
-                 worst: worst && { key: worst.key, label: worst.label, text: pdSpecCellText(worst.key, worst.unit, worst.worst, worst.b, pdSpecCellLo(worst)) } });
+                 penalty: pdSpecTotal(cells), fails_total: fails.reduce(function (s, c) { return s + c.fails; }, 0),
+                 worst: worst && pdSpecWorstEntry(worst) });
     });
     return out;
   }
+  // The score rule (result.hpp share_factor / penalty; tools/pdspec_blob.py is the twin): a failing check adds its weight x1, x5 or x10
+  // by the share of its own measurements that failed; a marginal one weighs PDSPEC_MARGINAL_WEIGHT; an inferred limit nothing.
+  function pdSpecShare(n, fails) {
+    var s = PDSPEC_SHARE;
+    if (n < s[0] || fails * 100 < n * s[1]) return 1;
+    return fails * 100 < n * s[2] ? s[3] : s[4];
+  }
+  // d: {weight, inferred}. saturated: fails is a u8 count that stopped at 255 (records before version 3); null when the points then
+  // depend on the true count.
+  function pdSpecPenalty(d, n, fails, marginal, saturated) {
+    if (d.inferred || !fails) return 0;
+    var f = pdSpecShare(n, fails);
+    if (saturated && f !== pdSpecShare(n, Math.max(n, fails))) return null;
+    return (marginal ? PDSPEC_MARGINAL_WEIGHT : d.weight) * f;
+  }
+  // The checks' points summed (saturates at 0xFFFF); null when one is not known.
+  function pdSpecTotal(checks) {
+    var s = 0;
+    for (var i = 0; i < checks.length; i++) {
+      if (checks[i].penalty === null) return null;
+      s += checks[i].penalty || 0;
+    }
+    return Math.min(0xFFFF, s);
+  }
+  // A stored run's scores under today's rule, in place, from its checks' own counts (a charger file written by the old rule, weight x
+  // fails). Where the counts are not kept (a failed check without them, a merged run's per-list scores) the score reads null: an old
+  // figure is never shown as a new one.
+  function pdSpecRescore(d) {
+    if (!d || !d.checks || !d.checks.length) return d;
+    var merged = !!(d.lists && d.lists.length);
+    d.checks.forEach(function (c) {
+      var whole = !merged && c.weight !== undefined && c.n !== undefined && c.fails !== undefined;
+      var def = PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0];
+      if (whole) c.penalty = pdSpecPenalty({ weight: c.weight, inferred: !!(def && def.inferred) }, c.n, c.fails, !!c.marginal);
+      else if (c.fails || c.penalty) c.penalty = null;
+    });
+    if (d.score !== undefined) d.score = pdSpecTotal(d.checks);
+    if (merged) d.lists = d.lists.map(function (l) { return Object.assign({}, l, { score: null }); });
+    if (d.groups) d.groups = d.groups.map(function (g) {   // the group's points and worst finding; its counts stay
+      var keys = pdSpecGroupKeys(g), cells = d.checks.filter(function (c) { return keys.indexOf(c.key) >= 0; });
+      var out = Object.assign({}, g, { penalty: pdSpecTotal(cells) }), w = pdSpecWorstFail(cells);
+      if (w && !(g.worst && g.worst.key === w.key)) out.worst = pdSpecWorstEntry(w);
+      return out;
+    });
+    return d;
+  }
+  // The checks of a stored group: a key family's (pdSpecGroups), or a tool group's of an older export (by name).
+  function pdSpecGroupKeys(g) {
+    if (g.fam) return PDSPEC_CHECKS.filter(function (x) { return x.fam === g.fam; }).map(function (x) { return x.key; });
+    var i = PDSPEC_TOOL_GROUPS.indexOf(g.group), at = 0;
+    for (var k = 0; k < i; k++) at += PDSPEC_TOOL_SIZES[k];
+    return i < 0 ? [] : PDSPEC_TOOL_ORDER.slice(at, at + PDSPEC_TOOL_SIZES[i]);
+  }
+  // A group's worst finding: the failing check with the largest penalty, then the most fails.
+  function pdSpecWorstFail(cells) {
+    var worst = null;
+    cells.forEach(function (c) { if (c.verdict === "fail" && (!worst || c.penalty > worst.penalty || (c.penalty === worst.penalty && c.fails > worst.fails))) worst = c; });
+    return worst;
+  }
+  function pdSpecWorstEntry(c) { return { key: c.key, label: c.label, text: pdSpecCellText(c.key, c.unit, c.worst, c.b, pdSpecCellLo(c)) }; }
   // A cell over its limit by no more than the wire allowance (result.hpp marginal): stored as unverified on a PDSPEC_MARGINAL check.
   function pdSpecMarginal(key, verdict) { return verdict === "unverified" && !!PDSPEC_MARGINAL[key]; }
   // The check's key as people read it ("T10") from its JSON name ("" for a name the table has not).
@@ -4282,7 +4346,7 @@ var K2Proto = (function () {
       if (!c[count] || v === null || v === undefined || v >= PDSPEC_NEVER) return;
       c.verdict = pdSpecWordFailBits(c.key, v, claim.code, claim.legacy) ? "fail" : v ? "unverified" : "pass";
       c.fails = c.verdict === "fail" ? 1 : 0;
-      if (c.penalty !== undefined) c.penalty = (c.weight || 0) * c.fails;
+      if (c.penalty !== undefined) c.penalty = pdSpecPenalty({ weight: c.weight || 0 }, c[count], c.fails);
     });
     return claim;
   }
@@ -4418,14 +4482,14 @@ var K2Proto = (function () {
   // tally, score, groups and caps families with them. A copy; a run from before the word checks (PSC1) comes back as it was.
   // list: the list's raw words (a charger.json card.list.pdos): the fixed set and PPS cells are judged again over it (pdSpecListBits).
   function pdSpecRejudgeRun(d, list) {
-    if (!d || !d.checks || d.version === 1) return d;
-    var checks = d.checks.map(function (c) { return Object.assign({}, c); });
-    var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty || 0 : 0); }, 0); };
-    var was = words(), claim = pdSpecClaim(checks, d.meta && d.meta.revision);
-    if (list && list.length && pdSpecListBits(checks, list, d.meta) && claim) claim.legacy = false;
-    pdSpecRejudge(checks, claim);
-    var out = Object.assign({}, d, { checks: checks });
-    if (d.score !== undefined && d.score !== null) out.score = Math.max(0, Math.min(0xFFFF, d.score - was + words()));
+    if (!d || !d.checks) return d;
+    var checks = d.checks.map(function (c) { return Object.assign({}, c); }), claim = null;
+    if (d.version !== 1) {
+      claim = pdSpecClaim(checks, d.meta && d.meta.revision);
+      if (list && list.length && pdSpecListBits(checks, list, d.meta) && claim) claim.legacy = false;
+      pdSpecRejudge(checks, claim);
+    }
+    var out = pdSpecRescore(Object.assign({}, d, { checks: checks }));
     if (d.tally) {
       out.tally = {};
       Object.keys(d.tally).forEach(function (k) { out.tally[k] = 0; });
@@ -4569,7 +4633,7 @@ var K2Proto = (function () {
       var o = hdr + k * 20, fails = u16(b, o + 6), cnt = u16(b, o + 4);
       return { key: d.key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight,
                verdict: pdSpecName(PDSPEC_VERDICTS, b[o]), skip: b[o + 1] ? pdSpecName(PDSPEC_SKIPS, b[o + 1]) : null,
-               n: cnt, fails: fails, penalty: d.inferred ? 0 : (pdSpecMarginal(d.key, pdSpecName(PDSPEC_VERDICTS, b[o])) ? PDSPEC_MARGINAL_WEIGHT : d.weight) * fails,
+               n: cnt, fails: fails, penalty: pdSpecPenalty(d, cnt, fails, pdSpecMarginal(d.key, pdSpecName(PDSPEC_VERDICTS, b[o]))),
                worst: cnt ? i32(b, o + 8) : null,
                lo: i32(b, o + 12), hi: i32(b, o + 16), a: b[o + 2], b: b[o + 3] };
     });
@@ -4631,13 +4695,10 @@ var K2Proto = (function () {
         if (!lists.toggles.length && !lists.updown.length && !lists.toggles_more && !lists.updown_more) lists = null;   // the header-only list that carries the tag
       }
     } catch (e) { if (!(e instanceof FrameError)) throw e; }
-    var score = u16(b, 8), claim = null;
-    if (version >= 2) {   // the word checks at today's rule tables (pdSpecRejudge); the score follows their penalties
-      var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty : 0); }, 0); };
-      var was = words();
-      claim = pdSpecRejudge(checks, meta ? meta.revision : 0);
-      score = Math.max(0, Math.min(0xFFFF, score - was + words()));
-    }
+    var claim = null;
+    if (version >= 2) claim = pdSpecRejudge(checks, meta ? meta.revision : 0);   // the word checks at today's rule tables
+    // From the checks' counts, not the header's score: a blob saved by older firmware carries weight x fails there.
+    var score = pdSpecTotal(checks);
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
     var res = { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: score,
@@ -4683,7 +4744,7 @@ var K2Proto = (function () {
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     base.checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
     base.tally = tally;
-    base.score = Math.min(0xFFFF, base.checks.reduce(function (s, c) { return s + (c.penalty || 0); }, 0));
+    base.score = pdSpecTotal(base.checks);
     base.elapsed_s = rs.reduce(function (s, r) { return s + r.elapsed_s; }, 0);
     base.groups = pdSpecGroups(base.checks);
     base.lists = rs.map(function (r, k) {
@@ -4813,7 +4874,7 @@ var K2Proto = (function () {
       var side = function (x, high) { return x === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : x * step; };
       return { key: key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight, verdict: verdict,
                skip: verdict === "skip" ? pdSpecName(PDSPEC_SKIPS, (code >> 3) & 15) : null, n: cn, fails: fails,
-               penalty: d.inferred || !measured ? 0 : (pdSpecMarginal(key, verdict) ? PDSPEC_MARGINAL_WEIGHT : d.weight) * fails,
+               penalty: measured ? pdSpecPenalty(d, cn, fails, pdSpecMarginal(key, verdict), ver < 3 && fails >= 255) : 0,
                worst: measured && cn ? (v === PDSPEC_REC_UNSEEN ? PDSPEC_NEVER : v * step) : null, lo: side(lo, false), hi: side(hi, true), a: ca, b: cb };
     });
     if (at !== b.length) throw new FrameError("PD Spec record has " + (b.length - at) + " bytes past its cells");
@@ -5228,7 +5289,7 @@ var K2Proto = (function () {
     return { choice: CT_CABLE_KINDS[p[0]], choice_seq: v.getUint16(1, true),
              run: CT_CABLE_KINDS[p[3]], run_seq: v.getUint16(4, true), run_name: cstr(p.subarray(6, 30)) };
   }
-  // choice: undefined / null = read; { kind: "off" | "builtin" | "saved", seq } = set (builtin seq 1, 2, 4; saved = a library id).
+  // choice: undefined / null = read; { kind: "off" | "builtin" | "saved", seq } = set (builtin seq 1, 2, 4, 8, 9, 10, 11; saved = a library id).
   K2Remote.prototype.chargerCable = async function (choice) {
     var payload = [];
     if (choice) {
@@ -5682,7 +5743,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, pdSpecMerge: pdSpecMerge, PDSPEC_ACTS: PDSPEC_ACTS, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES, PDSPEC_MARGINAL: PDSPEC_MARGINAL, pdSpecMarginal: pdSpecMarginal,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecPenalty: pdSpecPenalty, pdSpecRescore: pdSpecRescore, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, pdSpecMerge: pdSpecMerge, PDSPEC_ACTS: PDSPEC_ACTS, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES, PDSPEC_MARGINAL: PDSPEC_MARGINAL, pdSpecMarginal: pdSpecMarginal,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
     relayTransport: relayTransport
@@ -6981,7 +7042,7 @@ var CtGrid = (function () {
   // always, the others when not zero. adv is the tone's alone, never a word.
   // A PD kind the source never offered (result_layout::never_offered, the "None" row) is no skip: the device's header leaves it out.
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
-  var CLASS_A = "Class A only (12 V max)";
+  var CLASS_A = "Class A only (no 20 V)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
   // A finished QC Class B row of a Class A charger (result_layout.cpp is_class_a_ramp): 20 V (and QC3B's down leg) "Class A only", no
   // level failed or pending. Its 5 / 12 V passes are plain QC2 / QC3: the row is one "Class A" word and the best line never names it.
@@ -7019,7 +7080,7 @@ var CtGrid = (function () {
       case "physical cable limit": return "cable";
       case "EPR entry refused": return "refused";
       case "no contract": return "no PD";
-      case "Class A only (12 V max)": return "Class A";
+      case "Class A only (no 20 V)": return "Class A";
       case "not unlocked": return s.detail === 157 ? "cable" : "locked";
       case "needs load": return "needs load";
       default: return "";
@@ -7085,6 +7146,18 @@ var CtGrid = (function () {
     return out;
   }
 
+  // QC3's measured maximum (result_layout.cpp qc3_top_mv): where the run's 20 V climb (QC3 Class B's 20 V row) ended. 0 = a QC3 level
+  // did not pass, nothing climbed (the 12 V row's stop is the K2's, not the charger's), or the reading was lost below 12 V.
+  function qc3Top(steps) {
+    var top = 0, held = 0, failed = false;
+    steps.forEach(function (s) {
+      var mv = (s.raw && s.raw.measured_mv) || 0;
+      if (s.alg === "qc3b" && s.mv === 20000) { if (s.result === "pass" || (s.result === "skip" && s.reason === CLASS_A)) top = mv; }
+      else if (s.alg === "qc3") { if (s.result === "pass") held = Math.max(held, mv); else if (!s.fcSweep) failed = true; }
+    });
+    return !failed && top >= 11400 ? Math.max(top, held) : 0;
+  }
+
   function layout(wire, opts) {
     opts = opts || {};
     var split = !opts.live && (opts.split !== undefined ? !!opts.split : !!opts.fold);
@@ -7112,7 +7185,7 @@ var CtGrid = (function () {
       return steps.every(function (s) { return s.hunt || s.sweep || !isPd(s.alg) || REVISIONS[s.alg] || (s.result === "skip" && s.reason === "not advertised"); });
     }
     var skippedOnly = function (a) { var xs = of(a); return xs.length > 0 && xs.every(function (s) { return s.result === "skip"; }); };
-    var classAOnly = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "Class A only (12 V max)"; }); };
+    var classAOnly = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "Class A only (no 20 V)"; }); };
     var noQc3Plus = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "no QC3+ response"; }); };
 
     // keys: one per row of the plan, in plan order. Every PD step (fixed, PPS, AVS and their deep sweeps) shares the one PD block key.
@@ -7209,8 +7282,11 @@ var CtGrid = (function () {
     function legacyRow(row, a) {
       if (linesOpenUnit(a)) { word(row, "No D+/D-", "caution"); return; }   // as legacy_row: one cell, the cause
       var seen = {};
+      var top = a === "qc3" ? qc3Top(steps) : 0;
+      if (top) chip(row, "max " + Math.floor((top + 50) / 100) / 10 + "V", "pass",
+                    steps.filter(function (s) { return s.alg === a && !s.fcSweep; }), 0, { word: true });
       // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
-      var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
+      var order = top ? [] : a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
       order.forEach(function (x) {
         var key = levelKey(x);   // an SCP level above 5 V is its volts and its current (result_layout same_level)
         if (x.alg !== a || !x.mv || x.scpSweep || x.fcSweep || seen[key]) return;   // the SCP sweep is the label's mark, never a level chip
@@ -7219,7 +7295,7 @@ var CtGrid = (function () {
         steps.forEach(function (y) {
           if (y.alg !== a || levelKey(y) !== key || y.scpSweep || y.fcSweep) return;
           at.push(y);
-          classA = classA || (y.result === "skip" && y.reason === "Class A only (12 V max)");
+          classA = classA || (y.result === "skip" && y.reason === "Class A only (no 20 V)");
           hsOk = hsOk || (y.result === "pass" && y.detail === 14);
           detected = detected || (y.result === "pass" && y.detail === 15);
           count(t, y);
@@ -8163,10 +8239,11 @@ var K2Report = (function () {
       return esc(out.join(", ") || "empty");
     };
     var rows = d.lists.map(function (l) {
-      if (l.same) return n ? [esc(l.n), dim("same list as an earlier presentation's"), esc(l.fail + " fail")] : [esc(l.n), dim("same list as an earlier presentation's"), esc(l.score), esc(l.fail), esc(l.stop), esc(l.cable || "")];
+      var pts = l.score === null ? "-" : l.score;
+      if (l.same) return n ? [esc(l.n), dim("same list as an earlier presentation's"), esc(l.fail + " fail")] : [esc(l.n), dim("same list as an earlier presentation's"), esc(pts), esc(l.fail), esc(l.stop), esc(l.cable || "")];
       var ch = l.why ? esc(l.why + (l.pos ? " at PDO " + l.pos : "") + " after " + l.at_s + " s, " + (l.act !== "none" ? "after the K2's " + l.act : "by itself")) : dim("end");
       var pres = d.lists.some(function (x) { return x.pass; }) ? " (" + (l.cable || "presentation " + (l.pass + 1)) + ")" : "";
-      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words) + esc(pres), esc(l.score), esc(l.fail), esc(l.stop), ch];
+      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words) + esc(pres), esc(pts), esc(l.fail), esc(l.stop), ch];
     });
     return sec("Source lists", d.lists.length + " judged, checks merged", tbl(n ? "r-ccn" : "r-ccw", n ? ["list", "offers", "result"] : ["list", "offers", "score", "fails", "run", "change"], rows));
   }
@@ -8244,7 +8321,7 @@ var K2Report = (function () {
     var left = tally(t, true, "check") + band;
     // the revision claim (k2proto pdSpecClaimSum): the rules of the revision the source claims, and the ones before it, it missed
     if (d.claim) left += vband(d.claim.verdict, d.claim.verdict === "fail" ? "FAIL" : "PASS", "claims R" + (d.claim.code >> 4) + "." + (d.claim.code & 15)) + hintWrap(d.claim.text);
-    if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
+    if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score === null ? "not known" : d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
     if (d.lists) out += listsHtml(d, n);
@@ -8566,7 +8643,7 @@ var K2Report = (function () {
     return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.adv, none: none, steps: steps.length };
   }
   // result_layout::never_offered on a remote row (CtGrid's own test, which tallyOf leaves out).
-  function neverOffered(r) { return r.result === "skip" && (r.reason === "Class A only (12 V max)" || (r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r))); }
+  function neverOffered(r) { return r.result === "skip" && (r.reason === "Class A only (no 20 V)" || (r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r))); }
   function bestLine(card, max) {
     var b = [];
     var g = card.groups || {};
@@ -10261,7 +10338,7 @@ var K2Card = (function () {
     "revision cannot be forced", "select at least one test", "physical cable limit", "unsupported PDO layout",
     "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
     "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
-    "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
+    "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (no 20 V)",
     "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min"];
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
@@ -10294,7 +10371,8 @@ var K2Card = (function () {
   var LENOVO_VID = 0x17EF;
   var GUARDS = ["unknown", "none", "cable", "direct", "one-wire"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
-    255: "real cable"};
+    8: "Lenovo 135W (built-in)", 9: "Lenovo 140W (built-in)", 10: "Lenovo 150W (built-in)",
+    11: "Lenovo 170W (built-in)", 255: "real cable"};
 
   // A reader's error: `code` is stable (tests and the page switch on it), `message` is for the person.
   function CardError(code, message) {
@@ -11678,23 +11756,24 @@ var K2PdSpec = (function () {
       if (c.at_text) rows.push(row("Seen at", c.at_text));
     }
     rows.push(row("Count", c.n), row("Fails", c.fails, c.fails ? "fail" : ""));
-    if (c.penalty) rows.push(row("Penalty", c.penalty + " (weight " + c.weight + ")", "fail"));
+    if (c.penalty !== 0) rows.push(row("Penalty", c.penalty === null ? "not known" : c.penalty + " (weight " + c.weight + ")", "fail"));
     if (tone === "partial") rows.push(row("Note", P.pdSpecNoteText(c.key, c.worst, P.pdSpecCellLo(c))));
     return rows;
   }
 
   function view(d) {
     var P = proto(), t = d.tally, m = d.meta;
-    var penalty = d.checks.reduce(function (s, c) { return s + c.penalty; }, 0);
+    var penalty = d.checks.some(function (c) { return c.penalty === null; }) ? null : d.checks.reduce(function (s, c) { return s + c.penalty; }, 0);
+    var score = penalty === null ? "not known" : penalty + " (0 = ideal)";
     var end = (END_WORD[d.end] || d.end) + (d.why ? ": " + d.why : "");
-    var facts = [end, "Score " + penalty + " (0 = ideal)", t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
+    var facts = [end, "Score " + score, t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
       (t.unverified ? ", " + t.unverified + " not verified" : "")];
     if (d.claim) facts.push(d.claim.text);   // the revision claim (k2proto pdSpecClaimSum)
     var cable = m.cable ? m.cable_text : "none presented";
     var run = [row("Run", end, d.end === "done" ? "" : "partial"), row("Families", m.families_text), row("Cable", cable),
       row("Source revision", m.revision_text)];
     if (d.claim) run.push(row("Revision claim", d.claim.text, d.claim.verdict));
-    run.push(row("Score", penalty + " (0 = ideal)", penalty ? "partial" : "pass"));
+    run.push(row("Score", score, penalty === 0 ? "pass" : "partial"));
     if (d.unconfirmed) run.push(row("Return to 5 V", "not confirmed: unplug the charger", "fail"));
     if (m.notes) run.push(row("Caps notes", m.notes));
     run.push(row("Record", "version " + d.version));
@@ -12390,7 +12469,7 @@ var K2ChargerFile = (function () {
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
   var LEVELS = ["medium", "light", "deep", "old"];   // charger_test::Level wire values (report_card.py LEVELS)
-  var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus", "Lenovo"];
   var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
   function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
@@ -12813,6 +12892,7 @@ var K2ChargerFile = (function () {
   // named: the folder is the charger's name, so any lists there are this charger's; else another charger's file is refused.
   function merge(entry, old, force, named) {
     var fp = fpHex(entry.card.fp);
+    if (entry.pdspec) P().pdSpecRescore(entry.pdspec);   // a file saved by an older page: its scores under today's rule
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
     var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();
@@ -13214,7 +13294,7 @@ var K2Dash = (function () {
 
   // ---- wire ------------------------------------------------------------------------------------------------------------------------
   var CHUNK = 48, CARD_CHUNKS = 6, TC_CHUNK_GUARD = 600;
-  var CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus", "Lenovo"];
   var TC_OWNERS = ["remote", "charger", "pdspec", "other"];
   function u16(p, i) { return p[i] | (p[i + 1] << 8); }
   function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }

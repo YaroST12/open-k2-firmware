@@ -31,10 +31,10 @@ static void test_index_space() {
     g_stub = StubState();
     CableIdentityList l;
     l.sync();
-    CHECK_EQ(l.count(), 4);   // Off + the three built-in chips (ids 1, 2, 4; id 3 is retired)
+    CHECK_EQ(l.count(), 8);   // Off + the seven built-in chips (ids 1, 2, 4, 8..11; id 3 is retired)
     CHECK_EQ(l.choice_at(0).kind == Kind::Off, 1);
-    const unsigned ids[] = {1, 2, 4};
-    for (int i = 1; i <= 3; i++) {
+    const unsigned ids[] = {1, 2, 4, 8, 9, 10, 11};
+    for (int i = 1; i <= 7; i++) {
         CHECK_EQ(l.choice_at(i).kind == Kind::Builtin, 1);
         CHECK_EQ(l.choice_at(i).seq, ids[i - 1]);
         CHECK_EQ(l.index_of(l.choice_at(i)), i);
@@ -43,11 +43,11 @@ static void test_index_space() {
     add_clone(7, "Anker-USB2-60W");
     add_clone(9, "Apple-USB4-240W");
     l.sync();
-    CHECK_EQ(l.count(), 6);
-    CHECK_EQ(l.choice_at(4).kind == Kind::Saved, 1);
-    CHECK_EQ(l.choice_at(4).seq, 7);
-    CHECK_EQ(l.choice_at(5).seq, 9);
-    CHECK_EQ(l.index_of(Choice{Kind::Saved, 9}), 5);
+    CHECK_EQ(l.count(), 10);
+    CHECK_EQ(l.choice_at(8).kind == Kind::Saved, 1);
+    CHECK_EQ(l.choice_at(8).seq, 7);
+    CHECK_EQ(l.choice_at(9).seq, 9);
+    CHECK_EQ(l.index_of(Choice{Kind::Saved, 9}), 9);
     CHECK_EQ(l.index_of(Choice{Kind::Saved, 8}), 0);   // not in the library: falls back to the Off row
     CHECK_EQ(l.index_of(Choice{Kind::Builtin, 0}), 1);   // the old spelling of the default chip
     CHECK_EQ(l.index_of(Choice{Kind::Builtin, 3}), 3);   // the retired "OnePlus 100W (mag)" id: the OnePlus 100W row
@@ -96,8 +96,8 @@ static void test_longest_name_is_held_whole() {
     add_clone(3, longest);
     CableIdentityList l;
     l.sync();
-    l.fill_names(0, 7);
-    CHECK_STR(text(l, 4).c_str(), longest);
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
+    CHECK_STR(text(l, 8).c_str(), longest);
 }
 
 static void test_row_text_and_names() {
@@ -113,28 +113,40 @@ static void test_row_text_and_names() {
     CHECK_STR(std::string(l.row(2).rating).c_str(), "6A");
     CHECK_STR(text(l, 3).c_str(), "OnePlus");
     CHECK_STR(std::string(l.row(3).rating).c_str(), "100W");
-    for (int i = 0; i < 4; i++) CHECK_EQ(l.row(i).note.empty() ? 1 : 0, 0);   // every built-in says what it is for
-    CHECK_EQ(l.row(4).rating.empty() ? 1 : 0, 1);                              // a clone has no rating column
-    CHECK_STR(std::string(l.row(4).tail).c_str(), "saved");                    // ... but a dim tail that tells it from a built-in
+    CHECK_STR(text(l, 4).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(4).rating).c_str(), "135W");
+    CHECK_STR(text(l, 5).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(5).rating).c_str(), "140W");
+    CHECK_STR(text(l, 6).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(6).rating).c_str(), "150W");
+    CHECK_STR(text(l, 7).c_str(), "Lenovo");
+    CHECK_STR(std::string(l.row(7).rating).c_str(), "170W");
+    for (int i = 0; i < 8; i++) CHECK_EQ(l.row(i).note.empty() ? 1 : 0, 0);   // every built-in says what it is for
+    // ids 9..11 were seen on no charger: the note names the cable and its brick, and claims no unlock
+    CHECK_STR(std::string(l.row(5).note).c_str(), "EPR 50V 5A, for C140");
+    CHECK_STR(std::string(l.row(6).note).c_str(), "EPR 50V 5A, 150W 3-port");
+    CHECK_STR(std::string(l.row(7).note).c_str(), "EPR 50V 5A, for C170");
+    CHECK_EQ(l.row(8).rating.empty() ? 1 : 0, 1);                              // a clone has no rating column
+    CHECK_STR(std::string(l.row(8).tail).c_str(), "saved");                    // ... but a dim tail that tells it from a built-in
     CHECK_EQ(l.row(2).tail.empty() ? 1 : 0, 1);
     kit::RowSpec spec;
-    const auto clone_row = l.row(4);
+    const auto clone_row = l.row(8);
     CableIdentityList::fill_spec(clone_row, spec);
     CHECK_EQ(spec.tail_yields ? 1 : 0, 1);                                     // the "saved" word gives way to a long name (kit draws it)
-    CHECK_STR(text(l, 4).c_str(), "Clone #3");   // not read yet: a paint never loads a name
+    CHECK_STR(text(l, 8).c_str(), "Clone #3");   // not read yet: a paint never loads a name
     const int reads = int(g_stub.lib.size());
     (void)reads;
-    l.fill_names(0, 7);
-    CHECK_STR(text(l, 4).c_str(), "Anker-USB2-60W");
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
+    CHECK_STR(text(l, 8).c_str(), "Anker-USB2-60W");
     // The names stay across a sync that sees no change, and are dropped when the library changed.
     CHECK_EQ(l.sync() ? 1 : 0, 0);
-    CHECK_STR(text(l, 4).c_str(), "Anker-USB2-60W");
+    CHECK_STR(text(l, 8).c_str(), "Anker-USB2-60W");
     g_stub.lib[0].name[0] = 'B';
     g_stub.lib_saves++;
     CHECK_EQ(l.sync() ? 1 : 0, 1);
-    CHECK_STR(text(l, 4).c_str(), "Clone #3");
-    l.fill_names(0, 7);
-    CHECK_STR(text(l, 4).c_str(), "Bnker-USB2-60W");
+    CHECK_STR(text(l, 8).c_str(), "Clone #3");
+    l.fill_names(CableIdentityList::kFirstSaved, 2);
+    CHECK_STR(text(l, CableIdentityList::kFirstSaved).c_str(), "Bnker-USB2-60W");
 }
 
 static void test_selection() {
@@ -169,7 +181,7 @@ static void test_selection() {
     emk_spoof::disarm();
     CHECK_EQ(l.select(Choice{Kind::Saved, 3}) ? 1 : 0, 1);
     CHECK_STR(l.selected_name(), "Anker-USB2-60W");
-    CHECK_EQ(int(l.row(4).mark), int(CableIdentityList::Mark::Test));
+    CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved).mark), int(CableIdentityList::Mark::Test));
     CHECK_EQ(l.select(Choice{Kind::Saved, 4}) ? 1 : 0, 0);    // not in the library: refused, the choice stays
     CHECK_EQ(l.selected().seq, 3);
     CHECK_EQ(l.select(Choice{Kind::Off, 5}) ? 1 : 0, 0);      // malformed
@@ -210,13 +222,13 @@ static void test_armed_marker() {
     CHECK_EQ(int(l.row(3).mark), int(CableIdentityList::Mark::None));
     CHECK_EQ(int(l.arm(Choice{Kind::Saved, 3}, f, name)), int(CableIdentityList::ArmErr::Ok));
     CHECK_STR(name, "Anker-USB2-60W");
-    CHECK_EQ(int(l.row(4).mark), int(CableIdentityList::Mark::Armed));
+    CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved).mark), int(CableIdentityList::Mark::Armed));
     // Armed by someone else (the remote, a re-arm): not this list's arm, so no marker.
     emk_spoof::disarm();
     emk_spoof::arm(emrec::builtin_cable(1), {});
     CHECK_EQ(g_stub.spoof_on ? 1 : 0, 1);
     CHECK_EQ(l.armed() ? 1 : 0, 0);
-    CHECK_EQ(int(l.row(4).mark), int(CableIdentityList::Mark::None));
+    CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved).mark), int(CableIdentityList::Mark::None));
     emk_spoof::disarm();
 }
 
@@ -234,12 +246,12 @@ static void test_spoof_view_pick_is_hollow() {
     using V = CableIdentityList::View;
     kit::RowSpec spec;
     CHECK_EQ(l.select(Choice{Kind::Saved, 3}) ? 1 : 0, 1);
-    auto r = l.row(4);
+    auto r = l.row(CableIdentityList::kFirstSaved);
     CableIdentityList::fill_spec(r, spec);
     CHECK_EQ(int(spec.state), 0);                                   // hollow
     CHECK_STR(std::string(spec.tail).c_str(), "test");
     CHECK_EQ(spec.data ? 1 : 0, 1);                                 // a clone's name is still library data
-    r = l.row(4, V::CableStep);
+    r = l.row(CableIdentityList::kFirstSaved, V::CableStep);
     CableIdentityList::fill_spec(r, spec);
     CHECK_EQ(int(spec.state), 1);                                   // the Cable step: the filled pick, the clone's "saved"
     CHECK_STR(std::string(spec.tail).c_str(), "saved");
@@ -249,7 +261,7 @@ static void test_spoof_view_pick_is_hollow() {
     CHECK_EQ(int(spec.state), 0);
     CHECK_STR(std::string(spec.tail).c_str(), "test");
     CHECK_EQ(spec.data ? 1 : 0, 0);
-    r = l.row(4);                                                   // the clone, no longer the pick: "saved" again
+    r = l.row(CableIdentityList::kFirstSaved);                                                   // the clone, no longer the pick: "saved" again
     CableIdentityList::fill_spec(r, spec);
     CHECK_STR(std::string(spec.tail).c_str(), "saved");
     ctcable::Facts f;
@@ -295,11 +307,11 @@ static void test_cable_step_marks() {
     CHECK_EQ(int(l.row(2).mark), int(CableIdentityList::Mark::Armed));
     // Armed + a different pick (a saved clone): the pick wears NEXT, the armed row CURR.
     CHECK_EQ(l.select(Choice{Kind::Saved, 3}) ? 1 : 0, 1);
-    CHECK_EQ(int(l.row(4, V::CableStep).mark), int(CableIdentityList::Mark::Next));
+    CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved, V::CableStep).mark), int(CableIdentityList::Mark::Next));
     CHECK_EQ(int(l.row(2, V::CableStep).mark), int(CableIdentityList::Mark::Curr));
     // Disarmed anywhere: the pick is Use again in the Cable step, the armed row plain.
     emk_spoof::disarm();
-    CHECK_EQ(int(l.row(4, V::CableStep).mark), int(CableIdentityList::Mark::Use));
+    CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved, V::CableStep).mark), int(CableIdentityList::Mark::Use));
     CHECK_EQ(int(l.row(2, V::CableStep).mark), int(CableIdentityList::Mark::None));
 }
 

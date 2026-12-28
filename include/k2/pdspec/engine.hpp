@@ -384,7 +384,7 @@ inline constexpr std::uint32_t kSuspectAcceptUs = 300;   // an edge-stamp Accept
 // The millisecond fallback (no usable edge stamp, no capture): the Accept's read lags the real edge by up to a service pass, the Request
 // leaves up to a pass after send(); each side of a difference of two read times is off by about one pass.
 inline constexpr std::int32_t kMsFallbackAcceptGapUs = 5000, kMsFallbackRdyGapUs = 2000;
-// The age a live VBUS reading can have (the INA226's normal mode refreshes every ~4.5 ms): added to the bracket of every value timed
+// The age a live VBUS reading can have (the normal mode refreshes every ~4.5 ms on an INA226, 4.8 ms on an INA237): added to the bracket of every value timed
 // from live polling (the capture's own samples carry their real spacing instead).
 inline constexpr std::uint32_t kVbusPeriodMs = 5;
 

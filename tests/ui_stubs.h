@@ -203,6 +203,7 @@ struct StubState {
     // Refresh (core/rescan.hpp): what the stub request() answers and how often the page asked; the driver half of it
     int rescan_requests = 0; k2::rescan::Result rescan_result = k2::rescan::Result::Passive;
     int refresh_asks = 0; k2::pd::Err refresh_err = k2::pd::Err::Ok; bool legacy_active = false;
+    k2::pd::BusyWhy busy = k2::pd::BusyWhy::None;   // what holds the driver when request_err is Busy
     int rdc_rescan_begins = 0; bool rdc_rescan_ok = true, rdc_rescan_landing = false;
     // The survey (core/survey.hpp): the page reads this table; tests fill it through start()/set(), on_refresh() is counted.
     k2::pd::Survey survey; bool unit_dark = false; k2::pd::SourceCaps unit_caps{};   // a unit detach left the source dark until the next Rd (unit_attach or rd_for_run(true))

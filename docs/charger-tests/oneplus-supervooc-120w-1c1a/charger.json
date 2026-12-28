@@ -1306,7 +1306,7 @@
     "state": "finished",
     "stop_code": 1,
     "stop": "done",
-    "score": 108,
+    "score": 60,
     "elapsed_s": 327,
     "release_unconfirmed": false,
     "caps_note": "PPS without AVS: allowed before PD R3.3",
@@ -1447,7 +1447,7 @@
       "skip": null,
       "n": 20,
       "fails": 9,
-      "penalty": 27,
+      "penalty": 30,
       "worst": 11940,
       "lo": 13750,
       "hi": 1000000,
@@ -2144,7 +2144,7 @@
       "skip": null,
       "n": 746,
       "fails": 13,
-      "penalty": 39,
+      "penalty": 3,
       "worst": 148,
       "lo": 0,
       "hi": 50,
@@ -2450,7 +2450,7 @@
       "skip": null,
       "n": 211,
       "fails": 10,
-      "penalty": 30,
+      "penalty": 15,
       "worst": 53,
       "lo": 0,
       "hi": 40,
@@ -2982,7 +2982,7 @@
       "skip": 0,
       "unverified": 0,
       "notes": 0,
-      "penalty": 30,
+      "penalty": 33,
       "fails_total": 10,
       "worst": {
        "key": "overshoot",
@@ -2998,12 +2998,12 @@
       "skip": 0,
       "unverified": 1,
       "notes": 0,
-      "penalty": 75,
+      "penalty": 24,
       "fails_total": 25,
       "worst": {
-       "key": "pps_stable",
-       "label": "PPS stable",
-       "text": "0.148 V"
+       "key": "pps_backlash",
+       "label": "PPS backlash",
+       "text": "0.053 V"
       }
      },
      {

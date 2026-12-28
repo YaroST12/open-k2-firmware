@@ -28,7 +28,7 @@ inline constexpr std::size_t kSamples = 1920;      // ring: 1.92 s at 1 kHz
 inline constexpr std::size_t kMarkers = 64;
 inline constexpr std::uint32_t kSampleGapUs = 800;     // minimum spacing the driver keeps between samples
 inline constexpr std::uint32_t kPostUs = 400'000;      // recording continues this long after a trigger
-inline constexpr std::uint32_t kArmTimeoutMs = 30'000; // an arm nobody triggers lapses (INA226 back to normal)
+inline constexpr std::uint32_t kArmTimeoutMs = 30'000; // an arm nobody triggers lapses (power monitor back to normal)
 
 // Spaces the samples: take() is true when at least kSampleGapUs passed since the last true, and
 // stamps the time it was asked (the START of the read). Stamping the end of the read instead would

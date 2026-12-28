@@ -59,7 +59,7 @@ test("every route opens without a page error, and its panels fill", { skip }, as
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
     await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
   }
-  await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4 && document.querySelectorAll("#cards [data-id]").length === 1', 8000, "cables lists");
+  await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 8 && document.querySelectorAll("#cards [data-id]").length === 1', 8000, "cables lists");
   await go("fc"); await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 8000, "the protocol list");
   await go("spec"); await page.until('!document.getElementById("c-spec").hidden', 8000, "the spec panel");
   assert.deepEqual([...await page.errors], []);
@@ -252,7 +252,9 @@ test("a source that answers Discover Identity with VID 0 shows no zero ids", { s
 
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {
   await go("cable");
-  await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4', 6000, "saved + built-in list");
+  await page.until('document.querySelectorAll("#saved .k-rl-row").length === 8', 6000, "saved + built-in list");   // 1 saved, 7 built-in
+  for (const id of [8, 9, 10, 11])
+    assert.equal(await page.eval(`!!document.querySelector('#saved .k-rl-row[data-id="builtin:${id}"]')`), true, `Lenovo built-in ${id}`);
   await page.eval("document.querySelector('#saved .k-rl-row[data-id=\"builtin:1\"]').click()");
   assert.equal(await page.eval("document.querySelector('#saved [data-act=\"spoof\"]').disabled"), false, "SPOOF enabled for built-in");
   assert.equal(await page.eval("document.querySelector('#saved [data-act=\"svrename\"]').disabled"), true, "RENAME disabled for built-in");

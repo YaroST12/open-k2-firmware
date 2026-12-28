@@ -43,21 +43,61 @@ static void test_canonical_builtin_ids() {
     CHECK_EQ((ctcable::canonical(Choice{Kind::Saved, 3}) == Choice{Kind::Saved, 3}), true);   // a clone's library id 3 is untouched
     CHECK_EQ(ctcable::canonical(Choice{}) == Choice{}, true);
     CHECK_EQ(ctcable::kBuiltinKind, 1u);                          // the default row stays the proven EPR 50 V / 5 A cable
-    CHECK_EQ(ctcable::kDialogBuiltins, 3u);                       // rows: ids 1, 2, 4; the generic cable (0) is remote only
+    CHECK_EQ(ctcable::kDialogBuiltins, 7u);                       // rows: ids 1, 2, 4, 8..11; the generic cable (0) is remote only
     CHECK_EQ(ctcable::dialog_id(0), 1u);
     CHECK_EQ(ctcable::dialog_id(1), 2u);
     CHECK_EQ(ctcable::dialog_id(2), 4u);
+    CHECK_EQ(ctcable::dialog_id(3), 8u);
+    CHECK_EQ(ctcable::dialog_id(4), 9u);
+    CHECK_EQ(ctcable::dialog_id(5), 10u);
+    CHECK_EQ(ctcable::dialog_id(6), 11u);
+    CHECK_EQ(ctcable::dialog_row(8), 3);
+    CHECK_EQ(ctcable::dialog_row(9), 4);
+    CHECK_EQ(ctcable::dialog_row(10), 5);
+    CHECK_EQ(ctcable::dialog_row(11), 6);
+    for (uint16_t id : {uint16_t(8), uint16_t(9), uint16_t(10), uint16_t(11)})
+        CHECK_EQ((ctcable::canonical(Choice{Kind::Builtin, id}) == Choice{Kind::Builtin, id}), true);
     CHECK_EQ(ctcable::dialog_row(1), 0);
     CHECK_EQ(ctcable::dialog_row(2), 1);
     CHECK_EQ(ctcable::dialog_row(3), 2);                          // retired: the OnePlus row
     CHECK_EQ(ctcable::dialog_row(4), 2);
     CHECK_EQ(ctcable::dialog_row(0), 0);                          // the generic cable has no row: the default one
+    for (unsigned n = 0; n < 256; ++n) {                          // any stored byte or old card: a row and an id that exist
+        CHECK_EQ(unsigned(ctcable::dialog_row(n)) < ctcable::kDialogBuiltins, true);
+        CHECK_EQ(emrec::builtin_id_known(ctcable::dialog_id(n)), true);
+    }
+}
+
+// The Lenovo identities open a fixed offer above what their VDO says, each its own figure, a saved clone of one too. PID and
+// cable VDO tell them apart (ids 8 and 9 share the PID).
+static void test_fixed_current_of_an_identity() {
+    for (unsigned id = 0; id < emrec::kBuiltinIdEnd; ++id) {
+        const unsigned want = id == 8 ? 6750 : id == 9 || id == 10 ? 7000 : id == 11 ? 8500 : 0;
+        CHECK_EQ(ctcable::facts(emrec::builtin_cable(id)).fixed_ma, want);
+    }
+    struct Clone { std::uint32_t id_header, xid, product, cable; unsigned ma; };
+    const Clone clones[] = {
+        {0x180017EFu, 0, 0xA4AA0000u, 0x00084040u, 6750}, {0x186017EFu, 0x36E5u, 0xA4AA0000u, 0x000AEE40u, 7000},
+        {0x180017EFu, 0, 0xA7210000u, 0x000A4640u, 7000}, {0x180017EFu, 0x1518u, 0xA5740000u, 0x000A4640u, 8500},
+        {0x180017EFu, 0, 0xA2110000u, 0x00084040u, 0},      // Lenovo's own C-to-C cable
+        {0x180017EFu, 0, 0xA4AA0000u, 0x000A4640u, 0},      // the PID with a cable VDO none of them has
+        {0x180017EFu, 0, 0xA5740000u, 0x00084040u, 0},
+        {0x18002B01u, 0, 0xA4AA0000u, 0x00084040u, 0},      // another vendor
+    };
+    for (const Clone& c : clones) {
+        const std::uint32_t words[5] = {0xFF00A041u, c.id_header, c.xid, c.product, c.cable};
+        CHECK_EQ(ctcable::facts(emrec::make(words, 2, "clone")).fixed_ma, c.ma);
+    }
 }
 
 static void test_facts_of_every_dialog_builtin() {
     struct Row { unsigned id, vid, pid, mv, ma; };
     const Row rows[] = {{1, 0x2B01, 0x4051, 50000, 5000}, {2, 0x2717, 0x0000, 20000, 5000},   // 2: the Xiaomi-VID cable, no EPR
-                        {3, 0x22D9, 0x6116, 20000, 5000}, {4, 0x22D9, 0x6116, 20000, 5000}};   // 3 retired: reads as 4; its Max VBUS 01b is the deprecated 30 V: 20 V
+                        {3, 0x22D9, 0x6116, 20000, 5000}, {4, 0x22D9, 0x6116, 20000, 5000},
+                        {8, 0x17EF, 0xA4AA, 20000, 5000}, {9, 0x17EF, 0xA4AA, 50000, 5000},
+                        {10, 0x17EF, 0xA721, 50000, 5000}, {11, 0x17EF, 0xA574, 50000, 5000}};
+    // 3 is retired and reads as 4, whose Max VBUS 01b is the deprecated 30 V: 20 V. 8's VDO says 5 A; a charger offers 6.75 A
+    // on its identity.
     for (const Row& r : rows) {
         const auto f = ctcable::facts(emrec::builtin_cable(r.id));
         CHECK_EQ(f.vid, r.vid); CHECK_EQ(f.pid, r.pid); CHECK_EQ(f.max_mv, r.mv); CHECK_EQ(f.max_ma, r.ma);
@@ -82,6 +122,7 @@ int main() {
     test_valid_choices();
     test_facts_of_the_builtin_cable();
     test_canonical_builtin_ids();
+    test_fixed_current_of_an_identity();
     test_facts_of_every_dialog_builtin();
     test_facts_read_the_vdos();
     return test_report("test_ct_cable");

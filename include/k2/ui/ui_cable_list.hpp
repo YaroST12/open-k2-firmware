@@ -66,7 +66,7 @@ public:
     // only the armed identity is a filled square there, 2026-12-04); Use: the pick on the Cable step (the filled radio).
     enum class Mark : uint8_t { None, Use, Armed, Next, Curr, Test };
     struct Row {
-        StrBuf<emlib::kNameMax + 1> text;   // the short name: "OFF", "EPR", "Xiaomi", "OnePlus", or a clone's name (24 cells at most)
+        StrBuf<emlib::kNameMax + 1> text;   // the short name: "OFF", "EPR", "Xiaomi", "OnePlus", "Lenovo", or a clone's name (24 cells at most)
         std::string_view rating;  // dim column ("50V 5A", "no identity"); empty for a clone
         std::string_view note;    // what the identity is for (literal), shown under the focused row
         std::string_view tail;    // dim word at the right end: "saved" for a clone (a clone named like a built-in reads apart), "test" (Test)

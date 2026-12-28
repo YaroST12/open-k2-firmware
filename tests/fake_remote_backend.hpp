@@ -275,12 +275,13 @@ struct Fake {
     uint8_t trig_detached = 0, trig_cable = 0, trig_asked = 0;
     PdDetachResult detach_result{}; int detaches = 0;
     PdDetachResult pd_detach() { calls++; detaches++; return detach_result; }
-    uint16_t attach_mv = 0, attach_ma = 0; bool attach_confirm = false; int attaches = 0; PdOpResult attach_verdict{};   // a non-Ok verdict is a refusal: status + err byte, no snapshot
+    uint16_t attach_mv = 0, attach_ma = 0; bool attach_confirm = false; int attaches = 0; PdOpResult attach_verdict{};   // a non-Ok verdict is a refusal: status + err byte [+ why], no snapshot
     bool attach_raised = false;   // the accepted attach started / holds a contract above 5 V (false: only Rd, no PDO, a failed request)
     uint8_t attach_cable = 0;
-    PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable) {
-        calls++; attach_mv = target_mv; attach_ma = target_ma; attach_confirm = confirm; attach_cable = cable; attaches++;
-        return {attach_verdict.status, attach_verdict.err, pd_trigger(), attach_raised};
+    uint16_t attach_seq = 0;
+    PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, k2::port_cable::Want cable) {
+        calls++; attach_mv = target_mv; attach_ma = target_ma; attach_confirm = confirm; attach_cable = cable.cable; attach_seq = cable.seq; attaches++;
+        return {attach_verdict.status, attach_verdict.err, pd_trigger(), attach_raised, attach_verdict.why};
     }
     int fc_calls = 0; uint8_t fc_op = 0xFF, fc_proto = 0xFF; uint16_t fc_mv = 0xFFFF; uint8_t fc_flags = 0;
     Status fc_status = Status::Ok;

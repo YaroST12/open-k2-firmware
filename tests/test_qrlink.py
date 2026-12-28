@@ -235,11 +235,11 @@ class QrLink(unittest.TestCase):
                 self.assertEqual(q.decode_link(golden[a]["link"])["record"], q.decode_link(golden[b]["link"])["record"])
 
     def test_pdspec_v3_link_carries_the_true_fails(self):
-        # the record version 3 (tests/qrshare_fixtures.h PdSpecV3): a check at 624 fails reads 624, its penalty weight x 624; an older link reads as before
+        # the record version 3 (tests/qrshare_fixtures.h PdSpecV3): a check at 624 fails reads 624, its penalty weight x 10; an older link reads as before
         r = q.decode_link(load()["pdspec_v3"]["link"])["record"]
         self.assertEqual(r["version"], 3)
         c = r["checks"][10]
-        self.assertEqual((c["fails"], c["penalty"]), (624, c["weight"] * 624))
+        self.assertEqual((c["fails"], c["penalty"]), (624, c["weight"] * 10))
         self.assertEqual(q.decode_link(load()["pdspec"]["link"])["record"]["version"], 2)
 
     def test_decoded_kinds_are_pinned(self):

@@ -6,7 +6,8 @@
 // A check is judged per measurement and aggregated: n measured, fails, the worst value with the limit it was judged against and the
 // item it came from. Verdict: Skip when nothing was measured (with the reason), Fail when any measurement failed, else Pass; a check
 // whose limit is inferred (no figure in the specification) is Unverified once measured: reported, never judged, no penalty.
-// Score = sum of weight x fails over the judged checks: a penalty, 0 = ideal. The weights are provisional (docs/features/PD_SPEC_CHECK.md "Score").
+// Score = sum over the failing checks of weight x 1, 5 or 10 by the share of fails (penalty below): 0 = ideal. The weights are
+// provisional (docs/features/PD_SPEC_CHECK.md "Score").
 #pragma once
 
 #include <array>
@@ -156,7 +157,7 @@ struct CheckDef {
     Kind kind : 2;
     bool inferred : 1;          // the limit is a K2 figure, not the specification's: the check is reported as Unverified, no penalty
     Unit unit : 3;
-    std::uint8_t weight : 5;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
+    std::uint8_t weight : 5;    // the check's weight in the score (provisional); 0 = a note: a count over the limit reads Unverified
     const char* label;          // on the K2 (<= 13 characters, the result grid's cell)
     [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
 
@@ -646,10 +647,11 @@ static_assert(sizeof(Agg) == 20, "kChecks of these live in RAM for the whole run
 
 // Marginal (user decision 2026-12-19): a time over its limit by no more than the wire allowance that limit already carries
 // (pd_spec_timing.hpp kAcceptWireOverheadMs: the K2 stamps received frames, so its reading carries frame times). It reads as a note
-// ("marginal 278.0ms") and costs 1 point per measurement over the limit (score). The rows: accept_time, pps_ps_rdy, avs_ps_rdy,
-// eavs_ps_rdy, pps_status_time; pps_rdy_spec is a note already, ps_rdy_time / hr_caps / reattach_caps carry no allowance. Judged at
-// the record's 0.1 ms grain, so the K2, the record and the host readers (tools/pdspec_blob.py, tools/web/k2proto.js) agree. Worst =
-// the largest excess: a marginal worst means every fail was marginal; one fail past the band keeps the whole check a fail.
+// ("marginal 278.0ms") and, under the score rule below, weighs kMarginalWeight instead of the check's weight. The rows: accept_time,
+// pps_ps_rdy, avs_ps_rdy, eavs_ps_rdy, pps_status_time; pps_rdy_spec is a note already, ps_rdy_time / hr_caps / reattach_caps carry no
+// allowance. Judged at the record's 0.1 ms grain, so the K2, the record and the host readers (tools/pdspec_blob.py,
+// tools/web/k2proto.js) agree. Worst = the largest excess: a marginal worst means every fail was marginal; one fail past the band
+// keeps the whole check a fail.
 constexpr std::int32_t wire_allowance_us(Check c) {
     switch (c) {
         case Check::AcceptTime: case Check::PpsPsRdy: case Check::AvsPsRdy: case Check::EAvsPsRdy: case Check::PpsStatusTime:
@@ -658,7 +660,7 @@ constexpr std::int32_t wire_allowance_us(Check c) {
     }
 }
 // A cell of such a check reads Unverified only when marginal (none of them is inferred, a note check or a word check).
-inline constexpr std::uint8_t kMarginalWeight = 1;   // the points per marginal measurement (user 2026-12-19)
+inline constexpr std::uint8_t kMarginalWeight = 1;   // a marginal check's weight (user 2026-12-19; by the share since 2026-12-28)
 constexpr bool marginal_check(Check c) { return wire_allowance_us(c) != 0; }
 // value and hi in 0.1 ms (a cell of a Unit::Us check) of a failed measurement.
 constexpr bool marginal_cell(Check c, std::int32_t value_q, std::int32_t hi_q) {
@@ -1114,11 +1116,24 @@ private:
     const CapsChange* chg_;
 };
 
-// Score: weight x fails over the judged checks (an inferred limit adds nothing; a marginal check 1 per fail), summed (saturates at 0xFFFF).
+// The score rule (user decision 2026-12-28): a failing check adds its weight x1, x5 or x10 by the share of its own measurements that
+// failed, so a count that moves with a tester's noise moves the score in steps. Under kShareMinN measurements it is always x1.
+// tools/pdspec_blob.py and tools/web/k2proto.js hold the twins (tests/fixtures/pdspec/score_vectors.tsv).
+inline constexpr std::uint32_t kShareMinN = 20, kShareMidPct = 4, kShareHighPct = 33, kShareMid = 5, kShareHigh = 10;
+constexpr std::uint32_t share_factor(std::uint32_t n, std::uint32_t fails) {
+    if (n < kShareMinN || fails * 100 < n * kShareMidPct) return 1;
+    return fails * 100 < n * kShareHighPct ? kShareMid : kShareHigh;
+}
+// One check's points: none for an inferred limit or no fail; a marginal one weighs kMarginalWeight, by the same shares.
+constexpr std::uint32_t penalty(Check c, std::uint32_t n, std::uint32_t fails, bool marg) {
+    const CheckDef& d = def(c);
+    if (d.inferred || !fails) return 0;
+    return (marg ? kMarginalWeight : d.weight) * share_factor(n, fails);
+}
+// The run's score: the checks' points, summed (saturates at 0xFFFF).
 inline std::uint16_t score(std::span<const Agg> agg) {
     std::uint32_t s = 0;
-    for (std::size_t k = 0; k < agg.size() && k < kChecks; ++k)
-        if (!kDefs[k].inferred) s += std::uint32_t(marginal(Check(k), agg[k]) ? kMarginalWeight : kDefs[k].weight) * agg[k].fails;
+    for (std::size_t k = 0; k < agg.size() && k < kChecks; ++k) s += penalty(Check(k), agg[k].n, agg[k].fails, marginal(Check(k), agg[k]));
     return std::uint16_t(s > 0xFFFF ? 0xFFFF : s);
 }
 

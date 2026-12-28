@@ -152,7 +152,7 @@ for (const width of [1280, 420]) {
       assert.match(list, /FH22 100W/);
       assert.match(list, /100W · 7 PDOs · PPS · 2 runs/);
       assert.match(list, /Test 1 fail/);
-      assert.match(list, /Spec 26 · 6 fail/);
+      assert.match(list, /Spec 13 · 6 fail/);
       assert.match(list, /Legacy only, no PD list \(1\)/);
       assert.match(list, /#3 QC2, QC3, AFC/);
       assert.match(await t("rc-count"), /2 cards · 1 PD · 1 legacy only/);
@@ -163,7 +163,7 @@ for (const width of [1280, 420]) {
       assert.equal(await page.eval("!!document.querySelector('#lb-foot .k-act[data-act=cddel]')"), true, "Delete set apart");
       const card = await t("rd-card");
       assert.match(card, /Scan protocols/);
-      assert.match(card, /26penalty \(0 is ideal\) · 15 pass · 6 fail · 15 skip/);
+      assert.match(card, /13penalty \(0 is ideal\) · 15 pass · 6 fail · 15 skip/);
       assert.match(card, /The K2 saw this run 3 times\./);
       assert.match(card, /The K2 counts 2 runs on this card and keeps the latest result\./);
       assert.match(card, /Claims R3\.1 \(EPR\): meets R3\.1/);
@@ -215,12 +215,12 @@ test("a pdspec event: the chips read again, the card itself is not", { skip, tim
   const page = await open(1280, 1400);
   try {
     await pickCard(page, 7);
-    await page.until("/Spec 26 · 6 fail/.test(document.getElementById('cards').textContent)", 10000, "the first run's chip");
+    await page.until("/Spec 13 · 6 fail/.test(document.getElementById('cards').textContent)", 10000, "the first run's chip");
     await sleep(1500);
     const reads = await page.eval("__fake.cardReads");
     const blob2 = readFileSync(path.join(here, "fixtures/pdspec/psc3_fh22_140w.hex"), "utf8").replace(/\s+/g, "");
     await page.eval("__fake.blob2 = " + JSON.stringify(blob2) + "; __fake.fire({ cards: true, pdspec: true })");   // a PD Spec run saved to card 7
-    await page.until("!/Spec 26 · 6 fail/.test(document.getElementById('cards').textContent) && /Spec /.test(document.getElementById('cards').textContent)", 15000, "the new run's chip");
+    await page.until("!/Spec 13 · 6 fail/.test(document.getElementById('cards').textContent) && /Spec /.test(document.getElementById('cards').textContent)", 15000, "the new run's chip");
     assert.equal(await page.eval("__fake.cardReads"), reads, "the card payload is not read again");
   } finally { await page.close(); }
 });

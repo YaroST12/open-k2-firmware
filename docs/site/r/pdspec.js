@@ -81,23 +81,24 @@ var K2PdSpec = (function () {
       if (c.at_text) rows.push(row("Seen at", c.at_text));
     }
     rows.push(row("Count", c.n), row("Fails", c.fails, c.fails ? "fail" : ""));
-    if (c.penalty) rows.push(row("Penalty", c.penalty + " (weight " + c.weight + ")", "fail"));
+    if (c.penalty !== 0) rows.push(row("Penalty", c.penalty === null ? "not known" : c.penalty + " (weight " + c.weight + ")", "fail"));
     if (tone === "partial") rows.push(row("Note", P.pdSpecNoteText(c.key, c.worst, P.pdSpecCellLo(c))));
     return rows;
   }
 
   function view(d) {
     var P = proto(), t = d.tally, m = d.meta;
-    var penalty = d.checks.reduce(function (s, c) { return s + c.penalty; }, 0);
+    var penalty = d.checks.some(function (c) { return c.penalty === null; }) ? null : d.checks.reduce(function (s, c) { return s + c.penalty; }, 0);
+    var score = penalty === null ? "not known" : penalty + " (0 = ideal)";
     var end = (END_WORD[d.end] || d.end) + (d.why ? ": " + d.why : "");
-    var facts = [end, "Score " + penalty + " (0 = ideal)", t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
+    var facts = [end, "Score " + score, t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
       (t.unverified ? ", " + t.unverified + " not verified" : "")];
     if (d.claim) facts.push(d.claim.text);   // the revision claim (k2proto pdSpecClaimSum)
     var cable = m.cable ? m.cable_text : "none presented";
     var run = [row("Run", end, d.end === "done" ? "" : "partial"), row("Families", m.families_text), row("Cable", cable),
       row("Source revision", m.revision_text)];
     if (d.claim) run.push(row("Revision claim", d.claim.text, d.claim.verdict));
-    run.push(row("Score", penalty + " (0 = ideal)", penalty ? "partial" : "pass"));
+    run.push(row("Score", score, penalty === 0 ? "pass" : "partial"));
     if (d.unconfirmed) run.push(row("Return to 5 V", "not confirmed: unplug the charger", "fail"));
     if (m.notes) run.push(row("Caps notes", m.notes));
     run.push(row("Record", "version " + d.version));

@@ -169,7 +169,7 @@ std::size_t Store::group(std::uint16_t card_no, std::span<std::uint16_t> out) co
 }
 
 // The plain and the 5 A cable offer one clamped list (an e-marked cable only lifts currents above the 3 A clamp): one lane. An OEM spoof
-// (Xiaomi, OnePlus) can add PDOs of its own, so each stays its own lane.
+// (Xiaomi, OnePlus, Lenovo) can change the list of its own, so each stays its own lane.
 static std::uint8_t lane(std::uint8_t cls) { return cls == kClsFiveA ? kClsPlain : cls; }
 
 bool Store::last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) const {

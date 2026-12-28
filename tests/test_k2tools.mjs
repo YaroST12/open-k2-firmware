@@ -32,6 +32,28 @@ const le32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]
 
 // ---- report cards: rename and delete ----------------------------------------------------------------
 
+test("a stored run's old scores are recalculated from its counts, or read unknown", () => {
+  const cell = (key, weight, n, fails, penalty) => ({ key, label: key, unit: "mv", weight, verdict: "fail", n, fails, penalty, worst: 1, b: 0 });
+  const run = { score: 642, checks: [cell("pps_stable", 3, 1776, 213, 639), cell("pdp_pps", 3, 1, 1, 3)], groups: [{ group: "Stable levels", pass: 0, fail: 1, penalty: 639, worst: null }] };
+  P.pdSpecRescore(run);
+  assert.deepEqual([run.score, run.checks.map((c) => c.penalty), run.groups[0].penalty, run.groups[0].fail, run.groups[0].worst.key], [18, [15, 3], 15, 1, "pps_stable"]);
+  const bare = P.pdSpecRescore({ score: 639, checks: [{ key: "pps_stable", weight: 3, verdict: "fail", fails: 213, penalty: 639 }] });
+  assert.deepEqual([bare.score, bare.checks[0].penalty], [null, null]);
+});
+
+test("the score rule: the vectors the firmware and the host tools read", () => {
+  const rows = readFileSync(new URL("./fixtures/pdspec/score_vectors.tsv", import.meta.url), "utf8").split("\n").filter((l) => l && l[0] !== "#").map((l) => l.split("\t"));
+  assert.ok(rows.length >= 30);
+  const total = { A: 0, B: 0 };
+  rows.forEach(([run, key, weight, n, fails, want]) => {
+    assert.equal(P.pdSpecPenalty({ key: key, weight: +weight, inferred: false }, +n, +fails, run === "m"), +want, run + " " + key + " " + fails + "/" + n);
+    if (run in total) total[run] += +want;
+  });
+  assert.deepEqual(total, { A: 36, B: 35 });
+  const d = { weight: 2, inferred: false };   // a marginal u8 count stuck at 255 (records before version 3)
+  assert.deepEqual([P.pdSpecPenalty(d, 600, 255, true, true), P.pdSpecPenalty(d, 1000, 255, true, true)], [10, null]);
+});
+
 test("cards: rename sends [2, no lo, no hi, name] and returns true", async () => {
   const { remote, sent } = rig((f) => [rsp(0x62, f[3], 0, [0])]);
   assert.equal(await remote.cardsRename(0x0103, "Desk 65W"), true);
@@ -316,7 +338,7 @@ function makeBlob(version = 2) {
 test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and programmable passes", () => {
   const { blob, n } = makeBlob();
   const r = P.decodePdSpecBlob(blob);
-  assert.deepEqual([r.version, r.state, r.stop, r.score, r.elapsed_s, r.release_unconfirmed], [2, "finished", "done", 700, 95, true]);
+  assert.deepEqual([r.version, r.state, r.stop, r.score, r.elapsed_s, r.release_unconfirmed], [2, "finished", "done", 2, 95, true]);   // the score is the checks', not the header's 700
   assert.deepEqual([r.caps_note, r.full20], ["PPS without AVS: allowed before PD R3.3", true]);
   assert.equal("phone" in r, false);   // additive: only a phone-preset run has the key
   const ph = Uint8Array.from(blob); ph[15] |= 4;
@@ -560,7 +582,7 @@ test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fai
   const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex")));
   assert.equal(got.version, 3);
   assert.deepEqual([10, 15, 25, 30].map((i) => got.checks[i].fails), [624, 300, 127, 128]);
-  assert.equal(got.checks[10].penalty, got.checks[10].weight * 624);
+  assert.equal(got.checks[10].penalty, got.checks[10].weight * 10);
   const rec = Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex"));
   assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
 });

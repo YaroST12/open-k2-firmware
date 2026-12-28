@@ -332,10 +332,10 @@ Built by `qrshare::records::pdspec()`, now only for a run too dense for version 
 
 | Field | Layout |
 |---|---|
-| head (11 B) | `ver` u8 (3; 2 = the same record with `fails` as a u8 that saturates at 255, so a check with 624 fails read 255 and its penalty and the score came out short; 1 = a run of the 41-cell tool), `end`, `why`, `families`, `cable`, `cable_ma50`, `cable_mv1000`, `rev`, `notes` as version 7, `n_cells` u8 (41, 48 or 51) |
+| head (11 B) | `ver` u8 (3; 2 = the same record with `fails` as a u8 that saturates at 255, so a check with 624 fails reads 255; 1 = a run of the 41-cell tool), `end`, `why`, `families`, `cable`, `cable_ma50`, `cable_mv1000`, `rev`, `notes` as version 7, `n_cells` u8 (41, 48 or 51) |
 | cell, per `n_cells`, in the tool's grid order | as version 7 without the common-limit bits; a pending cell is one `code` byte. `fails`: ver 3 LEB128, ver 1 and 2 a u8 |
 
-A cell the record has no entry for reads pending. The penalty is not carried: it is the check's weight times `fails`. The run also has
+A cell the record has no entry for reads pending. The penalty is not carried: a reader computes it from `fails` and `n` (`PD_SPEC_CHECK.md` "Score"). The run also has
 a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view
 switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values, the
 per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`, which also returns the version 7 matrix; the web twin is

@@ -440,7 +440,7 @@ const pd::PpsAnswer& pps_answer() {
 std::uint32_t caps_count() { return g_stub.caps.rx_count; }
 bool caps_after_skedb() { return false; }
 bool legacy_only_active() { return g_stub.legacy_active; }
-pd::BusyWhy busy_why() { return g_stub.legacy_active ? pd::BusyWhy::Legacy : pd::BusyWhy::None; }
+pd::BusyWhy busy_why() { return g_stub.legacy_active ? pd::BusyWhy::Legacy : g_stub.busy; }
 bool identify_start(bool confirmed) {
     if (g_stub.inl) return false;   // the real driver refuses inline even with a confirm
     g_stub.identifies++; g_stub.last_confirmed = confirmed; return g_stub.identify_ok;
