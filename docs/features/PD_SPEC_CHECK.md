@@ -159,7 +159,7 @@ decision 2026-12-28):
 | 33 % and more | x10 |
 
 A check with fewer than 20 measurements is always x1 (the Hard Reset and detach checks, the caps rules, the source reset). Passed,
-skipped and unverified checks and notes add nothing; a check of weight 0 (P61) is a note: over its limit it reads unverified, never a
+skipped and unverified checks and notes add nothing, apart from a marginal time (below); a check of weight 0 (P61) is a note: over its limit it reads unverified, never a
 fail. The number of failed measurements stays beside each failing check. `share_factor` / `penalty` in `result.hpp` are the rule, in
 integers; `tools/pdspec_blob.py` and `k2proto.js` hold the twins, locked by `tests/fixtures/pdspec/score_vectors.tsv`.
 
@@ -175,9 +175,9 @@ status reply of older firmware (`pd-spec status`) carries its own score by the o
 
 **Marginal** (user decision 2026-12-19): on a time whose limit carries the 2 ms wire allowance (T10 `accept_time`, P60 `pps_ps_rdy`,
 A60 `avs_ps_rdy`, E60 `eavs_ps_rdy`, X20 `pps_status_time`), a reading over the limit by no more than that allowance reads
-**marginal**: the row shows "marginal 278.0ms", the check counts as a note, and each such measurement costs 1 point
-(`kMarginalWeight`), not the check's weight. A P60 limit of 277.0 ms passes at 277.0, is marginal up to 279.0 and fails past it.
-A marginal check keeps this per-measurement point (the share rule covers failing checks).
+**marginal**: the row shows "marginal 278.0ms", the check counts as a note, and it weighs 1 (`kMarginalWeight`) instead of its
+own weight, so it adds 1, 5 or 10 by the same shares (user decision 2026-12-28; before, 1 point per measurement). A P60 limit of
+277.0 ms passes at 277.0, is marginal up to 279.0 and fails past it.
 The edge is judged on the stored 0.1 ms value. One reading past the band makes the whole check a fail at its weight and share,
 counting every measurement over the limit. The cell is stored as unverified, so the record and blob formats are unchanged; the host and web
 readers name it marginal from the check. Records written before this rule keep the fail they stored. A run with only marginal

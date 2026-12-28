@@ -94,13 +94,18 @@ void score_by_the_share_of_fails() {
         unsigned weight, n, fails, want;
         if (line[0] == '#' || std::sscanf(line, "%3s %31s %u %u %u %u", tag, name, &weight, &n, &fails, &want) != 6) continue;
         ++rows;
-        CHECK_EQ(int(fails ? weight * share_factor(n, fails) : 0u), int(want));
+        if (tag[0] != 'm') CHECK_EQ(int(fails ? weight * share_factor(n, fails) : 0u), int(want));
         if (tag[0] == '-') continue;
         std::size_t k = 0;
         while (k < kChecks && txt(kDefs[k].key) != name) ++k;
         CHECK_COND(k < kChecks);
         if (k == kChecks) continue;
         CHECK_EQ(int(kDefs[k].weight), int(weight));
+        if (tag[0] == 'm') {
+            CHECK_COND(marginal_check(Check(k)));
+            CHECK_EQ(int(penalty(Check(k), n, fails, true)), int(want));
+            continue;
+        }
         const int r = tag[0] == 'B';
         run[r][k].n = static_cast<std::uint16_t>(n); run[r][k].fails = static_cast<std::uint16_t>(fails);
         total[r] += want;
@@ -431,14 +436,18 @@ void marginal_band_edges() {
     CHECK_COND(marginal_cell(Check::PpsPsRdy, 2790, 2770));
     CHECK_COND(!marginal_cell(Check::PpsPsRdy, 2791, 2770));
     CHECK_COND(!marginal_cell(Check::PsRdyTime, 3260, 3250));
-    // A marginal check reads as a note and costs 1 point per fail; past the band it is a fail at its weight (2).
+    // A marginal check reads as a note at weight 1 x the share factor; past the band it is a fail at its weight (2).
     CHECK_COND(verdict(Check::PpsPsRdy, one({278000, 278400})) == Verdict::Unverified);
     CHECK_COND(verdict(Check::PpsPsRdy, one({277000})) == Verdict::Pass);
     CHECK_COND(verdict(Check::PpsPsRdy, one({279100})) == Verdict::Fail);
     CHECK_COND(verdict(Check::PsRdyTime, one({278000})) == Verdict::Fail);
     std::array<Agg, kChecks> agg{};
     agg[std::size_t(Check::PpsPsRdy)] = one({278000, 278400});
-    CHECK_EQ(int(score(agg)), 2);
+    CHECK_EQ(int(score(agg)), 1);
+    Agg many = one({278000});
+    for (int i = 1; i < 30; ++i) many.add(Kind::Max, {278000, 0, 0, 277000});
+    agg[std::size_t(Check::PpsPsRdy)] = many;   // 30 of 30 marginal: x10, not 30 points
+    CHECK_EQ(int(score(agg)), 10);
     agg[std::size_t(Check::PpsPsRdy)] = one({278000, 280000});   // a fail: the weight, once (2 of 2 measured, under 20)
     CHECK_EQ(int(score(agg)), 2);
     agg[std::size_t(Check::PpsPsRdy)] = Agg{};

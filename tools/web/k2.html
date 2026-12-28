@@ -4027,7 +4027,7 @@ var K2Proto = (function () {
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
   var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_spec", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
   // result.hpp wire_allowance_us / kMarginalWeight: an unverified cell of these checks is marginal (over by at most the wire
-  // allowance): a note at PDSPEC_MARGINAL_WEIGHT points per fail.
+  // allowance): a note of weight PDSPEC_MARGINAL_WEIGHT.
   var PDSPEC_MARGINAL = {"accept_time": 1, "pps_ps_rdy": 1, "pps_status_time": 1, "avs_ps_rdy": 1, "eavs_ps_rdy": 1}, PDSPEC_MARGINAL_WEIGHT = 1;
   // result.hpp share_factor: [fewest measurements, the two shares in %, their factors].
   var PDSPEC_SHARE = [20, 4, 33, 5, 10];
@@ -4082,7 +4082,7 @@ var K2Proto = (function () {
     return out;
   }
   // The score rule (result.hpp share_factor / penalty; tools/pdspec_blob.py is the twin): a failing check adds its weight x1, x5 or x10
-  // by the share of its own measurements that failed; a marginal one a point per measurement; an inferred limit nothing.
+  // by the share of its own measurements that failed; a marginal one weighs PDSPEC_MARGINAL_WEIGHT; an inferred limit nothing.
   function pdSpecShare(n, fails) {
     var s = PDSPEC_SHARE;
     if (n < s[0] || fails * 100 < n * s[1]) return 1;
@@ -4092,10 +4092,9 @@ var K2Proto = (function () {
   // depend on the true count.
   function pdSpecPenalty(d, n, fails, marginal, saturated) {
     if (d.inferred || !fails) return 0;
-    if (marginal) return saturated ? null : PDSPEC_MARGINAL_WEIGHT * fails;
     var f = pdSpecShare(n, fails);
     if (saturated && f !== pdSpecShare(n, Math.max(n, fails))) return null;
-    return d.weight * f;
+    return (marginal ? PDSPEC_MARGINAL_WEIGHT : d.weight) * f;
   }
   // The checks' points summed (saturates at 0xFFFF); null when one is not known.
   function pdSpecTotal(checks) {
