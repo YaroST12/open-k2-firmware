@@ -76,7 +76,7 @@ bool open_menu(Ui &ui, Menu m) {
 void dump(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[512];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_heat_%s_rot%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(path, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);
