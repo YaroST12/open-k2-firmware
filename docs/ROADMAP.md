@@ -275,6 +275,14 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 ## Current bugs
 
+- ~~**The same charger fails about twice as many PD Spec stable and toggle levels on a 36 V K2 as on a 48 V one**~~ (2026-12-28, 1.4.3-512-c49a583d, Anker Nano Neo 65W, the same
+  port, no load: `pps_stable` 413 against 213 fails of 1776, `pps_toggle` 335 against 147 of 1692). Cause: the transition capture switched only the INA226 to single conversions
+  (0.28 ms a value); the INA237 stayed on 16 averages (4.8 ms), so at 1 ms reads its value changed every 4 or 5 samples (a 5 to 9 V capture on each K2; 5881 x5, 7391 x4, 8794 x4 mV
+  on the INA237), which smooths jumps and times edges up to ~5 ms late. **Fixed** on k2/meter-fast (5005ee5c): the INA237 captures single 150 us conversions, 0.30 ms a value (user
+  decision: unify on the faster chip); the INA228 too, untested, no unit; the INA226 is unchanged. No limit changed. Host tests; **not verified on hardware**. Expected (inferred): the
+  48 V K2's counts rise towards the 36 V one's. The INA237's noise at 150 us is inferred from the datasheet (about 3 mV sd on VBUS), not measured. Validate: the same 5 to 9 V capture
+  on both K2s: no value held for 4 or 5 samples, on the ramp a new value on nearly every 1 ms sample (on a steady level the 3.125 mV count may repeat); Anker Nano Neo PD Spec on both
+  K2s, same port: `pps_stable` and `pps_toggle` fail counts within 20 % of each other.
 - ~~**One start-up handover in a phone reads as "input cuts out repeatedly"**~~ (2026-12-28, 1.4.3-500, 48 V K2 HW Q7.03, UGREEN 65W, a phone inline on PPS, two attaches with two
   cables). The phone starts at 9 V fixed, moves to PPS about 2 s after its first contract, climbs to 2.3 A, falls to 0.2 A (the averaged reading) between 4 and 7 s, then ramps up for
   minutes. Diag: `0 mA in 3 of 1034 windows from 0:04`, `3 of 106 windows from 0:04` on the second attach, and the amber warning stayed on Graphs and Diag. One cut-out marks up to
@@ -3663,7 +3671,7 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 | Feature | Status | Hardware | Module |
 |---|---|---|---|
-| ~1 kHz VBUS + CC1/CC2 ring (1.92 s) with PD markers, INA226 fast mode | done | not verified | `transcap`, `power_monitor`, `adc` |
+| ~1 kHz VBUS + CC1/CC2 ring (1.92 s) with PD markers, power monitor fast mode | done | not verified | `transcap`, `power_monitor`, `adc` |
 | Charger test arms before non-5 V steps, keeps the capture of a failed step (debug ring since bdb21ce1, newest 8 indexed) | done | not verified | `ui_charger_test`, `transcap_store` |
 | Remote 0x71, `k2_remote.py transcap`, `pd_trace.py transition` (CSV, PNG) | done | not verified | `remote`, `tools/transcap.py` |
 | VBUS range trace on the failed step's detail screen | done | not verified | `ui_charger_test`, `ui_widgets` |
