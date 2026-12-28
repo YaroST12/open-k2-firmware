@@ -137,7 +137,11 @@ Attach, Auto-CRC, Request timing and Hard Reset handling serve chargers whose ne
 ## Per charger
 
 ### Lenovo C135 (USB-C, own 20 V 5 A cable 17EF:A211)
-- Offers: 5/9/12/15 V 3 A, 20 V 5 A, PPS 3.3–21 V 5 A. No >5 A offer to the K2 or to a Lenovo laptop (17EF:A4BE).
+- Offers: 5/9/12/15 V 3 A, 20 V 5 A, PPS 3.3–21 V 5 A. No >5 A offer with its own cable, to the K2 or to a Lenovo laptop (17EF:A4BE).
+- The 20 V current follows the cable identity (2026-12-28, 1.4.3-554-08e30314, 48 V K2, no load, `pd attach --cable`):
+  - 6.75 A for 17EF:A4AA with cable VDO 0x00084040, and also for the built-in 140 W identity (same VID:PID, XID 0x36E5, cable VDO 0x000AEE40, SVDM 2.1).
+  - 5 A for A721, A574 and the EPR 50 V 5 A identity. 3 A with no identity.
+  - So it goes by VID:PID (inferred).
 - `slow-vbus-ramp` (misread, see the table): the "VBUS at 0.47 V after 0.6 s of Rd from passive" of 2026-11-03 was the averaged VBUS reading lagging a step.
   - The wait loop now reads `power::sample_now()`.
   - Every judgement of a VBUS transition (START, the runner, the PD engine's guards, the fast-charge engine, the black-box VBUS trace) reads `power::vbus_fast_mv()` (latest sample, no 2.5 s average). `power::read()` stays for display.
