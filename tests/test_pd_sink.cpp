@@ -1107,6 +1107,14 @@ static void variable_and_battery_pdo_plan_and_decode() {
     CHECK_EQ(rb.op_mw, 30000u);
     CHECK_EQ(rb.max_mw, 30000u);
     CHECK_EQ(int(plan_request(c, {3, 0, 0}, 12000, false).err), int(Err::OverCap));
+
+    // A held range offer is found again by its top: a re-announced, taller range is another offer (its voltage is the source's choice).
+    CHECK_EQ(int(lookup_held(c, 15000, 2000, PdoType::Variable).pos), 2);
+    SourceCaps taller = c;
+    taller.pdos[1] = decode_pdo(0x80000000u | (400u << 20) | (180u << 10) | 300u);   // Variable 9-20 V 3 A
+    taller.pdos[2] = decode_pdo(0x40000000u | (400u << 20) | (100u << 10) | 120u);   // Battery 5-20 V 30 W
+    CHECK_EQ(int(lookup_held(taller, 15000, 2000, PdoType::Variable).pos), 0);
+    CHECK_EQ(int(lookup_held(taller, 15000, 2000, PdoType::Battery).pos), 0);
 }
 
 static void qc_svid_latches_and_clears() {

@@ -246,8 +246,8 @@ Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, P
         const Pdo& d = caps.pdos[i];
         if (type == PdoType::Fixed) {
             if (d.type == PdoType::Fixed && d.max_mv == mv) { c.pos = std::uint8_t(i + 1); c.mv = mv; c.ma = ma; return c; }
-        } else if (type == PdoType::Pps || type == PdoType::Avs || type == PdoType::Variable || type == PdoType::Battery) {
-            if (d.type == type && mv >= d.min_mv && mv <= d.max_mv) { c.pos = std::uint8_t(i + 1); c.mv = mv; c.ma = ma; return c; }
+        } else if (type != PdoType::Unknown) {   // a range; Variable / Battery choose their own voltage in it, so only the same top
+            if (d.type == type && mv >= d.min_mv && mv <= d.max_mv && (type == PdoType::Pps || type == PdoType::Avs || mv == d.max_mv)) { c.pos = std::uint8_t(i + 1); c.mv = mv; c.ma = ma; return c; }
         }
     }
     return c;   // pos 0: the list no longer offers the held level
