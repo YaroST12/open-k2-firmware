@@ -46,7 +46,7 @@ CMD_CHARGER_AVS_SWEEP = 0x54  # [on(1)] retired AVS deep sweep: off = ok, on = B
 CMD_CHARGER_SCP_SWEEP = 0x5E  # [on(1)] the SCP deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
 CMD_CHARGER_SVOOC_CAP = 0x59  # [mode(1)] SuperVOOC ceiling stage of the next charger run; no payload reads mode + result
 CMD_GET_IDENTITY = 0x24  # source identity: VID/PID/bcd, SVIDs, vendor, Apple model
-CMD_DEBUG_LINK = 0x25     # debug: 1 hold the link attached, 0 detached (until the next rescan), 2 charger-test VBUS glitch
+CMD_DEBUG_LINK = 0x25     # debug: 1 hold the link attached, 0 detached (until the next rescan), 2 charger-test VBUS glitch, 3 [deci-C i16] heat warning lab reading
 CMD_DEBUG_PD_MSG = 0x23   # debug: feed one PD message (sop, header, data objects) to the parser
 CMD_DEBUG_CC_MATRIX = 0x26  # debug: set the CC switch matrix PC13/14/15
 CMD_DEBUG_VCONN = 0x27      # debug: VCONN_Swap experiment [op] 0 status, 1 swap, 2 off
@@ -725,7 +725,9 @@ def decode_state(p):
                    "temp_c": int.from_bytes(p[34:36], "little", signed=True) / 10,
                    "fc": _name(dict(enumerate(FC_NAMES)), p[36]),
                    "adc_valid": bool(flags & 1), "temp_valid": bool(flags & 2),
-                   "temp_calibrated": bool(flags & 4)})
+                   "temp_calibrated": bool(flags & 4),
+                   # the "K2 is hot" warning, and whether its input is `debug mcu-temp`'s (older firmware: both 0)
+                   "mcu_hot": bool(flags & 16), "mcu_temp_injected": bool(flags & 32)})
     if len(p) >= 49:                              # link state: charger / cable data live or last seen
         lf = p[40]
         st.update({"stale": bool(lf & 1), "waiting": bool(lf & 2), "inline": bool(lf & 4),
@@ -6714,6 +6716,18 @@ def parse_pd_msg(text, sop_name="sop"):
     return SOPS[sop_name], header, objects
 
 
+def _mcu_temp_arg(text):
+    if text == "off":
+        return text
+    try:
+        c = float(text)
+    except ValueError:
+        c = None
+    if c is None or not -40 <= c <= 150:   # NaN fails both comparisons
+        raise argparse.ArgumentTypeError(f"{text!r}: a temperature of -40..150 C, or off")
+    return c
+
+
 def cmd_debug(link, a):
     if a.debug_cmd == "pdos":
         link.call(CMD_DEBUG_PDOS, bytes([a.fake]))
@@ -6728,6 +6742,10 @@ def cmd_debug(link, a):
     if a.debug_cmd == "vbus-glitch":
         link.call(CMD_DEBUG_LINK, bytes([2]))
         return {"vbus_glitch": True}
+    if a.debug_cmd == "mcu-temp":
+        deci = -32768 if a.celsius == "off" else round(a.celsius * 10)
+        link.call(CMD_DEBUG_LINK, bytes([3]) + deci.to_bytes(2, "little", signed=True))
+        return {"mcu_temp": a.celsius}
     if a.debug_cmd == "cc-matrix":
         payload = bytes([a.v]) + (a.modes.to_bytes(2, "little") if a.modes is not None else b"")
         link.call(CMD_DEBUG_CC_MATRIX, payload)
@@ -7695,6 +7713,11 @@ def _render(name, r):
         return ("DFU_ENTER accepted: the K2 clears its app marker and resets into the "
                 "bootloader. Flash with tools/k2_flasher.py flash FILE (or hold MINUS while "
                 "plugging in if it does not show up).")
+    if name == "debug" and "mcu_temp" in r:
+        if r["mcu_temp"] == "off":
+            return "mcu-temp off: the heat warning reads the sensor again"
+        return (f"mcu-temp {r['mcu_temp']:g} C fed to the heat warning until off or a reboot; the measured temperature in "
+                "state and the log stays the sensor's (watch for [HEAT])")
     if name == "debug" and "vbus_glitch" in r:
         return "vbus glitch armed: the charger test's next VBUS sample reads 0 mV (watch for [TEST] debug vbus glitch)"
     if name == "debug" and "link" in r:
@@ -8234,6 +8257,8 @@ def build_parser():
     sds.add_parser("detach", help="pretend the charger was unplugged (stale data), until the next rescan")
     sds.add_parser("attach", help="pretend a charger is attached (live data), until the next rescan")
     sds.add_parser("vbus-glitch", help="the running protocol scan reads its next VBUS sample as 0 mV, once (busy if none runs)")
+    sht = sds.add_parser("mcu-temp", help="feed a temperature to the 'K2 is hot' warning's input only, RAM only (lab test, no load)")
+    sht.add_argument("celsius", type=_mcu_temp_arg, help="-40..150, or off (back to the sensor)")
     sdm = sds.add_parser("pd-msg", help="feed a raw PD message (header + data objects, hex) to the parser")
     sdm.add_argument("hex", help="little-endian wire bytes, e.g. 4f10 01a000ff")
     sdm.add_argument("--sop", choices=sorted(SOPS), default="sop", help="sop = source, sop1 = SOP', sop2 = SOP''")

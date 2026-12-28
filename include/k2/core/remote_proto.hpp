@@ -36,7 +36,8 @@
 //                                    cc1_mv(2) cc2_mv(2) aux_mv(2) temp_deci_c(i16) fc(1) flags(1)
 //                                    fc = fastcharge::Protocol verdict; flags bit0 ADC reading
 //                                    valid, bit1 board NTC temperature valid, bit2 NTC calibrated,
-//                                    bit3 MCU temperature valid; then mcu_temp_deci_c(i16), then the link
+//                                    bit3 MCU temperature valid, bit4 the "K2 is hot" warning is on, bit5 its
+//                                    input is injected (DebugLink op 3); then mcu_temp_deci_c(i16), then the link
 //                                    block and the reset flags, then inline_cause(1, pd::InlineCause: what latched
 //                                    the inline state, 0 while not inline), then the charger survey: flags(1, bit0
 //                                    running) resolved(1) planned(1) (the "Reading charger n/m" of the Connection
@@ -684,6 +685,7 @@
 #include "k2/core/fs_maint.hpp"
 #include "k2/core/build_config.h"
 #include "k2/core/lease.hpp"
+#include "k2/core/mcu_heat.hpp"
 #include "k2/core/memstat.hpp"
 #include "k2/core/port_cable.hpp"
 #include "k2/core/stop.hpp"
@@ -1305,6 +1307,9 @@ struct StateInfo {
     uint8_t inline_cause = 0; // pd::InlineCause of the inline latch (0 = none / not inline), appended after reset_flags
     uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running, bit1 auto read due, bit2 kStateCableKept3a, bit7 kStatePdDetached; fields done / asked
 };
+// In StateInfo::adc_flags, above the reading bits: the "K2 is hot" warning is on; its input is the lab reading of DebugLink op 3
+// (mcu_temp_deci_c stays the sensor's). An older firmware leaves both 0.
+constexpr uint8_t kStateMcuHot = 0x10, kStateMcuInjected = 0x20;
 constexpr uint8_t kStatePdDetached = 0x80;   // in StateInfo::survey_flags (link_flags is full): detached by `pd detach`
 constexpr uint8_t kStateCableKept3a = 0x04;  // there too: asked as a 5 A cable, the charger kept 3 A on this attach
 constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 << 2,
@@ -2143,6 +2148,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
 #endif
     { b.debug_link(on) } -> std::same_as<Status>;
     { b.debug_vbus_glitch() } -> std::same_as<Status>;   // DebugLink op 2: the running charger test's next VBUS sample reads 0 mV
+    { b.debug_mcu_temp(std::int16_t{}) } -> std::same_as<Status>;   // DebugLink op 3 [deci-C i16]: the heat warning's lab reading (-32768 off)
     { b.log_enabled() } -> std::same_as<bool>;
     { b.set_log(on) } -> std::same_as<void>;
     { b.adc_raw() } -> std::same_as<AdcRawSnapshot>;
@@ -2818,7 +2824,13 @@ template <Backend B>
         if (p[0] > kMaxPdos) return kErrBadArg;
         return rsp_status_or_byte(q.buf, backend.debug_fake_pdos(p[0]), p[0]);
     case Cmd::DebugLink:
-        if (p[0] > 2) return kErrBadArg;
+        if (p[0] > 3) return kErrBadArg;
+        if (p.size() != (p[0] == 3 ? 3u : 1u)) return kErrBadLen;
+        if (p[0] == 3) {
+            const int16_t deci = static_cast<int16_t>(rd16(&p[1]));
+            if (deci != mcuheat::kNoInject && (deci < mcuheat::kMinInjectDeciC || deci > mcuheat::kMaxInjectDeciC)) return kErrBadArg;
+            return rsp_status_or_byte(q.buf, backend.debug_mcu_temp(deci), p[0]);
+        }
         if (p[0] == 2) return rsp_status_or_byte(q.buf, backend.debug_vbus_glitch(), p[0]);
         return rsp_status_or_byte(q.buf, backend.debug_link(p[0] != 0), p[0]);
     case Cmd::DebugPdMsg: {
@@ -3306,7 +3318,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
     case Cmd::PdRelease: case Cmd::Stop: case Cmd::PdTriggerStatus: case Cmd::AdcRaw: case Cmd::PdDetach:
         return 0x01;   // none
     case Cmd::SetPage: case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerScpSweep:
-    case Cmd::ChargerLevel: case Cmd::IdentifyDevice: case Cmd::DebugPdos: case Cmd::DebugLink: case Cmd::DebugVconn:
+    case Cmd::ChargerLevel: case Cmd::IdentifyDevice: case Cmd::DebugPdos: case Cmd::DebugVconn:
     case Cmd::DebugEprInfo: case Cmd::Events:
         return 0x02;   // 1
     case Cmd::Log: case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::Screenshot:
@@ -3315,6 +3327,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
         return 0x03;   // 0 or 1
     case Cmd::Action: case Cmd::AppleRead: return 0x06;              // 1 or 2
     case Cmd::Button: case Cmd::BootInfo: return 0x08;               // 3
+    case Cmd::DebugLink: return 0x0A;                                // 1, or 3 (op 3)
     case Cmd::ChargerCable: case Cmd::DebugLcd: return 0x09;         // 0 or 3
     case Cmd::FlashDump: case Cmd::DebugFault: return 0x20;          // 5
     case Cmd::PdAttach: return 0xF4;                                 // 2, 4, 5, 6 (the cable byte) or 8 (a saved cable)
