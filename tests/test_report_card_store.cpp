@@ -1867,7 +1867,8 @@ static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
     CHECK_EQ(s.last_list(8, rc::kClsFiveA, last), 0);
     // The Lenovo lane: compared against the plain one until it has a list of its own, then only against its own.
     CHECK_EQ(s.last_list(9, rc::kClsLenovo, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
-    rc::Card le = tcard(9, lt(135, rc::kClsLenovo, 5000), 0x103); CHECK_EQ(int(s.put(le)), 0);
+    const auto lenovo = lt(135, rc::kClsLenovo, 5000);   // the card points at its list
+    rc::Card le = tcard(9, lenovo, 0x103); CHECK_EQ(int(s.put(le)), 0);
     CHECK_EQ(s.last_list(9, rc::kClsLenovo, last), 1); CHECK_EQ(last.cls, rc::kClsLenovo);
     CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
 }
