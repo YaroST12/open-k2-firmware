@@ -30,6 +30,12 @@ void mcu_text(StrBuf<24> &s, bool valid, int32_t d) {
     s.fmt<"%0C">(whole * 1000);   // plain C, as every other temperature
 }
 
+void mcu_hot_text(StrBufBase &out, int degrees) {
+    // "K2 is hot, 150C" (the sensor's top) is the longest: it takes Home's row, Graphs' 16-cell word and the toast.
+    static_assert(sizeof("K2 is hot, 150C") - 1 <= 16);
+    out.fmt<"K2 is hot, %0C">(degrees * 1000);
+}
+
 namespace {
 // Indexed by fastcharge::Protocol.
 constexpr const char *kDpDmWords[] = {

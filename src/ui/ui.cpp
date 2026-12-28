@@ -25,6 +25,9 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/pill_hold.hpp"
+#include "k2/core/mcu_heat.hpp"
+#include "k2/pd/diag_live.hpp"
+#include "k2/ui/ui_lines.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/link.hpp"
@@ -806,7 +809,7 @@ void Ui::start_full_clear() {
 
 // Clears what the incoming page must not find under it; false = nothing was cleared and the page paints over live ink.
 bool Ui::clear_for_incoming(uint32_t now_ms, PageIf &outgoing, bool incoming_opaque, bool detach_rows) {
-    const bool clear_toast = ctx_.toast.drawn || fc_release_.busy() || loopguard::locked()
+    const bool clear_toast = ctx_.toast.drawn || fc_release_.busy() || loopguard::locked() || lcd::pill_hold.held(false, lcd::Pill::Warning)
 #if K2_PDSTRESS
         || pdstress_.footer() != nullptr
 #endif
@@ -2414,9 +2417,21 @@ void Ui::refresh(uint32_t now_ms) {
     pump_paint(now_ms);
 }
 
-void Ui::draw_release_notice() {
+// Home and Graphs say "K2 is hot" in their own warning row. The shared line says it elsewhere, but not over a charger test or a
+// PD Spec / PD Stress run and its results, a QR code, or a red diagnosis. A page's own status pill goes over it.
+bool Ui::heat_line_wanted() const {
+    if (!mcuheat::monitor.hot() || page_ == Page::ChargerTest || current().hides_strip()) return false;
+    if (!depth_) return page_ != Page::Home && page_ != Page::Graphs;
+    const Menu m = menu();
+    if (m == Menu::Diagnosis) return DiagnosisPage::stamp_of(pd::diag::live::report()) != kit::Verdict::Fail;
+    return m != Menu::PdSpec && m != Menu::PdStress && m != Menu::Share && m != Menu::QrTest;
+}
+
+void Ui::draw_release_notice(bool if_gone) {
     const bool releasing = release_line_up();
     if (!releasing) lcd::pill_hold.drop(false, lcd::Pill::Safety);
+    const bool heat = heat_line_wanted();
+    if (!heat) lcd::pill_hold.drop(false, lcd::Pill::Warning);
     if (releasing) {
         const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Safety);   // a passing toast never hides it
         const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
@@ -2435,6 +2450,16 @@ void Ui::draw_release_notice() {
         draw_toast(ctx_.content, FooterTone::Info, line);
     }
 #endif
+    else if (heat) {
+        const int deg = mcuheat::monitor.degrees();
+        if (!if_gone || deg != heat_drawn_ || !lcd::pill_hold.held(false, lcd::Pill::Warning)) {
+            heat_drawn_ = static_cast<std::uint8_t>(deg);
+            StrBuf<20> line;
+            mcu_hot_text(line, deg);
+            const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Warning);
+            draw_toast(ctx_.content, FooterTone::Caution, line.view());
+        }
+    }
     // A battery run in progress: the 5 x 5 accent dot (the charger test's running dot) in the content's top-right corner, on
     // every page but a QR code (it could land on the code).
     if (battery_dot()) gfx_fill(ctx_.content, static_cast<int16_t>(ctx_.content.w - kBattDot), 0, kBattDot, kBattDot, kFocus);

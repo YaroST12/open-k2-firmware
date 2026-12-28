@@ -20,6 +20,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/pill_hold.hpp"
+#include "k2/core/mcu_heat.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
@@ -149,7 +150,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     ctx_.blank = false;
     paint_blank_ = false;
     paint_pending_ = false;
-    draw_release_notice();
+    draw_release_notice(true);
     draw_rotation_notice(now_ms);
     if (!ctx_.toast.drawn && ctx_.toast.active(now_ms) && !fctrig::paint_critical()) draw_toast_overlay(now_ms);
     sync_panel();
@@ -258,6 +259,7 @@ bool Ui::alert_active() const {
         current_filter_.reset();
     }
     ctx_.analog = adc::read();
+    mcuheat::poll(now_ms, ctx_.analog && ctx_.analog->mcu.valid, ctx_.analog ? ctx_.analog->mcu.deci_c : std::int16_t{0});
     ctx_.plus_key = down_[static_cast<int>(Button::Plus)];   // the physical key (remote presses never set down_): the Waiting stage logs while it is held
     {   // remember the last live reading for the stale state (Home and the LAST pill)
         const bool live = ctx_.pm_online && ctx_.pm.vbus_mv >= 1000;
