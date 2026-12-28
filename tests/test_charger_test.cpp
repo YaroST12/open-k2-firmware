@@ -1321,6 +1321,34 @@ static void test_lenovo_identity_never_asks_above_the_offer_or_6750() {
         CHECK_EQ(most_asked(f, 2), asked);
     }
 }
+static void test_each_lenovo_identity_asks_its_own_current() {
+    struct Row { unsigned id, offered, asked; };
+    for (const Row w : {Row{8, 8500, 6750}, {9, 8500, 7000}, {9, 6000, 6000}, {10, 8500, 7000}, {11, 9000, 8500}, {11, 7000, 7000}}) {
+        Fake f = lenovo_fake(fixed20(w.offered), emrec::builtin_cable(w.id)); ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        CHECK_EQ(most_asked(f, 2), w.asked);
+        CHECK_EQ(most_asked(f, 3), 5000u);
+    }
+}
+// 8.5 A is past 160 in the detail byte's 50 mA units, where the retired step-walk and sweep marks sit.
+static void test_a_refused_8500_says_so() {
+    Fake f = lenovo_fake(fixed20(8500), emrec::builtin_cable(emrec::kLenovo170Id)); f.reject_mv = 20000; f.reject_above_ma = 5000;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    f.tick(r, 400000);
+    const auto asks = asks_at(f, 20000);
+    CHECK_EQ(asks.size(), 2u);
+    if (asks.size() == 2) { CHECK_EQ(asks[0].ma, 8500); CHECK_EQ(asks[1].ma, 1000); }
+    const auto* s = row_at(r, A::Pd3Fixed, 20000);
+    CHECK_EQ(s != nullptr, true);
+    if (!s) return;
+    CHECK_EQ(s->verdict, ct::Verdict::Pass);
+    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+    char text[32];
+    ct::caution_text(*s, text);
+    CHECK_STR(text, "8.5A failed, 1A ok");
+}
 static void test_lenovo_current_needs_its_identity_on_the_line() {
     // another built-in: no fixed_ma, so 5 A; the Lenovo facts with the spoof off or a real cable read: the usual rules
     for (int mode = 0; mode < 3; ++mode) {
@@ -10696,6 +10724,8 @@ int main() {
     test_lenovo_identity_asks_the_offered_6750_on_the_fixed_row();
     test_lenovo_identity_never_asks_above_the_offer_or_6750();
     test_lenovo_current_needs_its_identity_on_the_line();
+    test_each_lenovo_identity_asks_its_own_current();
+    test_a_refused_8500_says_so();
     test_lenovo_row_follows_a_lowered_offer();
     test_lenovo_6750_refused_is_asked_once_more_at_1a();
     test_pps_full_current_row_of_a_2a_apdo(); test_pps_full_current_row_follows_the_apdos_rows();

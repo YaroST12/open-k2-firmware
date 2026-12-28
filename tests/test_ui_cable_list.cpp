@@ -122,6 +122,10 @@ static void test_row_text_and_names() {
     CHECK_STR(text(l, 7).c_str(), "Lenovo");
     CHECK_STR(std::string(l.row(7).rating).c_str(), "170W");
     for (int i = 0; i < 8; i++) CHECK_EQ(l.row(i).note.empty() ? 1 : 0, 0);   // every built-in says what it is for
+    // ids 9..11 were seen on no charger: the note names the cable and its brick, and claims no unlock
+    CHECK_STR(std::string(l.row(5).note).c_str(), "EPR 50V 5A, for C140");
+    CHECK_STR(std::string(l.row(6).note).c_str(), "EPR 50V 5A, 150W 3-port");
+    CHECK_STR(std::string(l.row(7).note).c_str(), "EPR 50V 5A, for C170");
     CHECK_EQ(l.row(8).rating.empty() ? 1 : 0, 1);                              // a clone has no rating column
     CHECK_STR(std::string(l.row(8).tail).c_str(), "saved");                    // ... but a dim tail that tells it from a built-in
     CHECK_EQ(l.row(2).tail.empty() ? 1 : 0, 1);

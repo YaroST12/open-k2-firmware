@@ -62,6 +62,11 @@ struct Facts {
     uint16_t vid = 0, pid = 0, max_mv = 20000, max_ma = 3000;
     uint16_t fixed_ma = 0;   // what this identity opens on a fixed offer above max_ma, 0 = nothing
 };
+// Lenovo's identities whose brick offers more on a fixed level than the cable VDO's 5 A, told apart by PID and cable VDO (ids 8
+// and 9 share the PID). 6.75 A is seen on a C135; the others are their bricks' figures, not verified.
+struct Opens { uint32_t cable; uint16_t pid, fixed_ma; };
+inline constexpr Opens kLenovoOpens[] = {{0x00084040u, emrec::kSlimTipPid, 6750}, {0x000AEE40u, emrec::kSlimTipPid, 7000},
+                                         {0x000A4640u, 0xA721, 7000}, {0x000A4640u, 0xA574, 8500}};
 inline Facts facts(const emrec::Record& rec) {
     Facts f;
     f.vid = static_cast<uint16_t>(emrec::vdo(rec, 1) & 0xFFFF);
@@ -70,8 +75,9 @@ inline Facts facts(const emrec::Record& rec) {
     const bool svdm2 = ((emrec::vdo(rec, 0) >> 13) & 3) != 0;   // as pd.cpp parse_emarker: an SVDM 1.0 answer reads 20 V
     f.max_mv = svdm2 && ((cable >> 9) & 3) == 3 ? 50000 : 20000;
     f.max_ma = ((cable >> 5) & 3) == 2 ? 5000 : 3000;
-    // Lenovo's slim-tip cable says 5 A; a Lenovo C135 offers 20 V 6.75 A on it and takes that Request.
-    if (f.vid == emrec::kSlimTipVid && f.pid == emrec::kSlimTipPid) f.fixed_ma = 6750;
+    if (f.vid == emrec::kLenovoVid)
+        for (const Opens& o : kLenovoOpens)
+            if (o.pid == f.pid && o.cable == cable) f.fixed_ma = o.fixed_ma;
     return f;
 }
 

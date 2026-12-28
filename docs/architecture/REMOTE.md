@@ -291,10 +291,11 @@ source did not ask, `pd status` says `(charger did not ask for it)`; a `pd attac
 because `emarker spoof` arms an identity without its Ra: use `emarker spoof off`, then `pd attach --cable saved:N`.
 
 `lenovo-135w` (built-in id 8) is the identity of Lenovo's slim-tip cable. Its cable VDO says 5 A; a Lenovo C135 offers
-20 V 6.75 A on it (`docs/features/CHARGER_QUIRKS.md`). The K2 has no current rating of its own on record, so the person
-picking it decides what flows. `lenovo-140w` (id 9, `17EF:A4AA`, XID `0x36E5`, 50 V 5 A EPR), `lenovo-150w` (id 10,
-`17EF:A721`, 50 V 5 A EPR) and `lenovo-170w` (id 11, `17EF:A574`, XID `0x1518`, 50 V 5 A EPR) are passive EPR profiles
-for higher-wattage Lenovo bricks; none of ids 9..11 are verified on hardware yet.
+20 V 6.75 A on it (`docs/features/CHARGER_QUIRKS.md`). `lenovo-140w` (id 9, `17EF:A4AA`, XID `0x36E5`), `lenovo-150w`
+(id 10, `17EF:A721`) and `lenovo-170w` (id 11, `17EF:A574`, XID `0x1518`) are 50 V 5 A EPR identities for the C140, the
+150 W 3-port and the C170, none verified on hardware. The charger test asks a fixed offer up to 6.75 A (id 8), 7 A
+(ids 9 and 10) or 8.5 A (id 11). All these are above the K2's 6 A continuous rating (10 A peaks, `docs/hardware/K2.md`)
+and nothing warns, so the person picking one decides what flows.
 
 PD_ATTACH is `[mv u16, ma u16]`, then optionally `flags`, then optionally the cable byte (0 none, n = built-in id n-1).
 A saved cable is the 8-byte form `[mv, ma, flags, 0xFE, seq u16]`; an id that names no cable is BadArg with a zero reason

@@ -73,12 +73,18 @@ static void test_cable_class() {
     rc::Cable observed_kind2; observed_kind2.kind = 2; observed_kind2.max_ma = 3000;   // a kind without the spoof flag is not a spoof
     CHECK_EQ(rc::cable_class(observed_kind2), rc::kClsPlain);
     // The Lenovo slim-tip identity (built-in, saved clone or read) has a lane of its own: a C135 lists 20 V 6.75 A on it.
-    rc::Cable slim; slim.kind = 8; slim.flags = rc::kCableSpoofed; slim.vid = 0x17EF; slim.pid = 0xA4AA; slim.max_ma = 5000;
+    rc::Cable slim; slim.kind = 8; slim.flags = rc::kCableSpoofed; slim.vid = 0x17EF; slim.pid = 0xA4AA; slim.max_mv = 20000; slim.max_ma = 5000;
     CHECK_EQ(rc::cable_class(slim), rc::kClsLenovo);
     slim.kind = 0;
     CHECK_EQ(rc::cable_class(slim), rc::kClsLenovo);
     slim.pid = 0xA211;   // Lenovo's C-to-C cable: a 5 A cable like any other
     CHECK_EQ(rc::cable_class(slim), rc::kClsFiveA);
+    // The EPR ones (ids 9..11; 9 shares the slim tip's PID) file as any 5 A cable.
+    for (const auto& [kind, pid] : {std::pair{9, 0xA4AA}, {0, 0xA4AA}, {10, 0xA721}, {11, 0xA574}}) {
+        rc::Cable epr; epr.kind = std::uint8_t(kind); epr.flags = rc::kCableSpoofed; epr.vid = 0x17EF; epr.pid = std::uint16_t(pid);
+        epr.max_mv = 50000; epr.max_ma = 5000;
+        CHECK_EQ(rc::cable_class(epr), rc::kClsFiveA);
+    }
 }
 
 static void test_stable_id() {

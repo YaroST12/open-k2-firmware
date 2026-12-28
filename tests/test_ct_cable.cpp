@@ -68,14 +68,26 @@ static void test_canonical_builtin_ids() {
     }
 }
 
-// Only the Lenovo slim-tip identity opens a fixed offer above what its VDO says, a saved clone of it too.
+// The Lenovo identities open a fixed offer above what their VDO says, each its own figure, a saved clone of one too. PID and
+// cable VDO tell them apart (ids 8 and 9 share the PID).
 static void test_fixed_current_of_an_identity() {
-    for (unsigned id = 0; id < emrec::kBuiltinIdEnd; ++id)
-        CHECK_EQ(ctcable::facts(emrec::builtin_cable(id)).fixed_ma, id == emrec::kLenovoId ? 6750 : 0);
-    const std::uint32_t words[5] = {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA4AA0000u, 0x00084040u};
-    CHECK_EQ(ctcable::facts(emrec::make(words, 2, "clone")).fixed_ma, 6750);
-    const std::uint32_t other_pid[5] = {0xFF00A041u, 0x180017EFu, 0x00000000u, 0xA2110000u, 0x00084040u};   // Lenovo's own C-to-C cable
-    CHECK_EQ(ctcable::facts(emrec::make(other_pid, 2, "clone")).fixed_ma, 0);
+    for (unsigned id = 0; id < emrec::kBuiltinIdEnd; ++id) {
+        const unsigned want = id == 8 ? 6750 : id == 9 || id == 10 ? 7000 : id == 11 ? 8500 : 0;
+        CHECK_EQ(ctcable::facts(emrec::builtin_cable(id)).fixed_ma, want);
+    }
+    struct Clone { std::uint32_t id_header, xid, product, cable; unsigned ma; };
+    const Clone clones[] = {
+        {0x180017EFu, 0, 0xA4AA0000u, 0x00084040u, 6750}, {0x186017EFu, 0x36E5u, 0xA4AA0000u, 0x000AEE40u, 7000},
+        {0x180017EFu, 0, 0xA7210000u, 0x000A4640u, 7000}, {0x180017EFu, 0x1518u, 0xA5740000u, 0x000A4640u, 8500},
+        {0x180017EFu, 0, 0xA2110000u, 0x00084040u, 0},      // Lenovo's own C-to-C cable
+        {0x180017EFu, 0, 0xA4AA0000u, 0x000A4640u, 0},      // the PID with a cable VDO none of them has
+        {0x180017EFu, 0, 0xA5740000u, 0x00084040u, 0},
+        {0x18002B01u, 0, 0xA4AA0000u, 0x00084040u, 0},      // another vendor
+    };
+    for (const Clone& c : clones) {
+        const std::uint32_t words[5] = {0xFF00A041u, c.id_header, c.xid, c.product, c.cable};
+        CHECK_EQ(ctcable::facts(emrec::make(words, 2, "clone")).fixed_ma, c.ma);
+    }
 }
 
 static void test_facts_of_every_dialog_builtin() {
