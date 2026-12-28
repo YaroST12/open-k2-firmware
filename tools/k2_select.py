@@ -3,17 +3,19 @@
 # Copyright (C) 2026 Yaraslau Furman
 """Which K2 a host tool drives, when more than one is on the PC.
 
-A K2's identity is its USB port path (the sysfs name, e.g. 3-2.1): every K2 reports the same iSerial ("0001", the
-bootloader "20230727"), so a serial cannot tell two apart, and the port path survives the app -> bootloader -> app
-re-enumeration of a flash. Select with --k2 <id> or K2_DEVICE=<id>; <id> is one of
-    3-2.1            a port path (shown by  python3 tools/k2_select.py list)
+Each K2 reports its own USB serial, 8 hex digits, shown by  python3 tools/k2_select.py list  and on its K2 page. The
+tools follow its USB port path (the sysfs name, e.g. 3-2.1): the bootloader reports one serial on every K2 ("20230727"),
+so only the port survives the app -> bootloader -> app re-enumeration of a flash. Firmware before the serial reports
+"0001" on every K2. Select with --k2 <id> or K2_DEVICE=<id>; <id> is one of
+    4ED13138         a serial, any case (the K2 must be running the app)
+    3-2.1            a port path
     /dev/hidraw3     the hidraw node of that K2 (also hidraw3)
-    usb:3:24         bus:address (changes at every re-enumeration: resolved once, then pinned to the port path)
-    0001             a serial, when exactly one K2 reports it
+    usb:3:24         bus:address (changes at every re-enumeration)
     any              no selection and no sysfs scan at start (the tests): opening a K2 still refuses when several are plugged in
-apply() resolves it to the port path and writes that to K2_DEVICE, so every child process inherits the same K2.
-With no selector and one K2 plugged in, apply() pins that K2; with two or more it refuses and lists them: never
-picks one silently. The listing reads sysfs only (no USB traffic). K2_SYSFS overrides /sys and K2_PROC /proc (tests).
+Every form is resolved once, at the start, to the port path, which is written to K2_DEVICE, so child processes and the
+steps after a reset keep the same K2. With no selector and one K2 plugged in, apply() pins that K2; with two or more
+it refuses and lists them: never picks one silently. The listing reads sysfs only (no USB traffic). K2_SYSFS
+overrides /sys and K2_PROC /proc (tests).
 
     python3 tools/k2_select.py list [--json] [--ping]
     python3 tools/k2_select.py free [--k2 ID]       exit 0 when no tool holds that K2 (or, without ID, the old global lock)
@@ -35,6 +37,7 @@ VID, PID = 0x0716, 0x5060
 ENV = "K2_DEVICE"
 ANY = "any"
 BOOT_PRODUCT, BOOT_SERIAL = "WITRN.K2", "20230727"   # bootloader USB strings
+OLD_SERIAL = "0001"                                  # every K2's app before it had a serial of its own
 APP_PRODUCT = "Open-K2"                               # prefix of the app's "Open-K2 Logger"
 _PORT = re.compile(r"^\d+-\d+(\.\d+)*$")
 _pinned = {}   # raw selector -> port path, for selectors that need a sysfs lookup
@@ -144,10 +147,27 @@ def holders(k):
     return out
 
 
-def describe(k, fw=None):
+def serial_of(k):
+    """This K2's own serial, or None: the bootloader and older firmware report one fixed for every K2."""
+    s = k["serial"]
+    return s if k["mode"] == "app" and s and s != OLD_SERIAL else None
+
+
+def k2_of_tty(path, k2s=None):
+    """The K2 whose shell port `path` is (a /dev/serial/by-id link or /dev/ttyACMn), or None."""
+    name = os.path.basename(os.path.realpath(path))
+    for k in (list_k2s() if k2s is None else k2s):
+        if any(os.path.basename(t) == name for t in k["tty"]):
+            return k
+    return None
+
+
+def describe(k, fw=None, hw=None):
     parts = [k["port"], k["mode"]]
     if fw:
         parts.append(f"fw {fw}")
+    if hw:
+        parts.append(f"HW {hw}")
     parts += [" ".join(k["hidraw"]) or "no hidraw", " ".join(k["tty"]) or "no tty", f"serial {k['serial']}"]
     return "  ".join(parts)
 
@@ -168,11 +188,14 @@ def find(selector, k2s=None):
         node = s if s.startswith("/") else "/dev/" + s
         hits = [k for k in k2s if node in k["hidraw"]]
     else:
-        hits = [k for k in k2s if k["serial"] == s]
+        hits = [k for k in k2s if (k["serial"] or "").upper() == s.upper()]
     if not hits:
-        raise NoSuchK2(f"no K2 matches --k2 / {ENV} {s!r}; the K2s on this PC:\n{listing(k2s)}")
+        boot = any(k["mode"] == "bootloader" for k in k2s)
+        raise NoSuchK2(f"no K2 matches --k2 / {ENV} {s!r}; the K2s on this PC:\n{listing(k2s)}" +
+                       ("\nA K2 in the bootloader does not report its serial: name it by its port path." if boot else ""))
     if len(hits) > 1:
-        raise AmbiguousK2(f"{s!r} matches {len(hits)} K2s (every K2 has the same serial; use a port path):\n{listing(hits)}")
+        raise AmbiguousK2(f"{s!r} matches {len(hits)} K2s (the bootloader and older firmware report one serial on every "
+                          f"K2; use a port path):\n{listing(hits)}")
     return hits[0]
 
 
@@ -184,12 +207,14 @@ def selector():
 
 def current():
     """The port path K2_DEVICE selects, or None for no selection. A port path needs no sysfs (the K2 may be in the
-    middle of a re-enumeration); any other form is resolved once and remembered."""
+    middle of a re-enumeration); any other form is resolved once, and K2_DEVICE then holds the port path: a child
+    started after a reset into the bootloader could not find the serial."""
     v = selector()
     if v is None or is_port(v):
         return v
     if v not in _pinned:
         _pinned[v] = find(v)["port"]
+    os.environ[ENV] = _pinned[v]
     return _pinned[v]
 
 
@@ -218,8 +243,8 @@ def apply(arg=None):
 
 def add_argument(parser):
     parser.add_argument("--k2", metavar="ID", default=None,
-                        help=f"which K2 when several are plugged in: its USB port path (python3 tools/k2_select.py list), "
-                             f"else {ENV} (default: the only K2; with two or more it refuses and lists them)")
+                        help=f"which K2 when several are plugged in: its serial or USB port path (python3 tools/k2_select.py "
+                             f"list), else {ENV} (default: the only K2; with two or more it refuses and lists them)")
 
 
 def apply_cli(args, prog=None):
@@ -293,19 +318,21 @@ def cdc_port(port=None):
 # ---- the command line ----
 
 def _ping(port):
+    """(firmware version, HW revision or None) of the app K2 on `port`, or why it did not answer in the version's place."""
     here = os.path.dirname(os.path.abspath(__file__))
     env = dict(os.environ, **{ENV: port})
     try:
         r = subprocess.run([sys.executable, os.path.join(here, "k2_remote.py"), "--json", "ping"], env=env,
                            capture_output=True, text=True, timeout=8)
     except subprocess.TimeoutExpired:
-        return "no answer"
+        return "no answer", None
     if r.returncode == 2 and "K2 busy" in r.stderr:
-        return "busy (another tool holds it)"
+        return "busy (another tool holds it)", None
     try:
-        return json.loads(r.stdout).get("version") or "no version"
+        info = json.loads(r.stdout)
+        return info.get("version") or "no version", info.get("hw")
     except (ValueError, AttributeError):
-        return "no answer"
+        return "no answer", None
 
 
 def main(argv=None):
@@ -313,7 +340,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     pl = sub.add_parser("list", help="every K2 on the USB bus")
     pl.add_argument("--json", action="store_true")
-    pl.add_argument("--ping", action="store_true", help="ask each app K2 for its firmware version (takes its lock briefly)")
+    pl.add_argument("--ping", action="store_true", help="ask each app K2 for its firmware version and HW revision (takes its lock briefly)")
     pf = sub.add_parser("free", help="exit 0 when no tool holds the K2 and no other program has it open (the check before a flash or a run)")
     add_argument(pf)
     pr = sub.add_parser("resolve", help="print the port path a selector names")
@@ -323,11 +350,11 @@ def main(argv=None):
         k2s = list_k2s()
         if a.ping:
             for k in k2s:
-                k["fw"] = _ping(k["port"]) if k["mode"] == "app" else None
+                k["fw"], k["hw"] = _ping(k["port"]) if k["mode"] == "app" else (None, None)
         if a.json:
             print(json.dumps(k2s, indent=1))
         else:
-            print("\n".join(describe(k, k.get("fw")) for k in k2s) or "no K2 on the USB bus")
+            print("\n".join(describe(k, k.get("fw"), k.get("hw")) for k in k2s) or "no K2 on the USB bus")
         return 0
     try:
         port = apply(a.k2)

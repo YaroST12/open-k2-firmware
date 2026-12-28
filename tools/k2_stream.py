@@ -219,6 +219,7 @@ class Session:
         self.wall0 = None          # wall time of K2 ms 0 as estimated from the Hello
         self.boot = bytearray()
         self.boot_id = self.reset_flags = None   # from the Boot frame (None on firmware that does not send one)
+        self.serial = self.usb_port = None       # the K2 recorded (record() reads them from sysfs)
         self.boot_index = 1                      # which boot of this recording the rows belong to
         self.t_off = 0.0                         # K2 clocks restart at 0 on every boot; later boots are shifted to follow the last row
         self.prior = []                          # (label, ok, summary lines) of the accounting segments already closed
@@ -574,7 +575,8 @@ class Session:
         meta = {"hello": self.hello, "logdb": self.db_source, "logdb_warning": self.db_warning,
                 "k2_ms0_wall": self.wall0, "frames": self.frames, "bad_frames": self.bad, "counts": self.counts,
                 "complete": ok, "summary": lines, "boots": self.boot_index, "boot_id": self.boot_id,
-                "reset_flags": self.reset_flags, "boot": bytes(self.boot).decode("utf-8", "replace")}
+                "reset_flags": self.reset_flags, "boot": bytes(self.boot).decode("utf-8", "replace"),
+                "serial": self.serial, "usb_port": self.usb_port}
         (self.out / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
 
     def close(self):
@@ -678,6 +680,15 @@ def hid_control(op, **kw):
 CONTROL = hid_control
 
 
+def tty_owner(path):
+    """(USB port path, serial) of the K2 behind a shell port; (None, None) when sysfs does not show it, serial None for a
+    K2 whose firmware gives none of its own."""
+    k = k2_select.k2_of_tty(path)
+    return (k["port"], k2_select.serial_of(k)) if k else (None, None)
+
+
+OWNER = tty_owner   # tests replace it: their ptys are no K2
+
 POLL_S = 0.5        # how often the gap wait looks for the CDC port again
 LOCK_WAIT_S = 3.0   # a HID call while recording waits this long for the device lock, then gives up (and retries later)
 
@@ -761,6 +772,8 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
             raise OSError(f"stream start refused: {r['err']}")
 
     port, fd = a.port, open_fd(a.port)   # the first open and start stay fatal: callers rely on the early exit
+    sess.usb_port, sess.serial = OWNER(a.port)
+    stranger = None
     streaming, gave_up, told, interrupted = False, None, None, False
     # SIGTERM (a supervisor stopping the recorder) ends the session like Ctrl-C: "stream off" is
     # sent and meta.json written. Without this the device kept streaming and the next recorder
@@ -790,6 +803,15 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
                         break
                     if fd is None:
                         for p in PORT_SCAN(a.port):
+                            usb_port, serial = OWNER(p)
+                            if serial and sess.serial and serial != sess.serial:   # never go on with another K2
+                                if stranger != serial:
+                                    stranger = serial
+                                    sess._host(f"OTHER K2: another K2 (serial {serial}) is on {p}, waiting for {sess.serial}",
+                                               {"marker": "other_k2", "serial": serial})
+                                    print(f"k2_stream: another K2 (serial {serial}) is on {p}: waiting for {sess.serial}",
+                                          file=sys.stderr, flush=True)
+                                continue
                             try:
                                 fd, port = open_fd(p), p
                                 break
@@ -811,6 +833,8 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
                         sleep(POLL_S)
                         continue
                     streaming, told = True, None
+                    usb_port, serial = OWNER(port)   # a flash from older firmware brings the serial with it
+                    sess.usb_port, sess.serial = sess.usb_port or usb_port, sess.serial or serial
                     sess.reconnected(port, clock() - gone_at)
                     last_rx, silent_noted = clock(), False
                 n, why = read(fd, 0.1, sess.feed)
@@ -920,6 +944,8 @@ def main(argv=None):
         rc = k2_select.apply_cli(a, "k2_stream")
         if rc:
             return rc
+    elif k2_select.selector() is None and os.environ.get(k2_select.ENV) != k2_select.ANY and (usb_port := OWNER(a.port)[0]):
+        os.environ[k2_select.ENV] = usb_port   # a --port alone: after a link loss look on that K2's USB port only
     if a.port is None:
         try:
             a.port = default_port()

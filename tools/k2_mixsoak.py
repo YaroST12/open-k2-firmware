@@ -1268,13 +1268,21 @@ REC_LINE = re.compile(r"^\s*\d+\s+\S*python[\d.]*\s+(-\S+\s+)*\S*k2_stream\.py\s
 
 def recorders_on_this_k2(pgrep_out, port=None):
     """The pgrep lines of k2_stream recorders that may hold this K2's stream, one string ("" = none). With a K2 selected a
-    recorder whose command line names another K2 (--k2 <port>) is not in the way; one that names none might be on any K2."""
+    recorder whose command line names another K2 (--k2 <port or serial>) is not in the way; one that names none, or one
+    that cannot be found, might be on any K2."""
     port = port or k2_select.current()
     # Only a Python process running the recorder counts: a shell whose command line quotes "k2_stream.py record" (a launcher
     # that starts two soaks, a ps | grep) is not one, and once made two soaks on two K2s each skip their own (2026-12-20).
     lines = [x for x in pgrep_out.strip().splitlines() if REC_LINE.match(x)]
+    def another(line):
+        m = re.search(r"--k2[ =](\S+)", line)
+        try:
+            return bool(m) and (m[1] if k2_select.is_port(m[1]) else k2_select.find(m[1])["port"]) != port
+        except k2_select.K2SelectError:
+            return False
+
     if port:
-        lines = [x for x in lines if "--k2 " not in x or re.search(rf"--k2 {re.escape(port)}(\s|$)", x)]
+        lines = [x for x in lines if not another(x)]
     return lines[0] if lines else ""
 
 
