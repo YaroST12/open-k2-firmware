@@ -2201,8 +2201,10 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
-- **"K2 is hot": an amber warning from the MCU temperature sensor** (2026-12-28, 6675fd22, b8592a17, 747584fb, ac77145a; host tests;
-  **not verified on hardware**).
+- **"K2 is hot": an amber warning from the MCU temperature sensor** (2026-12-28, 6675fd22, b8592a17, 747584fb, ac77145a;
+  **verified on hardware with an injected reading** 2026-12-28, 1.4.3-595-22d3dfb3, 48 V K2 HW Q7.03, Lenovo C135, no load: 80 C sets it after
+  4.0 s, 72 C keeps it, 60 C clears it after 4.0 s; seen on Home, Graphs, K2 and Spoof; a Medium charger test with it on gives the usual 18 pass,
+  1 fail, 15 skip and clean Results. Not seen: a K2 that is really hot).
   - On at 75 C, off below 70 C, 5 readings in a row one second apart; both figures are **provisional** (docs/hardware/K2.md).
     It only warns: no VBUS change, detach, request or anything on the wire. An invalid reading never raises it, and 5 in a
     row clear it.
