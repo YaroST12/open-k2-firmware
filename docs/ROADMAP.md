@@ -277,7 +277,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 - ~~**`pd status` names a saved cable "other"**~~ (2026-12-28, 1.4.3-545-9e49a2ab, 48 V K2, Lenovo C135): after `pd attach --cable saved:1` the attach answers `cable=saved:1`, `pd status` right
   after it `cable=other`. The cable is presented and read as it should. `port_cable::shown()` gives a saved clone as `kOther`, without its id. **Fixed** 87aa54f8: the status reply appends the library id (host tests;
-  **not verified on hardware**). A clone armed with `emarker spoof` still reads `other`. Validate: both name `saved:1`.
+  **verified on hardware** 2026-12-28, 1.4.3-578-b879d944, 48 V K2 HW Q7.03, Lenovo C135 on the top plug, no load: attach, `pd status` and `--json` say `saved:1`). A clone armed with `emarker spoof` still reads `other` (seen too).
 - ~~**The same charger fails about twice as many PD Spec stable and toggle levels on a 36 V K2 as on a 48 V one**~~ (2026-12-28, 1.4.3-512-c49a583d, Anker Nano Neo 65W, the same
   port, no load: `pps_stable` 413 against 213 fails of 1776, `pps_toggle` 335 against 147 of 1692). Cause: the transition capture switched only the INA226 to single conversions
   (0.28 ms a value); the INA237 stayed on 16 averages (4.8 ms), so at 1 ms reads its value changed every 4 or 5 samples (a 5 to 9 V capture on each K2; 5881 x5, 7391 x4, 8794 x4 mV
@@ -303,6 +303,9 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   took a frame the charger had its GoodCRC for. Fixed (f9fcbd3b): CRC_CHK is read twice, one register read (~0.1 ms) apart. The late flag is inferred from the bytes, not seen on a chip:
   **verified on hardware** 2026-12-25, 1.4.3-492-91d941c5, the same K2 and charger: no `rx CRC bad` in 8 h (two in 6.2 h before). Validate: a soak of the same length with no `rx CRC bad` whose header is a piece of the charger's list.
 - ~~**The recorder files PD trace lines 71.6 min too early on a K2 that is up longer**~~ (2026-12-24, 1.4.3-482, a K2 2 h up: trace 3,048,998 ms beside log 7,342,452 ms). The trace ring stamps in 32-bit microseconds and `k2_stream.py` counted only the wraps it saw itself, so `timeline.txt` put the lines beside the wrong log lines; after a link loss on such a K2, and after more than 35.8 min without a PD record (seen: 179 records), new trace records were dropped as a replay of the history. **Fixed**: the stamp is placed on the clock of the other kinds (`test_k2_stream.py`). Recordings made before: add 4,294,967 ms to a trace stamp for each 71.6 min the K2 was up when the recording started.
+- **The PPS settle row sees fewer settled steps since the faster meter capture** (2026-12-28, 48 V K2 HW Q7.03, Lenovo C135, PD Spec, EPR 50V 5A
+  identity): `pps_settle` 8 of 360 steps over the limit or not seen on 1.4.3-512, 116 on 1.4.3-554. The row is unverified and not scored; the score was 46
+  on both. Likely (not checked): the mean of 4 samples now spans about 4 ms of a noisier reading, so it leaves the 10 mV band more often.
 - ~~**A refused question took the asked level with it**~~ (found by review 2026-12-24): a level asked while the K2's EPR_Get_Source_Cap was out waits
   for the answer; a Reject was then counted as the Request's, so the level was never sent and the K2 stayed on its old contract; a Wait started the
   Request's retry, a Not_Supported was dropped and cost up to 1.5 s. Get_PPS_Status and Get_Source_Cap had it for the moment a Request is
@@ -329,8 +332,8 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   AVS rows of kinds not offered in M; Results leaves them out ("None" row). The plan knows them before START. Fixed on k2/labels-1224 (dc26c1ff): one rule,
   `counts_as_skip`, for the preview and for Results: a kind never offered and an offer a Light run lists are no skips, so N and M can add up to less
   than the plan's rows. A unit that will not answer is only known at the end, so Results can still show more skips than Review.
-  **not verified on hardware**. Validate: a PD-only run on a charger without EPR and not Xiaomi: Review says "N run, 1 skip" (the Xiaomi chain), and
-  Results' head shows 1 skip.
+  **Verified on hardware** 2026-12-28, 48 V K2, Lenovo C135 (no EPR, not Xiaomi), PD only: the preview says 9 run, 1 skip (1.4.3-578-b879d944), the
+  run's result 9 pass, 0 fail, 1 skip (1.4.3-554-08e30314).
 - ~~**Link > Charger: the header says "ID not supported" over a row that reads 2FE6:0000**~~ (2026-12-24, 1.4.3-419 and -429, 48 V K2, UGREEN 65W). The header read Discover Identity only; the ID row also takes the VID of Manufacturer_Info and Source_Capabilities_Extended. **Fixed** (`test_ui_connection_page`; **verified on hardware** 2026-12-24, 1.4.3-434-1e359665, 48 V K2 Q7.03, UGREEN 65W, no load: the header reads "7 offers, ID 2FE6:0000"): both use `pd::resolve_vid_pid`. Validate: Link > Charger on the UGREEN: "7 offers, ID 2FE6:0000 ISMARTWARE" above, the same ID in the row.
 - ~~**Our reply to a VDM can overwrite our own queued Request**~~ (host fuzz of the sink, 2026-12-24; older than k2/mp-merge): the sink had one TX slot for
   both. A Discover Identity, Discover SVIDs or 0x2717 request of the charger's beside its caps, or beside our own trigger, put the reply in the Request's
@@ -2197,8 +2200,8 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 ### Entries
 
 - **Charger-test gaps: lists to 9 A, OEM offers above 5 A, maker cable lanes, the vendor question in the test, Variable /
-  Battery offers** (2026-12-28, 00e722d9, 804553d3, 8490798c, 64bfd89f, 1199a1d5, 0cf5e781; host tests and ARM build only,
-  **not verified on hardware**).
+  Battery offers** (2026-12-28, 00e722d9, 804553d3, 8490798c, 64bfd89f, 1199a1d5, 0cf5e781; host tests;
+  **partly verified on hardware** 2026-12-28, see the last item).
   - A list with currents up to 9 A is no longer called corrupt (was 6 A): Motorola 6.25 A, Lenovo 6.75 to 8.5 A.
   - A row above 5 A runs when the cable identity allows it. Before, the built-in Xiaomi 6A identity skipped the 6 A modes as
     "cable limit"; only a one-wire cable ran them. The figures 6000 mA (Xiaomi) and 6500 mA (OnePlus, Motorola: assumed, not
@@ -2219,9 +2222,17 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
     UGREEN 65W and Baseus 140W, charger test with Cable Off: no `[PD] SVID` line, no added wait. Motorola or Richtek charger,
     Cable Off: one `[PD] SVID 22B8:` (or `29CF:`) line after the identity probe, no Request before it ends. A source with a
     Variable or Battery offer: its row passes anywhere in the range.
+  - Seen 2026-12-28, 1.4.3-578-b879d944, 48 V K2 HW Q7.03, Lenovo C135 on the top plug, no load, no e-marked cable: PD Spec with the Lenovo 135 W identity
+    takes the 6.75 A list (1.4.3-554 refused it: "bad source list") and runs to the end, score 25, with `pdp_fixed` failing on "6.75A over
+    cable" as it should. Charger test, Medium: Cable Off 18 pass, 1 fail, 15 skip, no `[PD] SVID` line, 21 ms from the end of the identity
+    probe to the next step; Lenovo 135 W the same counts with 20 V at 6.75 A; the one fail is this charger's PPS 3.3 V cut. Three cable
+    choices made three cards (3 A, 5 A, Lenovo), none warned "List differs". Not seen: the Xiaomi 6 A modes, the Motorola / Richtek
+    question, currents above 6.75 A, Variable and Battery offers.
 
 - **Each K2 has its own USB serial** (user request 2026-12-28; 9a88ad8b, 6436d768, c12aca55, 52222882, 42e0fe85, 25c2c280;
-  host tests, emulator and ARM builds only, **not verified on hardware**). Every K2 reported iSerial `0001`, and in Net mode
+  host tests, emulator; **verified on hardware** 2026-12-28, 1.4.3-578-b879d944, 48 V K2 HW Q7.03, Lenovo C135 on the top plug, no load: one serial in
+  `k2_select.py list`, `ping`, `info`, the flasher and the K2 page, the same after a reboot and a reflash, the reflash done with
+  `--k2 <serial>`; not seen: another USB port, the dashboard, Net mode). Every K2 reported iSerial `0001`, and in Net mode
   the same MAC. The serial is 8 hex digits: CRC-32 of the MCU's 96-bit unique ID (0x1FFFF7E8), nothing stored; a blank ID
   gives `00000000`, and it is never the bootloader's `20230727`. IDs up to six bits apart cannot collide; 102400 simulated
   neighbouring dies in three ID layouts are distinct with 50 % bit balance. The Net mode MAC is `02:4B` plus the serial.
