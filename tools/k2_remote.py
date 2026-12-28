@@ -171,7 +171,7 @@ PSC_STATES = ["idle", "running", "finished"]
 PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list",
               "cable not presented"]
 # Status flags bits4-6: why the picked cable was not presented (emkra::Refuse, then PdSpecSession::kCableWhyNotShown).
-PSC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"]   # status byte 17 (PdSpecSession::kSave*)
+PSC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial", "kept"]   # status byte 17 (PdSpecSession::kSave*)
 PSC_CHAIN = ["none", "pending", "started", "skipped", "refused", "cancelled"]   # status byte 19 bits1-3 (PdSpecSession::kChain*)
 PSC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
@@ -5570,7 +5570,8 @@ def decode_pdspec_status(p):
     bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented;
     bit7: the finished run was not saved whole to its card (the section or the run file: storage full). Bytes 17.. (newer firmware):
     save (PSC_SAVES: same = the card's saved run has this outcome, counted, nothing written; summary = the card has no charger test, so
-    only the section is kept) and seen (same: how often that outcome was seen); None on older firmware. Byte 19 (newer still): bit0
+    only the section is kept; kept = a partial run, not saved over the card's full one) and seen (same: how often that outcome was seen);
+    None on older firmware. Byte 19 (newer still): bit0
     chained = a finished charger test started this run (Then PD Spec); bits1-3 chain = what the last charger test's Then PD Spec did
     (PSC_CHAIN: none, pending = the card is being stored, started, skipped, refused, cancelled = the list changed); None on older firmware."""
     _need(p, 17, "pd-spec status")
@@ -5769,6 +5770,8 @@ def render_pdspec(r):
             out += "\nNOTE: only the summary was saved (older firmware: the full run is kept only on a card with a protocol scan)"
         elif s.get("save") == "same":
             out += f"\nSame outcome as the card's saved run (seen {s['seen']} times): nothing new written"
+        elif s.get("save") == "kept":
+            out += "\nFull run kept: this partial run is not saved to the card (read it now with pd-spec result)"
         elif s.get("save") == "none" and s["state"] == "finished" and s["stop"] != "done":
             out += f"\nNOTE: not saved: only a finished run is saved, this one stopped ({s['stop']}); read it now with pd-spec result"
         return out

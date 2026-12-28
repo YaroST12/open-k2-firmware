@@ -647,6 +647,82 @@ void test_the_full_run_goes_in_a_run_file() {
     CHECK_EQ(int(s.seen()), 2);
 }
 
+// A run of a part of the families never replaces a card's full run (user decision 2026-12-28). A stored record is judged by its family
+// mask, whatever firmware wrote it.
+void test_a_part_run_keeps_the_full_one() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    g_stub.caps.num_pdos = 1;                                 // 5 V alone: a run of every family has nothing to step and ends Done
+    const std::uint16_t part = 1u << int(sc::Family::Pps);   // the fixture has no PPS: Done at once, every check skipped
+    const auto run_fam = [&](std::uint16_t families) {
+        CHECK_EQ(int(s.start(families, g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 6000 && s.running(); i++) run(ui, 200);
+        CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+        run(ui, 400);
+    };
+    const auto section = [&] {
+        std::vector<std::uint8_t> b(report_card::kMaxSpecStore);
+        b.resize(report_card::hw::spec_blob(s.card_no(), b));
+        return b;
+    };
+    run_fam(part);                                            // a card with no run takes a part
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    const std::uint16_t card = s.card_no();
+    run_fam(0);                                               // a full run replaces it
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    const auto full = section();
+    const auto file = file_blob(card);
+    const auto gen = report_card::hw::generation();
+    run_fam(0x3F);                                            // the six boxes of an older client: no EPR AVS window, still a part
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Kept));
+    run_fam(part);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Kept));
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSaveKept));
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);           // nothing went wrong
+    CHECK_EQ(int(s.card_no()), int(card));
+    CHECK_COND(section() == full);
+    CHECK_COND(file_blob(card) == file);
+    CHECK_EQ(report_card::hw::generation(), gen);
+    CHECK_EQ(s.run_card(s.run_rows() - 1), 0);                // this run is not on the card
+    CHECK_EQ(s.result_ready(), true);                         // shown and shared from RAM
+    CHECK_COND(s.share_record(ui.share_buffer()) != 0);
+    run_fam(0);                                               // the full one again: counted as before
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Same));
+
+    // Records of older firmware on the card: version 5 with a mask of six family bits, and version 1, which had none.
+    static specsec::ToolWire old{};
+    static std::size_t old_len = 0;
+    const auto seed = [&](std::uint16_t families, bool v1) {
+        specsec::ToolResult r{};
+        r.meta.families = families;
+        const std::size_t n = specsec::to_wire(r, old);
+        old_len = v1 ? specsec::kToolWireV1 : n;
+        const auto fill = [](void *, std::span<std::uint8_t> out) {
+            std::memcpy(out.data(), old.data(), old_len);
+            return old_len;
+        };
+        CHECK_EQ(int(report_card::hw::spec_section(card, fill, nullptr)), int(report_card::Err::Ok));
+    };
+    const struct { std::uint16_t families; bool v1, kept; } cases[] = {
+        {0x3F, false, true},                                  // every family of the first masks
+        {0, false, true},                                     // 0 = all
+        {0, true, true},                                      // version 1: there were no parts
+        {0x01, false, false},                                 // one family of the first masks
+        {static_cast<std::uint16_t>(sc::kFamAll & ~sc::kFamAvs), false, false},
+        {sc::kFamAll, false, true},
+        {static_cast<std::uint16_t>(sc::kFamAll & ~sc::kFamEprAvs), false, true},   // every box of an older web page
+    };
+    for (const auto &c : cases) {
+        seed(c.families, c.v1);
+        const auto before = section();
+        run_fam(part);
+        CHECK_EQ(int(s.save()), int(c.kept ? PdSpecSession::Save::Kept : PdSpecSession::Save::Saved));
+        CHECK_EQ(section() == before, c.kept);
+    }
+}
+
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
 // is saved the run's resets and detach gap have cleared the VDM / extended-message info, flipped the PDO0 DRD bit (the Xiaomi bank lists
 // it both ways) and may have dropped the caps. Hardware 2026-11-29: the first run made "(unnamed) 0000:0000" beside the charger test's card.
@@ -2208,6 +2284,7 @@ int main() {
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_the_full_run_goes_in_a_run_file();
+    test_a_part_run_keeps_the_full_one();
     test_the_save_is_one_write_a_pass();
     test_the_stepped_save_matches_the_whole_save();
     test_the_save_gives_up_on_a_busy_link();

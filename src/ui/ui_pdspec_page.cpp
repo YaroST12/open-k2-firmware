@@ -82,6 +82,8 @@ static_assert(fits_px_p(kSmallAdvPx, kRunFull, kFooterTextPx) && fits_px_p(kSmal
 constexpr const char *kRunSame = K2_P("Same as saved run x");            // + the count (up to 65535): counted, nothing written
 static_assert(fits_px_p(kSmallAdvPx, K2_P("Same as saved run x65535"), kFooterTextPx),
               "a run footer is wider than the footer line");
+constexpr const char *kRunKept = K2_P("Full run kept");   // a run of a part of the families: not saved over the card's full one
+static_assert(fits_px_p(kSmallAdvPx, kRunKept, kFooterTextPx), "a run footer is wider than the footer line");
 constexpr const char *kNoShare = K2_P("Too big to share");
 constexpr const char *kShareBusy = K2_P("Busy. Share again soon");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("Other port in use?"), 208 - 12), "the list-warning hint is wider than the body");
@@ -379,6 +381,9 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         } else if (save == PdSpecSession::Save::Same) {
             foot_tone_ = FooterTone::Ok;   // a state, not an alarm
             foot_text_.fmt<"%s%u">(kRunSame, ss.seen());
+        } else if (save == PdSpecSession::Save::Kept) {
+            foot_tone_ = FooterTone::Ok;
+            foot_text_.put(kRunKept);
         }
         foot_stays_ = foot_tone_ != FooterTone::Info;
     }

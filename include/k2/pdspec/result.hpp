@@ -877,6 +877,13 @@ constexpr std::uint16_t fam_normal(std::uint16_t m) {
     if (m & kFamPps) m |= kFamAvs;   // the EPR AVS walk was an option then (kOptEprAvs adds it): it stays one for an old mask
     return static_cast<std::uint16_t>(m | kFamCaps | kFamNew);
 }
+// A run of every family. The EPR AVS window does not count: it was an option (fam_normal). A family the charger or the cable does not have
+// is skipped inside the run and stays in the mask.
+constexpr bool fam_full(std::uint16_t m) { return (fam_normal(m) | kFamEprAvs) == kFamAll; }
+// Whether a card's saved run (mask `was`) stays when a run with mask `now` ends: it judged every family and `now` leaves one of them out.
+constexpr bool fam_keeps(std::uint16_t was, std::uint16_t now) { return fam_full(was) && (fam_normal(was) & ~fam_normal(now)) != 0; }
+static_assert(fam_full(0) && fam_full(0x3F) && fam_full(kFamNew | kFamCaps | 0x7F) && !fam_full(0x02) && !fam_full(kFamNew));
+static_assert(fam_keeps(0, kFamPps) && !fam_keeps(0, 0) && !fam_keeps(0x3F, kFamAll) && fam_keeps(kFamAll, 0x3F) && !fam_keeps(kFamPps, kFamFixed));
 
 // The cable the source saw (the PD Spec's choice and what it states): id 0 = none chosen (an old result), 1 Off, 2 3 A, 3 5 A, 4 EPR,
 // 5 a vendor's spoof, 6 a spoof that could not be presented (the run judged the physical cable as Off does); the limits are the

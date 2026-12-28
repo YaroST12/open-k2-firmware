@@ -431,7 +431,7 @@ test("stepperHtml: one group per value with square buttons, a disabled end stops
 
 // ---- PD Spec Check start: the family picker and the progress line ----------------------------------------------------------
 test("specFamilyMask: one bit per family in the engine's order; none picked is refused by returning 0", () => {
-  assert.equal(K.specFamilyMask([true, true, true, true, true, true]), 0x3f);
+  assert.equal(K.specFamilyMask([true, true, true, true, true, true]), 0x9fff);   // every family, EPR AVS with it
   assert.equal(K.specFamilyMask([true, false, false, false, true, false]), 0x11);
   assert.equal(K.specFamilyMask([false, false, false, false, false, false]), 0);
   assert.equal(K.SPEC_FAMILY_NOTES.length, P.PDSPEC_FAMILIES.length, "one note per family");
@@ -480,6 +480,9 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   const same = K.specProgress(Object.assign({}, fin, { save: "same", seen: 3 }));
   assert.equal(same.tone, "ok");
   assert.match(same.text, /Same as the saved run \(seen 3 times\)/);
+  const keptRun = K.specProgress(Object.assign({}, fin, { save: "kept" }));
+  assert.equal(keptRun.tone, "ok");
+  assert.match(keptRun.text, /Full run kept\. This partial run is not saved\./);
   assert.equal(K.specProgress(Object.assign({}, fin, { save: "saved" })).text, "Finished. All checks passed.");
   assert.match(K.specProgress(Object.assign({}, fin, { release_unconfirmed: true, save_failed: true })).text, /5 V release.*Not saved whole/);
 });

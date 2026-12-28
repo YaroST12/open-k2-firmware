@@ -369,7 +369,33 @@ void a_header_only_run_keeps_its_claim() {
     }
 }
 
+// The stored record says which families its run judged (pdspec::fam_full): a card's full run is kept over a partial one. Version 1
+// kept no mask, a record of older firmware has a mask of six bits.
+void the_stored_families_read_from_every_version() {
+    specsec::ToolResult r{};
+    specsec::ToolWire w{};
+    r.meta.families = 0x3F;
+    std::size_t n = specsec::to_wire(r, w);
+    CHECK_EQ(int(specsec::wire_families(w.data(), n)), 0x3F);
+    CHECK_EQ(int(specsec::wire_families(w.data(), specsec::kToolWireV1)), 0);
+    CHECK_EQ(int(sc::fam_full(specsec::wire_families(w.data(), specsec::kToolWireV1))), 1);
+    CHECK_EQ(int(specsec::wire_families(w.data(), 3)), int(sc::kFamNew));   // not a record: no family
+    r.meta.families = sc::kFamNew | sc::kFamPps;
+    n = specsec::to_wire(r, w);
+    CHECK_EQ(int(specsec::wire_families(w.data(), n)), int(sc::kFamNew | sc::kFamPps));
+    CHECK_EQ(int(sc::fam_full(specsec::wire_families(w.data(), n))), 0);
+    std::array<std::uint8_t, 1200> v7{};
+    specsec::rec::Head h;
+    h.families = sc::kFamAll;
+    const auto cell = [](const void*, std::size_t) { return specsec::Cell{}; };
+    const auto fails = [](const void*, std::size_t) { return std::uint16_t(0); };
+    const std::size_t m = specsec::rec::write(h, cell, fails, nullptr, nullptr, {}, v7);
+    CHECK_COND(m != 0);
+    CHECK_EQ(int(specsec::wire_families(v7.data(), m)), int(sc::kFamAll));
+}
+
 int main() {
+    the_stored_families_read_from_every_version();
     a_header_only_run_keeps_its_claim();
     claim_sum_fixture();
     a_stored_record_is_judged_at_the_header_claim();

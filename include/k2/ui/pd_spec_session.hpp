@@ -145,7 +145,7 @@ public:
     // (older firmware: a card with no charger test kept no full run; retired 2026-12-19, never sent), failed (nothing saved), partial (the section only: the
     // run file was refused for room, or gave up / lost).
     static constexpr std::uint8_t kSaveNone = 0, kSavePending = 1, kSaveSaved = 2, kSaveSame = 3, kSaveSummary = 4, kSaveFailed = 5,
-                                  kSavePartial = 6;
+                                  kSavePartial = 6, kSaveKept = 7;
     Status status(std::uint32_t now_ms) const;
     static constexpr std::uint8_t kCableWhyNotShown = 7;   // status bits4-6 beyond emkra::Refuse: no such cable / source attached
 
@@ -155,8 +155,9 @@ public:
     // the section into the card's run file (report_card::hw::put_run): RunPending = the section is in, the file waits for the store;
     // Partial = the section is in, the file was refused (storage full) or the result went first. Only a card a charger test made keeps
     // the full run: Summary = the section is in, the card has no charger test. A card whose stored run has this run's outcome
-    // (pdspec::same_agg on every check) is not written: Same, its seen count bumped (seen()).
-    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial, Same };
+    // (pdspec::same_agg on every check) is not written: Same, its seen count bumped (seen()). A run of a part of the families is not
+    // written over a card's run of all of them (pdspec::fam_keeps): Kept, the run is in RAM only.
+    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial, Same, Kept };
     Save save() const { return save_; }
     bool run_full() const { return run_full_; }   // Partial because the volume had no room (else: refused, gave up, result gone)
     std::uint16_t seen() const { return seen_; }  // Same: how often the stored run's outcome was seen, this run included
