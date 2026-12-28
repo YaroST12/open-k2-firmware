@@ -1506,9 +1506,12 @@ var K2Proto = (function () {
     var chipNames = { 0: "none", 1: "INA228", 2: "INA226", 3: "INA237" };
     var digit = { 1: "8", 2: "6", 3: "7" }[p[1]] || "?";
     var minor = (p[3] & 1) ? String(p[2]).padStart(2, "0") : "--";
-    return { hw: (p[0] === 0x11 ? "Q" : "N") + digit + "." + minor,
+    var out = { hw: (p[0] === 0x11 ? "Q" : "N") + digit + "." + minor,
       accel: accelNames[p[0]] || "0x" + p[0].toString(16).padStart(2, "0").toUpperCase(),
       monitor: chipNames[p[1]] || "0x" + p[1].toString(16).padStart(2, "0").toUpperCase(), minor: minor };
+    // the K2's serial number, the same as its USB one; older firmware stops after 4 bytes
+    if (p.length >= 8) out.serial = dv(p).getUint32(4, true).toString(16).padStart(8, "0").toUpperCase();
+    return out;
   }
 
   function decodeChargerTest(p) {

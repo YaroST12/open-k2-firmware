@@ -110,6 +110,13 @@ test("decode ping", () => {
     { proto: 1, uptime_ms: 0x01020304, git: "abc1234", version: "1.0" });
 });
 
+test("ping hardware part: the serial is appended, older firmware has none", () => {
+  const r = P.decodePingHw(u8(0x11, 2, 3, 1, 0x38, 0x31, 0xD1, 0x4E));
+  assert.deepEqual([r.hw, r.serial], ["Q6.03", "4ED13138"]);
+  assert.equal(P.decodePingHw(u8(0x11, 2, 3, 1, 9, 0, 0, 0)).serial, "00000009");
+  assert.equal("serial" in P.decodePingHw(u8(0x11, 2, 3, 1)), false);
+});
+
 test("ping keeps a dirty hash", () => {
   const p = Uint8Array.from([1, 0, 0, 0, 0, ...cpad("cef22c4-dirty", 24), ...cpad("1.0", 3)]);
   assert.equal(P.decodePing(p).git, "cef22c4-dirty");

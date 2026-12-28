@@ -684,8 +684,11 @@ def decode_ping_hw(p):
     monitor = CHIPS.get(monitor_chip, f"0x{monitor_chip:02X}")
     digit = {1: "8", 2: "6", 3: "7"}.get(monitor_chip, "?")
     minor = f"{minor_raw:02d}" if flags & 1 else "--"
-    return {"hw": ("Q" if accel_id == 0x11 else "N") + digit + "." + minor,
-            "accel": accelerometer, "monitor": monitor, "minor": minor}
+    out = {"hw": ("Q" if accel_id == 0x11 else "N") + digit + "." + minor,
+           "accel": accelerometer, "monitor": monitor, "minor": minor}
+    if len(p) >= 8:   # the K2's serial number, the same as its USB one; older firmware stops after 4 bytes
+        out["serial"] = f"{int.from_bytes(p[4:8], 'little'):08X}"
+    return out
 
 
 def direction_of(current_ma):
@@ -7507,6 +7510,7 @@ def _render(name, r):
         return "\n".join(lines)
     if name == "ping":
         return (f"K2 firmware {r['version']}" + (f" HW {r['hw']}" if "hw" in r else "") +
+                (f" serial {r['serial']}" if "serial" in r else "") +
                 f" git {r['git']} proto {r['proto']} "
                 f"uptime {r['uptime_ms'] / 1000:.1f} s")
     if name == "info":
