@@ -105,7 +105,7 @@ enum class Reason : uint8_t {
     RebootLimit,  // the unit took the K2 down kRebootBudget times (reboots / power losses): its remaining rows are skipped, the run goes on
     NeedsExternalPower,  // a self-powered K2 (running on the source's own VBUS) skips a row that can cut the output (the low PPS/AVS edge)
     PdGaveUp,            // a self-powered K2 heard PD earlier in this attach, but the source's list is gone at START (it stopped answering)
-    ClassAOnly,          // a QC Class B (20 V) row the charger did not follow: a Class A charger (12 V max), a neutral skip, not a failure (QC2 Class B: only unless every QC2 Class A row failed its handshake)
+    ClassAOnly,          // a QC Class B (20 V) row the charger did not follow: a Class A charger (no 20 V), a neutral skip, not a failure (QC2 Class B: only unless every QC2 Class A row failed its handshake)
     NotUnlocked,         // retired 2026-11-18 (older cards and journals): a 6 A hunt row the source did not offer (detail 155..159: why)
     Qc3Only20V,          // QC2 Class B 20 V did not come although QC3 Class B reached 20 V in the same run (pattern qc3-20v-without-qc2-20v): a fail
     PdOnly,              // the source switched its output off on a PD-silent attach and stays off (pattern silent-sink-output-off): a skip, not a failure
@@ -1364,6 +1364,7 @@ private:
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
     // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
     uint32_t a_band_ms_ K2_BSS_INIT(0);
+    uint16_t climb_mv_ K2_BSS_INIT(0);   // that row's last VBUS while the engine was still at it: the top of its climb (0 = no sample)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together
     uint16_t sweep_first_ K2_BSS_INIT(0), sweep_n_ K2_BSS_INIT(0);   // the row in flight: first slot in sweep_.err, cells spanned so far

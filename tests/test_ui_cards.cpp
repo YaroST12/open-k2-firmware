@@ -850,6 +850,60 @@ static void test_qc3b_class_a_card() {
     stub_cards_reset();
 }
 
+// QC3 reads the maximum the run's 20 V climb reached (2026-12-28): Class A 11.9 V and 13.6 V tops, a 20 V charger, a failed 9 V level
+// (chips stay) and a card without per-step records (as before). K2_DUMP=dir writes dir/k2_cards_qc3max_<case>_r<rot>.panel.
+static void test_qc3_max_cards() {
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const auto st = [](A a, unsigned mv, V v, unsigned meas, ct::Reason r = ct::Reason::None) {
+        ct::Step s; s.algorithm = a; s.group = ct::group(a); s.mv = uint16_t(mv); s.verdict = v; s.measured_mv = uint16_t(meas); s.reason = r;
+        s.continuous = a == A::Qc3 || a == A::Qc3ClassB;
+        return s;
+    };
+    const ct::Reason ca = ct::Reason::ClassAOnly, to = ct::Reason::Timeout;
+    struct Case { const char *name; unsigned top; V v9; bool steps; };
+    const Case cases[] = {{"a119", 11944, V::Pass, true}, {"a136", 13561, V::Pass, true}, {"b20", 19944, V::Pass, true},
+                          {"9fail", 11944, V::Fail, true}, {"old", 11944, V::Pass, false}};
+    const char *dir = std::getenv("K2_DUMP");
+    for (const Case &k : cases) {
+        g_stub = StubState();
+        stub_cards_reset();
+        const bool b = k.top > 19000;
+        const std::vector<ct::Step> steps{
+            st(A::Qc2, 5000, V::Pass, 5004), st(A::Qc2, 9000, V::Pass, 8996), st(A::Qc2, 12000, V::Pass, 11995),
+            st(A::Qc2ClassB, 20000, b ? V::Pass : V::Skip, b ? 19990u : 11990u, b ? ct::Reason::None : ca),
+            st(A::Qc3, 5000, V::Pass, 5005), st(A::Qc3, 9000, k.v9, k.v9 == V::Pass ? 8798u : 6100u, k.v9 == V::Pass ? ct::Reason::None : to),
+            st(A::Qc3, 12000, V::Pass, 11794), st(A::Qc3, 9000, V::Pass, 8998), st(A::Qc3, 5000, V::Pass, 5004),
+            st(A::Qc3ClassB, 20000, b ? V::Pass : V::Skip, k.top, b ? ct::Reason::None : ca),
+            st(A::Qc3ClassB, 12000, b ? V::Pass : V::Skip, b ? 11990u : 0u, b ? ct::Reason::None : ca),
+            st(A::Qc3ClassB, 5000, b ? V::Pass : V::Skip, b ? 5004u : 0u, b ? ct::Reason::None : ca)};
+        ct::Evidence ev;
+        rc::Card c = rc::build(steps, ev, {}, {.fp = 0xF9B73CB9, .vid = 0x2717, .pid = 0, .pdp_w = 65},
+                               {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+        std::strcpy(c.name, "QOOVI 10K");
+        rc::Card prev;
+        bool had = false;
+        CHECK_EQ(int(rc::hw::put(c, prev, had, {}, k.steps ? std::span<const ct::Step>(steps) : std::span<const ct::Step>())), int(rc::Err::Ok));
+        uint32_t t = 90000;
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            Ui &ui = open_cards(t += 1000);
+            ui.set_rotation(rot, t += 50);
+            ui.tick(t += 200);
+            ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+            for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+            CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+            if (dir) {
+                char path[4096];
+                std::snprintf(path, sizeof path, "%s/k2_cards_qc3max_%s_r%u.panel", dir, k.name, unsigned(rot));
+                if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+            }
+            while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+        }
+    }
+    stub_cards_reset();
+}
+
 // A full Deep card (stepsfx::ugreen_deep, styled after the UGREEN 65W card 13 of 2026-12-10: FCP, SCP, AFC, VOOC, VIVO, PD, PPS, AVS,
 // Xiaomi, QC2, QC2B, QC3, QC3B, QC3+, UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
 // last. K2_DUMP=dir: dir/k2_cards_full_deep_r<rot>_k<n>.panel (the grid scrolled n lines).
@@ -2002,6 +2056,7 @@ int main() {
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
     test_qc3b_class_a_card();
+    test_qc3_max_cards();
     test_full_deep_card_reads_pd_first();
     test_card_head_warns_of_a_bad_handover();
     test_scp_sweep_card();
