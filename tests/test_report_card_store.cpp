@@ -1873,6 +1873,20 @@ static void test_a_cable_alone_is_the_same_entry_a_class_is_not() {
     CHECK_EQ(s.last_list(9, rc::kClsFiveA, last), 1); CHECK_EQ(last.cls, rc::kClsFiveA);
 }
 
+// A card saved with a real 5 A Xiaomi cable before such a cable had its own lane (class 5 A): the next run warns of nothing (the
+// lane falls back to the plain one), saves one more entry beside it, and the old card still leads.
+static void test_a_five_a_card_meets_the_maker_lane() {
+    Vol v; Store& s = *v.s;
+    const auto five = lt(65, rc::kClsFiveA, 3000), xi = lt(65, rc::kClsXiaomi, 3000);
+    rc::Card old = tcard(9, five, 0x100); CHECK_EQ(int(s.put(old)), 0);
+    rc::ListTag last; rc::ListWarn w;
+    CHECK_EQ(s.last_list(9, rc::kClsXiaomi, last), 1);
+    CHECK_EQ(rc::make_warn(last, xi, w), false);
+    rc::Card now = tcard(9, xi, 0x100); CHECK_EQ(int(s.put(now)), 0);
+    CHECK_EQ(now.card_no, 2u); CHECK_EQ(alln(s).size(), 2u);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(nums(s)[0], 1u);
+}
+
 static void test_fourth_list_drops_the_oldest_but_not_the_lead() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
@@ -3166,6 +3180,7 @@ int main() {
     test_xiaomi_section_joins_the_repeat_check();
     test_lists_of_one_charger_are_one_card();
     test_a_cable_alone_is_the_same_entry_a_class_is_not();
+    test_a_five_a_card_meets_the_maker_lane();
     test_fourth_list_drops_the_oldest_but_not_the_lead();
     test_older_cards_are_adopted_not_doubled();
     test_a_card_without_a_sidecar_is_a_card_of_its_own();

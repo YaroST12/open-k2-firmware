@@ -313,7 +313,17 @@ static bool self_supplied() { return fusb302::self_powered() || power_source::bu
 
 pd::CableLimits ChargerTestSession::physical_cable() const {
     const auto& now = fusb302::physical_cable();
-    if (now.observed) { seen_cable_mv_ = now.max_mv; seen_cable_ma_ = now.max_ma; seen_cable_ = true; return now; }
+    if (now.observed) {
+        const auto& em = fusb302::emarker();
+        if (em.valid && em.num_vdos >= 5) {
+            seen_cable_fixed_ma_ = ctcable::lenovo_fixed_ma(em.vid, em.pid, em.raw_vdos[4]);
+            seen_cable_over5_ma_ = ctcable::vendor_over5_ma(em.vid, now.max_ma);
+        } else if (!seen_cable_ || now.max_mv != seen_cable_mv_ || now.max_ma != seen_cable_ma_) {
+            seen_cable_fixed_ma_ = 0; seen_cable_over5_ma_ = 0;
+        }
+        seen_cable_mv_ = now.max_mv; seen_cable_ma_ = now.max_ma; seen_cable_ = true;
+        return now;
+    }
     if (!seen_cable_) return now;
     pd::CableLimits kept; kept.max_mv = seen_cable_mv_; kept.max_ma = seen_cable_ma_; kept.observed = true;
     return kept;
@@ -324,11 +334,15 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.now = now; in.session = fusb302::session(); in.cap_mv = ctx_.cap_mv;
     const auto physical = physical_cable();
     in.cable_mv = physical.max_mv; in.cable_ma = physical.max_ma; in.cable_observed = physical.observed;
+    if (physical.observed) { in.cable_fixed_ma = seen_cable_fixed_ma_; in.cable_over5_ma = seen_cable_over5_ma_; }
     in.reported = fusb302::source_revision(); in.pd_traffic = fusb302::pd_traffic(); in.pd_seen_attach = fusb302::pd_seen_attach();
     in.one_wire = one_wire();
     in.spoof_on = emk_spoof::active() && !in.one_wire;   // a one-wire cable: no source reads an identity over it (ra-on-the-cable-cc)
     in.oppo_auth = oppo_challenges();
-    if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) { in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma; in.spoof_fixed_ma = run_facts_.fixed_ma; }   // the identity this run armed
+    if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) {
+        in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma;
+        in.spoof_fixed_ma = run_facts_.fixed_ma; in.spoof_over5_ma = run_facts_.over5_ma;
+    }   // the identity this run armed
     in.self_powered = self_supplied();
     in.vbus_mv = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
     in.ibus_ma = ctx_.pm_online ? static_cast<int>(std::min<uint32_t>(power::magnitude(ctx_.pm_avg.current_ma), INT32_MAX)) : 0;
@@ -349,6 +363,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
+    in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
     // D+/D- free for the ceiling stage (only the release before it waits on this).
     if (runner_.state() == ct::State::Releasing) in.lines_free = svooc_trig::lines_free();
     // The SVOOC ceiling stage's view of the trigger (the snapshot is a copy: only while that stage is the state).
@@ -1803,7 +1818,7 @@ uint8_t ChargerTestSession::provisional_cls() const {
         c.flags = report_card::kCableSpoofed;
         c.kind = run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq) : uint8_t(0);
         c.vid = run_facts_.vid; c.pid = run_facts_.pid; c.max_mv = run_facts_.max_mv;
-        c.max_ma = 5000;
+        c.max_ma = run_facts_.max_ma;
     } else {
         const auto& em = fusb302::emarker();
         if (em.valid) { c.vid = em.vid; c.pid = em.pid; c.max_mv = uint16_t(em.max_voltage_v * 1000u); }
@@ -1846,7 +1861,7 @@ void ChargerTestSession::begin_run() {
 #if K2_PDSPEC
     ctx_.ui->pd_spec().yield_record();
 #endif
-    seen_cable_ = false;   // a new run reads its own cable
+    seen_cable_ = false; seen_cable_fixed_ma_ = 0; seen_cable_over5_ma_ = 0;   // a new run reads its own cable
     list_old_ = true;      // and holds the offers its own identity hears (identity())
     oppo_seen_ = 0;        // the OPPO challenge count is per run
     att_req0_ = 0;         // until the first unit attach: the reads since the arm

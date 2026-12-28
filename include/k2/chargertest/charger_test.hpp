@@ -552,6 +552,8 @@ struct Input {
     uint16_t spoof_mv = 0, spoof_ma = 0;
     // What that identity opens on a fixed offer above its VDO (ctcable::Facts::fixed_ma, 0 = nothing): fixed PD rows only.
     uint16_t spoof_fixed_ma = 0;
+    // OEM over-5 A allowance (ctcable::Facts::over5_ma) and physical cable Lenovo fixed / OEM over-5 A ratings.
+    uint16_t spoof_over5_ma = 0, cable_over5_ma = 0, cable_fixed_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
     // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the
@@ -574,6 +576,7 @@ struct Input {
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
     bool probe_done = false;   // the source probe the runner asked for has finished (answered, refused or timed out)
+    bool vendor_busy = false;  // the Motorola / Richtek question is running, or may go now (read in the probe's vendor wait only)
     bool epr_proof = false;    // set by the Runner, not the caller: the source accepted EPR entry earlier in this run (cable proven)
     const pd::SourceCaps* epr_info = nullptr;   // the list the source answered to an SPR-mode EPR_Get_Source_Cap (valid + epr once answered)
     const pd::XiaomiTrace* xm = nullptr;        // the sink's chain / Request trace (null = none: a refused hunt row still records what it can)
@@ -591,6 +594,9 @@ struct Input {
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
+// After the probe, the Motorola / Richtek question (core/survey.cpp): no Request while it runs, and at most this long.
+inline constexpr uint32_t kProbeVendorMaxMs = 4000;
+static_assert(kProbeVendorMaxMs > pd::vauth::kBoundMs + pd::vauth::kAnswerMs, "the question ends by itself inside the wait");
 // A row waits this long for its level before it is judged as it stands (a Requesting timeout).
 inline constexpr uint32_t kRequestTimeoutMs = 12000;
 inline constexpr uint32_t kCapsReturnMs = 8000;   // how long an invalid cap list (hard reset, re-announce) is tolerated
@@ -628,7 +634,7 @@ enum EvidenceFlag : uint8_t {
     PhysicalCable = 32, PartialEpr = 64, SpoofOn = 128
 };
 // What the source's own messages showed during the run (Evidence::seen); latched by the Runner, passive notes only.
-enum SeenFlag : uint8_t { SeenOppoSvid = 1 };
+enum SeenFlag : uint8_t { SeenOppoSvid = 1, SeenQcSvid = 2 };
 // PS_RDY timing quirks the engine tolerates and no verdict reads (Evidence::timing, OR over the run's PD rows; one [CT] ps_rdy line
 // names the row). PsRdyOutOfBand = PS_RDY arrived while VBUS sat outside the row's band (FH22: PS_RDY at a 21 V contract with 19.42 V
 // delivered); PsRdyInferred = no PS_RDY came and the sink took the contract as ready from a settled VBUS (no PS_RDY on a down-step);
@@ -1125,7 +1131,8 @@ public:
     uint32_t revision() const { return revision_; }
     const Evidence& evidence() const { return evidence_; }
     size_t index() const { return index_; }
-    bool probing() const { return probe_ == Probe::Closing || probe_ == Probe::Running; }   // the identity-probe window (Baseline state)
+    bool probing() const { return probe_ == Probe::Closing || probe_ == Probe::Running || probe_ == Probe::Vendor; }   // the probe window (Baseline state)
+    bool vendor_window() const { return probe_ == Probe::Vendor && state_ == State::Baseline; }   // past the identity probe: the question may go
     Interlude interlude() const {
         return state_ == State::Ceiling ? Interlude::Ceiling : probing() ? Interlude::Probe : Interlude::None;
     }
@@ -1299,7 +1306,7 @@ private:
     // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
     // checked again after it.
     enum class Att : uint8_t { Caps, Contract, Ask, Asked } att_ K2_BSS_INIT(Att::Caps);
-    enum class Probe : uint8_t { Off, Pending, Closing, Running } probe_ K2_BSS_INIT(Probe::Off);
+    enum class Probe : uint8_t { Off, Pending, Closing, Running, Vendor } probe_ K2_BSS_INIT(Probe::Off);
     uint8_t epr_stage_ K2_BSS_INIT(0), info_ K2_BSS_INIT(0);               // the EPR entry and the informational EPR list, see epr_ms_ / info_ms_
     uint8_t cc_next_ K2_BSS_INIT(0); bool cc_active_ K2_BSS_INIT(false);   // the cable check: the next identity; an attach of it in flight
     uint8_t n_order_ K2_BSS_INIT(0);

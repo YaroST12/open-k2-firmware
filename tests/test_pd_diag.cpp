@@ -665,6 +665,27 @@ void test_windows_band_five_percent() {
     CHECK_COND(run.has_line("-5 %, at 3 A, 0:05"));
 }
 
+// A Variable or Battery contract promises a voltage range: VBUS anywhere inside it is in band, below it is not. The contract's
+// figure is the range's top.
+void test_range_contracts_are_judged_against_the_range() {
+    const std::uint32_t var = 2u << 30 | (15000 / 50) << 20 | (9000 / 50) << 10 | 300u;    // Variable 9-15 V 3 A
+    const std::uint32_t bat = 1u << 30 | (15000 / 50) << 20 | (9000 / 50) << 10 | 120u;    // Battery 9-15 V 30 W
+    const std::vector<std::uint32_t> caps{fixed(5000, 3000), var, bat};
+    for (const std::uint32_t req : {rdo(2, 3000, 3000), 3u << 28 | 120u << 10 | 120u})
+        for (const unsigned mv : {12000u, 8000u}) {
+            Trace t;
+            t.cc(true);
+            t.contract(caps, req);
+            t.vbus(std::uint16_t(mv), 1000);
+            t.wins_for(8000, mv, 1000, mv - 50, mv + 50, 950, 1050);
+            Run run;
+            run.go(t);
+            if (mv == 12000) EXPECT_NO(run, Code::VbusLow);
+            else EXPECT_CODE(run, Code::VbusLow, Sev::Warn);
+            EXPECT_NO(run, Code::VbusHigh);
+        }
+}
+
 // The real capture: NOVOO RG100 -> K2 -> Legion rear port, 20 V 3.25 A contract. Ring records alone: the bursts show
 // only as their means.
 void test_fixture_novoo_overdraw_ring_only() {
@@ -2059,6 +2080,7 @@ int main() {
     test_windows_vbus_lost_is_the_source();
     test_windows_far_above_offer();
     test_windows_band_five_percent();
+    test_range_contracts_are_judged_against_the_range();
     test_fixture_novoo_overdraw_ring_only();
     test_fixture_novoo_overdraw();
     test_fixture_ramp_alone();

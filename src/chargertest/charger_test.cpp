@@ -439,9 +439,13 @@ uint16_t used_cable_mv(const Input& in) { return spoof_cable(in) ? std::min<uint
 uint16_t used_cable_ma(const Input& in) { return spoof_cable(in) ? std::min<uint16_t>(in.spoof_ma, 5000) : cable_ma(in); }
 // What the cable is vouched for above 5 A (0 = nothing): a cable VDO tops out at 5 A, so only a read cable that says more, or the
 // spoofed identity the run presents, lets a row ask beyond it (a PPS APDO of 6.25 A, e.g. Motorola TurboPower).
-uint16_t over5_cable_ma(const Input& in) { return spoof_cable(in) ? in.spoof_ma : in.cable_observed ? in.cable_ma : uint16_t(0); }
-// A fixed offer behind a presented identity that opens more than its VDO says (the Lenovo ones, ctcable::kLenovoOpens).
-uint16_t fixed_ma(const Input& in) { return spoof_cable(in) ? in.spoof_fixed_ma : uint16_t(0); }
+uint16_t over5_cable_ma(const Input& in) {
+    return spoof_cable(in) ? std::max(in.spoof_ma, in.spoof_over5_ma) : in.cable_observed ? std::max(in.cable_ma, in.cable_over5_ma) : uint16_t(0);
+}
+// A fixed offer behind a cable identity that opens more than its VDO says (the Lenovo ones, ctcable::kLenovoOpens).
+uint16_t fixed_ma(const Input& in) {
+    return spoof_cable(in) ? in.spoof_fixed_ma : in.cable_observed ? in.cable_fixed_ma : uint16_t(0);
+}
 bool fixed_row(uint32_t pdo) { return pd::decode_pdo(pdo).type == pd::PdoType::Fixed; }
 uint16_t row_cable_ma(const Input& in, const pd::Pdo& p) {
     return p.type == pd::PdoType::Fixed ? std::max(used_cable_ma(in), fixed_ma(in)) : used_cable_ma(in);
@@ -456,10 +460,10 @@ bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.
 // A row the source Rejects, or resets on, is worth one more ask at kFallbackRowMa. While it runs, the current first asked rides
 // in detail (50 mA units); fell_back() reads it back.
 bool asks_maximum(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma > kFallbackRowMa; }
-uint8_t fell_back(const Step& s) {   // 8.5 A is 170, past the two row marks: they are excluded by value
-    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail != kDetailStepWalk &&
-                   s.detail != kDetailSweep
-               ? s.detail : uint8_t(0);
+uint8_t fell_back(const Step& s) {   // kDetailStepWalk/kDetailSweep (160/161) belong to PPS rows only, never fixed 8.00/8.05 A
+    if (s.group != Group::Pd || s.hunt || s.ma != kFallbackRowMa || s.detail <= kFallbackRowMa / 50) return 0;
+    if ((kPpsAlgorithms & bit(s.algorithm)) && (s.detail == kDetailStepWalk || s.detail == kDetailSweep)) return 0;
+    return s.detail;
 }
 // Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, row_cable_ma).
 void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
@@ -506,6 +510,8 @@ int find_offer(const pd::SourceCaps& caps, const Step& s) {
     const auto covers = [&](size_t i) {
         const pd::Pdo& now = caps.pdos[i];
         if (planned.type == pd::PdoType::Fixed) return now.type == pd::PdoType::Fixed && now.max_mv == planned.max_mv;
+        if (planned.type == pd::PdoType::Variable || planned.type == pd::PdoType::Battery)
+            return now.type == planned.type && now.min_mv == planned.min_mv && now.max_mv == planned.max_mv;
         if (planned.type == pd::PdoType::Pps || planned.type == pd::PdoType::Avs)
             // A row that follows the offer survives a lowered current (take_offer lowers it), as long as 1 A still fits.
             return now.type == planned.type && s.mv >= now.min_mv && s.mv <= now.max_mv &&
@@ -559,6 +565,11 @@ PassBand pass_band(const Step& s, int from_mv, int prev_mv) {
         const bool down = from_mv > t;
         return {t - margin, down || from_mv <= 0 ? int(pd::programmable_ceiling_mv(t)) : t + margin};
     }
+    if (s.group == Group::Pd && s.pdo != 0) {
+        const pd::Pdo p = pd::decode_pdo(s.pdo);
+        if ((p.type == pd::PdoType::Variable || p.type == pd::PdoType::Battery) && p.min_mv > 0 && p.max_mv >= p.min_mv)
+            return {int(p.min_mv) - std::max(100, int(p.min_mv) / 20), int(p.max_mv) + std::max(100, int(p.max_mv) / 20)};
+    }
     if (s.group == Group::Pd) { const int m = std::max(100, t / 20); return {t - m, t + m}; }
     if (t == 5000) return safe;
     const int tol = std::max(150, t / 20);
@@ -572,7 +583,7 @@ namespace {
 // A fixed PD row above 5 V (SPR or EPR): its band is judged on the VbusMean average (pattern burst-mode-ripple-at-20v).
 // 5 V rows keep the per-sample vSafe5V window, PPS / AVS keep their own one-sided band, QC / legacy rows are untouched.
 bool averages_band(const Step& s) {
-    return s.group == Group::Pd && (bit(s.algorithm) & kPdFixedAlgorithms) && s.mv != 5000;
+    return s.group == Group::Pd && (bit(s.algorithm) & kPdFixedAlgorithms) && s.mv != 5000 && (s.pdo == 0 || fixed_row(s.pdo));
 }
 // The 20 V level of a QC Class B row. A Class A charger never gets there, so a request or timeout failure on this level
 // is a neutral "Class A only" skip. The 5 V / 12 V levels of the QC3 Class B ramp stay real rows (a failure there is a failure).
@@ -999,15 +1010,15 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, const Options& o, const 
                 (epr && p.type != pd::PdoType::Fixed && !s.avs)) {
                 plan_skip(ctx, s, Reason::UnsupportedOffer); continue;
             }
-            if (p.type != pd::PdoType::Fixed && p.type != pd::PdoType::Pps && !s.avs) {
+            if (p.type == pd::PdoType::Unknown) {
                 plan_skip(ctx, s, Reason::NotImplemented); continue;
             }
             if (!p.min_mv || p.max_mv < p.min_mv) { plan_skip(ctx, s, Reason::UnsupportedOffer); continue; }
             s.ma = pdo_current(p, in, s.mv);
-            if (p.min_mv > cap || (p.type == pd::PdoType::Fixed && p.max_mv > cap)) {
+            if (p.min_mv > cap || ((p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Variable || p.type == pd::PdoType::Battery) && p.max_mv > cap)) {
                 plan_skip(ctx, s, limit_reason(p.max_mv, in, algorithm)); continue;
             }
-            if (p.type == pd::PdoType::Fixed) {
+            if (p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Variable || p.type == pd::PdoType::Battery) {
                 if (!s.ma) plan_skip(ctx, s, Reason::NoOffer); else plan_emit(ctx, s);
                 continue;
             }
@@ -3473,6 +3484,14 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if (probe_ == Probe::Running) {
         if (!in.probe_done && in.now - probe_ms_ < kProbeMaxMs) return;
         end_probe();
+        probe_ = Probe::Vendor;   // its turn; in.vendor_busy says whether there is one, judged from the next poll on
+        probe_ms_ = in.now;
+        return;
+    }
+    if (probe_ == Probe::Vendor) {
+        if (in.vendor_busy && in.now - probe_ms_ < kProbeVendorMaxMs) return;
+        probe_ = Probe::Off;
+        if (mode_ == Mode::Pd && epr_stage_ == 0) regrow_plan(caps, in);
     }
     if (epr_stage_ == 4) {
         if (in.pd.state != pd::SinkState::Ready) {
@@ -3624,6 +3643,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         in.fc_state == fc::State::Idle && in.lines_free && in.vbus_mv >= pd::kVSafe5MinMv && in.vbus_mv <= pd::kVSafe5MaxMv)
         evidence_.deep.divider = in.divider;
     if (in.pd.oppo_svid) evidence_.seen |= SeenOppoSvid;   // latched: a Hard Reset in the run clears the sink's own flag
+    if (in.pd.qc_svid) evidence_.seen |= SeenQcSvid;
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one
     if (link_resets(in.pd) == resets_) { x_svid_ = in.pd.xiaomi_svid; x_authed_ = in.pd.xiaomi_authed; }

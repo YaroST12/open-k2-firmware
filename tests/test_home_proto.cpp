@@ -4,6 +4,7 @@
 // passive D+/D- verdict, the Type-C Rp current) turned into one ProtoInfo.
 #include "test_util.h"
 #include "k2/ui/home_proto.hpp"
+#include "k2/ui/home_cards.hpp"
 
 using namespace k2;
 using namespace k2::home;
@@ -47,6 +48,18 @@ static void test_pd_fixed() {
     CHECK_EQ(p.mv, 20000);
     CHECK_EQ(p.ma, 5000);                 // the PDO's rating, not the Request's operating current
     CHECK_EQ(p.max_mv, 28000);            // the highest voltage the source offers
+}
+
+// A Variable or Battery contract is a range: its figure is the top of it, so Home measures no sag or drop against it.
+static void test_pd_range_offer_is_no_sag_level() {
+    for (const pd::PdoType type : {pd::PdoType::Variable, pd::PdoType::Battery}) {
+        pd::SourceCaps c = caps_epr();
+        c.pdos[2] = fixed(15000, type == pd::PdoType::Variable ? 3000 : 0);
+        c.pdos[2].type = type; c.pdos[2].min_mv = 9000;
+        const ProtoInfo p = derive_proto(pd_source(c, 3, 15000));
+        CHECK_EQ(p.mv, 15000);
+        CHECK_EQ(sag_level_mv(p, 0), 0u);
+    }
 }
 
 static void test_pd_epr() {
@@ -394,6 +407,7 @@ int main() {
     test_inline_vooc_session_shows_measured_level_and_current();
     test_pd_fixed();
     test_pd_epr();
+    test_pd_range_offer_is_no_sag_level();
     test_pd_pps();
     test_pd_avs();
     test_pd_contract_without_caps_shows_the_measured_level_and_no_current();

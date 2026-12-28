@@ -1331,23 +1331,38 @@ static void test_each_lenovo_identity_asks_its_own_current() {
         CHECK_EQ(most_asked(f, 3), 5000u);
     }
 }
-// 8.5 A is past 160 in the detail byte's 50 mA units, where the retired step-walk and sweep marks sit.
+// 8.5 A is past 160 in the detail byte's 50 mA units, and 8.00 / 8.05 A sit right on kDetailStepWalk / kDetailSweep (PPS only).
 static void test_a_refused_8500_says_so() {
-    Fake f = lenovo_fake(fixed20(8500), emrec::builtin_cable(emrec::kLenovo170Id)); f.reject_mv = 20000; f.reject_above_ma = 5000;
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
-    f.tick(r, 400000);
-    const auto asks = asks_at(f, 20000);
-    CHECK_EQ(asks.size(), 2u);
-    if (asks.size() == 2) { CHECK_EQ(asks[0].ma, 8500); CHECK_EQ(asks[1].ma, 1000); }
-    const auto* s = row_at(r, A::Pd3Fixed, 20000);
-    CHECK_EQ(s != nullptr, true);
-    if (!s) return;
-    CHECK_EQ(s->verdict, ct::Verdict::Pass);
-    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
-    char text[32];
-    ct::caution_text(*s, text);
-    CHECK_STR(text, "8.5A failed, 1A ok");
+    struct Case { unsigned ma; const char* want; };
+    for (const Case w : {Case{8500, "8.5A failed, 1A ok"}, {8000, "8A failed, 1A ok"}, {8050, "8.05A failed, 1A ok"}}) {
+        Fake f = lenovo_fake(fixed20(w.ma), emrec::builtin_cable(emrec::kLenovo170Id)); f.reject_mv = 20000; f.reject_above_ma = 5000;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        const auto asks = asks_at(f, 20000);
+        CHECK_EQ(asks.size(), 2u);
+        if (asks.size() == 2) { CHECK_EQ(asks[0].ma, w.ma); CHECK_EQ(asks[1].ma, 1000); }
+        const auto* s = row_at(r, A::Pd3Fixed, 20000);
+        CHECK_EQ(s != nullptr, true);
+        if (!s) continue;
+        CHECK_EQ(s->verdict, ct::Verdict::Pass);
+        CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+        char text[32];
+        ct::caution_text(*s, text);
+        CHECK_STR(text, w.want);
+    }
+}
+static void test_physical_lenovo_cable_asks_fixed_ma() {
+    for (const uint16_t fix_ma : {uint16_t(6750), uint16_t(0)}) {
+        Fake f; f.caps = caps_of({0x0001912C, kC135Fixed20, 0xC1A42164});
+        f.in.spoof_on = false; f.in.cable_observed = true;
+        f.in.cable_mv = 20000; f.in.cable_ma = 5000; f.in.cable_fixed_ma = fix_ma;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 400000);
+        CHECK_EQ(most_asked(f, 2), fix_ma ? 6750u : 5000u);
+        CHECK_EQ(most_asked(f, 3), 5000u);
+    }
 }
 static void test_lenovo_current_needs_its_identity_on_the_line() {
     // another built-in: no fixed_ma, so 5 A; the Lenovo facts with the spoof off or a real cable read: the usual rules
@@ -1585,6 +1600,34 @@ static void test_mi_mode_above_the_cable_is_a_cable_limit_skip() {
     }
     for (const auto& ch : f.choices) CHECK_EQ(ch.ma <= 5000, true);
     for (const auto& ch : g.choices) CHECK_EQ(ch.ma <= 5000, true);
+}
+static void test_xiaomi_builtin_enables_over5_pps_and_6a_modes() {
+    const auto facts = ctcable::facts(emrec::builtin_cable(emrec::kXiaomi6aId));
+    CHECK_EQ(facts.max_ma, 5000);
+    CHECK_EQ(facts.over5_ma, 6000);
+    // >5 A PPS APDO runs (not skipped as CableLimit)
+    {
+        Fake f; f.caps = pps_caps(20000, 6000); f.in.cable_observed = false;
+        f.in.spoof_on = true; f.in.spoof_mv = facts.max_mv; f.in.spoof_ma = facts.max_ma; f.in.spoof_over5_ma = facts.over5_ma;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        const auto rows = full_rows_any(r);
+        CHECK_EQ(rows.size(), 1u);
+        if (rows.size() == 1) { CHECK_EQ(rows[0].mv, 20000); CHECK_EQ(rows[0].ma, 6000); CHECK_EQ(rows[0].verdict, ct::Verdict::Pending); }
+        f.tick(r, 200000);
+        CHECK_EQ(asked(f, 2, 20000, 6000), true);
+    }
+    // Unlocked 6 A Xiaomi modes run under the built-in Xiaomi 6 A cable (spoof_ma = 5000, spoof_over5_ma = 6000)
+    {
+        const auto before = cuktech_caps(5000), after = cuktech_caps(6000);
+        Fake f; f.in.cable_observed = false;
+        f.in.spoof_on = true; f.in.spoof_mv = facts.max_mv; f.in.spoof_ma = facts.max_ma; f.in.spoof_over5_ma = facts.over5_ma;
+        ct::Runner r(f); mi_run(f, r, before, true, 1, &after);
+        const auto m = mi_mode_rows(r);
+        CHECK_EQ(m.size(), 2u);
+        for (const auto& s : m) { CHECK_EQ(s.verdict, ct::Verdict::Pass); CHECK_EQ(s.ma, 6000); }
+        CHECK_EQ(asked(f, 6, 11000, 6000), true); CHECK_EQ(asked(f, 7, 20000, 6000), true);
+    }
 }
 // A one-wire cable nobody can read (pattern ra-on-the-cable-cc, the identity dropped; user 2026-12-17 Q3): the modes the chain unlocked
 // run at their offered level (6 A asked, no load). The rule for a normal cable stays (the test above).
@@ -1879,6 +1922,106 @@ static void test_source_probe_only_in_a_pd_contract_and_once() {
     rg.cancel(g.in);                                            // cancel while probing stops the probe
     g.tick(rg, 3000);
     CHECK_EQ(g.probe_stops >= 1, true);
+}
+// The vendor question's turn: after the run's own identity probe, never before or beside it, no Request while it runs, and at most
+// kProbeVendorMaxMs. A run that asked no identity gives no turn.
+static uint32_t vendor_turn(Fake& f, ct::Runner& r) {   // ticks until the turn opens; 0 = it never did
+    for (unsigned n = 0; n < 60000 && !r.vendor_window(); ++n) {
+        f.tick(r, 20);
+        if (r.state() == ct::State::Done) return 0;
+    }
+    return f.in.now;
+}
+static void test_the_vendor_turn_follows_the_identity_probe() {
+    for (const int mode : {1, 2, 0}) {   // answered, ignored, no probe
+        Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = mode; f.in.vendor_busy = true;
+        f.step_ms = 20;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        const uint32_t at = vendor_turn(f, r);
+        CHECK_EQ(at != 0, mode != 0);
+        if (!mode) continue;
+        CHECK_EQ(f.probe_starts, 1); CHECK_EQ(f.probe_stops, 1);                       // the probe is over before the turn
+        CHECK_EQ(at - f.probe_at >= (mode == 1 ? f.probe_answer_ms : ct::kProbeMaxMs), true);
+        const unsigned asked = f.pd_requests;
+        f.tick(r, ct::kProbeVendorMaxMs - 40);
+        CHECK_EQ(r.vendor_window(), true); CHECK_EQ(r.probing(), true);
+        CHECK_EQ(f.pd_requests, asked);                                                // the question is not cut by a Request
+        f.tick(r, 60);
+        CHECK_EQ(r.vendor_window(), false);                                            // capped
+        f.tick(r, 60000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.probe_starts, 1);
+    }
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.step_ms = 20;   // nothing to ask: one tick, no extra time
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    const uint32_t at = vendor_turn(f, r);
+    CHECK_EQ(at != 0, true);
+    f.tick(r, 20);
+    CHECK_EQ(r.vendor_window(), false);
+}
+static void test_the_vendor_turn_ends_with_the_run() {
+    for (const int how : {0, 1, 2}) {   // cancel, VBUS gone, the charger's Hard Reset
+        Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.in.vendor_busy = true; f.step_ms = 20;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        CHECK_EQ(vendor_turn(f, r) != 0, true);
+        if (how == 0) r.cancel(f.in);
+        else if (how == 1) { f.in.vbus_mv = 0; f.caps.valid = false; f.caps.active_cc = 0; f.in.pd.state = pd::SinkState::Idle; }
+        else { f.in.vendor_busy = false; ++f.in.pd.source_hard_resets; }
+        f.tick(r, 100);
+        CHECK_EQ(r.vendor_window(), false);
+    }
+}
+static void test_variable_and_battery_pdo_run_in_range() {
+    const uint32_t var_pdo = 0x80000000u | (300u << 20) | (180u << 10) | 300u;   // Variable 9-15 V 3 A
+    const uint32_t bat_pdo = 0x40000000u | (300u << 20) | (100u << 10) | 120u;   // Battery 5-15 V 30 W
+    {
+        Fake f; f.caps = caps_of({0x0001912Cu, var_pdo, bat_pdo});
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        for (const auto& s : r.steps()) CHECK_EQ(s.reason == ct::Reason::NotImplemented, false);
+        const ct::Step* sv = nullptr; const ct::Step* sb = nullptr;
+        for (const auto& s : r.steps()) {
+            if (s.pdo == var_pdo) sv = &s;
+            if (s.pdo == bat_pdo) sb = &s;
+        }
+        CHECK_EQ(sv != nullptr && sv->verdict == ct::Verdict::Pending, true);
+        CHECK_EQ(sb != nullptr && sb->verdict == ct::Verdict::Pending, true);
+        if (sv) {
+            CHECK_EQ(ct::in_pass_band(*sv, 9000), true);
+            CHECK_EQ(ct::in_pass_band(*sv, 15000), true);
+            CHECK_EQ(ct::in_pass_band(*sv, 8000), false);
+        }
+        if (sb) {
+            CHECK_EQ(ct::in_pass_band(*sb, 5000), true);
+            CHECK_EQ(ct::in_pass_band(*sb, 15000), true);
+            CHECK_EQ(ct::in_pass_band(*sb, 16500), false);
+        }
+        f.tick(r, 400000);
+        CHECK_EQ(r.state(), ct::State::Done);
+    }
+    {
+        Fake f; f.caps = caps_of({0x0001912Cu, var_pdo, bat_pdo}); f.in.cap_mv = 12000;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        for (const auto& s : r.steps())
+            if (s.pdo == var_pdo || s.pdo == bat_pdo) {
+                CHECK_EQ(s.verdict, ct::Verdict::Skip);
+                CHECK_EQ(s.reason, ct::Reason::OverCap);
+            }
+    }
+}
+static void test_qc_svid_latches_across_hard_reset() {
+    Fake f; f.in.pd.qc_svid = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    f.tick(r, 500);
+    f.in.pd.qc_svid = false;
+    ++f.in.pd.source_hard_resets;
+    f.tick(r, 500);
+    CHECK_EQ((r.evidence().seen & ct::SeenQcSvid) != 0, true);
 }
 // The input is read before the poll that starts the probe, so it still says the idle probe is done: the runner must not
 // end the probe in the tick that started it (every run's card had vid 0: the probe never sent a frame).
@@ -10715,6 +10858,7 @@ int main() {
     test_vivo_plan_runs_the_engine();
     test_pd_bundles();
     test_source_probe_costs_at_most_a_second(); test_source_probe_only_in_a_pd_contract_and_once(); test_source_probe_skipped_without_a_contract(); test_source_probe_not_ended_in_the_tick_it_starts();
+    test_the_vendor_turn_follows_the_identity_probe(); test_the_vendor_turn_ends_with_the_run(); test_variable_and_battery_pdo_run_in_range(); test_qc_svid_latches_across_hard_reset();
     test_mi_chain_row_is_planned_once_last_of_the_pd_unit(); test_preview_counts_the_chain_row_with_the_svid();
     test_preview_counts_skips_as_results_does();
     test_planned_tests_scale_with_depth(); test_planned_tests_of_the_widest_list_fit_a_byte();
@@ -10726,6 +10870,8 @@ int main() {
     test_lenovo_current_needs_its_identity_on_the_line();
     test_each_lenovo_identity_asks_its_own_current();
     test_a_refused_8500_says_so();
+    test_xiaomi_builtin_enables_over5_pps_and_6a_modes();
+    test_physical_lenovo_cable_asks_fixed_ma();
     test_lenovo_row_follows_a_lowered_offer();
     test_lenovo_6750_refused_is_asked_once_more_at_1a();
     test_pps_full_current_row_of_a_2a_apdo(); test_pps_full_current_row_follows_the_apdos_rows();

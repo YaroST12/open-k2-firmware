@@ -118,6 +118,11 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 - **Standalone VCONN rail boost (`PB15` high + `PC14`/`PC15` analog float) & `0x65` Orientation-A revert** (2026-12-06, `k2/integ`, HW `1.4.1-5-ce80364f-dirty`). Reverted the `0x65` (`PU_EN1 | PDWN1`, `HOST_CUR=180uA`) Orientation-A bias experiment (`emk_attached.hpp`, `pd_phy.hpp`, `test_emk_attached.cpp`, `test_fusb302_scan.cpp`). In `read_emarker_impl()` (`src/drivers/fusb302_cold.cpp`), standalone (`!plan.attached`) VCONN scans now drive `PB15` HIGH (`OutPp50`) and float `PC14`/`PC15` (`Mode::Analog`) so the 3.3 V push-pull drivers do not clamp the CC switch gates, restoring `PB15 = Analog` and `PC14`/`PC15 = OutPp50` afterward. Verified on HW: raised measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Note: several `Ra`-on-`CC2` cables (including a cable whose e-marker answered on this K2 in the bottom port with HID connected) still return `SOP' RETRYFAIL` on standalone reads — tracked under `## Current bugs
 
+- **The default cable identity keeps the Motorola / Richtek question from being asked** (2026-12-28, 8490798c, host test):
+  the identity presents Ra, and nothing is asked with Ra up, so a charger test asks only with Cable Off or a one-wire cable.
+  Open: whether the run's own Ra should let the question pass.
+- **Offers that the Motorola / Richtek question unlocks get no charger-test rows** (2026-12-28, read in the code, not tested):
+  the question comes after the first PD unit, and once a PD row has run the plan takes no rows from a new list.
 - **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** (2026-12-22, 48 V K2, Thunderbolt 3
   dock, 1.4.3-121). No Request, and the source's Hard Reset ~28 ms later: 1 of 20 attaches at 240 MHz, 5 of 20 at 120, 4 of 4 at 60. The
   mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3. **Verified
@@ -2195,6 +2200,28 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 
 ### Entries
 
+- **Charger-test gaps: lists to 9 A, OEM offers above 5 A, maker cable lanes, the vendor question in the test, Variable /
+  Battery offers** (2026-12-28, 00e722d9, 804553d3, 8490798c, 64bfd89f, 1199a1d5, 0cf5e781; host tests and ARM build only,
+  **not verified on hardware**).
+  - A list with currents up to 9 A is no longer called corrupt (was 6 A): Motorola 6.25 A, Lenovo 6.75 to 8.5 A.
+  - A row above 5 A runs when the cable identity allows it. Before, the built-in Xiaomi 6A identity skipped the 6 A modes as
+    "cable limit"; only a one-wire cable ran them. The figures 6000 mA (Xiaomi) and 6500 mA (OnePlus, Motorola: assumed, not
+    measured) only open that gate; the Request asks what the offer lists.
+  - Maker card lanes: a Xiaomi or OnePlus VID counts only on a 5 A cable (and the built-in identities). A card saved as class
+    5 A from a real 5 A cable of these makers: no "List differs", the next run adds one entry in the maker's lane, the lead
+    card stays.
+  - The Motorola / Richtek question runs in the charger test, after the identity probe; the run waits for it, 4 s at most.
+    Only with Cable Off or a one-wire cable (see Current bugs). A charger that drops on it is not asked again.
+  - Variable and Battery offers can be planned and requested (charger test, Trigger, `pd request`). The charger test and Diag
+    judge VBUS against the range, Home shows no drop or sag, the bench supply and `pd attach <mV>` never pick one, a held one
+    is taken again only with the same top.
+  - The run notes the Qualcomm SVID 0x05C6. Soft_Reset send and Accept times are stamped; nothing reads them yet.
+  - Validate: Lenovo C135 with its slim-tip cable: PD Spec takes the list, the charger test asks 6.75 A. A C140 / C170 is not
+    available: the currents above 7 A stay unchecked. Xiaomi 6 A charger, built-in Xiaomi 6A identity: the 6 A modes run.
+    UGREEN 65W and Baseus 140W, charger test with Cable Off: no `[PD] SVID` line, no added wait. Motorola or Richtek charger,
+    Cable Off: one `[PD] SVID 22B8:` (or `29CF:`) line after the identity probe, no Request before it ends. A source with a
+    Variable or Battery offer: its row passes anywhere in the range.
+
 - **A failing PD Spec check adds its weight by the share of its fails** (2026-12-28, user decision; d3c358ff, published scores df77abd6,
   mixsoak bands 4efa3d51; host tests and ARM build only, **not verified on hardware**). x1 under 4 % of the check's measurements,
   x5 up to 33 %, x10 from there, x1 under 20 measurements; until now weight x fails (`PD_SPEC_CHECK.md` "Score"). The recorded Anker
@@ -3726,7 +3753,7 @@ Per-charger results are in `CHARGER_QUIRKS.md`.
 - **QC4 / QC4+ / QC5 detection by what the charger answers** (2026-12-23, user question). Now: a label only, from the Discover Identity VID 0x05C6 plus a PPS
   range (`report_card::qc_label`); a certified charger that reports its maker's own VID never gets it. Public charger-chip notes (NXP AN12139 and the
   TEA19051BT data sheet) define QC4 as PD 3.0 + PPS + QC4 VDMs and QC4+ as that plus QC2 and QC3; the VDMs let the sink read the connector and adapter
-  temperatures. Steps: (1) look for SVID 0x05C6 in the Discover SVIDs answer too (assumed, not confirmed, that a QC4 charger lists it), keep it on the card like OPPO's
+  temperatures. Steps: (1) look for SVID 0x05C6 in the Discover SVIDs answer too (assumed, not confirmed, that a QC4 charger lists it; the run notes it since 804553d3; the card bit and the QC4 / QC4+ split are not done), keep it on the card like OPPO's
   (`kSrcOppoSvid`), and say QC4+ only when QC2 / QC3 answered as well; (2) capture a Snapdragon phone inline on a certified QC4+ charger to get the VDM header and commands (nothing
   sent by the K2); (3) then ask for the temperatures ourselves, never inline. Without a charger that answers, "likely" at most. Needs: a certified QC4+ / QC5 charger, a Snapdragon phone.
 

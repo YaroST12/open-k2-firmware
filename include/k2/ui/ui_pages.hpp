@@ -383,6 +383,7 @@ public:
     bool boot_restore(bool cancel = false);
     void cancel();
     [[gnu::noinline]] bool busy() const { return runner_.busy(); }   // 31 callers: one copy, not 31
+    bool vendor_window() const { return runner_.vendor_window(); }
     // The remote START (Cmd::ChargerTest [4, flags]): the device's own START, the second OK on Review included. It goes to
     // Review (the "All tests" preset first when asked), opens the confirm window through the first press's path (its preview
     // refusals come back at once), and poll() confirms it through the second press's path once the Ra guard's window is full
@@ -638,6 +639,8 @@ private:
     uint16_t card_retry_blk_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_fixed_ma_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_over5_ma_ K2_BSS_INIT(0);
     uint16_t oppo_base_ K2_BSS_INIT(0);              // emk_spoof::oppo_auth() when the open window began
     bool entering_ K2_BSS_INIT(false);               // enter() is switching the stage: nothing of this page is on screen yet
     bool epr_differs_ K2_BSS_INIT(false);            // this run's EPR list did not match its start list (logged once, list_ kept SPR)
