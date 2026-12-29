@@ -1831,6 +1831,7 @@ void ChargerTestSession::begin_run() {
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
+    in.rd_off = !fusb302::own_rd();
     in.safe5_ms = safe5_t0_ ? ctx_.now - safe5_t0_ : 0;
     journal_active_ = false; capture_kept_ = false; reattach_plan_ = false; reattach_ask_ = false; reattach_ = 0;
     capture_identity();

@@ -332,6 +332,7 @@ std::uint8_t idle_wake_line() { return g_stub.idle_wake_hold; }
 std::uint8_t floating_cc() { return g_stub.floating_cc; }
 std::int32_t open_cc_mv(std::uint8_t line) { return line >= 1 && line <= 2 ? g_stub.open_cc_mv[line - 1] : -1; }
 bool rp_on_line() { return false; }
+bool own_rd() { return g_stub.rd_run || g_stub.self_powered || g_stub.pin != 0; }
 void attach_scan() {}
 void service() {
     if (g_stub.rd_run && g_stub.vbus_on_rd) { g_stub.pm.vbus_mv = 5000; g_stub.pm_after_rd = true; }

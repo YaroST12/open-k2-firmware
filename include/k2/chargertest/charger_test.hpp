@@ -572,6 +572,7 @@ struct Input {
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
+    bool rd_off = false;     // at START: the K2 presents no Rd, so VBUS that is up is not there because of it
     uint32_t safe5_ms = 0;   // at START: VBUS has been inside vSafe5V this long without a dip (0 = not watched)
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
@@ -1461,6 +1462,10 @@ private:
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
     bool dark_ K2_BSS_INIT(false);           // the last legacy exit left the charger dark: handover() reads Dark until an attach comes up
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
+    // A port with no CC seen at START with the K2's Rd off (port_free_). port_moved_: VBUS fell under vSafe5V in this run (a cut, a restart, a dip;
+    // a row under 5 V aside). pd_heard_: a PD frame or list came in any attach of the run.
+    bool port_free_ K2_BSS_INIT(false), first_detach_ K2_BSS_INIT(false), port_moved_ K2_BSS_INIT(false), pd_heard_ K2_BSS_INIT(false);
+    bool no_dark_wait(const Input& in) const;
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from
     bool list_valid_ K2_BSS_INIT(false), list_tracking_ K2_BSS_INIT(false);

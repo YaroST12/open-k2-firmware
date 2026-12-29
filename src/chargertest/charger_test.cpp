@@ -1567,6 +1567,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
+    port_free_ = in.no_cc && in.rd_off; first_detach_ = true;
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
@@ -2814,11 +2815,19 @@ void Runner::begin_detach(const Input& in) {
     attached_ = legacy_active_ = false;
     env_.detach();
 }
+// A detach with nothing to wait for: the port keeps its output up whatever the K2's Rd does. The run's first one, on a port that had VBUS with
+// no Rp and no Rd of the K2's at START. The run's last one, once a detach has shown the port never goes dark (or START did), nothing of PD was
+// heard, D+/D- are let go and VBUS never fell in the run. A detach between two units waits: the next attach has to be a new one.
+bool Runner::no_dark_wait(const Input& in) const {
+    if (sagged_ || port_moved_ || rel_rd_ || !safe5(in.vbus_mv)) return false;
+    if (!ending_) return port_free_ && first_detach_;
+    return dark_wait_.never_dark() && !pd_heard_ && pick() == SIZE_MAX && in.lines_free && in.fc_state == fc::State::Idle && !in.fc_exiting;
+}
 void Runner::poll_detach(const Input& in) {
     if (!safe5(in.vbus_mv)) sagged_ = true;
     // No list ever heard and VBUS never left 5 V: an always-on port (A-to-C cable, Rp present), not a charger that is slow to drop.
     const bool always_on = !sagged_ && !evidence_.num_pdos;
-    if (!dark_wait_.update(in.now, in.vbus_mv, always_on)) return;
+    if (!dark_wait_.update(in.now, in.vbus_mv, always_on) && !no_dark_wait(in)) return;
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -2831,7 +2840,7 @@ void Runner::poll_detach(const Input& in) {
     else begin_attach(in);
 }
 void Runner::begin_attach(const Input& in) {
-    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
+    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = first_detach_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
@@ -3286,6 +3295,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
+    port_free_ = first_detach_ = port_moved_ = pd_heard_ = false;
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
@@ -3719,6 +3729,8 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;
     track_cut(in);
     track_dip(in);
+    if (caps.valid || in.pd_seen_attach) pd_heard_ = true;
+    if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !(index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000)) port_moved_ = true;
     // Restart rules (2026-11-09), rule 1: every new list opens a settle window - no Request until the list in hand has
     // been unchanged for kListSettleMs, and each list arriving inside the window restarts it. Attach/Detach settle the
     // list on their own (poll_attach waits for caps + contract), so the window is tracked only in the run states; the

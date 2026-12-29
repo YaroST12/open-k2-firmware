@@ -7576,6 +7576,38 @@ static void test_start_on_a_port_without_cc_detaches_quickly() {
 }
 // pattern usb-a-never-dark: Rp present (A-to-C cable), no caps ever heard, VBUS steady at 5 V after the Rd off: the first detach is the
 // short one too. A source that sags (a slow C charger) or one that listed PD keeps the long wait.
+// A USB-A port (VBUS up, no Rp, no Rd of the K2's at START) keeps its output whatever the Rd does: neither the first detach nor the run's last
+// one waits for a dark line. Everything that says otherwise keeps the wait.
+static void test_a_port_without_cc_waits_for_no_dark() {
+    enum Case { UsbA, RdOn, PdFrame, Dip, Sags };
+    for (const Case c : {UsbA, RdOn, PdFrame, Dip, Sags}) {
+        Fake f; f.caps = {}; f.silent_after_rd = true; f.never_dark = true; f.in.no_cc = true; f.in.rd_off = c != RdOn;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.detaches == 1; }, 5000), true);
+        if (c == Sags) { f.in.vbus_mv = 4500; f.tick(r, 100); f.in.vbus_mv = 5000; }
+        uint32_t t0 = f.detach_times.back();
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 1; }, 30000), true);
+        const uint32_t first = f.in.now - t0;
+        if (c == RdOn || c == Sags) CHECK_EQ(first >= ct::kDetachQuickMs, true); else CHECK_EQ(first <= 200, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.fc_requests == 1; }, 30000), true);
+        if (c == PdFrame) f.in.pd_seen_attach = true;
+        if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 100); f.in.vbus_mv = 5000; }
+        f.tick(r, 100); f.in.pd_seen_attach = false;
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 200000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.detaches, 2); CHECK_EQ(f.rd_on, false);   // the detach itself stays: the Rd is off, D+/D- are let go
+        const uint32_t last = f.in.now - f.detach_times.back();
+        if (c == UsbA || c == RdOn) CHECK_EQ(last <= 200, true); else CHECK_EQ(last >= ct::kDetachQuickMs, true);
+    }
+    // Between two units the wait stays: the Pd attach has to be a new one.
+    Fake f; f.caps = {}; f.silent_after_rd = true; f.never_dark = true; f.in.no_cc = f.in.rd_off = true; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Fcp) | ct::bit(A::Pd3Fixed), {ct::Unit::Pd, ct::Unit::Fcp}), f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return f.detaches == 2; }, 100000), true);
+    const uint32_t t0 = f.detach_times.back();
+    CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 1; }, 30000), true);
+    CHECK_EQ(f.in.now - t0 >= ct::kDetachQuickMs, true);
+}
 static void test_first_detach_on_an_always_on_port_without_pd_is_short() {
     for (const int arm : {0, 1, 2}) {   // 0 always on, no caps; 1 VBUS sags for 4 s (a slow charger); 2 always on but PD was listed
         Fake f; ct::Runner r(f);
@@ -11146,7 +11178,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();
