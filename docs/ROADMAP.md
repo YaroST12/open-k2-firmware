@@ -339,7 +339,10 @@ Rules:
   capture), return to 5 V, show a pass / warn / fail card per PDO. The charger test and PD Spec cover most of this.
 - **Flash levers not taken yet** (estimates of 2026-12-23): four decimal and two hex digit loops (32 to 52 B each); `Recorder`,
   `Fuse` and `Frozen` constructors copied into callers (about 200 B); the remaining clears in `EngineState` (70 B); the `begin`
-  calls of the Fact rows in `result_layout` (40 B); an assembly outliner over the cold objects (about 11 KB, a new build step).
+  calls of the Fact rows in `result_layout` (40 B); an assembly outliner over the cold
+  functions, a new build step: measured 2026-12-29, 2.8 KB net (1778 calls and jumps into 315 shared pieces, linked image
+  799632 -> 796784 B) with no `sp` use in a shared sequence and the PD code and the selftest's closure left out; about 3.5 KB
+  if sequences may read `sp`; not built.
   Unmeasured: `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` /
   `build_base`. Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B),
   `gfx_text` with packed arguments (+312 B).
