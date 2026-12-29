@@ -1167,7 +1167,9 @@ The Review note reads "Self-powered. VBUS stays up". The card records it (cable 
 
 The run record lives in `/jr` on the littlefs volume (`include/k2/chargertest/charger_journal.hpp`). A flash write starves the
 main loop (a file over 256 B costs about 35 ms of erase plus 0.2 ms per half-word, a metadata compaction 130 to 250 ms), so the
-rule is one file write per tick and none inside a live exchange. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
+rule is one file write per tick and none inside a live exchange. The START's own files are the exception to the tick: they go one
+per main-loop pass, about 1 ms apart (`ChargerTestSession::pass`), behind the same quiet-link gate, so PD, USB and the buttons
+are served between two of them. A pump over 5 ms (`kArmSlowMs`) and the last run's drain stay at one step per tick. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
 whole remaining replan job in one tick (about 1.2 s) because `phase()` drained the journal. Nothing drains the journal any more.
 
 **Files.** `h.rec` (the run header: format byte 2, then per section the row count u16 and the layout hash u32), five section
