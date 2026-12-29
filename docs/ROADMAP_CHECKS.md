@@ -376,7 +376,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     PPS row still take the whole hold; the web shows a complete curve per row.
   - 150 ms at 5 V between two PD rows, now with the real sink (1ea1be20): Baseus 140W Medium, about 150 ms from the 5 V
     PS_RDY to the next Trigger. The first EPR exit goes on after about 500 ms (5fb7f2ea): Baseus 140W Medium. A Deep run
-    asks the list twice only in the 3 A cable read (97f6ae3c): Baseus 140W, OnePlus 120W, A120M.
+    asks the list once per attach (97f6ae3c; since 2026-12-30 in the 3 A cable read too, its list is at 3 A): no `asked again` line,
+    `cable check: read 1 st=1 top=3000mA` with the fingerprint of the build before: Baseus 140W, OnePlus 120W, A120M.
   - The run keeps START's attach, reads its answers and counts its 5 V (da438bf8, 863eeb21, a269a9bf, b67e315f): OnePlus 120W,
     Anker A120M, a Xiaomi brick and a charger without a vendor chain; the card names the same charger and PDP.
   - The list ask right behind the vendor chain (d001f5d4, 3bd3949a): A120M 24 STARTs without a Hard Reset, Baseus 140W,
