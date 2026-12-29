@@ -1819,7 +1819,7 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
 bool Runner::back_at_5v(const Input& in) const {
     return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
            list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
-           in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - release_ms_) >= 0;
+           in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - phase_ms_) >= 0;   // not release_ms_: that one moves when the release is asked again
 }
 // A PD row whose band has been stable for kStableMs holds only kHoldFlatMs when nothing is open about it: its PS_RDY arrived, the last
 // 200 ms are flat, the list in hand is settled and the row was not asked again; a level under 5 V, where a source may

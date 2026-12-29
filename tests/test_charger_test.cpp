@@ -2398,8 +2398,8 @@ static void test_a_flat_pd_row_holds_700_ms() {
 }
 // Between two PD rows VBUS settles at 5 V for kPdBackMs once the 5 V contract's PS_RDY came (Runner::back_at_5v); everything else keeps 500 ms.
 static void test_the_way_back_to_5v_between_pd_rows() {
-    enum Case { Ready, NoPsRdy, Inferred, Dip, NewList, Reset };
-    for (const Case c : {Ready, NoPsRdy, Inferred, Dip, NewList, Reset}) {
+    enum Case { Ready, Slow, NoPsRdy, Inferred, Dip, NewList, Reset };
+    for (const Case c : {Ready, Slow, NoPsRdy, Inferred, Dip, NewList, Reset}) {
         Fake f; f.step_ms = 20; f.release_ps_rdy = true; ct::Runner r(f);
         CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
         // the release behind the 9 V row, with the 12 V row still to come
@@ -2407,6 +2407,10 @@ static void test_the_way_back_to_5v_between_pd_rows() {
         for (unsigned n = 0; n < 200000 && !nine(); n += 20) f.tick(r, 20);
         CHECK_EQ(nine(), true);
         const uint32_t t0 = f.in.now;
+        if (c == Slow) {   // the output takes 220 ms down, so the runner asks for the release a second time before it is over
+            f.in.vbus_mv = 7000; f.in.pd.state = pd::SinkState::Transition; f.tick(r, 220);
+            f.in.vbus_mv = 5000; f.in.pd.state = pd::SinkState::Ready; f.in.pd.ps_rdy_at = f.in.now;
+        }
         if (c == NoPsRdy) f.in.pd.ps_rdy_at = t0 - 900;
         if (c == Inferred) f.in.pd.ps_rdy_inferred = true;
         if (c == NewList) f.caps.pdos[4] = pd::decode_pdo(((20000u / 50) << 10) | 300);
@@ -2415,7 +2419,8 @@ static void test_the_way_back_to_5v_between_pd_rows() {
         if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 20); f.in.vbus_mv = 5000; }
         for (unsigned n = 0; n < 10000 && r.state() == ct::State::Releasing; n += 20) f.tick(r, 20);
         const uint32_t took = f.in.now - t0;
-        if (c == Ready) CHECK_EQ(took >= ct::kPdBackMs && took <= ct::kPdBackMs + 60, true);
+        const uint32_t down = c == Slow ? 220 : 0;
+        if (c == Ready || c == Slow) CHECK_EQ(took >= down + ct::kPdBackMs && took <= down + ct::kPdBackMs + 60, true);
         else CHECK_EQ(took >= 480, true);
         f.tick(r, 200000);
         CHECK_EQ(r.state(), ct::State::Done);
