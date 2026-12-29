@@ -903,7 +903,7 @@ Status status() {
     // otherwise show 0 mV next to a charging phone.
     const auto m = power::read();
     return {refused ? State::Idle : g_engine.state(), g_engine.proto(), f, g_engine.target_mv(), g_engine.vooc_tries(), m ? m->vbus_mv : g_engine.reached_mv(), g_engine.adapter_mv(),
-            int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_still(), g_engine.qc3_floor_mv(), g_engine.plus_coarse_mv()};
+            int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_still(), g_engine.qc3_floor_mv(), g_engine.plus_coarse_mv(), g_engine.qc3_pending_mv()};
 }
 
 const fc::Caps& caps() { return g_engine.caps(); }

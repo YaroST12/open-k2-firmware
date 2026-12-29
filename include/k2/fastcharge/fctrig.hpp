@@ -125,6 +125,7 @@ struct Status {
     bool still = false; // Engine::qc3_still()
     int floor_mv = 0;   // QC3: the level the charger stopped at under down pulses (0 = none); the engine holds it, Active, for a lower target
     int plus_coarse_mv = 0;   // QC3+: the charger moved in QC3-sized steps this session (Engine::plus_coarse_mv), else 0
+    int pending_mv = 0;   // Engine::qc3_pending_mv()
 };
 Status status();
 // What the engine's SCP / UFCS sessions read from the charger (fc::Caps): the planner of the charger test sizes later rows from it.

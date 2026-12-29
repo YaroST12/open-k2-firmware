@@ -29,7 +29,9 @@ constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of t
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
 constexpr std::uint32_t kQc3PlusDeadMs = 300;   // ... and this for a QC3+ batch after one that moved nothing, VBUS still at the entry level
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
-constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
+// QC3+ pulses that left VBUS where it was: three probe batches of a session that never moved (every QC3+ charger seen moved on its first),
+// or about 1 V worth once it had.
+constexpr int kQc3NoResponsePulses = 50, kQc3NoAnswerPulses = 30;
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
 // QC2 5 V state (D- low) before the continuous-mode levels. 1000 ms had no recorded reason; settle times are unknown (QC_RESEARCH 2).
 constexpr std::uint32_t kQc3EnterWaitMs = 200, kQc3BaselineMs = 200;
@@ -47,6 +49,7 @@ constexpr int kMinQc3Mv = 3600;
 // batches that left VBUS in the 12 V band unmoved end the session as NoBand (what the 12 s band timeout ends it as, ~10 s sooner). A QC3
 // charger whose top is under a 12 V target's pass band ends the same way.
 constexpr int kQc3ClassAMaxMv = 12000, kQc3ClassABandMv = 11400, kQc3DeadBatches = 2;
+constexpr int kQc3StepSameMv = 5;   // two readings of the same QC3 step
 constexpr bool vooc_family(Proto p) { return p == Proto::Vooc || p == Proto::SuperVooc || p == Proto::SuperVooc65; }
 constexpr std::uint32_t kVoocRxTimeoutUs = 15000;  // one listen slice per poll: long, a frame that falls between slices is lost
 constexpr int kVoocGuardMv = 5000;                 // abort above 110 % of this (5.5 V): the K2 never asks a VOOC adapter for more
@@ -1010,14 +1013,16 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
 Fail Engine::join_qc3(Proto p, int target_mv) {
     const bool qc3 = proto_ == Proto::Qc3 || proto_ == Proto::Qc3Plus;
     const bool live = state_ == State::Active && phase_ == Phase::Qc3Loop;
-    const bool qc2 = proto_ == Proto::Qc2 && p == Proto::Qc3 && state_ == State::Active;
+    const int vbus = std::max(0, env_.vbus_mv());
+    // A Class A charger asked for 20 V: the output holds its 12 V under the 20 V code, the session is as alive as on the 12 V row
+    const bool top = state_ == State::Negotiating && phase_ == Phase::Qc2Settle && target_mv_ == 20000 && in_band(12000, vbus);
+    const bool qc2 = proto_ == Proto::Qc2 && p == Proto::Qc3 && (state_ == State::Active || top);
     if (busy_ || !(qc2 || (qc3 && (p == Proto::Qc3 || p == Proto::Qc3Plus) && p != proto_ && (live || held_)))) return Fail::Unsupported;
     if (!inline_ok_ && env_.inline_reason() != link::Reason::None) return Fail::Inline;
     const Fail f = validate(p, target_mv, true);
     if (f != Fail::None) return f;
     const std::uint32_t now = env_.now_ms();
-    const int vbus = std::max(0, env_.vbus_mv());
-    prev_mv_ = std::max(guard_mv(), vbus);
+    prev_mv_ = top ? vbus : std::max(guard_mv(), vbus);   // never up to the 20 V it did not follow
     held_ = keep_ = false;
     proto_ = p;
     qc3_pending_mv_ = qc3_cmd_n_ = 0;
@@ -1543,8 +1548,16 @@ void Engine::poll() {
     go(Phase::Band, 0);
 }
 
+// The last two bursts of four or more read the same step, and it is the nominal one: three pulses cannot reach where four would.
+bool Engine::qc3_step_known() const {
+    const int nom = qc::step_mv(qc::Mode::Qc3);
+    return qc3_learned_ && std::abs(qc3_step_mv_ - qc3_step_prev_) <= kQc3StepSameMv && std::abs(qc3_step_mv_ - nom) <= 2 * kQc3StepSameMv;
+}
 [[gnu::noinline]] void Engine::qc3_send_pulses(qc::Mode m, int total, int cap, int vbus) {
-    const int sent = std::min(qc::batch_pulses(m, total, cap), cap);
+    int sent = std::min(qc::batch_pulses(m, total, cap), cap);
+    // Up from a settled output whose step is known: all but the last pulse go out as one burst. The last one is still sent alone, on a measured
+    // level. Down keeps its two singles: an unloaded output falls slowly (kQc3MaxDownLeadMv).
+    if (m == qc::Mode::Qc3 && qc3_cmd_n_ == 0 && total > 2 && qc3_step_known()) sent = std::min(total - 1, cap);
     const int signed_sent = total < 0 ? -sent : sent;
     env_.log_qc3(vbus, qc3_pending_mv_, qc3_step_mv_, signed_sent);
     if (qc3_cmd_n_ == 0 && qc3_pending_mv_ == 0) qc3_base_mv_ = vbus;
@@ -1684,7 +1697,7 @@ bool Engine::qc3_still() const {
                        qc::in_pass_band(at, target_mv_) && qc::plan_pulses(m, at, target_mv_, qc3_step_mv_)) {
                 env_.log_qc3_rest(at, target_mv_);
             }
-            if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= kQc3NoResponsePulses && vbus - entry_mv_ < 150) {
+            if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= (qc3_learned_ ? kQc3NoResponsePulses : kQc3NoAnswerPulses) && vbus - entry_mv_ < 150) {
                 abort(Fail::NoResponse);
                 return true;
             }

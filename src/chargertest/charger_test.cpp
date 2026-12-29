@@ -608,6 +608,12 @@ bool qc3_class_b_peak_passed(std::span<const Step> steps) {
     for (const auto& x : steps) if (x.algorithm == Algorithm::Qc3ClassB && x.mv == 20000 && x.verdict == Verdict::Pass) return true;
     return false;
 }
+// This run's QC2 20 V row read Class A with the output at 12 V under the 20 V code (not one that fell back to 5 V: see above).
+bool qc2_held_12v(std::span<const Step> steps) {
+    for (const auto& x : steps) if (x.algorithm == Algorithm::Qc2ClassB && x.mv == 20000 && x.verdict == Verdict::Skip && x.reason == Reason::ClassAOnly &&
+        x.measured_mv >= kClassAStuckLoMv && x.measured_mv <= kClassAStuckHiMv) return true;
+    return false;
+}
 // JT-P18 USB-C (2026-11-07): the port speaks no QC and QC2 5/9/12 V all failed "no handshake", yet the QC2 Class B 20 V row read "Class A
 // only". That reason says the charger does QC2 and stops at 12 V, which needs a QC2 handshake that worked: a Class A row of the run
 // that failed in the engine (Reason::Request) with none passed is the evidence it never did, and the Class B row carries that failure.
@@ -645,6 +651,7 @@ bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
 // all. The order within each family is kept.
 constexpr Unit kDefaultUnits[] = {Unit::Fcp, Unit::Scp, Unit::Afc, Unit::Vooc, Unit::SuperVooc, Unit::SuperVooc65, Unit::Vivo,
                                   Unit::Pd, Unit::Ufcs, Unit::Qc2, Unit::Qc3, Unit::Qc3Plus, Unit::PdLow};
+bool hvdcp_unit(Unit u) { return u == Unit::Fcp || u == Unit::Qc2 || u == Unit::Qc3 || u == Unit::Qc3Plus; }
 bool has_unit(const UnitList& l, Unit u) { for (size_t n = 0; n < l.n; ++n) if (l.u[n] == u) return true; return false; }
 // The execution order: the list without duplicates (empty = the default order), PdLow never before Pd (its rows are the risky tail).
 // A unit takes part when one of its algorithms is selected (Pd and PdLow both follow the PD algorithms).
@@ -1413,7 +1420,8 @@ void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
 // came back or moved slot - never on a re-announce that changes nothing for the plan (cable discovery before the first
 // row, a current-only raise such as the Xiaomi post-auth 5 -> 6 A, the pre-auth short list): a word-only change still
 // refreshes the row's PDO word (a fixed offer whose current dropped runs at the new, lower word).
-// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach. A list
+// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach, or to
+// the EPR list it had just given in SPR mode. A list
 // that changed by itself (a splitter alternates two), one that differs, one after a reset and one of an unfinished Xiaomi chain settle
 // in full, and a differing list forgets the one held before it on that side.
 bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
@@ -1428,7 +1436,9 @@ bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
         return false;
     }
     const bool ours = caps.epr != hand_epr_ && (caps.epr ? in.pd.epr_mode : in.pd.epr_left);
-    const bool known = ours && sig == held && !preauth;
+    // the entry's list is, word for word, the answer to the EPR_Get_Source_Cap this attach sent right before it
+    const bool answered = caps.epr && epr_stage_ == 2 && info_ == 3 && info_ready(in) && in.epr_info->epr && !in.epr_info->epr_partial && caps_sig(*in.epr_info) == sig;
+    const bool known = ours && (sig == held || answered) && !preauth;
     if (!known) held = 0;
     hand_sig_ = sig; hand_ms_ = in.now; hand_epr_ = caps.epr;
     return known;
@@ -1730,7 +1740,7 @@ void Runner::request(const Input& in) {
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
-    a_band_ms_ = 0;
+    a_band_ms_ = top_ms_ = 0;
     climb_mv_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
@@ -1837,13 +1847,14 @@ uint32_t Runner::hold_ms() const {
     return std::max(h, kHoldFloorMs);   // the capture of a PD row needs its floor
 }
 // A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
-// once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
+// once VBUS never left the 5 V it started from; a QC3 row that came back to 5 V is a level like the raised ones. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
 // rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold
 // (port_cut_: the restart an SCP / FCP session's own exit brings is not such a cut).
 bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.group == Group::Pd || is_sweep(s) || !stable_ || port_cut_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
     const uint32_t held = in.now - stable_ms_;
-    if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
+    if (s.mv == 5000 && held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100) return true;
+    if (s.mv == 5000 && s.group != Group::Qc3) return false;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
 // Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
@@ -1854,6 +1865,12 @@ bool Runner::back_at_5v(const Input& in) const {
     return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
            list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && steps_[index_].mv != 5000 &&
            in.pd.back_at && int32_t(in.pd.back_at - phase_ms_) >= 0 && int32_t(hand_ms_ - phase_ms_) < 0;   // not release_ms_: that one moves when the release is asked again
+}
+// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
+// that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
+bool Runner::last_qc_back() const {
+    return fc_owned_ && !pd_owned_ && !stopping_ && (unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus) && !lx_long_ && !rel_dip_ && !port_cut_ &&
+           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX && !switch_due();
 }
 // A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
 // kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that
@@ -2482,7 +2499,8 @@ void Runner::join_scp_unit(size_t i, const Input& in) {
 // row passed, before its Class B rows, which then take the session back (live, or held at "no QC3+"). The run order changes, the
 // Results order does not. The row the switch goes to, or SIZE_MAX.
 // QC2 -> QC3: the handshake is the same, so the QC3 unit takes the session QC2's last row passed on (Engine::join_qc3 orders 5 V first).
-// A row that did not pass (a Class A charger's 20 V row, a cut) leaves by the release and QC3 opens a session of its own.
+// So does a 20 V row that ended "Class A" with VBUS still at the 12 V the row before it passed on: that session is alive. Any other row that
+// did not pass (a cut, an output that fell back) leaves by the release and QC3 opens a session of its own.
 bool Runner::qc3b_waits() const {
     bool b = false;
     for (size_t n = 0; n < count_; ++n) {
@@ -2498,7 +2516,11 @@ size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
     Unit to;
     if (unit_ == Unit::Qc2) {
         const size_t i = pick();
-        return passed && in.fc_state == fc::State::Active && i != SIZE_MAX && steps_[i].group == Group::Qc3 &&
+        const Step& s = steps_[index_];
+        const bool top = index_ && s.reason == Reason::ClassAOnly && s.verdict == Verdict::Skip && in.fc_state == fc::State::Negotiating &&
+                         steps_[index_ - 1].algorithm == Algorithm::Qc2 && steps_[index_ - 1].mv == 12000 && steps_[index_ - 1].verdict == Verdict::Pass &&
+                         in.vbus_mv >= kClassAStuckLoMv && in.vbus_mv <= kClassAStuckHiMv;
+        return ((passed && in.fc_state == fc::State::Active) || top) && i != SIZE_MAX && steps_[i].group == Group::Qc3 &&
                in.pd_quiet_ms >= quiet_ms() && legacy_continues(Unit::Qc3) ? i : SIZE_MAX;
     }
     if (unit_ == Unit::Qc3 && steps_[index_].algorithm == Algorithm::Qc3) {
@@ -2854,6 +2876,8 @@ void Runner::begin_unit(Unit u, const Input& in) {
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
 void Runner::continue_legacy(Unit u, const Input& in) {
+    const bool bias = unit_ == Unit::Ufcs && hvdcp_unit(u) && stable_ && in.now - stable_ms_ >= kEarlyBiasMs && fc_rel_ms_ && !accp_rel_ms_ && !port_cut_ &&
+                      !selfpwr_ && !ceil_cycled_;
     unit_ = u; own_cut_ = false; race_reset();
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
@@ -2864,6 +2888,9 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
     fc_rel_ms_ = 0;
     baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
+    // Behind UFCS the early bias starts with the Baseline: the release has just seen the steady 5 V it asks for, after the exit was acked or
+    // timed out and the UART let go of both lines. The engine refuses it until they have been at 0 V for its re-detection hold.
+    early_ = bias ? Early::Armed : Early::Off; early_ms_ = in.now - kEarlyBiasMs;
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 // The Rd-off that closes a unit: every other flag the caller sets comes first, a self-powered run goes straight on from here.
@@ -2920,7 +2947,7 @@ void Runner::poll_detach(const Input& in) {
     if (ending_) { ending_ = false; next(in); }
     else begin_attach(in);
 }
-// D+ at 0.6 V while the attach settles (kEarlyBiasMs). Only before the attach's first request, one try. A port whose DCP check is
+// D+ at 0.6 V while the attach settles (kEarlyBiasMs), or while the Baseline behind a UFCS unit does (continue_legacy). One try. A port whose DCP check is
 // still due (it went dark, no PD, no verdict yet) keeps its lines free for it. A dip, a load, a PD frame or a Hard Reset under the bias
 // ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it.
 void Runner::early_bias(const Input& in) {
@@ -2940,8 +2967,7 @@ void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = first_detach_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
-    const bool hvdcp = unit_ == Unit::Fcp || unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus;
-    early_ = hvdcp && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
+    early_ = hvdcp_unit(unit_) && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
     att5_ms_ = keep_unit_ ? keep_ms_ : 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
@@ -3608,7 +3634,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
     if (stable_ && !safe5(in.vbus_mv)) rel_dip_ = true;
-    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs : (hot_ || pd_owned_) ? 500u : 0u;
+    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs :
+                          (hot_ || pd_owned_) ? last_qc_back() ? kLastBackMs : 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);
@@ -3803,6 +3830,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             climb_mv_ = static_cast<uint16_t>(std::min(in.vbus_mv, 65535));
             if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
             else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
+            if (!a_band_ms_ || in.fc_pending_mv < kClassATopPendingMv) top_ms_ = 0;
+            else if (!top_ms_ || gap > 250 || std::abs(in.vbus_mv - int(top_mv_)) > kClassATopFlatMv) { top_ms_ = in.now ? in.now : 1; top_mv_ = climb_mv_; }
         }
         if (state_ == State::Requesting && ready && !banded && !is_sweep(s) && plat_mv_ && in.now - plat_ms_ >= kCappedPlateauMs &&
             capped(eff, in, ready)) {
@@ -3811,7 +3840,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         }
         // A QC3 row that rode the QC2 session may hold a second handshake (Engine::fresh_start): the engine's own 12 s still ends it.
         const uint32_t timeout = s.group == Group::Qc2 || (s.group == Group::Qc3 && qc3_joined_) ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
-        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && in.now - a_band_ms_ >= kClassAStuckMs;
+        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && (in.now - a_band_ms_ >= kClassAStuckMs ||
+            (s.algorithm == Algorithm::Qc3ClassB && top_ms_ && in.now - top_ms_ >= kClassATopMs && qc2_held_12v({steps_.data(), count_})));
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {
                 finish(in, Verdict::Fail, capped(eff, in, ready) ? Reason::Capped :
@@ -3869,7 +3899,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     if (state_ != State::Detach && state_ != State::Attach) {
         caps_now_ = caps;
         if (!list_tracking_) { list_tracking_ = true; list_valid_ = caps.valid; list_sig_ = caps.valid ? caps_sig(caps) : 0; list_ms_ = 0; }
-        else if (caps.valid && !caps.epr_partial && epr_stage_ != 2 &&
+        else if (caps.valid && !caps.epr_partial && (epr_stage_ != 2 || known) &&
                  (!list_valid_ || caps_sig(caps) != list_sig_)) { list_ms_ = known ? 0 : in.now; list_sig_ = caps_sig(caps); }
         list_valid_ = caps.valid;
     }

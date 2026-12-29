@@ -58,7 +58,7 @@ another. The runner does this:
   Deep cable read as 2.5 s (`kEst...`, from measured runs).
 - Chain level 2 (the `chain_level` knob, default) joins live sessions across units. The SCP unit starts on the FCP unit's
   ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3 unit starts on the QC2 unit's session when
-  QC2's last row passed: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
+  QC2's last row passed, or when its 20 V row ended "Class A" with VBUS still at 12 V: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
   whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
   verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
@@ -66,14 +66,17 @@ another. The runner does this:
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
   PD-silent attach settled.
-- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms; the one restart a charger makes within `kAccpRestartMs` (2 s) of the K2's release of an FCP or SCP session that set a level is not counted. PD rows hold 1000 ms from the band's stable start. A row at 5 V or more passes 300 ms in, without a hold, on its evidence (`Runner::pd_proven`): PS_RDY arrived, VBUS stayed within 20 mV for those 300 ms at a mean within 40 mV or 0.3 % of the request, the list is settled and the row was not asked again. It records that mean, and its capture ends there. An output that slews, ripples or sits beside its level takes the whole 1000 ms.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row, or a QC3 row back at 5 V, after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms; the one restart a charger makes within `kAccpRestartMs` (2 s) of the K2's release of an FCP or SCP session that set a level is not counted. PD rows hold 1000 ms from the band's stable start. A row at 5 V or more passes 300 ms in, without a hold, on its evidence (`Runner::pd_proven`): PS_RDY arrived, VBUS stayed within 20 mV for those 300 ms at a mean within 40 mV or 0.3 % of the request, the list is settled and the row was not asked again. It records that mean, and its capture ends there. An output that slews, ripples or sits beside its level takes the whole 1000 ms.
+- Behind the run's last QC session VBUS settles at 5 V for 200 ms (`Runner::last_qc_back`), not 500: no unit follows. An attach that set an FCP or
+  SCP level, a cut or a dip keeps the 500 ms.
 - Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`, the sink's `back_at` stamp). After a dip, a reset,
   a list change, a 5 V row or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
   at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
-  handshake after the wait. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  handshake after the wait. The first QC or FCP unit behind a UFCS unit gets the same bias inside its Baseline (300 ms), once
+  the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
@@ -82,7 +85,7 @@ another. The runner does this:
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
   the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
   band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
-- A QC3+ attempt where VBUS never leaves ~5 V (50 pulses, still within 150 mV of the entry level) is "no QC3+
+- A QC3+ attempt where VBUS never leaves ~5 V (three batches of 10 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V
@@ -883,7 +886,9 @@ Restart rules for a mid-run re-announce (user decision 2026-11-09):
 
 - Settle first: after any new list, no Request is sent until the list has been unchanged for `kListSettleMs` (1500 ms). Each list
   that arrives inside the window restarts it. The sink's single-Request gate still applies. One exception (`Runner::known_return`):
-  a list this attach has held for the full 1500 ms (counted from START's contract when the first unit keeps START's attach) and that comes back because the K2 itself left or entered EPR mode. A list that
+  a list this attach has held for the full 1500 ms (counted from START's contract when the first unit keeps START's attach) and that
+  comes back because the K2 itself left or entered EPR mode, or the entry's EPR list when it equals, word for word, the one the source
+  gave in SPR mode right before the entry. A list that
   differs, changes by itself, follows a reset or the source's own exit, or belongs to an unfinished Xiaomi chain settles in full.
 - The row in flight is restarted at its new slot and current word once the list has settled (the restart is not a try:
   `tries` counts only source failures). A row not offered ends `Withdrawn`, then releases to 5 V through the sink gate.
