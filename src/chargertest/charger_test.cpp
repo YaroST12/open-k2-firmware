@@ -1589,7 +1589,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
-    port_free_ = in.no_cc && in.rd_off; first_detach_ = true;
+    no_cc_ = in.no_cc; port_free_ = in.no_cc && in.rd_off; first_detach_ = true;
     rough_ = !in.start_ms; up5_ = false; rough_hr_ = link_resets(in.pd);   // START's attach: only one the page followed from its beginning is known to be plain
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
@@ -1905,7 +1905,9 @@ void Runner::release(const Input& in, bool stop) {
     if (stop) skip_pending(reason_);
     // Our own D+/D- release of a PD-quiet silent attach: the source's announcement that may follow is its answer to it (own_rel_).
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
-    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
+    // A port with no CC at START that never spoke PD has nothing to announce, unless the session wrote an FCP or SCP level (its exit may restart the port).
+    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach() &&
+               !(no_cc_ && !pd_heard_ && !accp_level_);
     if (own_rel_) own_rel_ms_ = in.now;
     if (fc_owned_) {
         fc_rel_ms_ = in.now ? in.now : 1;
@@ -3398,7 +3400,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
-    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = true;   // a resumed run: the attach's past is unknown
+    no_cc_ = port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = true;   // a resumed run: the attach's past is unknown
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;

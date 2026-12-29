@@ -311,7 +311,7 @@ bool legacy_guard_override();
 // pattern reannounce-after-own-release (Anker IQ4): a source that reads the engine's D+/D- release as a re-plug
 // announces its list to the PD-silent sink again (first frame 0.1 to 0.5 s after the release, VBUS at 5 V all along). The first release of
 // a silent Legacy attach is watched for kOwnReleaseCapsMs (the 500 ms line discharge + kRestartCapsMs); a frame in it is the source's
-// answer to our own release, not PD traffic: the unit waits in place for kLegacyQuietMs of quiet (at most kRestartSettleMs) instead of
+// answer to our own release (a port with no CC that never spoke PD is not watched), not PD traffic: the unit waits in place for kLegacyQuietMs of quiet (at most kRestartSettleMs) instead of
 // detaching. Frames before the release are real PD traffic and arm nothing. A source quiet in that window is not watched again.
 // The wait is bounded by kOwnReleaseSettleMs: the IQ4's attach announced for 7.4 s, so one as long as that ends ~10.4 s after the release
 // (7.4 + 2.5 s quiet + the first frame), past kRestartSettleMs; the wait that ends in a detach anyway is lost time.
@@ -1516,11 +1516,11 @@ private:
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
     bool dark_ K2_BSS_INIT(false);           // the last legacy exit left the charger dark: handover() reads Dark until an attach comes up
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
-    // A port with no CC seen at START with the K2's Rd off (port_free_). port_moved_: VBUS fell under vSafe5V in this run (a cut, a restart, a dip;
+    // A port with no CC seen at START (no_cc_), with the K2's Rd off (port_free_). port_moved_: VBUS fell under vSafe5V in this run (a cut, a restart, a dip;
     // a row under 5 V aside). pd_heard_: a PD frame or list came in any attach of the run.
     // rough_ = this attach went through something its detach needs the whole dark time behind (note_rough); up5_ = VBUS was at vSafe5V in it.
     bool rough_ K2_BSS_INIT(false), up5_ K2_BSS_INIT(false); uint32_t rough_hr_ K2_BSS_INIT(0);
-    bool port_free_ K2_BSS_INIT(false), first_detach_ K2_BSS_INIT(false), port_moved_ K2_BSS_INIT(false), pd_heard_ K2_BSS_INIT(false);
+    bool no_cc_ K2_BSS_INIT(false), port_free_ K2_BSS_INIT(false), first_detach_ K2_BSS_INIT(false), port_moved_ K2_BSS_INIT(false), pd_heard_ K2_BSS_INIT(false);
     bool no_dark_wait(const Input& in) const;
     void note_rough(const Input& in);
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
