@@ -8,6 +8,7 @@
 #include <string.h>
 
 static int g_checks, g_failures;
+static int g_narrowed;   /* a sweep was cut short: K2_TEST_QUICK=1 (tests/tier.hpp) */
 
 #define CHECK_COND(cond) do { \
     g_checks++; \
@@ -54,7 +55,8 @@ static int test_report(const char *name) {
 #ifdef __cplusplus
     if (k2_trunc_failures) truncated = k2_trunc_failures();
 #endif
-    printf("%s: %d checks, %d failed%s\n", name, g_checks, g_failures, truncated ? " (truncated copy, see above)" : "");
+    printf("%s: %d checks, %d failed%s%s\n", name, g_checks, g_failures, g_narrowed ? " (narrow)" : "",
+           truncated ? " (truncated copy, see above)" : "");
     return g_failures || truncated ? 1 : 0;
 }
 

@@ -211,9 +211,9 @@ static_assert(kRoomCells == 16, "the Steps row's text room on 208 px canvas");
 static void test_the_longest_labels_fit_the_row() {
     CHECK_EQ(int(stl::kRowCells) >= kRoomCells, true);   // step_label kRowCells covers the row room
     std::vector<unsigned> levels;
-    if (full_gate()) for (unsigned mv = 0; mv <= 50000; mv += 10) levels.push_back(mv);
+    if (wide_run()) for (unsigned mv = 0; mv <= 50000; mv += 10) levels.push_back(mv);
     else levels = {0, 3300, 5000, 5900, 9000, 9950, 11110, 12000, 20000, 20050, 21000, 28880, 48000, 49990};
-    const unsigned ramp = full_gate() ? 70 : 1010;
+    const unsigned ramp = wide_run() ? 70 : 1010;
     unsigned longest = 0;
     std::string worst;
     const auto note = [&](const stl::Text& t) {

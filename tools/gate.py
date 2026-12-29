@@ -6,8 +6,8 @@
   make gate-quick   once per batch of finished branches, before main, a flash or a push: everything that protects the device
                     and the wire
   make gate         about once per version bump: the same steps, plus the ones of FULL_ONLY (sanitizers, the selftest and
-                    K2_WEBUSB=0 images) and, with K2_TEST_FULL=1 in the tests' environment, the wide sweeps and full render
-                    matrices that the quick gate narrows (docs/dev/TESTING.md, "The two gates")
+                    K2_WEBUSB=0 images), and the wide sweeps and full render matrices, which only the quick gate narrows
+                    (K2_TEST_QUICK=1 in the tests' environment; docs/dev/TESTING.md, "The two gates")
 
   1 build   docker build as the host uid, -Werror on our sources only
   2 invariants  section addresses and the four unmangled symbols the bootloader needs
@@ -1402,10 +1402,10 @@ def main():
             return 1
         return 0
     steps = [(PERF_NAME, step_perf)] if PERF_ONLY else STEPS   # make perf-check: always the perf step
+    os.environ.pop("K2_TEST_QUICK", None)   # only the quick gate narrows: a leftover variable must not narrow the full one
     if QUICK:
         steps = [s for s in steps if s[1] not in FULL_ONLY]
-    elif not CI:
-        os.environ["K2_TEST_FULL"] = "1"
+        os.environ["K2_TEST_QUICK"] = "1"
     if CI:
         steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])

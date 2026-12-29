@@ -722,7 +722,7 @@ static void test_toasts_never_overflow() {
                     for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)})
                         for (const uint16_t fail_mv : {uint16_t(0), uint16_t(9000), uint16_t(48000)}) {
                             // The quick gate takes every detail code at the widest levels, and every level at two codes.
-                            if (!full_gate() && detail > 1 && !(max_mv && fail_mv == 48000)) continue;
+                            if (!wide_run() && detail > 1 && !(max_mv && fail_mv == 48000)) continue;
                             rc::Card c = cardfx::fh22_full();
                             c.group[g] = {verdict, max_mv, uint8_t(detail), uint8_t(why), fail_mv};
                             cards_group_toast(c, g, s);

@@ -16,7 +16,7 @@ world replay.
 - `make gate` runs about once per version bump. It adds:
   - the clang sanitizers over every host test (with `K2_OPPO_PROBE=1`);
   - the `K2_SELFTEST=1` and `K2_WEBUSB=0` images and the size_track snapshot;
-  - the wide form of the tests that the quick gate narrows (`K2_TEST_FULL=1`).
+  - the wide form of the tests that the quick gate narrows (`K2_TEST_QUICK=1`), in the plain pass and under the sanitizers.
 - `make hard-gate` adds the g++ sanitizer pass (with `K2_SPECROWS=1`), the other variant builds, the perf step and the static
   analysers.
 
@@ -43,10 +43,11 @@ flags. The Python modules run one process per area (`tools/py_tests.py`), the br
 
 ### Wide and narrow
 
-A sweep that repeats one property over many equal inputs is narrow by default and wide with `K2_TEST_FULL=1`:
-`tests/tier.hpp` (`full_gate()`, `rotations()`), `tests/support/tier.mjs` (`full`, `fullOnly`), the environment variable in
-Python. Narrow a sweep only along an axis whose steps fail together, never by weakening a check. After a change to such a test
-run its binary once with `K2_TEST_FULL=1`.
+A test runs its wide set. Only `make gate-quick` narrows, with `K2_TEST_QUICK=1` in the tests' environment: a sweep that repeats
+one property over many equal inputs then takes fewer of them (`tests/tier.hpp`: `wide_run()`, `rotations()`;
+`tests/support/tier.mjs`: `full`, `fullOnly`; the environment variable in Python). A test run by hand, `make test` and the
+sanitizer passes are wide. A narrowed run says "(narrow)" in its report line and keeps its stamps in `run-quick/`. Narrow a sweep
+only along an axis whose steps fail together, never by weakening a check.
 
 What moved in the 2026-12-29 rework (no asserted behaviour was dropped):
 

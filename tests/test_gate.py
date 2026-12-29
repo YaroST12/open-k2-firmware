@@ -661,13 +661,13 @@ NM_HOT = """08003800 R g_pfnVectors
 
 
 class TwoGates(unittest.TestCase):
-    """make gate-quick against make gate: which steps, and whether the tests run wide."""
+    """make gate-quick against make gate: which steps, and that only the quick one narrows the tests."""
 
     def chosen(self, **flags):
         seen = []
-        env = {k: v for k, v in os.environ.items() if k != "K2_TEST_FULL"}
+        env = {**os.environ, "K2_TEST_QUICK": "left over"}
         with unittest.mock.patch.multiple(g, **{**dict(QUICK=False, CI=False, HARD=False), **flags}, run=lambda *a, **k: None, record_passing_gate=lambda: None,
-                                          run_steps=lambda steps: seen.append(([fn for _, fn in steps], os.environ.get("K2_TEST_FULL")))), \
+                                          run_steps=lambda steps: seen.append(([fn for _, fn in steps], os.environ.get("K2_TEST_QUICK")))), \
              unittest.mock.patch.dict(os.environ, env, clear=True), \
              unittest.mock.patch.object(sys, "argv", ["gate.py"]), unittest.mock.patch("builtins.print"):
             self.assertEqual(g.main(), 0)
@@ -676,7 +676,7 @@ class TwoGates(unittest.TestCase):
     def test_the_quick_gate_leaves_out_only_the_listed_steps(self):
         full, wide = self.chosen()
         quick, narrow = self.chosen(QUICK=True)
-        self.assertEqual((wide, narrow), ("1", None))
+        self.assertEqual((wide, narrow), (None, "1"))
         self.assertEqual([fn for fn in full if fn not in quick], [fn for fn in full if fn in g.FULL_ONLY])
         self.assertEqual({fn.__name__ for fn in g.FULL_ONLY},
                          {"step_sanitize", "step_perf", "step_selftest_variant", "step_nowebusb_variant"})

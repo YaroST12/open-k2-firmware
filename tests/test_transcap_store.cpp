@@ -196,7 +196,7 @@ static void test_power_cut_sweep() {
     }
     CHECK_EQ(total > 4, true);
     int complete = 0, absent = 0;
-    for (int cut = 0; cut <= total; cut += full_gate() || cut + 6 > total ? 1 : 3) {
+    for (int cut = 0; cut <= total; cut += wide_run() || cut + 6 > total ? 1 : 3) {
         Vol v;
         fill(v);
         std::uint32_t seq = 0;

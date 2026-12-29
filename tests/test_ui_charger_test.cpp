@@ -2173,8 +2173,8 @@ static void test_every_step_note_is_shown_whole() {
             for (unsigned det = 0; det < 256; ++det)
                 for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
                     for (const auto v : {ct::Verdict::Pass, ct::Verdict::Fail, ct::Verdict::Skip}) {
-                        // The quick gate: every code on a failed step, the other verdicts ("Skip: " goes before the note) at the low codes.
-                        if (!full_gate() && (pos == 3 || (v != ct::Verdict::Fail && (pos || det > 24)))) continue;
+                        // The narrow run: every code on a failed step, the other verdicts ("Skip: " goes before the note) at the low codes.
+                        if (!wide_run() && (pos == 3 || (v != ct::Verdict::Fail && (pos || det > 24)))) continue;
                         ct::Step s;
                         s.reason = ct::Reason(r);
                         s.algorithm = A(a);
@@ -2216,7 +2216,7 @@ static void test_every_step_note_is_shown_whole() {
     unsigned missing = 0, nth = 0;
     for (const auto& [note, shape] : shapes) {
         if (shape.reason == ct::Reason::ClassAOnly) continue;   // a QC Class B row's, never a PD row's
-        if (!full_gate() && nth++ % 8 != 0 && note.size() < 26) continue;   // quick: the two-line notes and every eighth other
+        if (!wide_run() && nth++ % 8 != 0 && note.size() < 26) continue;   // quick: the two-line notes and every eighth other
         std::set<std::string> want;   // a level and a range word the same reason apart
         for (const auto& s : r.steps()) {
             if (s.group != ct::Group::Pd) continue;
@@ -2237,7 +2237,7 @@ static void test_every_step_note_is_shown_whole() {
         top(ui, t); calm();
         trunc::set_text_hook([](const Font*, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { drawn.emplace(s); });
         for (const uint8_t rot : {1, 2, 3, 0}) {
-            if (!full_gate() && rot > 1) continue;
+            if (!wide_run() && rot > 1) continue;
             drawn.clear();
             ui.set_rotation(rot, t); calm();
             if (std::any_of(want.begin(), want.end(), [](const std::string& s) { return drawn.count(s) != 0; })) continue;
@@ -2246,7 +2246,7 @@ static void test_every_step_note_is_shown_whole() {
         trunc::set_text_hook(nullptr);
     }
     CHECK_EQ(missing, 0u);
-    CHECK_EQ(done.size() > (full_gate() ? 100u : 20u), true);
+    CHECK_EQ(done.size() > (wide_run() ? 100u : 20u), true);
 }
 // The Running header's counter beside the bar: executed rows done of executed rows (result_layout::run_progress), the numbers the
 // bar draws. A plan-time skip (a level the K2's own ceiling cannot reach) is no work: it is in neither number.
@@ -4431,7 +4431,7 @@ static void run_identity_is_released_when_the_run_ends() {
         }
         for (unsigned how = 0; how < 3; ++how) {   // cancelled at any point: BACK, OK, leaving the page
             for (const unsigned offset : {0u, 3u, 21u, 320u}) {
-                if (!full_gate() && (set + how + offset + g_vbus_up) % 3) continue;   // quick: a third, every way and offset over the sets
+                if (!wide_run() && (set + how + offset + g_vbus_up) % 3) continue;   // quick: a third, every way and offset over the sets
                 identity_fixture(); Ui ui; uint32_t now;
                 begin_identity_run(ui, kIdentityUnitSets[set], now);
                 for (unsigned i = 0; i < offset && ui.charger_test_busy(); ++i, now += 100) ui.tick(now);
@@ -4607,7 +4607,7 @@ static void test_cable_dialog_scrolls_with_many_clones() {
 static void test_the_lenovo_row_fits_every_rotation() {
     for (uint8_t rot = 0; rot < rotations(); ++rot) {
         for (unsigned lid : {emrec::kLenovoId, emrec::kLenovo140Id, emrec::kLenovo150Id, emrec::kLenovo170Id}) {
-            if (!full_gate() && lid % 4 != rot) continue;   // quick: each row in one rotation
+            if (!wide_run() && lid % 4 != rot) continue;   // quick: each row in one rotation
             const int row = ctcable::dialog_row(lid) + kBuiltinRow;
             char name[40];
             {
@@ -6386,7 +6386,7 @@ static void test_running_states_in_four_rotations() {
     g_hs_dumped = 0;
     for (uint8_t rot = 0; rot < rotations(); ++rot)
         for (const bool no_reply : {false, true})
-            if (full_gate() || rot == no_reply) running_states_in(rot, no_reply);   // quick: upright, and scaled without a reply
+            if (wide_run() || rot == no_reply) running_states_in(rot, no_reply);   // quick: upright, and scaled without a reply
 }
 // Running has nothing to scroll: + and - change nothing on screen (the strip shows them blank).
 static void test_plus_and_minus_leave_running_as_it_is() {
@@ -9084,7 +9084,7 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
     return opened;
 }
 static void test_every_results_row_opens_only_its_own_steps() {
-    for (uint8_t rot = 0; rot < (full_gate() ? 4 : 2); ++rot) {   // upright, scaled
+    for (uint8_t rot = 0; rot < (wide_run() ? 4 : 2); ++rot) {   // upright, scaled
         Ui ui; uint32_t t = 0;
         per_row_run(ui, t, rot);
         char tag[32]; std::snprintf(tag, sizeof tag, "perrow_rot%u", unsigned(rot));

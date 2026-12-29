@@ -140,7 +140,7 @@ int run(bool wide, bool dense, int16_t pitch, int steps) {
 int main() {
     const char *seed = std::getenv("K2_FUZZ_SEED"), *n = std::getenv("K2_FUZZ_STEPS");
     if (seed) g_rng = static_cast<uint32_t>(std::strtoul(seed, nullptr, 0));
-    const int steps = n ? std::atoi(n) : full_gate() ? 1000 : 250;
+    const int steps = n ? std::atoi(n) : wide_run() ? 1000 : 250;
     trunc::Pause pause;   // random words are cut
     for (const bool wide : {false, true}) {
         CHECK_EQ(run(wide, false, kit::kRowH, steps), 0);

@@ -30,6 +30,6 @@ int suite_main(const char *suite, const SuiteTest *tests, int count, int argc, c
         ran++;
     }
     if (argc > 1 && ran != argc - 1) { std::printf("FAIL %s: %d of the %d named tests are members\n", suite, ran, argc - 1); failed++; }
-    std::printf("%s: %d tests, %d failed\n", suite, ran, failed);
+    std::printf("%s: %d tests, %d failed%s\n", suite, ran, failed, std::getenv("K2_TEST_QUICK") ? " (narrow)" : "");
     return failed ? 1 : 0;
 }

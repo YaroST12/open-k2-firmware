@@ -737,7 +737,7 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
 bool walked(std::size_t scenario, int rot) {
     static constexpr uint8_t kQuick[] = {1u << 3, 1u << 2, 1u << 0 | 1u << 1, 1u << 2};
     static_assert(std::size(kQuick) == std::size(kScenarios));
-    return full_gate() || (kQuick[scenario] >> rot & 1u);
+    return wide_run() || (kQuick[scenario] >> rot & 1u);
 }
 
 void test_walk() {
@@ -997,7 +997,7 @@ void test_card_screens() {
     CHECK_EQ(int(rc::hw::put(d)), int(rc::Err::Ok));
     static Ui ui;
     const int data_before = trunc::data_hits();
-    for (int rot = 0; rot < (full_gate() ? 4 : 2); ++rot) {   // upright, scaled; 2 and 3 are the same layouts turned
+    for (int rot = 0; rot < (wide_run() ? 4 : 2); ++rot) {   // upright, scaled; 2 and 3 are the same layouts turned
         g_t += 1000;
         ui.init(g_t);
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
@@ -1221,7 +1221,7 @@ void test_detail_reason_words() {
             for (unsigned det = 0; det < 256; ++det)
                 for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
                     for (const bool avs : {false, true}) {
-                        if (!full_gate() && avs != (pos != 0)) continue;   // an AVS step has a position
+                        if (!wide_run() && avs != (pos != 0)) continue;   // an AVS step has a position
                         ct::Step s;
                         s.reason = static_cast<ct::Reason>(r);
                         s.algorithm = static_cast<ct::Algorithm>(a);
@@ -1264,8 +1264,8 @@ void test_reach_words() {
     for (const auto a : kRanges) {
         const size_t label = static_cast<size_t>(k2::strpack::cells_rt(result_layout::display_name(a)));   // packed: the decoded name
         for (const uint16_t lo : kLos)
-            for (unsigned adv = 6000; adv <= 48000; adv += full_gate() ? 1000 : 6000)
-                for (unsigned hi = lo; hi <= adv; hi += full_gate() ? 100 : 700)
+            for (unsigned adv = 6000; adv <= 48000; adv += wide_run() ? 1000 : 6000)
+                for (unsigned hi = lo; hi <= adv; hi += wide_run() ? 100 : 700)
                     for (const auto tone : kTones)
                         for (const bool capped : {false, true})
                         for (const bool needs_load : {false, true})

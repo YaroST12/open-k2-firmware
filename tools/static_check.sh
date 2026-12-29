@@ -60,7 +60,7 @@ run_cppcheck() {
 # the tests that need one run here and take no object directory of their own (FLAG_PASSES in tools/gate.py).
 sanitize_pass() {
     local flags="$4 -fno-sanitize-recover=all -fno-omit-frame-pointer"
-    # make does not see a change of flags or of compiler: stamp both in the build directory and start clean on a change.
+    # The Makefile's own flag stamp (HOST_STAMP) does not see a new compiler image: stamp that too, and start clean on a change.
     local dir="$root/build/san-$1" stamp
     # $5 changes struct layouts: it is part of the stamp, so a flip starts clean.
     stamp="$2 $3 $flags $5 $(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)"

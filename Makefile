@@ -917,9 +917,8 @@ TEST_ALL_BINS  = $(TEST_BINS) $(TEST_CXX_BINS)
 # Hang guard per test binary: a test that runs longer is killed and named (exit 124). The slowest one, test_emlib under the
 # sanitizers with three gates sharing the CPU, took about 6 min on 2026-11-18.
 K2_TEST_TIMEOUT ?= 1200
-# K2_TEST_FULL=1 (make gate sets it): the wide sweeps and render matrices that a test narrows by default (tests/tier.hpp),
-# with stamps of their own.
-RUN_DIR        = $(HOST_DIR)/run$(if $(K2_TEST_FULL),-full)
+# K2_TEST_QUICK=1 (only make gate-quick sets it) narrows the wide sweeps and render matrices (tests/tier.hpp), with stamps of its own.
+RUN_DIR        = $(HOST_DIR)/run$(if $(K2_TEST_QUICK),-quick)
 TEST_STAMPS    = $(patsubst $(HOST_DIR)/%, $(RUN_DIR)/%.ok, $(TEST_ALL_BINS))
 $(RUN_DIR)/%.ok: $(HOST_DIR)/%
 	@mkdir -p $(dir $@)

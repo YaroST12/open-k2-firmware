@@ -1477,7 +1477,7 @@ class RealPages(unittest.TestCase):
 
     def test_pages(self):
         found = 0
-        for name in self.PAGES + (self.MORE if os.environ.get("K2_TEST_FULL") else ()):
+        for name in self.PAGES + (() if os.environ.get("K2_TEST_QUICK") else self.MORE):
             rawf, panelf = self.HOST / f"k2_{name}.raw", self.HOST / f"k2_{name}.panel"
             if not (rawf.exists() and panelf.exists()):
                 continue

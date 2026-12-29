@@ -102,7 +102,7 @@ void test_a_qc35_charger() {
 // that answers nothing. None is a QC3.5, none passes 12 V, every one ends at 5 V.
 void test_plain_qc3_is_never_qc35() {
     int found = 0, runs = 0, named = 0, peak = 0;
-    const std::uint32_t seeds = full_gate() ? 60 : 12;   // 12: every level of the swinging shape once
+    const std::uint32_t seeds = wide_run() ? 60 : 12;   // 12: every level of the swinging shape once
     for (std::uint32_t seed = 1; seed <= seeds; seed++)
         for (int up = 0; up <= 8; up += 2)
             for (int down = 0; down <= 8; down += 2)

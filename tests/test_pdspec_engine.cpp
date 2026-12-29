@@ -2430,7 +2430,7 @@ void cancel_anywhere_ends_safe() {
     pe.start(0);
     const std::uint32_t len = drive(probe, pe);
     int checked = 0;
-    for (std::uint32_t at = 50; at < len; at += full_gate() ? 700 : 4300) {
+    for (std::uint32_t at = 50; at < len; at += wide_run() ? 700 : 4300) {
         Sim m;
         typical(m);
         Engine e(m);
@@ -2440,7 +2440,7 @@ void cancel_anywhere_ends_safe() {
         CHECK_COND(e.stop() == Stop::Cancelled);
         ++checked;
     }
-    CHECK_COND(checked > (full_gate() ? 50 : 8));
+    CHECK_COND(checked > (wide_run() ? 50 : 8));
     // The short windows a stride can step over: the detach gap, the keep-alive silences, the Hard Reset's dark time.
     enum class Where { RdOff, PpsSilence, EprSilence, Dark };
     for (const Where w : {Where::RdOff, Where::PpsSilence, Where::EprSilence, Where::Dark}) {
@@ -3475,7 +3475,7 @@ void toggling_level_fails_stable_every_phase() {
         for (const int duty : {30, 50, 70})
             for (const int phase : {0, 89, 173, 251, 337, 421, 503, 599, 677, 761, 853, 947}) {
                 if (phase >= period) continue;
-                if (!full_gate() && ++nth % 4 != 0) continue;   // quick: a quarter of the grid, every period, duty and phase in it
+                if (!wide_run() && ++nth % 4 != 0) continue;   // quick: a quarter of the grid, every period, duty and phase in it
                 const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
                 ++runs;
                 const bool ok = r.stable == Verdict::Fail && r.worst > stable_limit_mv(false) && r.worst <= 130 && r.b >= 79 && r.b <= 80 && (r.a & 15) == 3 &&
@@ -3487,7 +3487,7 @@ void toggling_level_fails_stable_every_phase() {
                                 unsigned(r.holds), unsigned(r.t));
                 CHECK_COND(r.holds <= 4 * kHoldsPerPass);
             }
-    CHECK_COND(runs >= (full_gate() ? 100 : 30));
+    CHECK_COND(runs >= (wide_run() ? 100 : 30));
 }
 
 // The measured toggle (UGREEN 65W, `pd request` 20 mV down through 8.02-7.92 V, APDO 5 and 6, two passes each):
@@ -3505,7 +3505,7 @@ void measured_toggle_fails_stable_every_phase() {
     constexpr std::size_t n = std::size(kUgreenReads);
     int runs = 0, quiet = 0;
     for (const int slot : {250, 500})
-        for (int phase = 0; phase < int(n) * slot; phase += full_gate() ? 977 : 4 * 977) {
+        for (int phase = 0; phase < int(n) * slot; phase += wide_run() ? 977 : 4 * 977) {
             const StableRun r = stable_run([&](Sim& m) {
                 ugreen_toggle(m, 1000, 0, phase);
                 m.tog_track = kUgreenReads; m.tog_track_n = n; m.tog_slot_ms = slot;
@@ -3521,17 +3521,17 @@ void measured_toggle_fails_stable_every_phase() {
                             unsigned(r.mono_n), unsigned(r.holds), r.edges, unsigned(r.t));
         }
     std::printf("  measured toggle replayed: %d runs, %d with no edge on a held level\n", runs, quiet);
-    CHECK_COND(runs >= (full_gate() ? 50 : 12) && quiet * 4 < runs);
+    CHECK_COND(runs >= (wide_run() ? 50 : 12) && quiet * 4 < runs);
 }
 
 // Slower toggles than the measured one (a phase held for seconds): the stable check's reach, reported, and the boundary pinned.
 void slow_toggle_reach() {
     const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
     for (const int period : {1500, 2000, 3000, 4000, 6000}) {
-        if (!full_gate() && period > 2000) break;   // reported, not checked
+        if (!wide_run() && period > 2000) break;   // reported, not checked
         int fails = 0, mono_pass = 0, runs = 0, missed = 0;
         for (const int duty : {30, 50, 70})
-            for (int phase = 0; phase < period; phase += period / (full_gate() ? 12 : 4)) {
+            for (int phase = 0; phase < period; phase += period / (wide_run() ? 12 : 4)) {
                 const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
                 ++runs;
                 fails += r.stable == Verdict::Fail;
@@ -4063,7 +4063,7 @@ void updown_crossing_fails_backlash_every_phase() {
     int runs = 0, nth = 0;
     for (const int lo : {3300, 3400, 3500, 3600, 3700, 4200})
         for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
-            if (!full_gate() && nth++ % 4 != 0) continue;   // quick: every other window start, each preset
+            if (!wide_run() && nth++ % 4 != 0) continue;   // quick: every other window start, each preset
             Sim m;
             m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
             m.noise_mv = 5;
@@ -4093,7 +4093,7 @@ void updown_crossing_fails_backlash_every_phase() {
             }
             CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 0);   // from 5 V up nothing crosses down
         }
-    CHECK_EQ(runs, full_gate() ? 18 : 5);
+    CHECK_EQ(runs, wide_run() ? 18 : 5);
 }
 
 // The whole UGREEN 65W map: down across 8.0 V or 14.0 V lands +100 mV high, up
@@ -4103,7 +4103,7 @@ void updown_both_directions_name_the_high_leg() {
     int runs = 0, nth = 0;
     for (const int lo : {3300, 3600, 4200})
         for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
-            if (!full_gate() && nth++ % 4 != 0) continue;   // quick: each window start and each preset once
+            if (!wide_run() && nth++ % 4 != 0) continue;   // quick: each window start and each preset once
             Sim m;
             m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
             m.noise_mv = 5;
@@ -4142,7 +4142,7 @@ void updown_both_directions_name_the_high_leg() {
                     std::printf("    APDO %u %u-%u mV: %+d mV over %u\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv), unsigned(u.n));
             }
         }
-    CHECK_EQ(runs, full_gate() ? 9 : 3);
+    CHECK_EQ(runs, wide_run() ? 9 : 3);
 }
 
 // A source that Hard Resets on requests in 7.0-7.1 V: once, the pass resumes from its next step and the family ends Done with every
