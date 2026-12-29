@@ -427,6 +427,8 @@ public:
     // True when the current page covers the strip (the QR code): its four labels are not drawn (GET_STATE part 3).
     bool strip_hidden() { return current().hides_strip(); }
     [[gnu::noinline]] bool charger_test_busy() const { return charger_test_.busy(); }   // 31 callers: one copy
+    // The main loop between the 20 ms rounds, at most once a millisecond (ChargerTestSession::pass).
+    void charger_test_pass(uint32_t now_ms) { charger_test_.pass(now_ms); }
     // The charger test lets the vendor question go (core/survey.cpp): its own probe is over and nothing but the test itself holds
     // the link. An identity's Ra, a spoof the charger talks to, inline and every other tool still block.
     bool charger_test_vendor_window() const {

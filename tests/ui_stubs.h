@@ -43,6 +43,7 @@ struct StubState {
     // `replan_pumps` pump() calls to finish (0 = one per row plus the header, as the real one writes them).
     int journal_arms = 0, journal_pumps = 0, journal_cancels = 0, journal_replan_starts = 0;
     int arm_pumps = 0, replan_pumps = 3;
+    uint32_t pump_ms = 0;   // how long one journal pump takes
     // The stage at START: `stage_busy` prep steps until it is clear (0 = clean), `stage_fail`: the first step fails (voided, then
     // the erases go on); `prep_steps` counts prep_step() calls.
     int stage_busy = 0, prep_steps = 0;

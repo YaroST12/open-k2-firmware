@@ -425,12 +425,18 @@ void begin(Context& ctx) {
             watch_stack(g_stack_lowest);
         }
         k2::pcprof::drain();   // K2_PCPROF=1 builds only
-    } else if (c.ui.painting() && !c.bootscreen.showing()) {
+    } else {
+        if (tick_due && !c.bootscreen.showing()) {
+            mark(Stage::UiTick);
+            c.ui.charger_test_pass(now);   // a charger test's short steps do not wait for the round
+        }
         // A sliced paint goes on at the pass rate: waiting for the next 20 ms tick between slices would stretch a page
         // switch to 20 ms per slice. One slice is bounded by the paint budget (about 8 ms), the pass work above is the
         // same as on any pass, and the button, PD and USB services keep their 1 ms rhythm between slices.
-        mark(Stage::UiTick);
-        more_paint = c.ui.paint_more(now) && c.ui.painting();
+        if (c.ui.painting() && !c.bootscreen.showing()) {
+            mark(Stage::UiTick);
+            more_paint = c.ui.paint_more(now) && c.ui.painting();
+        }
     }
 
     if (now - g_st.last_heartbeat_ms >= kHeartbeatMs) {

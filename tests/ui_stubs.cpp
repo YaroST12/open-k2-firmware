@@ -1470,6 +1470,7 @@ static void publish(std::span<const charger_test::Step> steps) {
 void pump(std::uint32_t, const charger_test::Options&, const charger_test::Evidence&, std::span<const charger_test::Step> steps) {
     if (!pending()) return;
     note_write(); g_stub.journal_pumps++;
+    g_stub.ms += g_stub.pump_ms;   // a slow flash write
     if (g_stub.journal_job) {
         if (g_stub.journal_job_left < 0) g_stub.journal_job_left = int(steps.size()) + 1;
         g_stub.journal_log += 'P';
