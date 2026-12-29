@@ -96,7 +96,8 @@ another. The runner does this:
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V
   passed) is part of the default selection. It runs inside the QC2 / QC3 units, after their Class A rows. A Class A charger
-  leaves the band `kClassAStuckMs` (1.5 s) after entering 12 V.
+  leaves the band `kClassAStuckMs` (1.5 s) after entering 12 V, its QC2 row `kClassAStuckQc2Ms` (0.8 s) after it when VBUS was flat
+  within 10 mV for the last 300 ms (every QC2 20 V row on record that passed from 12 V left the band within 82 ms).
   - The K2's own limits stay in front of the 20 V request (the run's voltage cap and the monitor ceiling: a cap below 20 V
     gives `OverCap` before any pulse).
   - A Class A charger that stops at 12 V does not follow the 20 V request. The 20 V row (a request that times out or lands

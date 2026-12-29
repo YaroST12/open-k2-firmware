@@ -4124,11 +4124,31 @@ static void test_class_b_row_on_a_charger_stuck_at_12v_ends_early() {
         const size_t k = row_at_20v(r);
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[k].verdict == ct::Verdict::Running; }, 60000), true);
         const uint32_t t0 = f.in.now;
-        f.tick(r, ct::kClassAStuckMs - 500); f.in.vbus_mv = 14000;   // it moved: this is no Class A top
+        f.tick(r, a == A::Qc2ClassB ? 500 : ct::kClassAStuckMs - 500); f.in.vbus_mv = 14000;   // it moved: this is no Class A top
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[k].verdict != ct::Verdict::Running; }, 60000), true);
         CHECK_EQ(f.in.now - t0 >= 11000, true);
         CHECK_EQ(r.steps()[k].verdict, ct::Verdict::Skip); CHECK_EQ(r.steps()[k].reason, ct::Reason::ClassAOnly);
     }
+}
+// The QC2 20 V code on a Class A charger: a flat 12 V ends the row after kClassAStuckQc2Ms, one that still moves after kClassAStuckMs. QC3 climbs
+// and keeps its time.
+static void test_qc2_20v_on_a_flat_12v_ends_sooner() {
+    const auto run = [](A a, int ripple) {
+        Fake f; f.caps = {}; f.fc_max_mv = 12000; f.step_ms = 20;
+        ct::Runner r(f);
+        r.start(f.caps, {.selected = ct::bit(a)}, f.in, true);
+        const size_t k = row_at_20v(r);
+        CHECK_EQ(run_until(f, r, [&] { return r.steps()[k].verdict == ct::Verdict::Running && f.in.vbus_mv >= 11900; }, 60000), true);
+        const uint32_t t0 = f.in.now;
+        for (int n = 0; r.steps()[k].verdict == ct::Verdict::Running && n < 1000; ++n) { f.in.vbus_mv = 12000 + (n / 5 % 2) * ripple; f.tick(r, 20); }
+        CHECK_EQ(r.steps()[k].verdict, ct::Verdict::Skip); CHECK_EQ(r.steps()[k].reason, ct::Reason::ClassAOnly);
+        return f.in.now - t0;
+    };
+    const uint32_t flat = run(A::Qc2ClassB, 0), noise = run(A::Qc2ClassB, 8), moves = run(A::Qc2ClassB, 40), qc3 = run(A::Qc3ClassB, 0);
+    CHECK_EQ(flat + 120 >= ct::kClassAStuckQc2Ms && flat <= ct::kClassAStuckQc2Ms + 40, true);
+    CHECK_EQ(noise, flat);
+    CHECK_EQ(moves + 120 >= ct::kClassAStuckMs && moves <= ct::kClassAStuckMs + 40, true);
+    CHECK_EQ(qc3 + 120 >= ct::kClassAStuckMs, true);
 }
 // A QC3 row back at 5 V from a raised level closes on the raised rows' proof (kLegacyHoldRaisedMs, the last 100 ms flat); an output that still
 // moves keeps the whole hold.
@@ -11897,7 +11917,7 @@ int main() {
     test_capped_pps_top_is_recorded_and_the_chain_goes_on(); test_an_uncapped_pps_run_has_no_capped_step(); test_a_pps_stuck_at_5v_is_a_timeout_not_capped();
     test_read_revision();
     test_selection(); test_selected_skip_without_operations(); test_wire_classes_and_feature_evidence();
-    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc3_climb_ends_on_the_first_plateau_behind_a_qc2_class_a_row(); test_qc3_back_at_5v_closes_like_a_raised_row(); test_qc3_class_b_stuck_time_counts_from_the_12v_band(); test_qc3_class_b_records_the_top_of_its_climb(); test_qc3_class_b_without_a_qc3_handshake_is_not_class_a(); test_qc3_class_b_after_qc3_fell_short_of_12v_is_not_class_a(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_high_current_rows_on_a_huawei_list(); test_qc3plus_coarse_steps_read_a_caution(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_a_known_list_after_our_epr_exit_needs_no_settle(); test_the_epr_list_heard_before_the_entry_needs_no_settle(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
+    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc2_20v_on_a_flat_12v_ends_sooner(); test_qc3_climb_ends_on_the_first_plateau_behind_a_qc2_class_a_row(); test_qc3_back_at_5v_closes_like_a_raised_row(); test_qc3_class_b_stuck_time_counts_from_the_12v_band(); test_qc3_class_b_records_the_top_of_its_climb(); test_qc3_class_b_without_a_qc3_handshake_is_not_class_a(); test_qc3_class_b_after_qc3_fell_short_of_12v_is_not_class_a(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_high_current_rows_on_a_huawei_list(); test_qc3plus_coarse_steps_read_a_caution(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_a_known_list_after_our_epr_exit_needs_no_settle(); test_the_epr_list_heard_before_the_entry_needs_no_settle(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
     test_spr_pps_21v_on_standard_cable();
     test_standard_cable_measured_tolerance();
     test_observed_30v_cable();

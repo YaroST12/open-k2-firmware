@@ -1011,6 +1011,8 @@ inline constexpr int kCappedFloorMv = 5500;
 // nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait. The dwell counts from the
 // band's entry (the QC3 row climbs from 5 V); a Class B charger left the band within 1.0 s (QC3, n=12) and 77-82 ms (QC2).
 inline constexpr uint32_t kClassAStuckMs = 1500;
+// QC2 asks for 20 V in one step: with VBUS flat (kClassATopFlatMv) for the last kClassATopMs this is enough. An output that moves keeps the rest.
+inline constexpr uint32_t kClassAStuckQc2Ms = 800;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
 // The QC3 climb of a run whose QC2 20 V row already held 12 V under the 20 V code: kClassATopPendingMv of up pulses unanswered on an output
 // flat within +-kClassATopFlatMv for this long is the same top, and the climb is not repeated. Above the ~200 ms a slow source takes to start

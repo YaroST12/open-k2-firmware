@@ -3862,7 +3862,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             climb_mv_ = static_cast<uint16_t>(std::min(in.vbus_mv, 65535));
             if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
             else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
-            if (!a_band_ms_ || in.fc_pending_mv < kClassATopPendingMv) top_ms_ = 0;
+            if (!a_band_ms_ || (s.group != Group::Qc2 && in.fc_pending_mv < kClassATopPendingMv)) top_ms_ = 0;
             else if (!top_ms_ || gap > 250 || std::abs(in.vbus_mv - int(top_mv_)) > kClassATopFlatMv) { top_ms_ = in.now ? in.now : 1; top_mv_ = climb_mv_; }
         }
         if (state_ == State::Requesting && ready && !banded && !is_sweep(s) && plat_mv_ && in.now - plat_ms_ >= kCappedPlateauMs &&
@@ -3873,6 +3873,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         // A QC3 row that rode the QC2 session may hold a second handshake (Engine::fresh_start): the engine's own 12 s still ends it.
         const uint32_t timeout = s.group == Group::Qc2 || (s.group == Group::Qc3 && qc3_joined_) ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
         const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && (in.now - a_band_ms_ >= kClassAStuckMs ||
+            (s.group == Group::Qc2 && top_ms_ && in.now - top_ms_ >= kClassATopMs && in.now - a_band_ms_ >= kClassAStuckQc2Ms) ||
             (s.algorithm == Algorithm::Qc3ClassB && top_ms_ && in.now - top_ms_ >= kClassATopMs && qc2_held_12v({steps_.data(), count_})));
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {
