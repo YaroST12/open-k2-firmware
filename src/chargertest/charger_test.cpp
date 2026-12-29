@@ -1404,6 +1404,26 @@ void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
 // came back or moved slot - never on a re-announce that changes nothing for the plan (cable discovery before the first
 // row, a current-only raise such as the Xiaomi post-auth 5 -> 6 A, the pre-auth short list): a word-only change still
 // refreshes the row's PDO word (a fixed offer whose current dropped runs at the new, lower word).
+// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach. A list
+// that changed by itself (a splitter alternates two), one that differs, one after a reset and one of an unfinished Xiaomi chain settle
+// in full, and a differing list forgets the one held before it on that side.
+bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
+    if (state_ == State::Detach) { forget_lists(); return false; }
+    if (!caps.valid) { hand_sig_ = 0; return false; }
+    if (caps.epr_partial) return false;
+    const uint32_t sig = caps_sig(caps);
+    const bool preauth = in.pd.xiaomi_svid && !in.pd.xiaomi_authed;
+    uint32_t& held = known_sig_[caps.epr];
+    if (sig == hand_sig_) {
+        if (in.now - hand_ms_ >= kListSettleMs && !preauth) held = sig;
+        return false;
+    }
+    const bool ours = caps.epr != hand_epr_ && (caps.epr ? in.pd.epr_mode : in.pd.epr_left);
+    const bool known = ours && sig == held && !preauth;
+    if (!known) held = 0;
+    hand_sig_ = sig; hand_ms_ = in.now; hand_epr_ = caps.epr;
+    return known;
+}
 void Runner::follow_list(const pd::SourceCaps& caps, const Input& in) {
     // A COMPLETE EPR_Source_Capabilities outside the K2's own EPR entry/exit (epr_stage_ == 2) is a re-announce like any
     // other (2026-11-09, run A6); only a partial chunk stays excluded.
@@ -2747,6 +2767,7 @@ void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip
     K2LOG("[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n", unsigned(cc_next_), unsigned(st), unsigned(r.top_50ma) * 50u,
           unsigned(r.epr), unsigned(r.fp));
     ++cc_next_; cc_active_ = false;
+    forget_lists();   // another cable identity comes
     ending_ = false;
     begin_detach(in);   // the next read (or the unit's own attach) comes after a detach
 }
@@ -3198,6 +3219,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     }
     index_ = 0;
     while (index_ < count_ && steps_[index_].verdict != Verdict::Pending) ++index_;
+    forget_lists();
     list_tracking_ = false; flight_restart_ = wd_wait_ = false;   // the settle window is seeded by the first poll after the resume
     state_ = State::Stopped;
 }
@@ -3304,6 +3326,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;
+    forget_lists();
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
@@ -3730,11 +3753,12 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // been unchanged for kListSettleMs, and each list arriving inside the window restarts it. Attach/Detach settle the
     // list on their own (poll_attach waits for caps + contract), so the window is tracked only in the run states; the
     // first run-state poll after start()/restore() seeds it (the START / resumed list is already settled).
+    const bool known = known_return(in, caps);
     if (state_ != State::Detach && state_ != State::Attach) {
         caps_now_ = caps;
         if (!list_tracking_) { list_tracking_ = true; list_valid_ = caps.valid; list_sig_ = caps.valid ? caps_sig(caps) : 0; list_ms_ = 0; }
         else if (caps.valid && !caps.epr_partial && epr_stage_ != 2 &&
-                 (!list_valid_ || caps_sig(caps) != list_sig_)) { list_ms_ = in.now; list_sig_ = caps_sig(caps); }
+                 (!list_valid_ || caps_sig(caps) != list_sig_)) { list_ms_ = known ? 0 : in.now; list_sig_ = caps_sig(caps); }
         list_valid_ = caps.valid;
     }
     // The sink refuses a release while Requesting/Transition/Aborting: ask again until it lets go.

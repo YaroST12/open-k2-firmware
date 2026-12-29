@@ -1189,6 +1189,8 @@ private:
     // A COMPLETE EPR_Source_Capabilities outside the K2's own EPR entry/exit (epr_stage_ == 2) is a re-announce like any other (2026-11-09);
     // only a partial chunk stays excluded. When the row in flight was re-placed (new slot / word) it is restarted there once the list
     // has settled - the restart is not a try (flight_restart_).
+    bool known_return(const Input&, const pd::SourceCaps&);   // every poll: is this the poll a known list comes back by our own EPR entry / exit?
+    void forget_lists() { known_sig_[0] = known_sig_[1] = hand_sig_ = 0; }
     bool list_settled(uint32_t now) const { return list_ms_ == 0 || now - list_ms_ >= kListSettleMs; }   // rule 1: no Request until the list in hand is kListSettleMs unchanged
     void record_pd_skips(bool final = false);
     void epr_skips(Reason, uint8_t detail = 0);   // detail: the source's Enter_Failed code for EprRefused
@@ -1330,6 +1332,10 @@ private:
     // is sent while the window is open (list_settled()). The window is tracked only in the run states - Attach/Detach
     // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
     uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
+    // The lists this attach (one cable identity) has held for kListSettleMs, SPR and EPR (0 = none), and the list in hand since hand_ms_
+    // (known_return). One of them that comes back with the K2's own EPR entry or exit needs no second settle.
+    uint32_t known_sig_[2] K2_BSS_ZERO; uint32_t hand_sig_ K2_BSS_INIT(0), hand_ms_ K2_BSS_INIT(0);
+    bool hand_epr_ K2_BSS_INIT(false);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     uint32_t early_ms_ K2_BSS_INIT(0);       // steady 5 V since (0 = VBUS not up yet in this attach)
     size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
