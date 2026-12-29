@@ -8,6 +8,7 @@ Device discovery and the HID transport come from tools/k2_flasher.py.
 """
 import argparse
 import base64
+import functools
 import json
 import os
 import struct
@@ -7981,6 +7982,7 @@ def _add_lease_args(parser):
                         help="after the command keep sending a request every few seconds to hold the lease, until Ctrl-C, then send `stop`")
 
 
+@functools.lru_cache(maxsize=1)   # 0.1 s to build; the relay, the shell and the tests ask for it per command
 def build_parser():
     p = argparse.ArgumentParser(description="Open-K2 remote control over USB HID")
     p.add_argument("--json", action="store_true", help="machine readable output")

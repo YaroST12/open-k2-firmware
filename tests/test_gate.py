@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -657,6 +658,35 @@ NM_HOT = """08003800 R g_pfnVectors
 0801694c T __hot_end
 0803ffe0 t some_cold_function
 """
+
+
+class TwoGates(unittest.TestCase):
+    """make gate-quick against make gate: which steps, and that only the quick one narrows the tests."""
+
+    def chosen(self, **flags):
+        seen = []
+        env = {**os.environ, "K2_TEST_QUICK": "left over"}
+        with unittest.mock.patch.multiple(g, **{**dict(QUICK=False, CI=False, HARD=False), **flags}, run=lambda *a, **k: None, record_passing_gate=lambda: None,
+                                          run_steps=lambda steps: seen.append(([fn for _, fn in steps], os.environ.get("K2_TEST_QUICK")))), \
+             unittest.mock.patch.dict(os.environ, env, clear=True), \
+             unittest.mock.patch.object(sys, "argv", ["gate.py"]), unittest.mock.patch("builtins.print"):
+            self.assertEqual(g.main(), 0)
+        return seen[0]
+
+    def test_the_quick_gate_leaves_out_only_the_listed_steps(self):
+        full, wide = self.chosen()
+        quick, narrow = self.chosen(QUICK=True)
+        self.assertEqual((wide, narrow), (None, "1"))
+        self.assertEqual([fn for fn in full if fn not in quick], [fn for fn in full if fn in g.FULL_ONLY])
+        self.assertEqual({fn.__name__ for fn in g.FULL_ONLY},
+                         {"step_sanitize", "step_perf", "step_selftest_variant", "step_nowebusb_variant"})
+        for fn in (g.step_build, g.step_invariants, g.step_stack, g.step_map, g.step_hot, g.step_boot, g.step_ids, g.step_strings,
+                   g.step_doclinks, g.step_quirkguards, g.step_tests, g.step_web_tests, g.step_size):
+            self.assertIn(fn, quick)
+
+    def test_the_ci_run_leaves_the_tests_alone(self):
+        steps, wide = self.chosen(CI=True)
+        self.assertEqual((set(steps), wide), (set(g.CI_STEPS), None))
 
 
 class HotBlock(unittest.TestCase):
@@ -1443,6 +1473,9 @@ class MovingBaseline(unittest.TestCase):
                 g.record_passing_gate()
                 self.assertEqual(g.parse_last_gate((Path(d) / "last-gate-k2-x.txt").read_text()), self.NOW)
                 self.assertEqual(calls[0][-1], "snap")
+                with unittest.mock.patch.object(g, "QUICK", True):     # the baseline moves, the snapshot is the full gate's
+                    g.record_passing_gate()
+                self.assertEqual(len(calls), 1)
             finally:
                 g.SIZE_NOW, g.size_store, g.current_branch, g.run = old
 

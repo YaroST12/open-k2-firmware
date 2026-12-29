@@ -377,6 +377,7 @@ static int fold_chip_tone(std::vector<int16_t> pts, ct::Reason reason, unsigned 
     rw.sum = ctsweep::summarize(pts, 5000);
     CHECK_EQ(unsigned(rw.sum.fold_from_mv), want_fold_from_mv);   // the vector means what the test says it means
     ctsweep::View view; view.rows = std::span<const ctsweep::RowView>(&rw, 1); view.points = pts;
+    if (reason != ct::Reason::None) CHECK_EQ(rl::deviates(s.back(), view), false);   // a fold or a dip has its own words
     rl::Layout l; rl::build(l, s, {}, view);
     if (run) *run = s;
     const rl::Row* r = sweep_row_of(l, 7);
@@ -666,6 +667,28 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     CHECK_EQ(l.tokens[r->first].sweep != 0, false);
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A cable");
     CHECK_EQ(l.cuts, 0);
+    // each reason of its own has its own word beside the chip, any other none
+    const struct { ct::Reason why; uint8_t detail; const char* word; } words[] = {
+        {ct::Reason::OverCap, ct::kDetailMonitor36, " >36V"}, {ct::Reason::OverCap, ct::kDetailMonitor48, " >48V"},
+        {ct::Reason::OverCap, 0, " >cap"}, {ct::Reason::EprRefused, 0, " refused"}, {ct::Reason::NoContract, 0, " no PD"},
+        {ct::Reason::ClassAOnly, 0, " Class A"}, {ct::Reason::NeedsLoad, 0, " needs load"}, {ct::Reason::Request, 0, ""}};
+    for (const auto& w : words) {
+        for (auto& x : s) { x.reason = w.why; x.detail = ct::is_sweep(x) ? x.detail : w.detail; }
+        rl::build(l, s, plan);
+        CHECK_STR(sweep_chips(l, 7).c_str(), (std::string("5-21V 3.2A") + w.word).c_str());
+    }
+    // a skipped range, or none at all, with a sweep that ran: the chip takes the sweep's tone, whichever it is
+    for (const bool range : {true, false}) {
+        if (!range) s.erase(s.begin());
+        for (const auto& [v, tone] : {std::pair{V::Pass, rl::Tone::Pass}, {V::Fail, rl::Tone::Fail}, {V::Pending, rl::Tone::Pending}}) {
+            s.back().verdict = v;
+            s.back().reason = ct::Reason::None;
+            rl::build(l, s, plan);
+            const rl::Row* q = sweep_row_of(l, 7);
+            CHECK_EQ(q != nullptr, true);
+            if (q) CHECK_EQ(int(l.tokens[q->first].tone), int(tone));
+        }
+    }
 }
 // The PD block row owns every PD step (row_has: the Running follow, the Results footer): fixed levels, both APDOs' range steps and their
 // sweep parts; no other row owns a PD step, and the block owns no step of another family. Its Steps pages open per line (line_has).

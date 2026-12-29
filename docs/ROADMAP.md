@@ -343,8 +343,10 @@ Rules:
   Unmeasured: `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` /
   `build_base`. Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B),
   `gfx_text` with packed arguments (+312 B).
-- **A shorter `make gate`** The test suite is the long part; it runs in lanes since 02b9b411. Left alone: the serial LTO link, the
-  second link of a cold build, the slowest browser files.
+- **A shorter `make gate`** The two gates were split and cut in k2/gate-diet ([dev/TESTING.md](dev/TESTING.md#the-two-gates)):
+  quick -54 %, full -34 % in instructions from cold, with the sanitizer pass on the wide sweeps. Left alone: the serial LTO link, the second link of a cold build, the slowest
+  browser files. Coverage gap: a seeded-fault run left `pdspec/engine.cpp` (up/down cells, keep-alive phase) and the
+  `dpsniff.cpp` start guard with faults no test catches.
 - **SCP rows at the reported current, Huawei 100W (user Q3 b, 2026-12-17)** The 10 V 45W and 11 V 44.6W rows are built
   and verified 2026-12-19 (1.4.2-1149-115a305f). Which SCP register names the power limit is unknown: 0x90/0x91 read
   F8 00 on this unit and an equal pair 0x94-0x99 on the other SCP chargers on record (CUKTECH, UGREEN 65W, Baseus

@@ -12,6 +12,7 @@
 
 #include "k2/core/fs.hpp"
 #include "ramdisk.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -1007,7 +1008,7 @@ void pre_erase_mutation(unsigned seed, bool pre, bool swap) {
     }
 }
 void test_pre_erase_mutation() {
-    for (unsigned seed = 1; seed <= 6; ++seed)
+    for (unsigned seed = 1; seed <= (wide_run() ? 6u : 2u); ++seed)
         for (bool swap : {false, true})
             for (bool pre : {false, true}) pre_erase_mutation(seed, pre, swap);
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // PD Spec Check plan (k2/pdspec/plan.hpp): the levels a list offers, the walk over every ordered pair of fixed levels, the PPS points.
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -605,8 +606,9 @@ void caps_rules_sbs() {
     CHECK_EQ(caps_meas(g, 0, rev(3, 2)).lo, 0x100 | 100);
 }
 
-// The split of a caps value by revision family (caps_split) against every bit set and every revision the source can report, locked to
-// tests/fixtures/pdspec/caps_families.tsv (the Python and JS decoders read the same lines). K2_WRITE_CAPS_FIXTURE=1 rewrites it.
+// The split of a caps value by revision family (caps_split) against every bit set and every revision the source can report. The split is
+// the union of its words' families, so tests/fixtures/pdspec/caps_families.tsv, which the Python and JS decoders read, holds the sets
+// that can tell two rules apart: every word, every pair of words, and all of them (with and without kCapsNoSce). K2_WRITE_CAPS_FIXTURE=1 rewrites it.
 // Line: check index (0 = PdpFixed .. 3 = PdpEpr), bits, heard revision code, fail families mask, note families mask (bit i = R2.0 .. R3.3).
 void caps_split_fixture() {
     std::string path = __FILE__;
@@ -621,7 +623,8 @@ void caps_split_fixture() {
             if (bits & ~all) continue;
             for (const std::uint8_t h : heards) {
                 const CapsSplit s = caps_split(c, bits, h);
-                out += std::to_string(i) + "\t" + std::to_string(bits) + "\t" + std::to_string(h) + "\t" + std::to_string(s.fail) + "\t" + std::to_string(s.note) + "\n";
+                if (std::popcount(std::uint32_t(bits)) <= 2 || (bits | kCapsNoSce) == (all | kCapsNoSce))
+                    out += std::to_string(i) + "\t" + std::to_string(bits) + "\t" + std::to_string(h) + "\t" + std::to_string(s.fail) + "\t" + std::to_string(s.note) + "\n";
                 CHECK_EQ(s.fail & s.note, 0);
                 if (bits & kCapsNoSce) { CHECK_EQ(s.fail | s.note, 0); continue; }
                 // The family rule agrees with the engine's own verdict: a judged fail exactly when the cell fails (hi = 0).

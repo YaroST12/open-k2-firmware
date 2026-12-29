@@ -8,6 +8,7 @@
 #include "k2/core/bbstore.hpp"
 #include "k2/pd/transcap_store.hpp"
 #include "ramflash.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -195,7 +196,7 @@ static void test_power_cut_sweep() {
     }
     CHECK_EQ(total > 4, true);
     int complete = 0, absent = 0;
-    for (int cut = 0; cut <= total; cut += 1) {
+    for (int cut = 0; cut <= total; cut += wide_run() || cut + 6 > total ? 1 : 3) {
         Vol v;
         fill(v);
         std::uint32_t seq = 0;

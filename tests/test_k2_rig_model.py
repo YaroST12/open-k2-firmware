@@ -4,6 +4,7 @@
 simulated ones (sim_charger.py), and that a run writes its page with no other input."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -15,8 +16,7 @@ sys.path.insert(0, HERE)
 import k2_rig as rig  # noqa: E402
 import k2_rig_model as model  # noqa: E402
 from rig_fixture import load  # noqa: E402
-from sim_charger import SimEnv  # noqa: E402
-from test_k2_rig_balance import run  # noqa: E402
+from test_k2_rig_balance import recorded  # noqa: E402
 
 
 def moves(b, start):
@@ -168,14 +168,8 @@ class Real(unittest.TestCase):
 
 
 class Simulated(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.out = Path(tmp.name) / "run"
-
     def charger(self, policy, *extra, **more):
-        rc, self.env, self.said, _, b = run(policy, self.out, *extra, **more)
-        return b
+        return recorded(policy, *extra, **more)[4]
 
     def test_the_first_of_three_ports_keeps_more(self):
         b = self.charger("order", n=3)
@@ -198,7 +192,6 @@ class Simulated(unittest.TestCase):
         for policy, words, kind in (("hardreset", "got a Hard Reset after 0.30 s, had no power for 0.77 s", "reset"),
                                     ("cut", "lost power after 0.30 s, for 2.00 s,", "cut")):
             with self.subTest(policy):
-                self.out = self.out.with_name(policy)
                 b = self.charger(policy)
                 (o,) = outcomes(next(iter(moves(b, "idle,off|B attach|").values())))
                 self.assertIn(words, o["say"])
@@ -214,9 +207,7 @@ class Simulated(unittest.TestCase):
         self.assertEqual((b["summary"]["kind"], b["model"]["budget_w"]), ("dead", 100.0))
 
     def test_no_rule_gives_the_splits_by_count_and_no_dot_plot(self):
-        env = SimEnv("history")
-        env.window = None
-        b = self.charger("history", "--repeats", "3", env=env)
+        b = self.charger("history", "--repeats", "3", window=None)
         self.assertEqual((b["summary"]["kind"], b["summary"]["forget"]), ("none", None))
         ((cond, seen),) = splits(b).items()
         self.assertEqual((cond, len(seen)), ("Two ports in use", 2))
@@ -257,15 +248,19 @@ class Simulated(unittest.TestCase):
         self.assertFalse(still & {n for lane in b["summary"]["lanes"] for n in lane["steps"]}, "no time from an unfinished change")
 
     def test_a_run_and_report_write_the_page_by_themselves(self):
-        self.charger("even", n=3)
-        self.assertIn(f"view: {self.out / 'view.html'}", self.said)
-        page = (self.out / "view.html").read_text()
-        (self.out / "view.html").unlink()
-        old = json.loads((self.out / "balance.json").read_text())
-        (self.out / "balance.json").write_text(json.dumps({k: v for k, v in old.items() if k not in ("schema", "model", "summary")}))
-        self.assertEqual(rig.main(["report", str(self.out)], env=self.env), 0)
-        self.assertEqual(json.loads((self.out / "balance.json").read_text()), old, "an older recording gets the model too")
-        self.assertEqual((self.out / "view.html").read_text(), page)
+        _, env, said, _, _, run_dir = recorded("even", n=3)
+        self.assertIn(f"view: {run_dir / 'view.html'}", said)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out = Path(tmp.name) / run_dir.name   # the page names its run by the directory
+        shutil.copytree(run_dir, out)
+        page = (out / "view.html").read_text()
+        (out / "view.html").unlink()
+        old = json.loads((out / "balance.json").read_text())
+        (out / "balance.json").write_text(json.dumps({k: v for k, v in old.items() if k not in ("schema", "model", "summary")}))
+        self.assertEqual(rig.main(["report", str(out)], env=env), 0)
+        self.assertEqual(json.loads((out / "balance.json").read_text()), old, "an older recording gets the model too")
+        self.assertEqual((out / "view.html").read_text(), page)
         self.assertIn('id="sim"', page)
         self.assertNotIn("/*RIG_SIM_JS*/", page)
 

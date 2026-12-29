@@ -27,6 +27,7 @@
 #include "k2/core/scratch.hpp"
 #include "qr_decode.hpp"
 #include "qrshare_fixtures.h"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"
@@ -1493,15 +1494,15 @@ static void test_two_part_link(uint8_t rotation) {
 }
 
 int main() {
-    for (uint8_t r = 0; r < 4; r++) test_full_screen_centred(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_full_screen_centred(r);
     test_look_constants();
     test_info_view();
     test_busy_and_erase();
-    for (uint8_t r = 0; r < 4; r++) test_link_form(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_link_form(r);
     test_link_kinds();
     test_plan_in();
     test_packs_when_it_pays();
-    for (uint8_t r = 0; r < 4; r++) test_two_parts(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_two_parts(r);
     test_one_part_and_refusals();
     test_emarker_opener();
     test_cards_opener();
@@ -1509,8 +1510,8 @@ int main() {
     test_pd_opener();
     test_charger_results_opener();
     test_log_opener();
-    for (uint8_t r = 0; r < 4; r++) test_multipart_link_vs_data_caption(r);
-    for (uint8_t r = 0; r < 4; r++) test_two_part_link(r);
-    for (uint8_t r = 0; r < 4; r++) test_left_out_caption(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_multipart_link_vs_data_caption(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_two_part_link(r);
+    for (uint8_t r = 0; r < rotations(); r++) test_left_out_caption(r);
     return test_report("test_ui_share");
 }

@@ -54,15 +54,33 @@ export function startServer(html = fakePage()) {
     url: "http://127.0.0.1:" + server.address().port + "/", close: () => new Promise((r) => server.close(r)) })));
 }
 
-// One CDP session on a fresh page. opts: width, height, dark (default light), mobile.
+// One CDP session on a fresh page. opts: width, height, dark (default light), mobile. Each launch is a browser context of its own
+// (storage, cache) in one chrome per process: starting chrome costs more work than most tests do with it. The chrome stops when
+// no page has been open for IDLE_MS, so a finished file still exits.
+const IDLE_MS = 500;
+let shared = null, open = 0, idle = null;
 export async function launch(opts = {}) {
+  clearTimeout(idle);
+  open++;
+  const done = async () => {
+    if (--open) return;
+    idle = setTimeout(() => { const b = shared; shared = null; b?.then((x) => x.stop(), () => {}); }, IDLE_MS);
+  };
+  try {
+    if (shared && (await shared.catch(() => null))?.gone() !== null) shared = null;   // it died under an earlier test
+    const browser = await (shared ||= start());
+    return await newPage(browser, opts, done);
+  } catch (e) { shared = null; await done(); throw e; }
+}
+
+async function start() {
   const chrome = findChrome();
   if (!chrome) throw new Error("no chrome");
   const runs = path.join(root, "runs");
   mkdirSync(runs, { recursive: true });
   const prof = mkdtempSync(path.join(runs, "chrome-profile-"));
   const proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-    "--disable-extensions", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"], { stdio: "ignore" });
+    "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps", "--metrics-recording-only", "--no-default-browser-check", "--mute-audio", "--disable-features=Translate,OptimizationHints,MediaRouter,DialMediaRouteProvider,AutofillServerCommunication,CertificateTransparencyComponentUpdater,InterestFeedContentSuggestions", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"], { stdio: "ignore" });
   let alive = true;
   const exited = new Promise((r) => proc.on("exit", (code, sig) => { alive = false; r("chrome exited (" + (sig || "code " + code) + ")"); }));
   // A chrome left running keeps this test file's process alive for ever: SIGTERM, then SIGKILL, and wait for the exit
@@ -72,11 +90,11 @@ export async function launch(opts = {}) {
     rmSync(prof, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });   // chrome's helpers can still be writing it
   };
   try {
-    return await attach(opts, prof, exited, () => alive, stop);
+    return await attach(prof, exited, () => alive, stop);
   } catch (e) { await stop(); throw e; }   // a half-started chrome is reaped too, or the file never exits
 }
 
-async function attach(opts, prof, exited, alive, stop) {
+async function attach(prof, exited, alive, stop) {
   // DevToolsActivePort: "<port>\n<ws path>", read until both lines are there (it can be seen half written). 60 s is a hang
   // guard: a loaded machine can take over 10 s to bring chrome up.
   const portFile = path.join(prof, "DevToolsActivePort");
@@ -108,10 +126,17 @@ async function attach(opts, prof, exited, alive, stop) {
     waiting.set(++id, { res, rej });
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
-  // One tab (a CDP target with its own session); every tab of one launch shares the browser profile, so its storage too.
+  const close = async () => { try { ws.close(); } catch (e) { /* closing anyway */ } await stop(); };
+  return { raw, listeners, gone: () => gone, stop: close };
+}
+
+async function newPage({ raw, listeners }, opts, done) {
+  const { browserContextId } = await raw("Target.createBrowserContext", { disposeOnDetach: true });
+  // One tab (a CDP target with its own session); every tab of one launch shares the browser context, so its storage too.
   // The first is the page launch() returns; page.tab() opens another, as a phone camera opens each link in a new tab.
+  let closed = false;
   const openTab = async (first) => {
-    const { targetId } = await raw("Target.createTarget", { url: "about:blank" });
+    const { targetId } = await raw("Target.createTarget", { url: "about:blank", browserContextId });
     const { sessionId } = await raw("Target.attachToTarget", { targetId, flatten: true });
     const send = (method, params) => raw(method, params, sessionId);
     const page = {
@@ -168,9 +193,10 @@ async function attach(opts, prof, exited, alive, stop) {
         await page.size(w, opts.height || 900);
       },
       async close() {
-        if (!first) { await raw("Target.closeTarget", { targetId }).catch(() => {}); return; }   // another tab: the browser stays
-        try { ws.close(); } catch (e) { /* closing anyway */ }
-        await stop();
+        const mine = first && !closed;
+        if (first) closed = true;
+        if (!first) await raw("Target.closeTarget", { targetId }).catch(() => {});   // another tab: the context stays
+        else if (mine) { await raw("Target.disposeBrowserContext", { browserContextId }).catch(() => {}); await done(); }
       },
       tab: () => openTab(false),
     };

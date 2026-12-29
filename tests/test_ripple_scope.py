@@ -50,6 +50,9 @@ class FakeK2:
     def __init__(self, counts_per_v=100.0, ripple_mv=400, hz=37.0, drift_mv_s=0.0, wander=0.0):
         self.t, self.k, self.mv, self.hz, self.drift, self.wander = 0.0, counts_per_v, ripple_mv, hz, drift_mv_s, wander
         self.rng = random.Random(1)
+        self.noise = [self.rng.gauss(0, 1.5) for _ in range(4099)]
+        w = 2 * math.pi * hz
+        self.step = [(math.cos(w * i * 16.8e-6), math.sin(w * i * 16.8e-6)) for i in range(512)]
 
     def ac(self, t):
         return self.mv / 2 * math.sin(2 * math.pi * self.hz * t)
@@ -61,7 +64,9 @@ class FakeK2:
         assert payload == b"\x07"
         self.t += 0.03 + self.rng.random() * 0.01
         k = self.k * (1 + self.wander * self.t / 60)
-        s = [min(max(round(2056 + k * self.ac(self.t + i * 16.8e-6) / 1000 + self.rng.gauss(0, 1.5)), 0), 4095) for i in range(512)]
+        w = 2 * math.pi * self.hz * self.t
+        a, b, at = k * self.mv / 2000 * math.sin(w), k * self.mv / 2000 * math.cos(w), self.rng.randrange(4099 - 512)
+        s = [min(max(round(2056 + a * c + b * d + e), 0), 4095) for (c, d), e in zip(self.step, self.noise[at:at + 512])]
         return {"samples": s, "period_ns": 16800}
 
     def call(self, cmd, payload=b""):

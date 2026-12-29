@@ -121,6 +121,58 @@ static void test_reset() {
     CHECK_EQ(tx_type(v), -1);
 }
 
+// The lab round trip: a role-only take drives nothing, then our own swap hands the role back.
+static void test_a_role_only_round_trip_gives_the_role_back() {
+    const auto taken = [] {
+        Vconn v;
+        CHECK_EQ(v.give(0), false);                         // not the source yet
+        v.request(0, true);
+        (void)tx_type(v);
+        v.on_control(kCtlAccept, 1);
+        v.tick(1 + kVconnSettleMs);
+        CHECK_EQ(int(v.state()), int(VconnState::On));
+        CHECK_EQ(v.fake() && !v.want_on(), true);           // the role only
+        CHECK_EQ(v.give(30), false);                        // the PS_RDY of the take goes out first
+        CHECK_EQ(v.tx_idle() || v.send_raw(14), false);
+        CHECK_EQ(tx_type(v), int(kCtlPsRdy));
+        CHECK_EQ(v.tx_idle(), true);
+        CHECK_EQ(v.give(100), true);
+        CHECK_EQ(tx_type(v), int(kCtlVconnSwap));
+        CHECK_EQ(int(v.state()), int(VconnState::GiveSent));
+        return v;
+    };
+    Vconn v = taken();
+    v.on_control(kCtlAccept, 110);
+    CHECK_EQ(int(v.state()), int(VconnState::GiveWait));
+    v.on_control(kCtlAccept, 111);                          // only the PS_RDY ends it
+    v.tick(110 + kVconnReleaseMs - 1);
+    CHECK_EQ(int(v.state()), int(VconnState::GiveWait));
+    v.on_control(kCtlPsRdy, 120);
+    CHECK_EQ(int(v.state()), int(VconnState::Off));
+    CHECK_EQ(int(v.why()), int(VconnWhy::ReleasedByPartner));
+    v = taken();
+    v.on_control(kCtlAccept, 110);
+    v.tick(110 + kVconnReleaseMs);                          // no PS_RDY: given up anyway
+    CHECK_EQ(int(v.state()), int(VconnState::Off));
+    CHECK_EQ(int(v.why()), int(VconnWhy::Timeout));
+    const struct { std::uint8_t type; VconnWhy why; } no[] = {
+        {kCtlReject, VconnWhy::Rejected}, {kCtlWait, VconnWhy::Wait}, {kCtlNotSupported, VconnWhy::NotSupported}};
+    for (const auto& c : no) {                              // the partner declines: still the source
+        v = taken();
+        v.on_control(c.type, 110);
+        CHECK_EQ(int(v.state()), int(VconnState::On));
+        CHECK_EQ(int(v.why()), int(c.why));
+    }
+    v = taken();
+    v.tick(100 + kVconnResponseMs - 1);
+    CHECK_EQ(int(v.state()), int(VconnState::GiveSent));
+    v.tick(100 + kVconnResponseMs);                         // no answer: still the source
+    CHECK_EQ(int(v.state()), int(VconnState::On));
+    CHECK_EQ(int(v.why()), int(VconnWhy::Timeout));
+    CHECK_EQ(v.send_raw(14), true);                         // Data_Reset through the same slot
+    CHECK_EQ(tx_type(v), 14);
+}
+
 int main() {
     test_accept_path();
     test_refusals();
@@ -130,5 +182,6 @@ int main() {
     test_not_source_refuses_partner_swap();
     test_not_source_refuses_partner_swap_pd2();
     test_reset();
+    test_a_role_only_round_trip_gives_the_role_back();
     return test_report("test_pd_vconn");
 }

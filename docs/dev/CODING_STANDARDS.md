@@ -21,7 +21,9 @@ status: `docs/ROADMAP.md`.
    add new entries, do not reorder, rename or reformat existing ones. Keeps parallel branches mergeable.
 5. **Tests first for pure logic.** Decoders, parsers, formatters and state machines get a host test under `tests/` before
    the change (`make test`: C++, Python, node). Hardware-facing code is verified on the device.
-6. **`make gate` before every commit, after the last commit.** The gate has 13 steps, and a commit is ready when all pass:
+6. **`make gate-quick` once per batch of finished branches, before it reaches `main`, a K2 or a push; `make gate` about once per
+   version bump.** Run the tests of what you changed before each commit. A branch is ready when those and the ARM build pass; one
+   that touches PD timing, attach, Hard Reset or storage formats gets its own `gate-quick`. Its 13 steps:
    1. build with `-Werror` on our sources;
    2. section layout and four symbols;
    3. stack budget (worst call depth against the PSP/MSP, no interrupt priorities);
@@ -29,15 +31,18 @@ status: `docs/ROADMAP.md`.
    5. hot block inside the zero-wait flash window;
    6. the image boots in a CPU emulator (`tools/boot_emu.py`, `make boot-emu`): the host tests never run the ARM image;
    7. command ids;
-   8. 64-bit integer guard;
-   9. the plain string literal guard;
-   10. the host tests;
-   11. the ASan/UBSan host tests (g++ and clang);
-   12. the size step (image free, deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference);
-   13. the perf check (device selftest; SKIPPED without a matching K2).
+   8. the plain string literal guard;
+   9. doc links;
+   10. quirk guards (`docs/features/CHARGER_QUIRKS.md` Guard cells, every test function runs);
+   11. the C++ and Python host tests, with UBSan on the logic;
+   12. the web tests;
+   13. the size step (image free, deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference).
 
-   Text growth over 1024 B since the last passing gate is a WARNING: explain it in the commit body. All host, Python and
-   node tests always run. `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that firmware variant's build.
+   `make gate` adds the clang ASan/UBSan pass, the selftest and `K2_WEBUSB=0` images and the wide
+   test sweeps ([TESTING.md](TESTING.md#the-two-gates)).
+
+   Text growth over 1024 B since the last passing gate is a WARNING: explain it in the commit body. `make K2_NET=1 gate` /
+   `make K2_SPECROWS=1 gate` add that firmware variant's build.
 6b. **Commit messages.** Header `<type>(<scope>): <summary>`, at most 72 characters, imperative. Body: Summary (what
    changed), Rationale (the problem, what was measured or seen on the wire, why this change), Key Changes (register
    names, bits and formulas where they matter). Trailer: a `Co-Authored-By:` line naming the model that wrote the

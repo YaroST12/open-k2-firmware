@@ -74,7 +74,8 @@ Census g_census;
 
 void glyph_seen(const Font &f, uint32_t cp, bool found) {
     if (found) {
-        if (std::getenv("K2_GLYPH_CENSUS")) g_census.seen.insert({f.px, cp});
+        static const bool on = std::getenv("K2_GLYPH_CENSUS") != nullptr;   // read once: this runs for every glyph
+        if (on) g_census.seen.insert({f.px, cp});
         return;
     }
     char t[24];

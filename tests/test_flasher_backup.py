@@ -31,7 +31,7 @@ SIG = kf.APP_START - kf.FLASH_START + 2064      # the model signature word, 0x08
 
 
 def make_image(sig=b"K200"):
-    img = bytearray((i * 7 + 3) & 0xFF for i in range(FLASH_END - kf.FLASH_START))
+    img = bytearray(bytes((i * 7 + 3) & 0xFF for i in range(256)) * ((FLASH_END - kf.FLASH_START) // 256))
     off = kf.NAME_START - kf.FLASH_START
     img[off:off + 16] = b"K2\x00K2\x00K2\x00" + b"x" * 7
     a = kf.APP_START - kf.FLASH_START

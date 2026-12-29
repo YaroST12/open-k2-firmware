@@ -416,12 +416,19 @@ class Checker:
         return errs, counts
 
 
+def too_little(counts, n_tests):
+    """A parser that lost most of the doc or of the tests would find no problem either."""
+    rows = counts.get("pattern table", (0,))[0]
+    return ([f"{DOC}: only {rows} rows read from the pattern table"] if rows < 70 else []) + \
+           ([f"only {n_tests} test_ functions found"] if n_tests <= 1000 else [])
+
+
 def main(argv=None):
     path = os.path.join(ROOT, DOC)
     chk = Checker(ROOT)
     errs, counts = chk.run(read(path))
     dead, n_tests = chk.unrun()
-    errs += dead
+    errs += dead + too_little(counts, n_tests)
     if errs:
         print("\n".join(errs), file=sys.stderr)
         return 1

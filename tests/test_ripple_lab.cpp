@@ -23,6 +23,7 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "fake_lcd.h"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -144,7 +145,7 @@ void other_states() {
     adc::Reading ar{};
     ar.vref_raw = 1489;
     g_stub.adc = ar;
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         g_sig = &kSignals[1];
         Ui ui;
         uint32_t t = 1000;
@@ -252,7 +253,7 @@ int main() {
         CHECK_EQ(a.gaps, 0);
         CHECK_COND(a.text <= 11);              // digits: twice a second at most
         CHECK_COND(a.px < 14000 && a.ms2 < 8.0);
-        for (uint8_t rot = 1; rot < 4; rot++) run(s, rot);
+        for (uint8_t rot = 1; rot < rotations(); rot++) run(s, rot);
     }
     other_states();
     vectors();

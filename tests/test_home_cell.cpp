@@ -16,6 +16,7 @@
 
 using namespace k2;
 using namespace k2::home;
+using home::link;   // the suite TU has more than one link
 
 static constexpr uint16_t kBgC = 0x0000, kTint = 0x0123, kLine = 0x07E0, kCur = 0x4208, kInk = 0xFFFF;
 // Fixed test geometries (the compositor is geometry-agnostic): a 70-row cell whose sweep reaches its bottom row, and a

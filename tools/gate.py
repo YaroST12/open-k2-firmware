@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""`make gate`: the one command every agent runs before committing. Fails fast with a clear message.
+"""The two gates. Both fail fast with a clear message.
+
+  make gate-quick   once per batch of finished branches, before main, a flash or a push: everything that protects the device
+                    and the wire
+  make gate         about once per version bump: the same steps, plus the ones of FULL_ONLY (sanitizers, the selftest and
+                    K2_WEBUSB=0 images), and the wide sweeps and full render matrices, which only the quick gate narrows
+                    (K2_TEST_QUICK=1 in the tests' environment; docs/dev/TESTING.md, "The two gates")
 
   1 build   docker build as the host uid, -Werror on our sources only
   2 invariants  section addresses and the four unmangled symbols the bootloader needs
@@ -25,16 +31,15 @@
             host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
             test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
             pass that runs it (tools/check_quirk_guards.py)
- 11 tests   make test-host (C++, then Python, and the few K2_OPPO_PROBE=1 tests), then on hard-gate make test-specrows
-            (the K2_SPECROWS=1 host pass: the per-transition row tests that the default pass compiles out); and make node-tests
-            (the web tests, always run), alone after every other step
- 12 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
-            g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
-            failed test fails; incremental in build/san-gcc and build/san-clang
+ 11 tests   make test-host (the C++ suites, then Python), and make node-tests (the web tests), alone after every other step
+ 12 sanitizers  (not on gate-quick) tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image with
+            clang (extras: float casts, local bounds, sign change), on hard-gate with g++ too; any report from our code or any
+            failed test fails; incremental in build/san-clang and build/san-gcc. The clang pass is built with K2_OPPO_PROBE=1,
+            the g++ pass with K2_SPECROWS=1 (FLAG_PASSES)
  13 size    "image free N B" (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B; deltas against
             the branch's last passing gate (runs/size-track/last-gate-<branch>.txt in the main checkout: a WARNING when text
             grew more than 1024 B) and HEAD~1's size_track snapshot; tools/size_baseline.txt reported as the release
-            reference. A passing gate rewrites last-gate-<branch>.txt and snapshots its build (size_track.py snap)
+            reference. A passing gate rewrites last-gate-<branch>.txt; the full one also snapshots its build (size_track.py snap)
     perf    the on-device `selftest` (3 runs, per-check minimum cycles) against tools/perf_baseline.json, on the build
             that is ON the K2 now (the gate runs before a flash and never flashes): fails on a FAIL line, a zw 1 -> 0,
             or a check slower than baseline + tolerance; SKIPPED (never failed, repeated after "GATE PASSED") when no
@@ -46,7 +51,7 @@
             copied from build/ (tools/zw_place.py --match): -Werror build, layout invariants, stack, map, hot block; fails
             when a function out of line in both images sits on another side of 0x08040000 than in build/ (the
             measured ones are counted apart), or under 512 B free
-            (a WARNING under 4096 B). On gate and gate-quick, not --ci. `make gate K2_SELFTEST=1` is the same gate
+            (a WARNING under 4096 B). Not on gate-quick or --ci. `make gate K2_SELFTEST=1` is the same gate
  15 nowebusb the K2_WEBUSB=0 variant in build-nowebusb/: -Werror build and layout invariants; on make gate and
             hard-gate (not gate-quick), incremental after the first run
 
@@ -65,9 +70,9 @@
 
   --ci      (the GitHub runner, .github/actions/build-firmware) only the image steps: build, invariants, stack, map,
             hot, boot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
-            coordinator runs the full gate before every push
+            coordinator runs the quick gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 16 on make gate, 14 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 16 on make gate, 13 on make gate-quick), not the numbers above.
 
 The steps run in lanes at the same time (LANES): build and the checks of build/; the text checks; the tests; the sanitizers;
 and, once the build is done, the variant builds one after another. The web tests, perf and --static run alone at the end. Each step's output
@@ -946,7 +951,7 @@ def step_strings():
                         (r.stderr or r.stdout).strip().replace("\n", "\n  "))
 
 
-QUICK = "--quick" in sys.argv   # make gate-quick: no sanitizers, no perf (prototyping only)
+QUICK = "--quick" in sys.argv   # make gate-quick: without the steps of FULL_ONLY, the tests narrowed
 CI = "--ci" in sys.argv         # the GitHub runner: image steps only (no host tests, sanitizers or perf)
 HARD = "--hard" in sys.argv     # make hard-gate: pre-release full pass (gcc+clang sanitizers, specrows, variants, static)
 
@@ -961,12 +966,14 @@ def make_target(target):
 
 # The make targets of the test steps; tests/test_gate_runs_tests.py holds every file of tests/ to them.
 HOST_TEST_TARGETS = ("test-host",)
-HARD_TEST_TARGETS = ("test-specrows",)     # hard-gate only
+# The tests a build flag compiles in run in the sanitizer pass of that flag (tools/static_check.sh): {flag: its pass}. The gcc
+# pass is hard-gate's.
+FLAG_PASSES = {"K2_OPPO_PROBE": "clang", "K2_SPECROWS": "gcc"}
 WEB_TEST_TARGETS = ("node-tests",)
 
 
 def step_tests():
-    for target in HOST_TEST_TARGETS + (HARD_TEST_TARGETS if HARD else ()):
+    for target in HOST_TEST_TARGETS:
         make_target(target)
 
 
@@ -1035,8 +1042,8 @@ def step_size():
 
 
 def record_passing_gate():
-    """A passing gate: its sizes become the branch's last-gate baseline, and its build gets a size_track snapshot (merge
-    commits too, which the post-commit hook skips). A failure here is reported, never fatal."""
+    """A passing gate: its sizes become the branch's last-gate baseline, and on the full gate its build gets a size_track
+    snapshot (merge commits too, which the post-commit hook skips). A failure here is reported, never fatal."""
     if SIZE_NOW is None:
         return
     try:
@@ -1045,6 +1052,8 @@ def record_passing_gate():
         print(f"size baseline: {lp}")
     except OSError as e:
         print(f"size baseline not written: {e}")
+    if QUICK:
+        return
     r = run([sys.executable, str(ROOT / "tools/size_track.py"), "snap"])
     print(r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else
           f"size_track snap failed: {(r.stderr or r.stdout).strip()[-300:]}")
@@ -1285,6 +1294,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else []) + (
          [("K2_TWIN_IMPORT=1 variant (-Werror, layout, stack, map)", step_twinimport_variant)] if TWINIMPORT else [])
 
+# What only the full gate runs: a second look at code the quick gate has tested, or an image that is never flashed to a user.
+FULL_ONLY = (step_sanitize, step_perf, step_selftest_variant, step_nowebusb_variant)
 CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_boot, step_size)
 
 # Steps run in lanes that go at the same time, the steps of one lane one after another: what is not listed reads build/ and
@@ -1391,8 +1402,10 @@ def main():
             return 1
         return 0
     steps = [(PERF_NAME, step_perf)] if PERF_ONLY else STEPS   # make perf-check: always the perf step
+    os.environ.pop("K2_TEST_QUICK", None)   # only the quick gate narrows: a leftover variable must not narrow the full one
     if QUICK:
-        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_nowebusb_variant)]
+        steps = [s for s in steps if s[1] not in FULL_ONLY]
+        os.environ["K2_TEST_QUICK"] = "1"
     if CI:
         steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
@@ -1409,7 +1422,7 @@ def main():
         return 1
     print(f"\nwall {time.monotonic() - t0:.0f} s", end="")
     print("\nPERF CHECK DONE" if "--perf-only" in sys.argv else
-          "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else
+          "\nQUICK GATE PASSED" if QUICK else
           "\nCI IMAGE CHECKS PASSED (image steps only)" if CI else "\nGATE PASSED")
     if "--perf-only" not in sys.argv:
         record_passing_gate()

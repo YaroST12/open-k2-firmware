@@ -9,6 +9,7 @@
 //  - the LAST field draws neither a live line nor a live tint;
 //  - the digits stay readable over the tint (WCAG 2.x relative luminance, at least 4.5:1).
 // K2_DUMP=dir also writes every render as k2_flow_<scenario>.panel (tools/panel2png.py).
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "k2/drivers/lcd.hpp"
@@ -304,7 +305,7 @@ void check_ramp_lands(uint8_t rot) {
 
 int main() {
     check_palette();
-    for (uint8_t rot = 0; rot < 4; rot++) check_ramp_lands(rot);
+    for (uint8_t rot = 0; rot < rotations(); rot++) check_ramp_lands(rot);
     {
         Ui &ui = fresh_ui();
         run(ui, Scene::Charge, 150);

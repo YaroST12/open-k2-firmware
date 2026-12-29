@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome, launch, sleep } from "./support/chrome.mjs";
 import { MEASURE } from "./support/measure.mjs";
+import { full } from "./support/tier.mjs";
 import { serve, goldenLinks } from "../tools/web/shoot_report.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,7 +95,7 @@ test("report tables neither clip nor overlap between 700 and 1023 px", { skip, t
     full[s] = R.chargerHtml(JSON.parse(readFileSync(path.join(root, "tests/fixtures/chargers", s, "charger.json"), "utf8")), {});
   const srv = await serve(path.join(site, "out")), L = goldenLinks();
   try {
-    for (const w of [700, 860, 1023]) {
+    for (const w of full ? [700, 860, 1023] : [700, 1023]) {
       const page = await launch({ width: w, height: 900 });
       try {
         await page.size(w, 900);

@@ -16,6 +16,7 @@
 using namespace k2;
 using namespace k2::twin;
 using namespace k2::twin::live;
+using live::Verdict;   // the suite TU has more than one Verdict
 
 namespace {
 

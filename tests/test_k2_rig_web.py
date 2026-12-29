@@ -165,7 +165,7 @@ class Serving(unittest.TestCase):
     def test_drain_waits_for_an_open_page_and_no_other(self):
         t0 = time.monotonic()
         self.server.drain()
-        self.assertLess(time.monotonic() - t0, 0.5)   # nobody polls
+        self.assertLess(time.monotonic() - t0, 2.5)   # nobody polls (a wait takes 3 s or more)
         get(self.server.port, "/data.json?rev=0")
         self.server.publish("{}", "", done=True)
         page = threading.Timer(0.3, get, (self.server.port, "/data.json?rev=0"))

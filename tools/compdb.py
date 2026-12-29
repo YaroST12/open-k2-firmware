@@ -87,6 +87,11 @@ def toolchain_isystem(root, cache, host_root):
     return flags
 
 
+def suite_members(source):
+    """The tests/test_*.cpp a generated suite source holds (tools/test_suites.py marks each with a #line)."""
+    return re.findall(r'^#line 1 "(tests/test_\w+\.cpp)"', source, re.M)
+
+
 def collect(root, fw_dirs, host_dirs, host_root, arm_flags=()):
     """Entries from the firmware dirs, then from the host dirs; one per source file, first one wins.
     arm_flags are inserted after the compiler name of every arm-none-eabi-* entry."""
@@ -104,7 +109,14 @@ def collect(root, fw_dirs, host_dirs, host_root, arm_flags=()):
         if not (root / rel).is_file():
             continue  # stale fragment of a deleted or renamed source
         seen.add(e["file"])
-        db.append(e)
+        members = suite_members((root / rel).read_text()) if re.search(r"/gen/suite_\w+\.cpp$", rel) else []
+        for m in members:     # a member's entry is the command that builds it alone
+            path = _join(host_root, m)
+            if path not in seen and (root / m).is_file():
+                seen.add(path)
+                db.append({**e, "file": path, "arguments": [m if a == rel else a for a in e["arguments"]]})
+        if not members:
+            db.append(e)
     return db
 
 

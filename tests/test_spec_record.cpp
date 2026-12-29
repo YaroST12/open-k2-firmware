@@ -17,6 +17,7 @@
 
 using namespace k2;
 using namespace k2::specsec;
+using specsec::Cell;   // the suite TU has more than one Cell
 using sc::Check;
 using sc::Mx;
 

@@ -13,6 +13,7 @@
 #include "k2/core/memstat.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -99,6 +100,6 @@ static void test_rotation(int rot) {
 }
 
 int main() {
-    for (int rot = 0; rot < 4; rot++) test_rotation(rot);
+    for (int rot = 0; rot < rotations(); rot++) test_rotation(rot);
     return test_report("test_ui_memory");
 }

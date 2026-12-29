@@ -4006,6 +4006,32 @@ static void test_folded_pass_reason_over_both_schemas() {
     }
 }
 
+// Schema 1 knows none of the later reasons: each reads as the older word nearest to it, and schema 2 carries it as it is.
+static void test_later_reasons_read_as_older_words_in_schema_1() {
+    namespace ct = k2::charger_test;
+    using R = ct::Reason;
+    const struct { R now, old; } map[] = {
+        {R::RevisionUntestable, R::NotImplemented}, {R::UnsupportedOffer, R::NotImplemented}, {R::EmptySelection, R::NoOffer},
+        {R::NoQc3Plus, R::NoOffer}, {R::ClassAOnly, R::NoOffer}, {R::PdGaveUp, R::NoOffer}, {R::NotUnlocked, R::NoOffer},
+        {R::MiChain, R::NoOffer}, {R::NotBbk, R::NoOffer}, {R::NoQc2Level, R::NoOffer}, {R::NeedsExternalPower, R::Disabled},
+        {R::Qc3Only20V, R::Voltage}, {R::PdOnly, R::PdActive}, {R::StayedPd, R::PdActive}, {R::BlockedByPd, R::PdActive},
+        {R::Capped, R::Timeout}, {R::ProgCheck, R::None}, {R::QcFloor, R::None}, {R::ScpFloor, R::None}, {R::MaxRefused, R::None},
+        {R::NoVbusOppo, R::NoSource}, {R::NoContract, R::NoSource}, {R::LinesOpen, R::Request}, {R::EprRefused, R::Request},
+        {R::RebootRequest, R::Lost}, {R::RebootHandover, R::Lost}, {R::RebootLimit, R::Lost}, {R::ShutOff, R::Lost},
+        {R::NoReattach, R::Lost}, {R::CutRecovered, R::Lost}, {R::NeedsLoad, R::Lost}, {R::Voltage, R::Voltage}};
+    std::array<ct::Step, 1> steps{};
+    steps[0] = {.group = ct::Group::Pd, .algorithm = ct::Algorithm::Pd2Fixed, .pos = 2, .mv = 9000, .verdict = ct::Verdict::Skip};
+    k2::remote::ChargerTestSnapshot s{0x01020304, 0x05060708, 3, 0, 1, steps};
+    std::array<std::uint8_t, 64> one{}, two{};
+    for (const auto& m : map) {
+        steps[0].reason = m.now;
+        const std::size_t n1 = encode_charger_test(one, s, 0, true, 1), n2 = encode_charger_test(two, s, 0, true, 2);
+        CHECK_COND(n1 > 6 && n2 > 6);
+        CHECK_EQ(one[n1 - 6], std::uint8_t(m.old));          // a row ends with the reason, the detail byte and the PDO word
+        CHECK_EQ(two[n2 - 6], std::uint8_t(m.now));
+    }
+}
+
 // A cut row whose retry got no reply ("VBUS lost, no handshake"): schema 1 reads the "no reply" skip it replaces, the engine word kept.
 static void test_cut_no_reply_over_both_schemas() {
     namespace ct = k2::charger_test;
@@ -4733,7 +4759,7 @@ int main() {
     test_charger_sweep_depth();
     test_charger_svooc_cap();
     test_charger_test_wire(); test_charger_test_now_wire(); test_charger_test_view_wire(); test_charger_test_spec_forms_retired();
-     test_sweep_row_wire_carries_points(); test_sweep_row_that_never_ran_carries_zero_points(); test_folded_pass_reason_over_both_schemas(); test_cut_no_reply_over_both_schemas();
+     test_sweep_row_wire_carries_points(); test_sweep_row_that_never_ran_carries_zero_points(); test_folded_pass_reason_over_both_schemas(); test_later_reasons_read_as_older_words_in_schema_1(); test_cut_no_reply_over_both_schemas();
     test_identify_refusal_wire_mapping();
     test_pd_attach_wire();
     test_pd_detach_wire();

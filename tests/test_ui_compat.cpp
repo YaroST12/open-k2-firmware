@@ -18,6 +18,7 @@
 #include "k2/pd/pd.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -64,7 +65,7 @@ int kind_px(int k) {
 
 // The view in the four rotations, dumped under `what`.
 void rotations(Ui &ui, const char *what) {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < ::rotations(); ++rot) {
         ui.set_rotation(rot, g_t += 50);
         settle(ui);
         dump(what, rot);
@@ -408,7 +409,7 @@ void test_result_worst_case_strings() {
     // No kind badges on Compat (2026-12-04): the kind is the row's first word, in every rotation and every scroll position.
     auto no_badges = [] {
         int n = 0;
-        for (int rot = 0; rot < 4; rot++) for (int k = 0; k < 4; k++) n += g_badge_px[rot][k];
+        for (int rot = 0; rot < ::rotations(); rot++) for (int k = 0; k < 4; k++) n += g_badge_px[rot][k];
         for (int k = 0; k < 4; k++) n += g_walk_px[k];
         return n;
     };

@@ -13,6 +13,7 @@
 #include "k2/pd/pd.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -412,7 +413,7 @@ void test_details_bank_pdp() {
     std::string all;
     for (int i = 0; i < ui.twin_page().list_state().count; i++) all += tail_of(ui, i) + ";";
     CHECK_EQ(all.find(";more than 5V;SPR 100W;") != std::string::npos, true);   // Needs, then PDP
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(static_cast<uint8_t>(r), g_t);
         settle_ui(ui);
         for (int i = 0; i < 8; i++) { press(ui, Button::Plus); settle_ui(ui); }
@@ -682,7 +683,7 @@ int pill_lost_in_capture(Ui &ui) {
 // Prove live from the list to the verdict: no single pass paints the page whole. Each phase (armed, running, ended) lays its lines and
 // its box out over the passes the frame budget gives.
 void test_prove_passes_are_bounded() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         reset();
         add_three();
         Ui &ui = open_page();
@@ -1491,7 +1492,7 @@ void settle_ui(Ui &ui) {
 }
 
 void test_steady_state_zero_paint_all_rotations() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         reset();
         add_three();
         Ui &ui = open_page();

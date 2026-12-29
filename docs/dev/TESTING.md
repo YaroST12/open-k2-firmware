@@ -1,11 +1,71 @@
 # Testing
 
-Updated 2026-12-13: prose pass.
+Updated 2026-12-13: prose pass. 2026-12-29: the two gates, the test suites.
 
-`make gate` runs everything: the firmware build with `-Werror`, the layout invariants, the map and command-id checks,
-the host tests (`make test`: C++ under `tests/test_*.cpp`, Python `tests/test_*.py`, node `tests/*.mjs`) and the
-size check against `tools/size_baseline.txt`. Rules for writing host tests are in
-[CODING_STANDARDS.md](CODING_STANDARDS.md); this file covers the world replay.
+`make test` runs the host tests: C++ under `tests/test_*.cpp`, Python `tests/test_*.py`, node `tests/*.mjs`. Rules for
+writing them are in [CODING_STANDARDS.md](CODING_STANDARDS.md). This file covers the two gates, how the tests are built, and the
+world replay.
+
+## The two gates
+
+- `make gate-quick` runs once per batch: the finished branches merge into one batch branch, the gate runs on that, and only then
+  does it reach `main`, a K2 or a push. A branch alone needs its targeted tests and the ARM build; one that touches PD timing,
+  attach, Hard Reset or storage formats gets a quick gate of its own. The gate holds everything that protects the device
+  and the wire: the `-Werror` build, invariants, stack, map, hot block, boot emulator, command ids, strings, doc links, quirk
+  guards, every C++, Python and node test, and the size report.
+- `make gate` runs about once per version bump. It adds:
+  - the clang sanitizers over every host test (with `K2_OPPO_PROBE=1`);
+  - the `K2_SELFTEST=1` and `K2_WEBUSB=0` images and the size_track snapshot;
+  - the wide form of the tests that the quick gate narrows (`K2_TEST_QUICK=1`), in the plain pass and under the sanitizers.
+- `make hard-gate` adds the g++ sanitizer pass (with `K2_SPECROWS=1`), the other variant builds, the perf step and the static
+  analysers.
+
+The steps are listed at the top of `tools/gate.py`; `FULL_ONLY` there names the steps the quick gate leaves out.
+
+The plain host pass is a sanitizer pass too: the logic sources (all of `src/` but `src/ui`) and the `core`, `pd`, `spec` and
+`ct` suites are built with UBSan, and everything with `_GLIBCXX_ASSERTIONS`. A finding aborts the test. `HOST_UBSAN=0` turns
+both off. Host objects depend on a stamp of their flags, so a new flag or a `HOST_UBSAN` flip rebuilds an existing directory.
+
+### Suites
+
+Parsing the shared headers is most of what a small C++ test costs, so the tests of one area build as one binary
+(`SUITE_<area>` in the Makefile, `tools/test_suites.py`). Each file is still a test of its own: own namespace, own forked
+process, own line in the output.
+
+```
+make host-build/suite_pd && ./host-build/suite_pd                  # the whole area
+./host-build/suite_pd test_pd_codec                                # one member
+make host-build/test_pd_codec && ./host-build/test_pd_codec        # the same file as a binary of its own
+```
+
+A new `tests/test_x.cpp` builds alone until it is added to a `SUITE_` list; add it unless it includes a `.cpp` or needs its own
+flags. The Python modules run one process per area (`tools/py_tests.py`), the browser tests share one process and one Chrome.
+
+### Wide and narrow
+
+A test runs its wide set. Only `make gate-quick` narrows, with `K2_TEST_QUICK=1` in the tests' environment: a sweep that repeats
+one property over many equal inputs then takes fewer of them (`tests/tier.hpp`: `wide_run()`, `rotations()`;
+`tests/support/tier.mjs`: `full`, `fullOnly`; the environment variable in Python). A test run by hand, `make test` and the
+sanitizer passes are wide. A narrowed run says "(narrow)" in its report line and keeps its stamps in `run-quick/`. Narrow a sweep
+only along an axis whose steps fail together, never by weakening a check.
+
+What moved in the 2026-12-29 rework (no asserted behaviour was dropped):
+
+| Test | Quick gate | Full gate |
+| :--- | :--- | :--- |
+| render tests that loop over the rotations | 2 rotations, one per orientation | all 4 |
+| `test_ui_capture` page switches | every page pair once, dealt over the rotation and state combinations | every pair in every combination |
+| `test_ui_no_truncation` page walk | 5 of the scene and rotation combinations | all |
+| `test_ui_charger_test`, `test_ui_cards`, `test_step_label`, `test_ui_row_fuzz` | thinner lattices and step counts | full lattices |
+| `test_pdspec_engine` stop-anywhere, toggle and up-down phases | every 4th phase | every phase |
+| `test_transcap_store`, `test_fs`, `test_qc35`, `test_report_card_store` | every 3rd power cut and the last ones, fewer seeds | every cut, all seeds |
+| `test_weblayout` | 4 of the 9 width and state variants | 9 |
+| `test_chargerspage`, `test_reportpage` | the outer widths | every width |
+| every published charger page, `web_qa_real` through the relay, the power-split shell runner | skipped | run |
+| `test_k2_remote` captured pages | 6 pages | 21 |
+| `caps_families.tsv` | sets of one and two check bits, and all bits, in both gates: the split is a union over words | same |
+| `test_check_quirk_guards` on the real document | the gate's quirk guards step runs it, with its minimum counts | same |
+
 
 ## World replay
 

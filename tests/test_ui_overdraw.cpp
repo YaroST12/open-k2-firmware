@@ -9,6 +9,7 @@
 //   sent / 57600    against the whole panel
 // K2_OVERDRAW_ROWS=1 also prints, per page, which rows were written more than once.
 #include "fake_lcd.h"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"
@@ -267,7 +268,7 @@ int main() {
     if (const char *r = std::getenv("K2_OVERDRAW_ROT")) {
         check_rotation(static_cast<uint8_t>(std::atoi(r)), true);
     } else {
-        for (uint8_t r = 0; r < 4; ++r) check_rotation(r, r == 0);
+        for (uint8_t r = 0; r < rotations(); ++r) check_rotation(r, r == 0);
     }
     return test_report("test_ui_overdraw");
 }

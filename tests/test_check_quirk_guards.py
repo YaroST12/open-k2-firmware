@@ -98,14 +98,10 @@ class Passes(Tree):
     def test_a_pipe_inside_a_code_span_does_not_split_the_row(self):
         self.assertEqual(self.errs("`tests/test_a.cpp: test_called`; rerun: `a || b`"), [])
 
-    def test_the_real_doc_passes(self):
-        text = q.read(os.path.join(q.ROOT, q.DOC))
-        errs, counts = q.Checker().run(text)
-        self.assertEqual(errs, [])
-        self.assertGreaterEqual(counts["pattern table"][0], 70)
-        dead, n = q.Checker().unrun()
-        self.assertEqual(dead, [])
-        self.assertGreater(n, 1000)
+    def test_a_run_that_reads_too_little_fails(self):   # the real doc and tests: the gate's quirk guards step (main)
+        self.assertEqual(q.too_little({"pattern table": (70, 60, 10)}, 1001), [])
+        self.assertEqual(len(q.too_little({"pattern table": (69, 60, 9)}, 1000)), 2)
+        self.assertEqual(len(q.too_little({}, 5000)), 1)
 
 
 class Fails(Tree):
@@ -190,6 +186,15 @@ class Fails(Tree):
             with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(q.main(), 1)
             self.assertIn("defines no function test_gone", err.getvalue())
+            self.assertIn("only 1 rows read", err.getvalue())
+            path.write_text(doc(["| `p` | does | handles | `tests/test_a.cpp: test_called` |"] * 70))
+            (Path(self.root) / "tests" / "test_a.cpp").write_text("/* a block\n   comment */ static int x = '\"';\n" + "".join(
+                f"void test_{i}() {{}}\n" for i in range(1001)) + "void test_called() {}\nint main() { test_called(); " +
+                " ".join(f"test_{i}();" for i in range(1001)) + " }\n")
+            out = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                self.assertEqual(q.main(), 0, err.getvalue())
+            self.assertIn("pattern table: 70 rows, 70 with tests, 0 none", out.getvalue())
         finally:
             q.ROOT = old
 

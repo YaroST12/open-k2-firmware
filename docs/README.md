@@ -69,7 +69,7 @@ data folders.
 |---|---|
 | [`dev/HANDOFF.md`](dev/HANDOFF.md) | You start: first contact with a K2, build, gate, flash, debug tools, headless dashboard QA |
 | [`dev/CODING_STANDARDS.md`](dev/CODING_STANDARDS.md) | You write code or a commit message |
-| [`dev/TESTING.md`](dev/TESTING.md) | You run or extend the host world replay |
+| [`dev/TESTING.md`](dev/TESTING.md) | You run a gate, add a host test, or extend the host world replay |
 | [`dev/HW_TEST_PROCEDURES.md`](dev/HW_TEST_PROCEDURES.md) | You test on the device: safety rules, setup, one procedure per protocol or feature |
 | [`dev/PROTOCOL_LAB.md`](dev/PROTOCOL_LAB.md) | You drive a protocol by hand from the CDC shell |
 | [`dev/MATH_SELFTEST.md`](dev/MATH_SELFTEST.md) | You benchmark the on-device math kernels |

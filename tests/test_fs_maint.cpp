@@ -101,9 +101,48 @@ void test_scrub_keeps_every_record() {
     CHECK_EQ(s.used, c.used);
 }
 
+// fs compact packs every metadata pair and fs grow takes the blocks a bigger image gave the volume; neither loses a record.
+void test_compact_and_grow_keep_the_records() {
+    k2test::RamDisk disk{kBlocks};
+    std::array<std::uint8_t, ps::kWork> work{};
+    {
+        k2::fs::Fs small{disk, kBlocks - 8, kBlocks};
+        bool formatted = false;
+        CHECK_EQ(int(small.compact()), int(k2::fs::Err::NotReady));
+        CHECK_EQ(int(small.grow()), int(k2::fs::Err::NotReady));
+        small.mount_or_format(formatted);
+        ps::Store s{small, "/rc", "card", ps::kJournalFloor};
+        fill(s, work, 6, 250);
+        const auto erase = disk.erases;
+        CHECK_EQ(int(small.compact()), int(k2::fs::Err::Ok));
+        CHECK_COND(disk.erases > erase);
+        CHECK_EQ(small.grown(), false);
+        CHECK_EQ(int(small.grow()), int(k2::fs::Err::Ok));
+        CHECK_COND(small.grown() && small.block_count() == kBlocks);
+        const auto prog = disk.progs;
+        CHECK_EQ(int(small.grow()), int(k2::fs::Err::Ok));        // already there: nothing written
+        CHECK_EQ(disk.progs, prog);
+    }
+    {
+        k2::fs::Fs old{disk, kBlocks - 8};                        // an image that does not know the bigger size
+        CHECK_EQ(int(old.mount()), int(k2::fs::Err::Invalid));
+    }
+    k2::fs::Fs fs{disk, kBlocks - 8, kBlocks};
+    CHECK_EQ(int(fs.mount()), int(k2::fs::Err::Ok));
+    CHECK_EQ(fs.grown(), true);
+    ps::Store s{fs, "/rc", "card", ps::kJournalFloor}, none{fs, "/emk", "emk", ps::kJournalFloor};
+    CHECK_EQ(fm::check(fs, s, none, work).card.records, 6);
+    k2test::RamDisk plain{kBlocks};
+    k2::fs::Fs fixed{plain, kBlocks};
+    bool formatted = false;
+    fixed.mount_or_format(formatted);
+    CHECK_EQ(int(fixed.grow()), int(k2::fs::Err::Invalid));       // no bigger size to take
+}
+
 int main() {
     test_check_counts();
     test_check_bad_and_empty();
     test_scrub_keeps_every_record();
+    test_compact_and_grow_keep_the_records();
     return test_report("test_fs_maint");
 }

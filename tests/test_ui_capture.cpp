@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Drives the real Ui page-draw code and the real capture_screen() through host stand-ins for the
 // drivers, and checks that the streamed screenshot equals a direct render to the panel.
+#include "tier.hpp"
 #include "test_util.h"
 #include "trigger_nav.h"
 #include "fake_lcd.h"
@@ -21,6 +22,7 @@
 #include "card_fixtures.h"
 #include "k2/core/remote_proto.hpp"
 #include "k2/ui/rle565.hpp"
+#include <bitset>
 #include <memory>
 #include <vector>
 #include <cstdio>
@@ -69,9 +71,9 @@ static Shot decode_reports(uint8_t seq, int strip_rows = kScreenStripRows) {
 }
 
 static int distinct(const uint16_t *p, size_t n) {
-    std::vector<uint16_t> v(p, p + n);
-    std::sort(v.begin(), v.end());
-    return static_cast<int>(std::unique(v.begin(), v.end()) - v.begin());
+    std::bitset<65536> seen;
+    for (size_t i = 0; i < n; i++) seen.set(p[i]);
+    return static_cast<int>(seen.count());
 }
 
 static void dump_ppm(const char *path, const uint16_t *px) {
@@ -491,7 +493,7 @@ static void test_spoof_focus_and_active() {
     ui.tick(1800);   // let the 160 ms thumb easing settle before the pixel checks
     CHECK_EQ(count_colours(kOx, kList, kOx + 3, 224, {kFocus}) > 0, true);
     const char *spoof_rot[] = {"", "spoof_scrolled_rot90", "spoof_scrolled_rot180", "spoof_scrolled_rot270"};
-    for (uint8_t r = 1; r < 4; ++r) {
+    for (uint8_t r = 1; r < rotations(); ++r) {
         const uint32_t t = 1800 + r * 300;
         ui.set_rotation(r, t); test_screen(ui, spoof_rot[r], t + 100);
     }
@@ -584,7 +586,7 @@ static void test_cards_scenes() {
     ui.on_button(Button::Back, ButtonEvent::Long, 2230);
     test_screen(ui, "cards_confirm", 2330);
     const char *rot[] = {"", "cards_confirm_rot90", "cards_confirm_rot180", "cards_confirm_rot270"};
-    for (uint8_t r = 1; r < 4; ++r) {
+    for (uint8_t r = 1; r < rotations(); ++r) {
         const uint32_t t = 2400 + r * 300;
         ui.set_rotation(r, t); test_screen(ui, rot[r], t + 100);
     }
@@ -635,7 +637,7 @@ static void test_cards_vooc_fold_scenes() {
     using G = charger_test::Group;
     fh.group[unsigned(G::SuperVooc)] = {report_card::GV::Pass, 5000, uint8_t(fc::Fail::Detected), 0};
     report_card::hw::put(fh);
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         static Ui ui;
         const uint32_t t = 1000u + 1000u * rot;
         ui.init(t); ui.set_rotation(rot, t); ui.tick(t); ui.goto_page(static_cast<uint8_t>(Page::Lines), t + 100);
@@ -662,7 +664,7 @@ static void test_cards_grid_scenes() {
     stub_cards_reset();
     report_card::Card c = cardfx::grid_mix();
     report_card::hw::put(c);
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         static Ui ui;
         const uint32_t t = 1000u + 2000u * rot;
         ui.init(t); ui.set_rotation(rot, t); ui.tick(t); ui.goto_page(static_cast<uint8_t>(Page::Lines), t + 100);
@@ -718,7 +720,7 @@ static void test_emarker_menu_scenes() {
     ui.on_button(Button::Back, ButtonEvent::Short, 2100);
     ui.on_button(Button::Back, ButtonEvent::Short, 2150);
     const char *em_rot[] = {"", "em_saved_rot90", "em_saved_rot180", "em_saved_rot270"};
-    for (uint8_t r = 1; r < 4; ++r) {
+    for (uint8_t r = 1; r < rotations(); ++r) {
         const uint32_t t = 2200 + r * 300;
         ui.set_rotation(r, t); test_screen(ui, em_rot[r], t + 100);
     }
@@ -779,6 +781,8 @@ void test_switch_exact() {
             for (unsigned a = 0; a < kWalkN; ++a)
                 for (unsigned b = 0; b < kWalkN; ++b) {
                     if (a == b) continue;
+                    // The quick gate takes every pair once, dealt over the rotations and states.
+                    if (!wide_run() && (a * kWalkN + b) % 12 != unsigned(state) * 4 + r) continue;
                     walk_open(ui, a);
                     if (const int d = walk_switch_diff(ui, b)) {
                         std::printf("  switch %s -> %s differs from a clean paint: state %d rotation %u, %d px\n",
@@ -832,7 +836,7 @@ void test_switch_exact() {
         ui.set_rotation(r, g_walk_t += 10);
         for (unsigned a : from)
             for (unsigned b = 0; b < kWalkN; ++b) {
-                if (a == b) continue;
+                if (a == b || (!wide_run() && (a + b) % 2 != r % 2)) continue;   // quick: each pair in one of the two rotations
                 for (int overlay = 0; overlay < 3; ++overlay) {
                     if (overlay == 2 && kWalkDests[b].index >= 6) continue;   // a menu refuses to open while the release runs
                     walk_open(ui, a);
@@ -892,7 +896,7 @@ void test_ct_settings_moves() {
     static constexpr Button kKeys[] = {Button::Plus, Button::Minus, Button::Ok, Button::Plus, Button::Plus, Button::Minus, Button::Ok,
                                        Button::Plus, Button::Ok, Button::Plus, Button::Ok, Button::Plus, Button::Plus, Button::Ok,
                                        Button::Ok, Button::Minus, Button::Minus, Button::Ok, Button::Back};
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, g_walk_t += 10);
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), g_walk_t += 10);
         ui.push_menu(Menu::CtSettings, g_walk_t += 10);
@@ -936,7 +940,7 @@ void test_list_moves() {
     Ui &ui = *holder;
     ui.init(g_walk_t);
     int bad = 0;
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, g_walk_t += 10);
         for (const Menu m : {Menu::Cards, Menu::Spoof}) {
             ui.goto_page(static_cast<uint8_t>(Page::Lines), g_walk_t += 100);
@@ -1061,7 +1065,7 @@ void test_pc_link_icon() {
     ui.init(g_walk_t);
     int bad = 0;
     // The ring view (the boot state, Back dim-grounded) and a held Back key: both grounds repaint whole in every state.
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, g_walk_t += 10);
         walk_settle(ui);
         if (!(ui.session().flags & k2::kSessionRingView)) { std::printf("  link ring r%u: not the ring view\n", unsigned(r)); ++bad; }

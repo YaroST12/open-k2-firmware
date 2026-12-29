@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <memory>
 #include <vector>
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -467,7 +468,7 @@ static void run_hold_geometry() {
 
 int main() {
     run_hold_geometry();
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         run_survey(rot, false);
         run_survey(rot, true);
         run_status_loop(rot);
@@ -493,7 +494,7 @@ int main() {
         {Where::ChargerTest, "charger test"}, {Where::Cards, "cards"},
     };
     for (const auto &c : cases)
-        for (uint8_t rot = 0; rot < 4; rot++)
+        for (uint8_t rot = 0; rot < rotations(); rot++)
         {
             for (bool top : {false, true}) run_band(c.w, c.name, rot, top);
             for (End e : {End::Expire, End::Clear}) run_case(c.w, c.name, rot, e);

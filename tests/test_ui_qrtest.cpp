@@ -19,6 +19,7 @@
 #include "k2/core/remote_proto.hpp"
 #include "k2/ui/ui_qrtest.hpp"
 #include "qr_decode.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -334,7 +335,7 @@ static void test_page() {
 // pressed flash over the code, in any rotation, and the code is centred whatever the version (v18 sat in the top-left corner
 // once).
 static void test_strip_stays_hidden_and_code_centred() {
-    for (std::uint8_t rot = 0; rot < 4; rot++) {
+    for (std::uint8_t rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         ui.set_rotation(rot, g_stub.ms);
         ui.tick(1000);

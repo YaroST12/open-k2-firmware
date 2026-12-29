@@ -19,6 +19,7 @@
 using namespace k2;
 using namespace k2::pd;
 using namespace k2::pd::diag;
+namespace wire = k2::pd::diag::wire;   // the suite TU has more than one wire
 
 namespace {
 

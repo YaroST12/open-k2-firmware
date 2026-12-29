@@ -13,6 +13,7 @@
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_store.hpp"
 #include "ramdisk.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -450,7 +451,7 @@ static void test_random_ops_match_a_model() {
     const auto rnd = [&](std::uint32_t n) { rng = rng * 1103515245u + 12345u; return (rng >> 8) % n; };
     const auto at = [&](std::uint32_t fp) { for (std::size_t i = 0; i < model.size(); ++i) if (model[i].fp == fp) return int(i); return -1; };
     Vol v;
-    for (int step = 0; step < 3000; ++step) {
+    for (int step = 0; step < (wide_run() ? 3000 : 800); ++step) {
         const std::uint32_t fp = 0x9000 + rnd(90);
         const unsigned op = rnd(10);
         if (rnd(4) != 0) v.idle();

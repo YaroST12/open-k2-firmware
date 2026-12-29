@@ -154,6 +154,14 @@ void test_identity_partner() {
         CHECK_EQ(int(c.link().family), int(Family::Usb2));
         CHECK_EQ(c.link().mbps, 480);
     }
+    {   // a reserved speed code (5..7) is no UFP VDO: nothing is said about the link
+        for (std::uint32_t speed = 5; speed < 8; speed++) {
+            Classifier c;
+            identity(c, Sop::Sop, kIdDockHub, {(kUfpGen1 & ~7u) | speed});
+            CHECK_EQ(int(c.link().family), int(Family::Unknown));
+            CHECK_EQ(int(c.link().conf), int(Confidence::None));
+        }
+    }
     {
         Classifier c;
         identity(c, Sop::Sop, kIdDockHub, {kUfpBillboard});

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Home 2c and Detail pages: the pure readout texts and the states rendered through the real page code.
 // K2_DUMP=dir also writes the screens as k2_home2_<page>_<state>.panel for tools/panel2png.py.
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -356,7 +357,7 @@ static void test_proto_now_is_the_homes_protocol() {
 // value "9.0V6.5A"); the badge sits where the tag was and the row never cuts (the UI tests fail on a cut).
 static void test_fc_badge_rotations() {
     for (int c = 0; c < 2; c++)
-        for (uint8_t rot = 0; rot < 4; rot++) {
+        for (uint8_t rot = 0; rot < rotations(); rot++) {
             Ui &ui = home_ui();
             ui.set_rotation(rot, g_t);
             live_pd(false, 8962, 6460);
@@ -486,7 +487,7 @@ static int sweep_mismatches(Ui &ui, const char *dump_as, int *first_x, int *firs
 }
 
 static void test_sweep_strips_match_full_render() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         Ui &ui = home_ui(rot);
         live_pd(false, 20010, 1520);
         run(ui, 6);
@@ -759,7 +760,7 @@ static void expect_points(const ArrowInk &a, int dir /*0 up, 1 left, 2 down, 3 r
 }
 
 static void test_flow_arrow() {
-    for (uint8_t r = 0; r < 4; r++) {
+    for (uint8_t r = 0; r < rotations(); r++) {
         Ui &ui = home_ui(r);
         live_pd(false, 20010, 1520);
         run(ui, 20);

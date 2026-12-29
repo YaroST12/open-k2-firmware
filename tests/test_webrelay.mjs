@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { findChrome, root } from "./support/chrome.mjs";
+import { fullOnly } from "./support/tier.mjs";
 
 const require = createRequire(import.meta.url);
 const P = require("../tools/web/k2proto.js");
@@ -125,7 +126,7 @@ test("guard: the found rules go back; an empty set only by a reboot, and the run
 
 const skip = findChrome() ? false : "no chrome";
 
-test("web_qa_real.mjs through the relay and its fake K2: every check passes", { skip, timeout: 300000 }, async () => {
+test("web_qa_real.mjs through the relay and its fake K2: every check passes", { skip: skip || fullOnly, timeout: 300000 }, async () => {
   const { run } = await import("../tools/web_qa_real.mjs");
   mkdirSync(path.join(root, "runs"), { recursive: true });
   const dir = mkdtempSync(path.join(root, "runs", "webrelay-"));

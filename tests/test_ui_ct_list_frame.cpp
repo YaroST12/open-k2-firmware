@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -121,7 +122,7 @@ int main() {
     Ui ui; ui.init(0);
     uint32_t now = 1000;
     int bad = 0;
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(static_cast<uint8_t>(rot), now); now += 20;
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), now); now += 20;
         ui.tick(now); now += 20; settle(ui, now);

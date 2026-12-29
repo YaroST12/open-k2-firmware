@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -52,7 +53,7 @@ int main() {
     static Ui ui;
     ui.init(g_t);
     trunc::set_text_hook(on_text);
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         g_t += 200;
         for (uint8_t p = 0; p < static_cast<uint8_t>(Page::Count); ++p) {
