@@ -370,3 +370,4 @@ The full text of an entry is in git: `git show 02a6dc5f:docs/ROADMAP.md` (everyt
 - Link "Reset & re-read" sometimes ended with the SPR list only (k2/reread-epr; verified 2026-12-29, 5 of 5 with the EPR list)
 - `k2_remote pdos` never showed a held EPR list (197810a8; verified 2026-12-29)
 - Deep sweep "folds back" on a range that tracks (f887a478; closed 2026-12-29: the FH22 1C 100W, the charger that folds, is gone; the FH22 140W tracks to 21 V)
+- The Deep sweep step defaults to 100 mV; a K2 with saved preferences keeps 200 mV (315daa98; closed 2026-12-29, host tests and renders only, not verified on a K2)
