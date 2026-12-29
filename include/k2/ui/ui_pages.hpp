@@ -525,6 +525,7 @@ private:
     void pd_rescan() K2_CT_ENV_OVERRIDE;
     void detach() K2_CT_ENV_OVERRIDE;
     void attach(charger_test::Mode) K2_CT_ENV_OVERRIDE;
+    void keep_attach() K2_CT_ENV_OVERRIDE;
     void identity(bool) K2_CT_ENV_OVERRIDE;      // Ra mode + spoof on for the Pd-mode units, off for the Legacy ones (only while detached)
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
     void one_wire_step(uint32_t now);  // pattern ra-on-the-cable-cc: the identity off for the run once the driver names a one-wire cable
@@ -627,6 +628,9 @@ private:
     uint32_t guard_t_ K2_BSS_INIT(0);                // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
     uint32_t vid_t0_ K2_BSS_ZERO;
+    // START's own attach (Input::start_ms): when its 5 V contract stood at the end of the wait (0 = none, or VBUS left 5 V since), the session and
+    // resets and the list it had then, the cable reads before it. start_new_ = the wait began with no list in hand, or behind a Rd-off gap.
+    uint32_t start_t0_ K2_BSS_ZERO, start_link_ K2_BSS_ZERO, start_sig_ K2_BSS_ZERO, start_req0_ K2_BSS_ZERO; bool start_new_ K2_BSS_INIT(false);
     uint32_t safe5_t0_ K2_BSS_ZERO;                 // VBUS inside vSafe5V since then, watched over the ID read (0 = no): Input::safe5_ms
     uint32_t resume_judged_ K2_BSS_INIT(0);          // when the guard last judged (and logged) for the resume
     uint32_t prep_note_until_ K2_BSS_INIT(0);

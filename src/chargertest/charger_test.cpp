@@ -484,6 +484,9 @@ void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
     s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
 }
 // FNV-1a over the list (valid, count, raw PDO words): tells "the same offer list" from a list that grew or changed.
+uint32_t caps_sig(const pd::SourceCaps& c);
+// The attach and its list as they are: a new session, a reset of either side or another list changes it.
+static uint32_t attach_key(const Input& in, const pd::SourceCaps& c) { return caps_sig(c) + (in.session + link_resets(in.pd)) * 1000003u; }
 uint32_t caps_sig(const pd::SourceCaps& c) {
     uint32_t h = 2166136261u;
     const auto mix = [&h](uint32_t v) { for (unsigned n = 0; n < 4; ++n) { h ^= (v >> (8 * n)) & 0xFF; h *= 16777619u; } };
@@ -1572,6 +1575,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
     last_ms_ = phase_ms_ = in.now; sag_cut_ = sag_open_ = false; busy_retry_at_ = 0;
+    if (in.start_ms && !selfpwr_ && !in.one_wire) { keep_ms_ = in.now - in.start_ms; attach_key_ = attach_key(in, caps); }
     stable_ = in.safe5_ms != 0 && !selfpwr_; stable_ms_ = in.now - in.safe5_ms;   // the steady 5 V START saw before the run
     reason_ = Reason::None; refusal_mv_ = 0;
     probe_ = (has_unit(o.units, Unit::Pd) || has_unit(o.units, Unit::PdLow)) ? Probe::Pending : Probe::Off;
@@ -2791,7 +2795,11 @@ void Runner::begin_unit(Unit u, const Input& in) {
     pd_owned_ = fc_owned_ = recover_ = hot_ = sag_cut_ = sag_open_ = own_cut_ = false;   // a detach/attach boundary: the window does not cross it
     unit_ms_ = in.now; pre_ms_ = 0; fc_rel_ms_ = 0;
     if (mode_ == Mode::Legacy) env_.phase(Phase::Handover, index_);   // journal marker BEFORE the detach: a reboot from here is a skipped handover
-    if (detached_) begin_attach(in); else begin_detach(in);
+    // START's own attach already presented this run's identity and its contract still stands: the first Pd unit takes it over instead of a
+    // detach and an attach that end in the same place. The Deep cable check needs its own attaches.
+    keep_unit_ = keep_ms_ && !detached_ && mode_ == Mode::Pd && !cable_due() && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1;
+    if (detached_ || keep_unit_) begin_attach(in); else begin_detach(in);
+    keep_ms_ = 0; keep_unit_ = false;
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
 void Runner::continue_legacy(Unit u, const Input& in) {
@@ -2857,6 +2865,7 @@ void Runner::begin_attach(const Input& in) {
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
     if (selfpwr_) { env_.hold(mode_); return; }
+    if (keep_unit_) { env_.keep_attach(); return; }
     env_.identity(mode_ != Mode::Legacy);   // the Ra mode + spoof only for the PD units (pattern ra-disables-legacy)
     env_.attach(mode_);
 }
@@ -3305,7 +3314,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
-    port_free_ = first_detach_ = port_moved_ = pd_heard_ = false;
+    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = false; keep_ms_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
@@ -3731,6 +3740,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // it is now. The PD engine keeps serving the source meanwhile. Its 500 ms of vSafe5V count here too, from the first good sample on
     // (a dip, a new session or a Hard Reset starts them over). Not on a self-powered run, whose first unit has no detach, and at Deep
     // not before the divider reading, which needs the pair at rest at 5 V.
+    if (keep_ms_ && (attach_key(in, caps) != attach_key_ || !safe5(in.vbus_mv) || in.inline_load)) keep_ms_ = 0;   // START's attach is not what it was
     if (held_ && state_ == State::Baseline) {
         (void)stable_tick(!selfpwr_ && safe5(in.vbus_mv) && in.session == session_ && link_resets(in.pd) == resets_ &&
                           !(kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown), in.now, in.now - last_ms_, 0);

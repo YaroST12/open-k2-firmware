@@ -576,6 +576,9 @@ struct Input {
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
     bool rd_off = false;     // at START: the K2 presents no Rd, so VBUS that is up is not there because of it
+    // At START: START's own attach came up this long ago with the run's cable identity, and its 5 V contract stands since: no dip, no Hard
+    // Reset, no other list (0 = no such attach). The run's first Pd unit then takes that attach over.
+    uint32_t start_ms = 0;
     uint32_t safe5_ms = 0;   // at START: VBUS has been inside vSafe5V this long without a dip (0 = not watched)
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
@@ -878,6 +881,8 @@ struct Env {
     // (Legacy: caps are heard, never acknowledged). The runner watches VBUS itself.
     K2_CT_ENV_VIRTUAL void detach() {}
     K2_CT_ENV_VIRTUAL void attach(Mode) {}
+    // Instead of detach(), identity(true) and attach(Pd): the run's first unit goes on in START's own attach (Input::start_ms).
+    K2_CT_ENV_VIRTUAL void keep_attach() {}
     // The cable identity (the run's Ra mode + e-marker spoof, when the user picked one) for the NEXT attach: on before a Pd-mode
     // unit's attach, off before a Legacy one, called while detached (Rd off). The Ra mode makes a charger ask for the cable and
     // some (Baseus 70W) then ignore every D+/D- handshake, so only the PD units run under it. Never called on a self-powered run:
@@ -1323,6 +1328,9 @@ private:
     uint32_t busy_retry_at_ K2_BSS_INIT(0);  // a PD request refused Busy (identify/probe/prep running) is retried, not failed
     uint32_t caps_gone_ms_ K2_BSS_INIT(0);   // when the source caps went invalid (a hard reset re-announces them); 0 = valid
     uint32_t jwait_ms_ K2_BSS_INIT(0);       // request() parked since this time (now | 1) because the journal was not ready; 0 = not waiting
+    // START's attach for the first Pd unit: keep_ms_ = when its contract came (0 = none, or something changed since), attach_key_ = its
+    // session, resets and list. keep_unit_ = begin_attach() goes on in it.
+    uint32_t keep_ms_ K2_BSS_INIT(0), attach_key_ K2_BSS_INIT(0); bool keep_unit_ K2_BSS_INIT(false);
     int attach_max_mv_ K2_BSS_INIT(0);       // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)
     // Restart rules for a mid-run re-announce (2026-11-09): every new list opens a settle window (list_ms_ = when the
     // list in hand first arrived, list_sig_ = its caps_sig; an invalid->valid transition is a new list too). No Request

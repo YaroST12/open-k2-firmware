@@ -3727,6 +3727,35 @@ static void test_results_best_line_names_the_best_modes() {
     move(ui, 2); ui.tick(t + 100);
     check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
 }
+static uint32_t run_to_end(Ui& ui, uint32_t t);
+// The run's first Pd unit goes on in the attach START made (no list in hand before the Rd), unless that attach is not what it was: a Hard
+// Reset or another list during the ID read, or a list that was there before the Rd.
+static void test_the_run_keeps_starts_own_attach() {
+    for (int c = 0; c < 4; ++c) {   // 0 kept, 1 a Hard Reset in the ID read, 2 another list in it, 3 the list was in hand before the Rd
+        fixture(); g_stub.pm.vbus_mv = 0; g_stub.vbus_on_rd = true;
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); review(ui);
+        const auto caps = g_stub.caps;
+        if (c != 3) g_stub.caps.valid = false;
+        g_stub.reread_st.state = pd::RereadState::Running;   // the charger's ID is read behind the wait
+        start_press(ui, 1300);
+        confirm_press_nowait(ui, 1400);
+        CHECK_EQ(ui.charger_test_stage(), kWaitStage);
+        g_stub.caps = caps;
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
+        uint32_t t = 1420;
+        for (; t < 2400; t += 20) { fusb302::service(); ui.tick(t); }
+        CHECK_EQ(ui.charger_test_busy(), false);
+        if (c == 1) g_stub.sink.source_hard_resets++;
+        if (c == 2) g_stub.caps.num_pdos--;
+        g_stub.reread_st.state = pd::RereadState::Done;
+        for (; t < 5000 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        run_to_end(ui, t);
+        CHECK_EQ(g_stub.unit_attaches, c == 0 ? 0 : 1);
+        CHECK_EQ(g_stub.unit_detaches, c == 0 ? 1 : 2);   // the run's last detach is there either way
+        g_stub.reread_st = {};
+    }
+}
 static void test_start_presents_rd() {
     { // charger alone, no VBUS: the first OK touches nothing; the confirming OK presents Rd, VBUS comes up, the run starts
       // by itself (no third press), Rd drops when it leaves
@@ -9218,6 +9247,7 @@ static void test_leaving_without_a_run_keeps_a_foreign_rd() {
 
 int main() {
     test_leaving_without_a_run_keeps_a_foreign_rd();
+    test_the_run_keeps_starts_own_attach();
     test_light_run_unrun_levels();
     test_full_runs_list_what_the_head_counts();
     test_a_unit_attach_that_read_the_cable_asks_for_the_list();

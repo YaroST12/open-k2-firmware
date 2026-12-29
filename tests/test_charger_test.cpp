@@ -582,6 +582,8 @@ struct Fake final : ct::Env {
         ra_at_attach.push_back(ra_on ? 'R' : '-');
         rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
     }
+    void keep_attach() override { if (alive()) { ++keeps; seq.push_back('K'); } }   // START's attach goes on: the session, the list and the contract stay
+    int keeps = 0;
     void legacy_only(bool on) override { if (!on) { ++restores; handed = false; } }
     // The cable identity (Ra mode + spoof) of the run: the Runner asks for it on at a Pd-mode attach and off at a Legacy one. A
     // charger that goes PD-deaf to the D+/D- handshakes while the Ra mode is on (Baseus 70W, 2026-11-07) fails every Legacy
@@ -6571,6 +6573,33 @@ static void test_custom_unit_list_runs_in_order() {
 // A run that ends (Done or Stopped) after a unit detach ends passive: no attach, so no Rd pulse into a charger still draining VBUS
 // (Anker A120M 2026-12-20: Rd on 380 ms after the detach, off again 9 ms later, the charger went dark). Rule: never present the Rd
 // for less than a CC debounce only to remove it.
+// The run's first Pd unit goes on in START's own attach (Input::start_ms) instead of a detach and an attach. A dip, a Hard Reset, a new
+// session or another list since, a self-powered K2, a one-wire cable, a D+/D- unit first or the Deep cable check keep the detach.
+static void test_the_first_pd_unit_keeps_starts_attach() {
+    enum Case { Kept, NoStart, Dip, HardReset, Session, List, OneWire, LegacyFirst, Deep };
+    for (const Case c : {Kept, NoStart, Dip, HardReset, Session, List, OneWire, LegacyFirst, Deep}) {
+        Fake f; ct::Runner r(f);
+        f.in.pd.state = pd::SinkState::Ready; f.in.pd.pos = 1; f.in.pd.mv = 5000;
+        f.in.start_ms = c == NoStart ? 0 : 900; f.in.one_wire = c == OneWire;
+        auto o = with_units(ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2), c == LegacyFirst ? std::initializer_list<ct::Unit>{ct::Unit::Qc2, ct::Unit::Pd}
+                                                                                    : std::initializer_list<ct::Unit>{ct::Unit::Pd, ct::Unit::Qc2});
+        if (c == Deep) o.level = ct::Level::Deep;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        r.hold(true); f.tick(r, 200);
+        if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 20); f.in.vbus_mv = 5000; }
+        if (c == HardReset) ++f.in.pd.source_hard_resets;
+        if (c == Session) ++f.in.session;
+        if (c == List) f.caps.pdos[f.caps.num_pdos - 1] = pd::decode_pdo(((20000u / 50) << 10) | 150);
+        f.tick(r, 200); r.hold(false);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.keeps, c == Kept ? 1 : 0);
+        CHECK_EQ(f.seq.front(), c == Kept ? 'K' : 'D');
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Pass) > 0, true);
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Qc2, ct::Verdict::Pass) > 0, true);
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Fail), 0u);
+    }
+}
 static void test_a_run_that_ends_detached_presents_no_rd() {
     {   // Done after the last unit's detach: the sequence ends with that detach, the Rd stays off, nothing re-attaches
         Fake f; ct::Runner r(f);
@@ -11208,7 +11237,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();

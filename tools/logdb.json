@@ -1162,6 +1162,7 @@
   "1165": "[PDSPEC] capture refused (%s): shared RAM held by %s\n",
   "1166": "[PDSPEC] cable limit: 3 A / 20 V identity presented\n",
   "1167": "[PDSPEC] end: the armed identity did not come back\n",
-  "1168": "[CT] Get_Source_Cap after the chain: asked again after the full settle\n"
+  "1168": "[CT] Get_Source_Cap after the chain: asked again after the full settle\n",
+  "1169": "[TEST] unit attach: START's contract kept\n"
  }
 }
