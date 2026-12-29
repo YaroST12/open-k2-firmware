@@ -1843,13 +1843,14 @@ uint32_t Runner::hold_ms() const {
     return std::max(h, kHoldFloorMs);   // the capture of a PD row needs its floor
 }
 // A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
-// once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
+// once VBUS never left the 5 V it started from; a QC3 row that came back to 5 V is a level like the raised ones. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
 // rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold
 // (port_cut_: the restart an SCP / FCP session's own exit brings is not such a cut).
 bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.group == Group::Pd || is_sweep(s) || !stable_ || port_cut_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
     const uint32_t held = in.now - stable_ms_;
-    if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
+    if (s.mv == 5000 && held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100) return true;
+    if (s.mv == 5000 && s.group != Group::Qc3) return false;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
 // Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for, so kPdBackMs of steady vSafe5V is enough. A dip
