@@ -15,7 +15,7 @@
 //     Request; pd_link.hpp), which is traffic from a device behind the K2, refused and aborted with or without the flag. The
 //     level evidence that once latched it for an A-to-C cable (a far Rd, a foreign VBUS) is retired. The 50 mA limit, the
 //     VBUS window and every other in-run guard stay in force;
-//   - no PD contract, except the K2's own: it holds it as the sink, a fixed PDO at or under 5.0 V (position 1, Ready,
+//   - no PD contract (a source's unanswered caps are none), except the K2's own: it holds it as the sink, a fixed PDO at or under 5.0 V (position 1, Ready,
 //     not EPR, not inline, no far sink). A USB-C adapter such as the OnePlus SUPERVOOC port keeps VBUS at 0 V until it
 //     sees Rd, so the K2 always has that contract, and the real phone does too before SuperVOOC takes over on D+/D-;
 //   - |I| <= kCurrentMaxMa;
@@ -91,6 +91,7 @@ enum class Contract : std::uint8_t {
 // The facts classify() reads (the glue fills them from the link probe and the sink status).
 struct ContractFacts {
     bool pd_active = false;       // PD traffic or a decoded contract on CC
+    bool silent_caps = false;     // ... and that is only the source's own unanswered caps (link::silent_caps_only): no Request, no load
     bool held = false;            // the K2's own sink holds a contract (SinkStatus::held)
     bool ready = false;           // SinkState::Ready
     bool epr_mode = false;
@@ -102,6 +103,8 @@ struct ContractFacts {
 
 constexpr Contract classify(const ContractFacts& c) {
     if (!c.pd_active && !c.held) return Contract::None;
+    // A PD-silent attach on a USB-C port: the source goes on advertising, nobody answers, so there is no contract.
+    if (c.silent_caps && !c.held && !c.inline_mode && !c.far_sink) return Contract::None;
     const bool own = c.held && c.ready && !c.epr_mode && !c.inline_mode && !c.far_sink && c.pos == 1 && c.mv <= 5000;
     return own ? Contract::Own5V : Contract::Other;
 }

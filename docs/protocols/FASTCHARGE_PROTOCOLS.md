@@ -421,7 +421,8 @@ Three pure parts (host-tested) and one glue file:
   phone does the same before SuperVOOC takes over on D+/D-). That contract is allowed at the start and during the run:
   held by the K2's own sink, Ready, position 1 (the fixed 5 V PDO), at or under 5.0 V, not EPR, not inline, no far sink
   (`svooc::classify`). Any other contract (above 5 V, PPS / AVS, EPR, one a far sink or an inline charger holds, one only
-  decoded passively, one mid-renegotiation) is refused at the start as "PD contract not own 5 V". During the run the
+  decoded passively, one mid-renegotiation) is refused at the start as "PD contract not own 5 V". A source that only repeats its
+  unanswered Source_Capabilities (a PD-silent attach, no Request seen, no load) holds no contract: `none`. During the run the
   contract changing to anything else aborts as "PD contract changed", and losing it (hard reset, detach) as "PD contract
   lost": the D+/D- session is meaningless then. The report carries the contract at the start and at the end
   (`none` / `own 5 V` / `other`). The exit never touches the contract or the Rd pin; the main session releases them

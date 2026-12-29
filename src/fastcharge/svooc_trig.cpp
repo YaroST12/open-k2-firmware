@@ -201,6 +201,7 @@ Live live() {
     const pd::SinkStatus& ss = fusb302::sink_status();
     svooc::ContractFacts c;
     c.pd_active = p.pd_active;
+    c.silent_caps = link::silent_caps_only(p);
     c.held = ss.held;
     c.ready = ss.state == pd::SinkState::Ready;
     c.epr_mode = ss.epr_mode;

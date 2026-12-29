@@ -266,6 +266,14 @@ void test_contract_classification() {
     CHECK_EQ(svooc::classify(c), Contract::Other);
     c = svooc::ContractFacts{}; c.pd_active = true;       // PD seen, nothing of ours
     CHECK_EQ(svooc::classify(c), Contract::Other);
+    c.silent_caps = true;                                 // only the source's unanswered caps (OnePlus 120W USB-C, PD-silent attach)
+    CHECK_EQ(svooc::classify(c), Contract::None);
+    c.far_sink = true;                                    // ... but never past a far sink, an inline device or a held contract
+    CHECK_EQ(svooc::classify(c), Contract::Other);
+    c.far_sink = false; c.inline_mode = true;
+    CHECK_EQ(svooc::classify(c), Contract::Other);
+    c = own5v(); c.silent_caps = true; c.mv = 9000; c.pos = 2;
+    CHECK_EQ(svooc::classify(c), Contract::Other);
 }
 
 void test_own_contract_start() {
