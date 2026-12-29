@@ -518,12 +518,12 @@ uint8_t ChargerTestSession::ceiling_start() {
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
 // The hold start of every PD row (the web reads every row's curve after the row): the row's own request armed the recorder
-// (request_pd); the hold's start freezes it kPostMs on, so it holds the Accept, the ramp and the first of the hold. Not over a
+// (request_pd); the hold's start freezes it kPostMs on (kPostFlatMs on a flat row), so it holds the Accept, the ramp and the first of the hold. Not over a
 // capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
-void ChargerTestSession::hold_begin(const ct::Step&) {
+void ChargerTestSession::hold_begin(const ct::Step&, uint32_t post_ms) {
     if (transcap::status().state != transcap::State::Armed) return;
-    transcap::trigger(transcap::Reason::Voltage);   // a hold that then fails keeps this capture as its evidence
+    transcap::trigger(transcap::Reason::Voltage, post_ms * 1000);   // a hold that then fails keeps this capture as its evidence
     if (transcap::triggered()) transcap::tag_flags(transcap::kTagHold);
 }
 // A row whose verdict stands but whose reason changed afterwards (the sweep closing marks its APDO's fixed rows, Reason::Folded): only

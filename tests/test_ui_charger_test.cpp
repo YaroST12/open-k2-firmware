@@ -6327,6 +6327,7 @@ static void test_the_bar_rescales_only_at_a_row_change() { bar_rescales_by_row(0
 // error turn kError. VOOC's range row shows its bounds alone.
 static void window_on_real_rows(int offset) {
     fixture();
+    ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 1000);   // the whole hold: the line needs a few 100 ms samples to settle
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
@@ -6368,6 +6369,7 @@ static void window_on_real_rows(int offset) {
     std::printf("[window] offset %d: %u fixed rows, %u PPS/AVS rows, %u wrong\n", offset, fixed, prog, bad);
     CHECK_EQ(fixed > 3, true); CHECK_EQ(prog > 0, true);
     CHECK_EQ(bad, 0u);
+    ct::legacy_tune_reset();
 }
 static void test_the_window_line_on_real_rows() { window_on_real_rows(0); window_on_real_rows(-1500); }
 // Without K2_DUMP: the rotation-0 walk alone, for its pixel checks (the limit cell of a step with no announced limit stays blank).

@@ -282,7 +282,7 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 inline constexpr uint32_t kLegacyHoldMs = 500;
 // The row's evidence may close it sooner (Runner::legacy_proven).
 inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
-inline constexpr int kLegacyFlatMv = 20;
+inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 40;
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
 inline constexpr uint32_t kLegacyBaselineMinMs = 300;
@@ -937,7 +937,7 @@ struct Env {
     K2_CT_ENV_VIRTUAL void ceiling_stop() {}
     // The hold of a PD row begins: the page freezes the row's capture, so a reader attached live gets each row's curve after the
     // row. Nothing is judged on it (the Deep transition checks went to PD Spec, user 2026-12-19; Reason::ProgCheck stays for old cards).
-    K2_CT_ENV_VIRTUAL void hold_begin(const Step&) {}
+    K2_CT_ENV_VIRTUAL void hold_begin(const Step&, uint32_t) {}   // the capture's post window in ms
 protected:
     ~Env() = default;
 };
@@ -1270,6 +1270,8 @@ private:
     [[gnu::noinline]] void poll_impl(Input&, const pd::SourceCaps&);
     void count_unit_time(uint32_t now);
     uint32_t hold_ms() const;
+    bool pd_flat_ K2_BSS_INIT(false);         // the PD row in its hold was flat when it began
+    bool pd_flat(const Input& in) const;
     bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
     // The SVOOC ceiling stage: queued by finish() when the VOOC family was detected and the options asked for it, begun by next()
     // once the family session is released (D+/D- free, 5 V), ended by poll_ceiling(). One stage per run.

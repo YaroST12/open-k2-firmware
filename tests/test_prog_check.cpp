@@ -60,6 +60,21 @@ void clean_step_is_measured_and_quiet() {
     CHECK_EQ(o.creep_mv, 0);
 }
 
+// The capture of a flat row ends kPostFlatMs after the hold began, not kPostMs: every judged number is the same (the creep needs the long one).
+void a_short_window_behind_a_flat_row_reads_the_same() {
+    const auto shapes = {+[](int ms) { return ms >= 80 && ms < 83 ? 9600 : ramp(5000, 9000, 100)(ms); }, +[](int ms) { return ramp(5000, 9000, 10)(ms); },
+                         +[](int ms) { return ms >= 150 && ms < 350 ? 7000 : ramp(5000, 9000, 100)(ms); }, +[](int ms) { return ramp(5000, 9460, 100)(ms); }};
+    for (const auto shape : shapes) {
+        const int stable = 450;   // the last of these shapes is in its final band by then; the hold begins kStableMs later
+        Trace whole(shape, 100, true, stable + int(kStableMs + kPostMs)), quick(shape, 100, true, stable + int(kStableMs + kPostFlatMs));
+        const Out a = measure(whole.view(), pps(5000, 9000)), b = measure(quick.view(), pps(5000, 9000));
+        CHECK_COND(a.measured && b.measured);
+        CHECK_EQ(unsigned(a.flags), unsigned(b.flags));
+        CHECK_EQ(a.over_mv, b.over_mv); CHECK_EQ(a.band_us, b.band_us); CHECK_EQ(a.out_us, b.out_us);
+        CHECK_EQ(a.err_mv, b.err_mv); CHECK_EQ(a.slew_mv_ms, b.slew_mv_ms);
+    }
+}
+
 void overshoot_counts_past_the_valid_margin() {
     // vPpsNew of 9 V reaches 9450 mV; vPpsValid adds 100 mV: 9500 is inside, 9600 is not. The peak lasts 3 ms.
     for (const int peak : {9500, 9600}) {
@@ -191,6 +206,7 @@ void flags_name_themselves() {
 
 int main() {
     clean_step_is_measured_and_quiet();
+    a_short_window_behind_a_flat_row_reads_the_same();
     overshoot_counts_past_the_valid_margin();
     undershoot_on_a_down_step_counts_the_same_way();
     avs_margin_is_500_mv();
