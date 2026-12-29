@@ -95,10 +95,6 @@ Rules:
   lists 28 V 5 A in EPR): no 20V 5A fail; `--cable 3a` fails `pdp_epr` "5A over cable limit" at PDO 8. **Left:**
   decide whether the 9 V Prog bar should stay a fail on a Managed port; check the expected `pdp_epr` pass and
   `pdp_pps` 9 V Prog fail on a source whose every offer is 3 A.
-- **Full cable identity read** Built (`k2/cable-full-id`: c443b46f, c3496a89, 4b2fcfb6, b8b9ea95): SVIDs, modes and
-  SOP'' of the cable, RAM only, shown on the Cable tab and `k2_remote emarker`; host-tested with a fake FUSB302 only.
-  Not in the saved record, QR or JSON (format change, left for a decision). **Left:** that decision; check on a TBT3 /
-  USB4 cable and an active cable.
 - **SCP 20 V current while the cable is unread** The K2 caps SCP 20 V at 2.25 A. Idea, undecided: a "charger's own cable, 5 A" cable
   choice. **Left:** user decision.
 

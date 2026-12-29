@@ -664,6 +664,18 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## Cables, splitter or wiring
 
+- **Full cable identity read, kept with the saved cable** Built: the read (`k2/cable-full-id`: c443b46f, c3496a89,
+  4b2fcfb6, b8b9ea95) and its saving (`k2/cable-record`: 3ad57f11, 82fe4172, a27367af, a5ed9815, 4eb8b538, 08bd156c,
+  1a3ec6b0; the user's decision 2026-12-29: kept as clone answers). Host tests with a fake FUSB302 only. **Check:**
+  (1) A Thunderbolt 3 or USB4 cable in the bottom port, no charger: `k2_remote.py action emarker`, then `emarker` shows
+  its SVIDs and modes; an active cable also shows SOP''. (2) `emarker save`, then `emarker export <id>`: `quirks` and
+  `full_read` hold the same SVIDs and mode words; Long OK on the Cable tab, scanned: the page lists them as response
+  rows. A cable saved by an earlier build, read and saved again: "Cable updated" (`updated <name> ... with the full
+  read`), same number and name. (3) A passive cable without SVIDs: `emarker export <id>` has no `quirks`, saved as
+  before. (4) More than eight answers (an active cable with several SVIDs): "Saved. Answers cut: N". (5) With the Baseus
+  140W, K2 in its top plug: `pd attach --cable <id>` of the Thunderbolt entry: `[SURVEY] auto read` runs and 28 V is
+  listed; `emarker unmatched` has no Discover SVIDs or Modes request (the CHARGER_QUIRKS row on the cable question).
+  With a USB4 host on the spoof: it lists the cable's Thunderbolt mode (no such host tried).
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** Fixed on k2/fcdark-1224: the top
   pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. **Check:** Review
   with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up,
