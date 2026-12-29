@@ -504,8 +504,10 @@ static void qc3_sweep_points_read_the_nearest_level() {
         int worst = 0;
         for (int mv = 3600; mv <= 12000; mv += 200) {
             CHECK(e.set_target(mv, true) == Fail::None);
+            const int up = c.pulses_up;
+            if (mv > 3600) { c.run(e, 60); CHECK(c.pulses_up == up || !e.qc3_still()); }   // a pulse went out: the quiet starts over
             c.run(e, mv == 3600 ? 6000 : 1500);
-            CHECK(e.state() == State::Active);
+            CHECK(e.state() == State::Active && e.qc3_still());
             if (std::abs(c.vbus - mv) > worst) worst = std::abs(c.vbus - mv);
         }
         if (worst > 115) std::printf("  qc3 sweep base %d: worst error %d mV\n", base, worst);

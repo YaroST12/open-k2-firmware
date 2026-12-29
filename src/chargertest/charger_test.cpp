@@ -2158,7 +2158,9 @@ bool Runner::qc3_sweep_top(const Input& in, Step& s) {
     return false;
 }
 bool Runner::sweep_settled(const Input& in) const {
-    return in.now - stable_ms_ >= kSweepSettleMs && walk_steady_.tail_steady(in.now, kSweepSettleMs);
+    // The poll a QC3 level is reported at: the samples since the last pulse and the last move already span the settle.
+    const bool engine = in.fc_still && is_qc3_sweep(steps_[index_]) && stable_ms_ == in.now && in.now - phase_ms_ >= kSweepSettleMs;
+    return (engine || in.now - stable_ms_ >= kSweepSettleMs) && walk_steady_.tail_steady(in.now, kSweepSettleMs);
 }
 // One granted sweep point (Accept + PS_RDY at sweep_mv_, VBUS steady): record measured - setpoint (a point off the 100 mV cell grid is
 // only judged), then ask the next point of the depth's plan through the sink's single Request gate. A steady OUT-OF-BAND point is
@@ -3637,13 +3639,14 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                 send_pd_request(in, s, false);
             }
         }
-        if (ready && is_sweep(s)) walk_steady_.add(in.now, in.vbus_mv);
+        if (is_qc3_sweep(s) || (ready && is_sweep(s))) walk_steady_.add(in.now, in.vbus_mv);
         if (stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u) ||
             (ready && is_sweep(s) && sweep_settled(in))) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable_ms_;
             if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)
         }
+        if (ready && is_qc3_sweep(s) && stable_ms_ == in.now) { walk_steady_.clear(); walk_steady_.add(in.now, in.vbus_mv); }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {

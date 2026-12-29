@@ -27,7 +27,6 @@ constexpr std::uint32_t kQc3JoinSettleMs = 8000;   // QC2 back to 5 V on a QC3 j
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
-constexpr std::uint32_t kQc3StableQuietMs = 100;   // no movement of kQc3MoveMv for this long before "stable" counts
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
 constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
@@ -1585,6 +1584,10 @@ void Engine::qc3_name_floor(int vbus) {
     qc3_floor_mv_ = vbus;
     qc3_step_mv_ = std::max(qc3_step_prev_, qc::step_mv(qc::Mode::Qc3));
     env_.log_qc3_floor(vbus, target_mv_);
+}
+
+bool Engine::qc3_still() const {
+    return proto_ == Proto::Qc3 && phase_ == Phase::Qc3Loop && env_.now_ms() - qc3_sent_ms_ >= kQc3StableQuietMs;
 }
 
 [[gnu::noinline]] bool Engine::qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v) {

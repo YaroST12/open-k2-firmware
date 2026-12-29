@@ -122,6 +122,7 @@ struct Status {
     int adapter_mv = 0; // SCP: the adapter's own voltage readback of this session (0 = not read yet, or not SCP)
     int ident = 0;      // VOOC family: the ident command the adapter clocked in a Detected session (0xA8 / 0xAC / 0xA6), else 0
     bool held = false;  // SCP: the row ended but the session is kept for the next one (state Failed, lines still driven)
+    bool still = false; // Engine::qc3_still()
     int floor_mv = 0;   // QC3: the level the charger stopped at under down pulses (0 = none); the engine holds it, Active, for a lower target
     int plus_coarse_mv = 0;   // QC3+: the charger moved in QC3-sized steps this session (Engine::plus_coarse_mv), else 0
 };

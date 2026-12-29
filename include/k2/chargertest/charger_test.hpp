@@ -198,7 +198,10 @@ inline constexpr int kWalkSteadyMv = 3;
 inline constexpr uint32_t kWalkSteadyWindowMs = 300;
 inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
 // A sweep point closes once its VBUS has held steady for kSweepSettleMs after PS_RDY, else kSweepHoldMs after PS_RDY as the ceiling: the window mean of a slow or rippling source, as before.
+// A QC3 point needs no second 100 ms: the engine reports the level only after as long without a pulse or a move, so the samples of that wait
+// are the settle's (sweep_settled). A level that swings in them starts the settle anew at the report.
 inline constexpr uint32_t kSweepSettleMs = 100;
+static_assert(kSweepSettleMs == fc::kQc3StableQuietMs, "a QC3 sweep point takes the engine's quiet time as its settle");
 inline constexpr uint32_t kSweepHoldMs = 500;
 // A run that was resumed this many times is not offered again (a step that dies before it can leave a marker would loop forever).
 inline constexpr unsigned kMaxResumes = 16;
@@ -530,6 +533,7 @@ struct Input {
     fc::State fc_state = fc::State::Idle;
     fc::Fail fc_fail = fc::Fail::None;
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    bool fc_still = false;  // fctrig::Status::still: QC3, no pulse and no move for fc::kQc3StableQuietMs
     bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
     bool inline_load = false, fake = false, cable_observed = false, spoof_on = false;
     // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the

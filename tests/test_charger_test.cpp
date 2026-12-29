@@ -9507,6 +9507,35 @@ static void test_qc3_sweep_is_a_deep_check() {
         if (!sw.empty()) CHECK_EQ(sw[0].pdo & 0xFFFFu, 5000u);
     }
 }
+// A QC3 sweep point closes at the poll the engine reports its level when the 100 ms before it, all after the last pulse and the last move,
+// read steady. A level that swings, a fresh pulse and a level reported too soon after the ask keep the 100 ms after the report.
+static void test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle() {
+    if (!ct::kQc3Sweep) return;
+    struct Case { int swing; bool still; uint32_t nego_ms; uint32_t lo, hi; };
+    for (const auto& k : {Case{0, true, 200, 0, 0}, Case{8, true, 200, 400, 520}, Case{0, false, 200, 100, 110}, Case{0, true, 50, 100, 110}}) {
+        Fake f; f.caps = {}; f.step_ms = 10; ct::Runner r(f);
+        r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.index() < r.steps().size() && ct::is_qc3_sweep(r.steps()[r.index()]) &&
+                                               r.steps()[r.index()].verdict == ct::Verdict::Running; }, 200000), true);
+        for (int pt = 0; pt < 4; ++pt) {
+            const size_t asked = f.fc_mvs.size();
+            const int level = f.fc_mvs.back() + 20;
+            f.in.fc_state = fc::State::Negotiating; f.in.fc_still = false;
+            const uint32_t t0 = f.in.now;
+            uint32_t up = 0;
+            for (int n = 0; n < 200 && f.fc_mvs.size() == asked; ++n) {
+                const uint32_t at = f.in.now - t0;
+                f.in.vbus_mv = at < k.nego_ms / 2 && k.nego_ms > 100 ? level - 100 : level + (n & 1 ? k.swing : 0);
+                if (at >= k.nego_ms) { f.in.fc_state = fc::State::Active; f.in.fc_still = k.still; if (!up) up = f.in.now; }
+                f.tick(r, f.step_ms);
+            }
+            CHECK_EQ(f.fc_mvs.size(), asked + 1);
+            const uint32_t took = f.in.now - up;   // the tick that closed it counts one step
+            CHECK_EQ(took >= k.lo && took <= k.hi + 10, true);
+            CHECK_EQ(std::abs(int(r.sweep_live().last_err) - 20) <= 5, true);   // the mean of the level alone, no sample of the ramp
+        }
+    }
+}
 // The requests a sweep row makes while it runs, in order (PD: the Request's mV; legacy: the request_fc mV). A tick in which the
 // row changes is left out, so a row's first or closing request never counts as a sweep move.
 static std::vector<int> sweep_requests(Fake& f, ct::Runner& r, bool pd) {
@@ -10965,6 +10994,7 @@ int main() {
     test_switching_is_a_deep_check();
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
+    test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle();
     test_qc3_sweep_tops_at_the_qc2_pass();
     test_cable_check_reads_three_identities();
     test_cable_check_flags_and_skips();

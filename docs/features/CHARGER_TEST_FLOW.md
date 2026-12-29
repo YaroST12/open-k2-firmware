@@ -550,7 +550,9 @@ The SCP deep sweep (Deep only; Tests list "SCP sweep", `charger-scp-sweep on|off
 answers BadArg and logs `[TEST] scp sweep refused: Deep only`) is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
 listed max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, with retargets in one kept ACCP
 session. A point the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own
-171-cell record (3.0-20.0 V) after the 640 PD points. Host tests: `test_scp_sweep_follows_the_adapter_limits`,
+171-cell record (3.0-20.0 V) after the 640 PD points. A point closes after 100 ms of steady VBUS (`kSweepSettleMs`). For the QC3 sweep
+these are the 100 ms without a pulse or a move that the engine waits for before it reports the level; a level that swings in them gets
+the 100 ms after the report. Host tests: `test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle`, `test_scp_sweep_follows_the_adapter_limits`,
 `test_scp_sweep_placeholder_never_sweeps_blind`, `test_scp_sweep_is_trimmed_by_a_ruled_out_raise`.
 
 Sessions: Legacy (1), Pd (2), Legacy (3), PdLow (4). A session boundary is only a mode change, so a custom order that

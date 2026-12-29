@@ -52,6 +52,7 @@ inline constexpr int kScpClampTolMv = 150;
 // A readback this far off the target, with VBUS nearer it than the target, is no band for a Negotiating level (a 100 mV sweep step).
 inline constexpr int kScpRbOffMv = 100;
 inline constexpr std::uint32_t kScpClampMs = 1000;
+inline constexpr std::uint32_t kQc3StableQuietMs = 100;   // QC3: no pulse and no movement for this long before "stable" counts
 // A set under a floor proved in this session: refused this long after its writes with VBUS still on it (Engine::scp_known_floor).
 inline constexpr std::uint32_t kScpKnownFloorMs = 300;
 inline constexpr int kScpDriftMv = 15;
@@ -367,6 +368,7 @@ public:
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)
     // QC3+: this session's charger moved in ~200 mV steps (per burst up, per pulse down), not 20 mV per pulse: the step, else 0.
     int plus_coarse_mv() const { return plus_coarse_mv_; }
+    bool qc3_still() const;   // QC3: kQc3StableQuietMs since the last pulse and the last move (the charger test's sweep counts it as its settle)
     int qc3_floor_mv() const { return qc3_floor_mv_; }   // QC3: the level the charger stopped at under down pulses (0 = none seen)
     int adapter_ma() const { return adapter_ma_; }
     const Caps& caps() const { return caps_; }
