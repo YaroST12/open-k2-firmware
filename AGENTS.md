@@ -22,7 +22,7 @@ Overrides built-in parallel pre-reading and whole-file reading defaults. Keep wo
 Open only the doc section relevant to the current task:
 
 - **Before changing PD attach, Auto-CRC, Request timing or Hard Reset handling**: read the conflict table in `docs/features/CHARGER_QUIRKS.md` ("PD constraints that pull against each other"), keep its guard tests green and rerun its chargers. A fix for one charger there has broken another.
-- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (2,700 lines — search with `rg -n` and read only relevant sections)
+- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (what is left to do), `docs/ROADMAP_CHECKS.md` (built, waiting for a hardware check), `docs/ROADMAP_DONE.md` (finished, one line each). Search with `rg -n docs/ROADMAP*.md`
 - Doc index: `docs/README.md`
 - Build, gate and debug: `docs/dev/HANDOFF.md`
 - The board (MCU, memory, pins, ports): `docs/hardware/K2.md`
@@ -35,9 +35,9 @@ Open only the doc section relevant to the current task:
 
 Every agent working on this repository must reference and maintain `docs/ROADMAP.md`:
 
-- **Before starting work**: Search `docs/ROADMAP.md` (`rg -n`) for existing entries under `## Current bugs`, `## Specified work (not started)`, `## Not verified on hardware`, or feature tables so work aligns with prior specs, root-cause notes, and priorities.
-- **After completing work or finding bugs**: Update `docs/ROADMAP.md` with your progress — mark completed/partial items with the commit hash, add newly discovered bugs or follow-ups under `## Current bugs`, and move items between sections as appropriate.
-- **Hardware verification honesty**: Only mark an item `verified` / move it to `## Verified on hardware` (with date, hardware setup, and evidence) after observing it on a real K2, with the evidence as facts (numbers, log lines); `runs/` is local, so never cite its paths in tracked files. Passing host tests alone stays `not verified`.
+- **Before starting work**: Search `docs/ROADMAP*.md` (`rg -n`) for existing entries so work aligns with prior specs, root-cause notes, and priorities.
+- **After completing work or finding bugs**: Update `docs/ROADMAP.md` with your progress — mark completed/partial items with the commit hash and add newly discovered bugs or follow-ups under `## Current bugs`. When only a hardware check is left, move the entry to `docs/ROADMAP_CHECKS.md` with its steps; when it is finished, reduce it to one line in `docs/ROADMAP_DONE.md`.
+- **Hardware verification honesty**: Only mark an item `verified` / move it to `docs/ROADMAP_DONE.md` (with date, hardware setup, and evidence) after observing it on a real K2, with the evidence as facts (numbers, log lines); `runs/` is local, so never cite its paths in tracked files. Passing host tests alone stays `not verified`.
 
 ## Critical Workflow & Hardware Guardrails
 

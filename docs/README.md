@@ -78,8 +78,9 @@ data folders.
 
 | Document | Read it when |
 |---|---|
-| [`ROADMAP.md`](ROADMAP.md) | You pick or finish work: open bugs, specified work, what is and is not verified on hardware |
-| [`ROADMAP_DONE.md`](ROADMAP_DONE.md) | You look for a feature verified more than a week ago (one line each, with its commit) |
+| [`ROADMAP.md`](ROADMAP.md) | You pick or finish work: decisions, open bugs, features to build, ideas |
+| [`ROADMAP_CHECKS.md`](ROADMAP_CHECKS.md) | You have a K2 and a charger, cable or phone on the desk: what is built but not yet seen on hardware, by setup |
+| [`ROADMAP_DONE.md`](ROADMAP_DONE.md) | You look for finished work (one line each, with its commit and date) |
 | [`research/`](research/) | You need the background of a decision: studies, each with a status line |
 | [`handoff/`](handoff/) | You hand work over or keep working notes (dated names allowed here only) |
 

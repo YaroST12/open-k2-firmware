@@ -9,8 +9,8 @@ nothing here changes VBUS without someone watching.
 Every command below exists in the CLI (`python3 tools/k2_remote.py <command> --help`,
 `python3 tools/pd_trace.py <command> --help`) and every menu name is the one on the device (`docs/ui/UI_DESIGN.md`,
 section 5, and `src/ui/ui_pages.cpp`). Where the CLI or menu does not exist, the section says so.
-Status per feature is kept in [`ROADMAP.md`](../ROADMAP.md); this file holds the "how"; results go in the
-ROADMAP row they verify. Protocol background: [`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md).
+What still needs a check is in [`ROADMAP_CHECKS.md`](../ROADMAP_CHECKS.md); this file holds the "how"; results go in the
+entry they verify. Protocol background: [`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md).
 
 Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`.
 
@@ -1130,7 +1130,7 @@ Handover (T20) and journal (T21) were built on the host only; nothing here is ha
 
 ## 3. Results log (to 2026-11-11)
 
-New results go in the ROADMAP row they verify (date, firmware hash, setup, evidence path). The PPS step-down
+New results go in the ROADMAP_CHECKS.md entry they verify (date, firmware hash, setup, numbers). The PPS step-down
 measurements below are the evidence sections 2 T02 and the charging suite cite.
 
 | Date | Firmware hash | Charger model | Test | Result (pass / fail / partial) | Evidence file |

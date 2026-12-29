@@ -3,7 +3,7 @@
 // The Connection page's Refresh on the real hardware: binds the pure rules of k2/core/rescan_bridge.hpp to the sink, the FUSB302 and
 // the Rd intent marker. A live explicit contract is refreshed with a Get_Source_Cap through the sink's gate (no CC change, no
 // dark); everything else cycles CC as before, and a K2 that lives on the charger's VBUS writes the Rescan marker first so its
-// comeback boot keeps the Rd and lands back on Connection -> Source (docs/ROADMAP.md, "Refresh kills a self-powered K2").
+// comeback boot keeps the Rd and lands back on Connection -> Source (docs/ROADMAP_CHECKS.md, "Refresh kills a self-powered K2").
 #pragma once
 #include <cstdint>
 

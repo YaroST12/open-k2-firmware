@@ -18,7 +18,7 @@ What the firmware does with the K2's hardware (pin map, clock tree, which chip s
 FUSB302 and the power monitor are driven, the boot and power-on behaviour) was learned from the
 author's own unit: probing, measurements and logic captures on the running device. It is documented here
 as facts about the hardware, in the author's own words, and then confirmed or corrected on hardware
-(`docs/ROADMAP.md` says which features are verified). Claims in the docs carry a provenance tag such as
+(`docs/ROADMAP_DONE.md` says which features are verified, `docs/ROADMAP_CHECKS.md` which are not). Claims in the docs carry a provenance tag such as
 "reverse-engineered" (from a wire capture), "inferred" or "measured".
 
 No analysis of any other firmware application for this device is included in this repository; the author's

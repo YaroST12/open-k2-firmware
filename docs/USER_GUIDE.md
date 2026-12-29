@@ -7,7 +7,7 @@ Updated 2026-12-13: prose pass.
 - [Part 1: Getting started](#part-1-getting-started)
 - [Part 2: Reference](#part-2-reference)
 
-Status words used below: **verified** means it was checked on real hardware, **partly verified** means some of it was, **not verified** means it is implemented but untested on a device. The authoritative list is [`ROADMAP.md`](ROADMAP.md).
+Status words used below: **verified** means it was checked on real hardware, **partly verified** means some of it was, **not verified** means it is implemented but untested on a device. The authoritative list is [`ROADMAP_CHECKS.md`](ROADMAP_CHECKS.md) for what is not verified yet and [`ROADMAP_DONE.md`](ROADMAP_DONE.md) for what is.
 
 ---
 

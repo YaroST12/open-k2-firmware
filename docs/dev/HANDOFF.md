@@ -122,7 +122,7 @@ path; use the relay for the library checks.
 
 ## Open issues, each with the next step
 
-The full list is [`ROADMAP.md`](../ROADMAP.md) (Current bugs, Not verified). The RAM budget and what could be saved:
+The full list is [`ROADMAP.md`](../ROADMAP.md) (Current bugs) and [`ROADMAP_CHECKS.md`](../ROADMAP_CHECKS.md) (not yet verified on hardware). The RAM budget and what could be saved:
 [`research/hw-memory.md`](../research/hw-memory.md) "RAM audit".
 
 | Issue | State | Next step |

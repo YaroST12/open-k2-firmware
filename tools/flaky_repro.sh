@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-# Reproduce the 2026-11-09 flaky-gate row (docs/ROADMAP.md "Flaky host tests"), or re-validate its fix:
+# Reproduce the 2026-11-09 flaky-gate row (docs/ROADMAP_DONE.md, Flaky host tests), or re-validate its fix:
 # run the two named host tests under a CPU load of 2x nproc and report every run's verdict.
 #
 #   tools/flaky_repro.sh [tries]        default tries = 20

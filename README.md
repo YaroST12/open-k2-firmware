@@ -25,7 +25,7 @@ Not affiliated: WITRN is a trademark of its owner, and this project is independe
 - **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, and a WebHID flasher.
 
 How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a short Getting started part and a full reference of every page, tool and setting.
-`docs/ROADMAP.md` holds feature status, with what is and is not verified on hardware.
+`docs/ROADMAP.md` holds what is left to do, `docs/ROADMAP_CHECKS.md` what is built but not yet verified on hardware, `docs/ROADMAP_DONE.md` what is finished.
 `docs/dev/HW_TEST_PROCEDURES.md` holds step-by-step hardware test procedures for every protocol and feature, with a results log.
 
 ## UI walkthrough
