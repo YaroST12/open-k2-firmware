@@ -79,7 +79,7 @@ another. The runner does this:
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
   the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
   band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
-- A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
+- A QC3+ attempt where VBUS never leaves ~5 V (50 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V

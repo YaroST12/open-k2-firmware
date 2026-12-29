@@ -27,6 +27,7 @@ constexpr std::uint32_t kQc3JoinSettleMs = 8000;   // QC2 back to 5 V on a QC3 j
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
+constexpr std::uint32_t kQc3PlusDeadMs = 300;   // ... and this for a QC3+ batch after one that moved nothing, VBUS still at the entry level
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
 constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
@@ -1643,7 +1644,8 @@ bool Engine::qc3_still() const {
         // QC3 takes three quarters of the step as the pulse showing: half of one is a 100 mV toggle (8.0 <-> 8.1 V), and the level is
         // now aimed at closely enough that a pulse judged early sends one too many.
         const bool shown = (dv > 0) == (qc3_cmd_n_ > 0) && adv >= n * qc3_step_mv_ * (m == qc::Mode::Qc3 ? 3 : 2) / 4;
-        const bool quiet = now - qc3_sent_ms_ >= kQc3StillMs;
+        const bool dead = m == qc::Mode::Qc3Plus && !qc3_learned_ && qc3_nomove_ && std::abs(vbus - entry_mv_) < kQc3MoveMv;
+        const bool quiet = now - qc3_sent_ms_ >= (dead ? kQc3PlusDeadMs : kQc3StillMs);
         const bool stable = shown && qc3_settle_.stable() && now - qc3_sent_ms_ >= kQc3StableQuietMs;
         if (quiet || stable) {
             qc3_pending_mv_ = 0;

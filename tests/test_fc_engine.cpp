@@ -611,6 +611,36 @@ static void qc3plus_without_response_is_no_response() {
     CHECK(c.vbus_mv() <= 5100);
 }
 
+// The dead batches: the first waits the full 500 ms, the later ones 300 ms while VBUS sits within 15 mV of the entry level; every one of the 50
+// pulses goes out in batches of 10. A move of 15 mV gives the 500 ms back, and a charger that starts to slew 200 ms after its pulses is heard.
+static void qc3plus_dead_batches_wait_shorter_after_the_first() {
+    for (const int drift : {0, 20}) {
+        FakeCharger c; c.plus_step_mv = 0;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+        for (int n = 0; n < 12000 && e.state() == State::Negotiating; ++n) {
+            if (c.qc3_batches.size() == 2) c.vbus = c.vbus_pending = 5000 + drift;
+            c.run(e, 1);
+        }
+        CHECK(e.fail() == Fail::NoResponse);
+        CHECK(c.qc3_batches.size() == 5);
+        for (const auto& b : c.qc3_batches) CHECK(b.n == 10);
+        for (std::size_t i = 1; i < c.qc3_batches.size(); ++i) {
+            const auto gap = c.qc3_batches[i].t - c.qc3_batches[i - 1].t;
+            const std::uint32_t want = i == 1 || drift ? 500 : 300;
+            CHECK(gap >= want && gap <= want + 60);
+        }
+    }
+    FakeCharger c; c.plus_step_mv = 0; c.qc3_delay_ms = 200; c.slew_mv_per_s = 1000;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+    for (int n = 0; n < 12000 && e.state() == State::Negotiating; ++n) {
+        if (c.qc3_batches.size() == 2) c.plus_step_mv = 20;   // it answers from the third batch on, late
+        c.run(e, 1);
+    }
+    CHECK(e.state() == State::Active && std::abs(c.vbus_mv() - 9000) <= 300);
+}
+
 // The 5 V row of a continuous-mode unit (REMAX 10K USB-A, 2026-11-08): the bank idles at 5.176 V, 26 mV over the +150 mV pass band,
 // and ignores the one down pulse the loop sends. The loop used to send that pulse every 500 ms for the whole 12 s row and end it
 // as a timeout at 5.175 V. A level inside the vSafe5V window that did not follow the pulse is the 5 V level this row asks for.
@@ -3184,6 +3214,7 @@ int main() {
     qc3_last_steps_are_single_pulses();
     qc3_open_loop_bound_aborts_a_runaway();
     qc3plus_without_response_is_no_response();
+    qc3plus_dead_batches_wait_shorter_after_the_first();
     qc3_5v_inside_vsafe5_that_ignores_the_pulse_is_done();
     qc3_5v_above_the_band_is_stepped_down_when_the_charger_answers();
     qc3_5v_outside_vsafe5_that_ignores_the_pulse_still_times_out();
