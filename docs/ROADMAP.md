@@ -39,13 +39,6 @@ Rules:
   now shows one row per list of a charger (`Store::numbers_with_lists`, lead first), not one per charger; a user-named
   multi-list card reads `<name> N<no>`. **Left:** user to confirm that product change (the item asks for it and
   records no answer).
-- **PD Spec stopped on a bank that withdraws PPS after the PPS timeout, and saved nothing** 2026-12-16, Baseus Blade
-  H1 HD 20K bank, USB-C. Fixed in bfc1b4ba (keeps the verdict, records "PPS withdrawn after timeout until re-attach",
-  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. Decided 2026-12-29 (user): a
-  stopped run is not saved, the card keeps its last full run. **Check:** same bank, Deep
-  with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
-  list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
-  "PPS withdrawn until re-attach".
 - **QC3 deep sweep that stops short read "deep sweep (0 points)"** Fixed in bfc1b4ba (a failed QC3 / UFCS sweep
   reports its peak); verified 2026-12-23 (1.4.3-254-27daa7c1, UGREEN 65W): 8200 asked, 7903 measured, no point count.
   **Left:** user call: should a QC3 ceiling below the sweep's top (taken from QC2 Class B 20 V) read as a caution like

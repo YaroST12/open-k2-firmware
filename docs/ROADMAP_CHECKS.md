@@ -303,6 +303,13 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## Another particular charger or bank (named in the entry)
 
+- **PD Spec stopped on a bank that withdraws PPS after the PPS timeout, and saved nothing** 2026-12-16, Baseus Blade
+  H1 HD 20K bank, USB-C. Fixed in bfc1b4ba (keeps the verdict, records "PPS withdrawn after timeout until re-attach",
+  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. Decided 2026-12-29 (user): a
+  stopped run is not saved, the card keeps its last full run. **Check:** same bank, Deep
+  with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
+  list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
+  "PPS withdrawn until re-attach".
 - **Firmware size: 45.3 KiB free, was 3.9 KB** Image free went 3,928 to 46,384 B and a boot gate step was added
   (9e1077d4, bf2e7175, 4b6e4812), verified on both K2s 2026-12-22 (1.4.2-1443-a34dc219). On the 36 V K2 with the Anker
   A120M, PD Spec read 36 pass, 4 fail, score 1897 with more `pps_stable` and `pps_toggle` misses; the 48 V K2 before
