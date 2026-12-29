@@ -52,6 +52,10 @@ inline constexpr int kScpClampTolMv = 150;
 // A readback this far off the target, with VBUS nearer it than the target, is no band for a Negotiating level (a 100 mV sweep step).
 inline constexpr int kScpRbOffMv = 100;
 inline constexpr std::uint32_t kScpClampMs = 1000;
+inline constexpr std::uint32_t kQc3StableQuietMs = 100;   // QC3: no pulse and no movement for this long before "stable" counts
+// A set under a floor proved in this session: refused this long after its writes with VBUS still on it (Engine::scp_known_floor).
+inline constexpr std::uint32_t kScpKnownFloorMs = 300;
+inline constexpr int kScpDriftMv = 15;
 
 enum class Proto : std::uint8_t { Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
 enum class State : std::uint8_t { Idle, Negotiating, Active, Failed };
@@ -73,12 +77,13 @@ enum class Fail : std::uint8_t {
 inline constexpr std::size_t kVoocBurstSteps = 80, kVoocTrainSteps = 13 * 4 + 3;
 
 // The VOOC family's detection session (one session answers VOOC, SVOOC and SVOOC65): wake, listen, and when nothing was
-// heard rest and wake again with the other wake list (burst, then train). The adapter clocked its first ident 539 ms
-// after a wake in both captures (2026-11-11 phone burst and no-phone train), so a listen of 1.6 s has the ident in with
-// over a second to spare; two tries cover both wake lists. A silent adapter ends the session after
-// 2 x 1.6 s listen + 2.0 s rest = 5.2 s (plus the two wake plays, 24 ms and 48 ms, played before each listen), so the
-// whole session still fits one clean window of a port that cuts VBUS at 5 V (charger test kCutStepBudgetMs, 5.5 s): a
-// 2.0 s listen would not.
+// heard rest and wake again with the other wake list (burst, then train). The adapter clocked its first ident 495-555 ms
+// after a wake in every capture, so lines that sat still for kVoocQuietListenMs end the listen. Any D+ edge, any frame (all ones
+// too), or a source known by its VID as OPPO / OnePlus / vivo keeps the full 1.6 s for the rest of the session. Two tries cover
+// both wake lists, always both (the OnePlus USB-C port answered only the second). A still line ends the session after
+// 2 x 0.8 s + 2.0 s rest = 3.6 s; at most 2 x 1.6 s + 2.0 s = 5.2 s (plus the two wake plays, 24 ms and 48 ms), which still
+// fits one clean window of a port that cuts VBUS at 5 V (charger test kCutStepBudgetMs, 5.5 s): a 2.0 s listen would not.
+inline constexpr std::uint32_t kVoocQuietListenMs = 800;
 inline constexpr std::uint32_t kVoocWakeListenMs = 1600;   // no ident this long after a wake: rest and try again
 inline constexpr std::uint32_t kVoocRestMs = 2000;         // lines idle between wakes
 inline constexpr int kVoocTries = 2;                       // wakes before the adapter is called silent ("no answer")
@@ -145,6 +150,7 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
+    K2_FC_ENV_VIRTUAL void log_qc3_rejoin(int /*vbus_mv*/) {}   // a QC3 join of the QC2 session that did not take: the full handshake follows
     K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
 #if K2_LAB
     K2_FC_ENV_VIRTUAL void log_qc35(int /*tier_w*/, int /*step_mv*/, bool /*ok*/) {}   // the tier query's result
@@ -234,6 +240,7 @@ struct HwEnv final {
 #endif
     void log_scp_floor(int floor_mv, int target_mv);
     void log_scp_join(bool fell_back, int vbus_mv);
+    void log_qc3_rejoin(int vbus_mv);
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
     int vooc_rx(std::uint32_t timeout_us);
     ufcs::HsStep ufcs_open_step(bool begin);
@@ -271,6 +278,13 @@ public:
     // The refusals start() gives before it looks at the line (a running session, the target, the confirm): the PD exit
     // (k2/fastcharge/pd_exit.hpp) asks first, so a request refused anyway never detaches the charger.
     Fail precheck(Proto p, int target_mv, bool confirmed) const;
+    // The charger test's first D+/D- unit after an attach: D+ goes to 0.6 V during the attach's settle, so the charger's ~1.25 s HVDCP
+    // timer runs under it (pattern idle-0.6V-enters-hvdcp: only while the run asks). begin starts the handshake steps at 5 V with
+    // nothing else on the line; every later poll asks again (begin false), within 300 ms, or the lines are released. True = biased. D- goes
+    // to 0 V at the charger's drop, never 0.6 / 0.6 V. The state stays Idle; start() of FCP / QC2 / QC3 / QC3+ goes on from there, any
+    // other start, a dip, a rise, an inline reason or a D- that does not follow D+ releases the lines.
+    bool early_bias(bool begin);
+    bool biased() const { return pre_ != Pre::Off; }
     // Change the target of a running trigger (QC2 level, QC3 voltage, a new UFCS Request at `ufcs_ma`).
     // `scp_ma` >= 0 sets the SCP current limit of the new level (an SCP session the first row left detect-only gets its init then).
     Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
@@ -279,12 +293,16 @@ public:
     // SCP detection. The state reads Failed with that fail until then; stop(), start() or kScpHoldMs release it. start() clears the flag.
     void keep(bool on) { keep_ = on; }
     bool held() const { return held_; }
+    // The source is an OPPO / OnePlus / vivo one by its USB VID: the next VOOC sessions listen the full time after each wake.
+    void vooc_vendor(bool on) { vooc_vendor_ = on; }
     // SCP inside a live FCP session (the charger test's FCP -> SCP hand-over): FCP brings the output back to 5 V, then the SCP script
     // runs on the same ACCP session, no D+/D- reset and no strict handshake. A charger that does not answer the SCP type read there
     // (silence, a NACK, type bit 4 clear) or never gets back to 5 V gets today's fresh start (release, strict handshake): the join
     // only saves time, it decides no verdict. Refused (Unsupported) unless an answered FCP session is Active.
     Fail join_scp(int target_mv, int scp_ma);
     // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
+    // QC3 also joins an Active QC2 session: 5 V first, 200 ms of vSafe5V, then the continuous mode. A join whose output does not come
+    // back to 5 V or whose first pulses move nothing runs the full handshake (after the 500 ms hold) before any verdict.
     Fail join_qc3(Proto p, int target_mv);
 #if K2_LAB
     // The QC3+ / QC3.5 tier query (qc35.hpp) on a live QC3 or QC3+ session at 5.5 to 6.4 V; asked for by the lab only. Ends the
@@ -350,6 +368,7 @@ public:
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)
     // QC3+: this session's charger moved in ~200 mV steps (per burst up, per pulse down), not 20 mV per pulse: the step, else 0.
     int plus_coarse_mv() const { return plus_coarse_mv_; }
+    bool qc3_still() const;   // QC3: kQc3StableQuietMs since the last pulse and the last move (the charger test's sweep counts it as its settle)
     int qc3_floor_mv() const { return qc3_floor_mv_; }   // QC3: the level the charger stopped at under down pulses (0 = none seen)
     int adapter_ma() const { return adapter_ma_; }
     const Caps& caps() const { return caps_; }
@@ -367,13 +386,14 @@ private:
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,
-        ScpJoin,                                                  // FCP back to 5 V before the SCP script of a joined session
+        Join,                                                     // back to 5 V before SCP (from FCP) or QC3 (from QC2) takes the session
         VoocListen, VoocRest,
         UfcsOpen, UfcsPing, UfcsCaps, UfcsRequest, UfcsPower, UfcsKeep,
         VivoOpen, VivoSeq, VivoRun,
         UfcsExit,                                                 // Exit_UFCS_Mode sent, the UART kept until its ACK
         AccpDown, AccpExit,                                       // ACCP timeout exit: the 5 V write, then the silence window
     };
+    enum class Pre : std::uint8_t { Off, Wait, Open };   // early_bias(): the handshake steps up to the drop / the drop came
     // UFCS message exchange (reverse-engineered): every message that is not an ACK / NCK waits for its ACK.
     enum class UKind : std::uint8_t { Main, Keep, Refuse, Soft };   // Main: Ping opener, Get_Output_Capabilities, Request
     enum class UPend : std::uint8_t { None, Ping, Caps, Request };       // a main message queued until tMsgTransDelay has passed
@@ -387,14 +407,20 @@ private:
     };
     void poll_step();        // poll() inside its re-entrancy guard
     Fail hs_step(std::uint32_t now);   // one HVDCP handshake step (HsDischarge .. HsWaitDrop), shared by poll() and service_hs()
+    void hs_opened();
+    void early_poll(std::uint32_t now);
     void begin_protocol();   // the AFC / VOOC / UFCS / vivo openings, after the re-detection hold
     void build_script();
     void run_script();
     void keep_alive();
+    void scp_readback();
+    void scp_full_set();
+    bool scp_moved(int vbus) const;
     bool vooc_inline_blocked();   // VOOC family: any inline reason, but the caller-allowed silent-caps window
     bool scp_unmoved(int vbus) const;
     bool scp_floored(int vbus, std::uint32_t now);
     bool scp_clamped(int vbus, std::uint32_t now);
+    bool scp_known_floor(int vbus, std::uint32_t now);
     void ufcs_poll(std::uint32_t now);
     void ufcs_track(std::size_t n, UKind kind, std::uint32_t now);
     void ufcs_send_ctl(std::uint8_t cmd, UKind kind);
@@ -440,13 +466,17 @@ private:
     bool afc_retried_ K2_BSS_INIT(false);    // the one retry of an unanswered first AFC exchange was used
     bool afc_short_seen_ K2_BSS_INIT(false); // the settle has judged D- once (qc::afc_ping_due)
     bool acked_ K2_BSS_INIT(false);
+    bool vooc_vendor_ K2_BSS_INIT(false), vooc_full_ K2_BSS_INIT(false);   // vooc_vendor(); this session listens the full time
     std::uint8_t vooc_ident_ K2_BSS_INIT(0);   // VOOC: wakes sent, frames heard (not all ones)
     std::uint8_t ux_n_ K2_BSS_INIT(0), ux_drop_ K2_BSS_INIT(0);        // bytes held / bytes to drop (both below ufcs::kFrameMax)
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
-    bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback was read since the level's writes (the band waits for it)
+    bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback since the level's writes is good to judge by (the band waits for it)
+    enum class Short : std::uint8_t { Off, On, Never } scp_short_ K2_BSS_INIT(Short::Off);   // SCP levels sent as the two-byte 0xB8 write alone
+    bool scp_lone_ K2_BSS_INIT(false), scp_wide_ K2_BSS_INIT(false);   // this level was sent that way; the last two-byte write was acked
+    bool rb_match_ K2_BSS_INIT(false);  // ... the last one read showed the target
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
-    bool joined_ K2_BSS_INIT(false);   // an SCP session joined from FCP whose type read has not answered yet (join_scp)
+    bool joined_ K2_BSS_INIT(false);   // a session joined from FCP / QC2 that has not answered yet (join_scp: the type read, join_qc3: a pulse)
     std::uint8_t join_w_ K2_BSS_INIT(0);   // FCP writes (Vout 5 V, enable) still to go before the joined SCP script
     bool accp_quiet_ K2_BSS_INIT(false);   // the last release was the timeout exit: the lines sit passive, a repeated stop() must not reset them
     std::uint8_t uid_ K2_BSS_INIT(0);                       // message number of our next message (0..15); the source's ACK moves it on
@@ -470,6 +500,7 @@ private:
     bool qc3_learned_ K2_BSS_INIT(false);
     bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
     bool reset_seen_ K2_BSS_INIT(false);
+    Pre pre_ K2_BSS_INIT(Pre::Off);
     std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
     int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     std::size_t script_n_ K2_BSS_INIT(0), script_i_ K2_BSS_INIT(0);
@@ -482,7 +513,7 @@ private:
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
     std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
-    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
+    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP / QC3
     std::uint32_t utx_ms_ K2_BSS_INIT(0);                   // when it went out (last time)
     std::uint32_t upend_ms_ K2_BSS_INIT(0);
     std::uint32_t uref_ms_ K2_BSS_INIT(0);
@@ -506,12 +537,14 @@ private:
     // What VBUS is judged at: the middle of a swinging output, whatever phase this sample fell on.
     int qc3_level(int vbus) const { return qc3_swing_ == 2 ? (qc3_still_mv_ + qc3_prev_mv_) / 2 : vbus; }
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
+    int scp_refused_mv_ K2_BSS_INIT(0), scp_rest_mv_ K2_BSS_INIT(0);   // where a down set was refused (0 = none); VBUS at the writes (< 0: it moved)
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
+    std::uint32_t pre_ms_ K2_BSS_INIT(0);                   // early_bias(): when it was asked for last
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandAboveMv; }   // held at the QC3 floor
     void patch_scp_current();
-    void scp_fresh_start();
+    void fresh_start();
     void hold_poll(std::uint32_t now);
     void rx_shift(std::size_t n);
     void hsb_poll(std::uint32_t now);

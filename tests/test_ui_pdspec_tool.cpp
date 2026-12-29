@@ -694,7 +694,7 @@ void test_claim_line_and_row() {
             CHECK_STR(std::string(t.view()).c_str(), k.line);
             kit::ResultRowSpec r;
             p.result_row(0, r);
-            CHECK_STR(std::string(r.label).c_str(), "Claim");
+            { char d[16]; CHECK_STR(std::string(k2::strpack::unpack(r.label, d)).c_str(), "Claim"); }   // packed or not, as the dictionary has it
             CHECK_EQ(r.section, true);
             CHECK_STR(std::string(r.heading).c_str(), "CAPS");
             p.result_row(1, r);

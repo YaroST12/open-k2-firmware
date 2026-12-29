@@ -198,7 +198,10 @@ inline constexpr int kWalkSteadyMv = 3;
 inline constexpr uint32_t kWalkSteadyWindowMs = 300;
 inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
 // A sweep point closes once its VBUS has held steady for kSweepSettleMs after PS_RDY, else kSweepHoldMs after PS_RDY as the ceiling: the window mean of a slow or rippling source, as before.
+// A QC3 point needs no second 100 ms: the engine reports the level only after as long without a pulse or a move, so the samples of that wait
+// are the settle's (sweep_settled). A level that swings in them starts the settle anew at the report.
 inline constexpr uint32_t kSweepSettleMs = 100;
+static_assert(kSweepSettleMs == fc::kQc3StableQuietMs, "a QC3 sweep point takes the engine's quiet time as its settle");
 inline constexpr uint32_t kSweepHoldMs = 500;
 // A run that was resumed this many times is not offered again (a step that dies before it can leave a marker would loop forever).
 inline constexpr unsigned kMaxResumes = 16;
@@ -277,6 +280,9 @@ inline constexpr uint32_t kRestartCapsMs = 1000, kRestartSettleMs = 10000;
 // kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge). AFC has no wait of its own: the engine's AFC settle
 // already waits for the BC1.2 short.
 inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
+// The attach's first unit is FCP or QC: D+ goes to 0.6 V after this much steady 5 V without a PD frame or a Hard Reset, so the charger's
+// HVDCP timer (~1.25 s) runs inside the settle above. Not shorter: a charger that opens early would sit at QC2's 5 V code for longer.
+inline constexpr uint32_t kEarlyBiasMs = 400;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
@@ -536,6 +542,7 @@ struct Input {
     fc::State fc_state = fc::State::Idle;
     fc::Fail fc_fail = fc::Fail::None;
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    bool fc_still = false;  // fctrig::Status::still: QC3, no pulse and no move for fc::kQc3StableQuietMs
     bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
     bool inline_load = false, fake = false, cable_observed = false, spoof_on = false;
     // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
@@ -874,6 +881,8 @@ struct Env {
     // The SCP unit's first row on the FCP unit's live session (Chain level 2, fc::Engine::join_scp). Anything but None: not joinable,
     // the Runner opens the row's own session with request_fc as before.
     K2_CT_ENV_VIRTUAL fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
+    // D+ at 0.6 V during the settle of a Legacy attach (Engine::early_bias): begin once, then every poll. False = not biased.
+    K2_CT_ENV_VIRTUAL bool fc_bias(bool /*begin*/) { return false; }
     K2_CT_ENV_VIRTUAL void release(bool pd) K2_CT_ENV_PURE;
     // The last resort of a 5 V release that failed: open the CC (`pd detach`) so the source drops VBUS. False = refused (a sink
     // inline, a K2 powered by the measured port, a pinned Rd): the Unsafe alert then stays.
@@ -1206,6 +1215,8 @@ private:
     // A COMPLETE EPR_Source_Capabilities outside the K2's own EPR entry/exit (epr_stage_ == 2) is a re-announce like any other (2026-11-09);
     // only a partial chunk stays excluded. When the row in flight was re-placed (new slot / word) it is restarted there once the list
     // has settled - the restart is not a try (flight_restart_).
+    bool known_return(const Input&, const pd::SourceCaps&);   // every poll: is this the poll a known list comes back by our own EPR entry / exit?
+    void forget_lists() { known_sig_[0] = known_sig_[1] = hand_sig_ = 0; }
     bool list_settled(uint32_t now) const { return list_ms_ == 0 || now - list_ms_ >= kListSettleMs; }   // rule 1: no Request until the list in hand is kListSettleMs unchanged
     void record_pd_skips(bool final = false);
     void epr_skips(Reason, uint8_t detail = 0);   // detail: the source's Enter_Failed code for EprRefused
@@ -1260,6 +1271,7 @@ private:
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
     void end_detach(const Input&);
+    void early_bias(const Input&);
     void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
     void still_alive();                              // an attach came up: the charger is not dark, the earlier handover outcome stands
     void enter_baseline(const Input&, bool stable);
@@ -1355,7 +1367,12 @@ private:
     // is sent while the window is open (list_settled()). The window is tracked only in the run states - Attach/Detach
     // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
     uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
+    // The lists this attach (one cable identity) has held for kListSettleMs, SPR and EPR (0 = none), and the list in hand since hand_ms_
+    // (known_return). One of them that comes back with the K2's own EPR entry or exit needs no second settle.
+    uint32_t known_sig_[2] K2_BSS_ZERO; uint32_t hand_sig_ K2_BSS_INIT(0), hand_ms_ K2_BSS_INIT(0);
+    bool hand_epr_ K2_BSS_INIT(false);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    uint32_t early_ms_ K2_BSS_INIT(0);       // steady 5 V since (0 = VBUS not up yet in this attach)
     size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     Options opts_{};
     svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
@@ -1480,6 +1497,8 @@ private:
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
     bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
+    enum class Early : uint8_t { Off, Armed, On } early_ K2_BSS_INIT(Early::Off);   // the early D+ bias of this attach (early_bias)
+    bool qc3_joined_ K2_BSS_INIT(false);   // the QC3 unit rides the QC2 unit's session (ride_session)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits

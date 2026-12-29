@@ -60,6 +60,10 @@
  *                   debug eeprom probe|dump`). Read only. 0 = none of it: the remote answers UnknownCmd.
  *                   The Makefile default is 1 (about 620 B); the host tests pass -DK2_EEPROM_READ=1.
  *
+ * K2_DIAG_CMDS    1 = the bench experiments `debug cc-probe` (0x2A) and `debug flash` (DebugLcd op 3: stats reset, the
+ *                   interrupts-during-wait switch, the flash bench). 0 = the remote answers UnknownCmd and neither is linked.
+ *                   The Makefile default is 0 (1.6 KB of flash); the host tests pass -DK2_DIAG_CMDS=1.
+ *
  * K2_EEPROM_CAL_CLEAR 1 = the one EEPROM write: DEBUG_EEPROM op 2 (`k2_remote debug eeprom cal-clear --expect HEX --yes`) clears the
  *                   12 calibration trim bytes 0x04..0x0F of the 24C16 on the INA bus to zero, only when they read back equal to the
  *                   bytes the host expects (compare-and-swap). Address, length and value are constants (eeprom_calc.hpp); nothing
@@ -131,6 +135,10 @@
 
 #ifndef K2_EEPROM_READ
 #define K2_EEPROM_READ 0
+#endif
+
+#ifndef K2_DIAG_CMDS
+#define K2_DIAG_CMDS 0
 #endif
 
 #ifndef K2_EEPROM_CAL_CLEAR

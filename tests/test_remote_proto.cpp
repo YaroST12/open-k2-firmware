@@ -2690,6 +2690,24 @@ static void test_debug_lcd() {
     check_header(r, 0x29, 2, Status::BadLength, 0);
 }
 
+// A backend without the bench experiments, as the shipping image's (K2_DIAG_CMDS=0): both answer UnknownCmd, and the rest of
+// DebugLcd still answers.
+struct NoDiagFake : Fake {
+    void debug_cc_probe() = delete;
+    void debug_flash() = delete;
+};
+static void test_debug_without_diag_cmds() {
+    NoDiagFake f; Frame r;
+    const int calls = f.calls;
+    CHECK_EQ(run(f, request(0x2A, 1, {0x28, 0, 0xF4, 0x01}), r), 1);
+    check_header(r, 0x2A, 1, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x29, 2, {3, 2, 1}), r), 1);
+    check_header(r, 0x29, 2, Status::UnknownCmd, 0);
+    CHECK_EQ(f.calls, calls);
+    CHECK_EQ(run(f, request(0x29, 3, {}), r), 1);
+    check_header(r, 0x29, 3, Status::Ok, 58);
+}
+
 // DebugLcd op 3 [3, op, flags]: the flash stats reset (op 0), the interrupts-during-wait switch (op 1) and the flash bench (op 2 half-words, op 3 words). The bench writes
 // flash, so it needs flags bit0 (NeedConfirm, no backend call, without it); Busy when the bench is refused for a test. 25 bytes:
 // op, err, flash status, sector, irq_wait, prog_us u32, erase_us u32, lost_ms u32, units u16, bad u16, wait_spins u32.
@@ -4744,6 +4762,7 @@ int main() {
     test_debug_stages();
     test_debug_flash();
     test_debug_cc_probe();
+    test_debug_without_diag_cmds();
     test_debug_eeprom();
     test_debug_eeprom_cal_clear();
     test_debug_eeprom_page_cas();

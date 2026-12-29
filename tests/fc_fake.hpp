@@ -50,6 +50,9 @@ struct FakeCharger : k2::fc::Env {
     // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
+    bool multi_nack = false, multi_deaf = false;   // it stops taking the multi-byte set: a NACK / an ACK and nothing moves
+    std::uint32_t rb_lag_ms = 0, rb_at = 0;   // the set readback shows the old set for this long after the first look at a new one
+    int rb_set = 0, rb_old = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened
     int dm_fixed_mv = -1;          // >= 0: D- reads this with the pin released (Apple divider 2.7 V, a bare 0 V), never an HVDCP
     // An AFC port that answers the ping only after its BC1.2 short has opened (TOPADRE USB-A, hardware 2026-11-16): the HVDCP model
@@ -240,6 +243,7 @@ struct FakeCharger : k2::fc::Env {
         if (steps.size() == k2::fc::kVoocTrainSteps || steps.size() == k2::fc::kVoocBurstSteps) {
             ++wakes;
             vooc_wakes.emplace_back(steps.begin(), steps.end());
+            vooc_wake_ms = now;
         }
         for (const auto& s : steps) {
             ++played_steps; played_us += s.us;
@@ -272,7 +276,8 @@ struct FakeCharger : k2::fc::Env {
         last_xfer = now;
         if (tx.size() == 3 && tx[0] == accp::kCmdRead && tx[2] == accp::crc8(tx.first(2)) && rx.size() == 3) {
             std::uint8_t v = regs[tx[1]];
-            const int rb = scp_set_mv ? scp_set_mv : vbus;
+            if (scp_set_mv != rb_set) { rb_old = rb_set; rb_set = scp_set_mv; rb_at = now; }
+            const int rb = rb_lag_ms && now - rb_at < rb_lag_ms && rb_old ? rb_old : scp_set_mv ? scp_set_mv : vbus;
             if (tx[1] == accp::kRegScpVread) v = accp::hi8(rb);
             if (tx[1] == accp::kRegScpVread + 1) v = accp::lo8(rb);
             rx[0] = accp::kAck;
@@ -302,10 +307,10 @@ struct FakeCharger : k2::fc::Env {
         }
         if (tx.size() == 6 && tx[0] == 0x1B && tx[2] == 2 && tx[5] == accp::crc8(tx.first(5)) && rx.size() == 2) {
             mwrites.push_back({tx[1], accp::be16(tx[3], tx[4])});
-            if (!scp_multi_set) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
+            if (!scp_multi_set || multi_nack) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
             regs[tx[1]] = tx[3];
             regs[tx[1] + 1] = tx[4];
-            if (tx[1] == 0xB8 && scp_on) {
+            if (tx[1] == 0xB8 && scp_on && !multi_deaf) {
                 scp_set_mv = vbus_pending = std::max(scp_floor_mv, accp::be16(tx[3], tx[4]));
                 apply_at = now + 50;
             }
@@ -354,8 +359,12 @@ struct FakeCharger : k2::fc::Env {
     std::vector<int> vooc_raw;
     std::size_t vooc_i = 0, vooc_raw_i = 0;
     std::uint32_t vooc_last_rx_ms = 0;   // fake clock of the last frame handed out
+    std::uint32_t vooc_wake_ms = 0, vooc_after_ms = 0;   // the last wake; the frames come this long after it
+    std::uint32_t vooc_edge_ms = 0;                      // D+ moves once (no frame) this long after each wake (0 = never)
+    std::uint32_t vooc_edged = UINT32_MAX;
     int vooc_rx(std::uint32_t) override {
-        if (wakes < vooc_wake_needed) return -1;
+        if (vooc_edge_ms && vooc_edged != vooc_wake_ms && now - vooc_wake_ms >= vooc_edge_ms) { vooc_edged = vooc_wake_ms; return k2::vooc::kEdges; }
+        if (wakes < vooc_wake_needed || now - vooc_wake_ms < vooc_after_ms) return -1;
         if (vooc_raw_i < vooc_raw.size()) { vooc_last_rx_ms = now; return vooc_raw[vooc_raw_i++]; }
         if (vooc_i >= vooc_cmds.size()) return -1;
         vooc_last_rx_ms = now;

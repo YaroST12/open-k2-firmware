@@ -23,7 +23,8 @@ to finish before deciding again:
   Steps of 600 mV or more cannot land inside that band.
 - The step is learned from the first probe batch (10 pulses) and then used for the expected pulse count; a level
   above (entry + expected pulses x step + one step, at least 100 mV) is `Overvoltage`, aborted.
-- QC3+ pulses (100 in a row) that leave VBUS within 150 mV of the entry level mean the adapter does not do QC3+:
+- QC3+ batches after one that moved nothing wait 300 ms, not 500, while VBUS stays within 15 mV of the entry level.
+- QC3+ pulses (50 in a row, 5 batches) that leave VBUS within 150 mV of the entry level mean the adapter does not do QC3+:
   "no QC3+ response", a skipped group, not a failure.
 - After any QC session both lines are held at 0 V for 500 ms before the next detection starts. The Black Box
   records one `qc3-batch` mark per batch (VBUS and signed pulse count).
@@ -204,10 +205,11 @@ the scan, the fast-charge engine and the UI. The one exception (operator, 2026-1
 below, reachable from the HID remote only.
 
 - Wake: odd tries play the phone's entry burst (80 steps of 300 us, D+ 3.3 V / 0 V, D- Hi-Z so the closed short carries
-  it, ending low; reverse-engineered from the capture above); even tries the older 13-period train. 2 tries (kVoocTries), 1.6 s
-  listen after each (the ident came 0.54 s after the burst), 2.0 s rest between them: an adapter silent after both
-  shapes ends the session after 5.2 s (plus about 70 ms of wake plays), inside one clean window of a port that cuts VBUS
-  at 5 V (kCutStepBudgetMs, 5.5 s). Was 3 tries, 1.5 s listen, 10.5 s, then 1.0 s listen and 3 s rest, 5.0 s.
+  it, ending low; reverse-engineered from the capture above); even tries the older 13-period train. 2 tries (kVoocTries), 0.8 s
+  listen after each (the ident came 0.50 to 0.56 s after the wake), 2.0 s rest between them: a port silent after both
+  shapes ends the session after 3.6 s (plus about 70 ms of wake plays). Any D+ edge, any frame (all ones too) or a source
+  known by its VID as OPPO / OnePlus / vivo makes the listens 1.6 s for the rest of the session: 5.2 s at most, inside one
+  clean window of a port that cuts VBUS at 5 V (kCutStepBudgetMs, 5.5 s). Was 3 tries, 1.5 s listen, 10.5 s, then 1.0 s listen and 3 s rest, 5.0 s.
 - Listen: frames start on either D+ edge after D+ held one level for 2 ms (`vooc::FrameStart`). An all-ones word
   (0x1FF, command 0xFF) is the idle-high line, nothing heard (`vooc::heard`).
 - The first opener ends the session at once as `Fail::Detected` and releases the lines (both 0 V for 500 ms, then the

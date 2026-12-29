@@ -193,7 +193,7 @@ inline bool clk() { return g_clk_pb0 ? p::sw_pb0.read() : p::sw_pa7.read(); }
 
 // The vooc::Hw seam over the real pins. Every wait is bounded by the DWT cycle counter.
 struct SlaveHw {
-    bool last_dm = false;
+    bool last_dm = false, moved = false;   // moved: D+ changed level at least once in wait_frame
     // vooc::FrameStart over the clock pin: a fall after a long high, or a rise after a long low (the first ident after
     // the wake starts with D+ held low). Only cycle differences are compared, so the counter wrap does not matter.
     bool wait_frame(std::uint32_t timeout_us) {
@@ -202,7 +202,9 @@ struct SlaveHw {
         for (;;) {
             const std::uint32_t t = cyc();
             if (t - t0 >= limit) return false;
-            if (s.feed(t - t0, clk(), quiet)) return true;
+            const bool c = clk();
+            moved |= s.have && c != s.level;
+            if (s.feed(t - t0, c, quiet)) return true;
         }
     }
     bool wait_fall(std::uint32_t timeout_us) {
@@ -241,7 +243,8 @@ int rx_command(std::uint32_t first_timeout_us) {
     if (!g_st.dwt) return -1;
     MaskedSpan m;
     SlaveHw hw;
-    return vooc::rx_command(hw, first_timeout_us);
+    const int f = vooc::rx_command(hw, first_timeout_us);
+    return f < 0 && hw.moved ? vooc::kEdges : f;
 }
 
 bool tx_reply(std::uint16_t word) {

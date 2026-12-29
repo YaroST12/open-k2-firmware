@@ -378,6 +378,7 @@ public:
     bool paints_opaque(bool entering) const { return entering ? !resume_pending_ : stage_ == Stage::Algorithms; }
     void leave();                  // the page is left: a run that is not a resume's Rd is stopped (= cancel())
     void poll(uint32_t);
+    void pass(uint32_t now);       // between the UI ticks: the START's journal, a pump a pass
     // Load an interrupted run from the journal; true = open the page in Resume. `cancel` = BACK was held at power-up: the
     // run is dropped. A run that was started on a charger-powered K2 resumes by itself once VBUS is steady (poll()).
     bool boot_restore(bool cancel = false);
@@ -515,6 +516,7 @@ private:
     pd::Err request_pd(pd::Choice) K2_CT_ENV_OVERRIDE;
     fc::Fail request_fc(fc::Proto, int, bool, int) K2_CT_ENV_OVERRIDE;
     fc::Fail join_fc(fc::Proto, int, int) K2_CT_ENV_OVERRIDE;
+    bool fc_bias(bool) K2_CT_ENV_OVERRIDE;
     void fc_keep(bool) K2_CT_ENV_OVERRIDE;
     void release(bool) K2_CT_ENV_OVERRIDE;
     bool port_off() K2_CT_ENV_OVERRIDE;          // `pd detach` for the run's own failed release
@@ -582,6 +584,7 @@ private:
     Stage stage_ K2_BSS_INIT(Stage::Algorithms);   // 0
     bool confirming_ K2_BSS_INIT(false);
     uint8_t arm_ K2_BSS_INIT(0);
+    bool arm_slow_ K2_BSS_INIT(false);               // the last journal pump took over kArmSlowMs: a step per tick, not per pass
     uint8_t vid_read_ K2_BSS_INIT(0);                // the ID read before START's list check and run: 0 not asked, 1 reading, 2 done (start_begin clears it)
     raguard::Topology topology_ K2_BSS_INIT(raguard::Topology::Unknown);   // 0
     uint8_t reattach_ K2_BSS_INIT(0);

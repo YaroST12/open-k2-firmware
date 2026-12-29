@@ -56,7 +56,10 @@ another. The runner does this:
   RedetectHold guards the detection too. AFC has no wait of its own. The Review estimate counts a D+/D- row as its
   hold + 400 ms and a chained Legacy unit as its gap, not a detach and attach.
 - Chain level 2 (the `chain_level` knob, default) joins live sessions across units. The SCP unit starts on the FCP unit's
-  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3+ rows run in the QC3 session right after
+  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3 unit starts on the QC2 unit's session when
+  QC2's last row passed: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
+  whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
+  verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
   The run order changes there; the Results order does not.
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
@@ -66,7 +69,11 @@ another. The runner does this:
 - Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`). After a dip, a reset,
   a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
-  (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
+  (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
+  5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
+  at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
+  handshake after the wait. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
@@ -74,7 +81,7 @@ another. The runner does this:
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
   the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
   band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
-- A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
+- A QC3+ attempt where VBUS never leaves ~5 V (50 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V
@@ -329,7 +336,8 @@ legacy row in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC, QC2 5 V
     VIVO 2.0 s, QC2 5 V 2.4 s, QC3 and QC3+ 5 V 3.6 s, UFCS 5 V 1.2 s. All fit. `test_fc_engine`, `test_fc_vivo` and `test_fc_ufcs`
     hold the silent worst cases (no handshake, handshake but no answer, no UFCS / VIVO reply, no Power_Ready) to the same budget.
   - The VOOC family (VOOC, SVOOC, SVOOC65) was the only one that did not fit (a silent session ran 10.5 s, 5.8 to 6.4 s per attempt
-    before a cut hit it). Its detection is now 2 tries, 1.6 s listen, 2.0 s rest = 5.2 s (`fc::kVoocDetectMaxMs`, tests
+    before a cut hit it). Its detection is now 2 tries, 2.0 s rest and a listen of 0.8 s on
+    still lines (3.6 s) or 1.6 s once D+ moved or the VID is OPPO / OnePlus / vivo (5.2 s, `fc::kVoocDetectMaxMs`, tests
     `tests/test_fc_engine.cpp`, `tests/test_charger_test.cpp`).
   - The exception is a class: any raised-target row the adapter never answers sits at 5 V until the row timeout (12 s, QC2 15 s),
     longer than one clean window. The SCP 10 V row is the one seen (a cut hit it at 46.4 s and the retry waited out the 12 s without
@@ -544,7 +552,9 @@ The SCP deep sweep (Deep only; Tests list "SCP sweep", `charger-scp-sweep on|off
 answers BadArg and logs `[TEST] scp sweep refused: Deep only`) is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
 listed max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, with retargets in one kept ACCP
 session. A point the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own
-171-cell record (3.0-20.0 V) after the 640 PD points. Host tests: `test_scp_sweep_follows_the_adapter_limits`,
+171-cell record (3.0-20.0 V) after the 640 PD points. A point closes after 100 ms of steady VBUS (`kSweepSettleMs`). For the QC3 sweep
+these are the 100 ms without a pulse or a move that the engine waits for before it reports the level; a level that swings in them gets
+the 100 ms after the report. Host tests: `test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle`, `test_scp_sweep_follows_the_adapter_limits`,
 `test_scp_sweep_placeholder_never_sweeps_blind`, `test_scp_sweep_is_trimmed_by_a_ruled_out_raise`.
 
 Sessions: Legacy (1), Pd (2), Legacy (3), PdLow (4). A session boundary is only a mode change, so a custom order that
@@ -867,7 +877,9 @@ budget) instead of the rows being re-planned away. The cable the run read stays 
 Restart rules for a mid-run re-announce (user decision 2026-11-09):
 
 - Settle first: after any new list, no Request is sent until the list has been unchanged for `kListSettleMs` (1500 ms). Each list
-  that arrives inside the window restarts it. The sink's single-Request gate still applies.
+  that arrives inside the window restarts it. The sink's single-Request gate still applies. One exception (`Runner::known_return`):
+  a list this attach has held for the full 1500 ms and that comes back because the K2 itself left or entered EPR mode. A list that
+  differs, changes by itself, follows a reset or the source's own exit, or belongs to an unfinished Xiaomi chain settles in full.
 - The row in flight is restarted at its new slot and current word once the list has settled (the restart is not a try:
   `tries` counts only source failures). A row not offered ends `Withdrawn`, then releases to 5 V through the sink gate.
 - Before the PD unit closes, the end-of-unit sweep in `next()` re-checks the Withdrawn rows against the list in force (after a
@@ -1169,7 +1181,9 @@ The Review note reads "Self-powered. VBUS stays up". The card records it (cable 
 
 The run record lives in `/jr` on the littlefs volume (`include/k2/chargertest/charger_journal.hpp`). A flash write starves the
 main loop (a file over 256 B costs about 35 ms of erase plus 0.2 ms per half-word, a metadata compaction 130 to 250 ms), so the
-rule is one file write per tick and none inside a live exchange. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
+rule is one file write per tick and none inside a live exchange. The START's own files are the exception to the tick: they go one
+per main-loop pass, about 1 ms apart (`ChargerTestSession::pass`), behind the same quiet-link gate, so PD, USB and the buttons
+are served between two of them. A pump over 5 ms (`kArmSlowMs`) and the last run's drain stay at one step per tick. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
 whole remaining replan job in one tick (about 1.2 s) because `phase()` drained the journal. Nothing drains the journal any more.
 
 **Files.** `h.rec` (the run header: format byte 2, then per section the row count u16 and the layout hash u32), five section

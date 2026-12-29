@@ -1163,7 +1163,10 @@
   "1166": "[PDSPEC] cable limit: 3 A / 20 V identity presented\n",
   "1167": "[PDSPEC] end: the armed identity did not come back\n",
   "1168": "[CT] Get_Source_Cap after the chain: asked again after the full settle\n",
-  "1169": "[TEST] unit attach: START's contract kept\n",
-  "1170": "[PROBE] started known=%u\n"
+  "1169": "[CT] %s rides the %s session\n",
+  "1170": "[FC] QC3 join: not taken at %d mV, full handshake\n",
+  "1171": "[FC] early D+ bias -> %d\n",
+  "1172": "[TEST] unit attach: START's contract kept\n",
+  "1173": "[PROBE] started known=%u\n"
  }
 }

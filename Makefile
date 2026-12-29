@@ -73,6 +73,10 @@ K2_OPPO_PROBE ?= 0
 # command 0x2B, `k2_remote debug eeprom probe|dump`; there is no write path). 0 = the remote answers UnknownCmd and the image is
 # the one without it. The host tests always build the command (HOST_CXXFLAGS). The settings store in the same file is always built.
 K2_EEPROM_READ ?= 1
+# K2_DIAG_CMDS=1 builds the two bench experiments into the image: `k2_remote debug cc-probe` (a raw FUSB302 switch value on a
+# waiting charger) and `k2_remote debug flash` (flash stats reset, the interrupts-during-wait switch, the flash bench). Off by
+# default (1.6 KB of flash): the remote then answers UnknownCmd. The host tests always build them (HOST_CXXFLAGS).
+K2_DIAG_CMDS ?= 0
 # K2_EEPROM_WRITE=1 (the default) adds the backup restore's page write: remote command 0x2B op 3, a compare-and-swap of one aligned
 # 16-byte page of the 24C16 on the INA bus (`k2_remote debug eeprom restore --in FILE --yes`). 0 = op 3 answers BadArg.
 K2_EEPROM_WRITE ?= 1
@@ -280,7 +284,7 @@ CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction
 # Measured -800 B text under LTO.
 CFLAGS += -fmerge-all-constants
 CFLAGS += -I$(INC_DIR)
-CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDLIMIT=$(K2_PDLIMIT) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_TWIN_IMPORT=$(K2_TWIN_IMPORT) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_PCPROF=$(K2_PCPROF) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
+CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDLIMIT=$(K2_PDLIMIT) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_TWIN_IMPORT=$(K2_TWIN_IMPORT) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_DIAG_CMDS=$(K2_DIAG_CMDS) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_PCPROF=$(K2_PCPROF) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
 CFLAGS += -DK2_HOST_REPORT=$(K2_HOST_REPORT)
 CFLAGS += -DK2_HOT_BLOCK=$(K2_HOT_BLOCK)
 CFLAGS += -MMD -MP
@@ -370,6 +374,9 @@ LDFLAGS += -flifetime-dse=1
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
+# The link assembles through tools/ltoas/as (tools/asm_memzero.py): `movs r1, #0; bl memset` becomes `bl k2_memzero`. It
+# fails the link when it matches nothing.
+LDFLAGS += -B$(CURDIR)/tools/ltoas/
 
 # Hot acquisition / DSP / power-conversion objects compile at speed levels while UI pages stay at -Os
 # to preserve Flash budget: battery/dpsniff stay at -O2 (-O3 bloats dpsniff +9 KB), small integer hot
@@ -528,7 +535,7 @@ ZW_PLACE = $(K2_HOT_BLOCK)
 # K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
 ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/ltoas/as tools/asm_memzero.py tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	$(if $(wildcard $(PRIV_DIR)/moto_keys_priv.h),,$(warning moto_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Motorola auth keys))
 	@echo "  LD    $@"
@@ -607,7 +614,7 @@ HOST_K2_SPECROWS ?= 0
 # DR_Swap, the FUSB302 data-role bit and the command 0x4D run only with `make test K2_OPPO_PROBE=1`. The flag changes the Sink
 # layout, so it is a whole-tree choice with its own object directory (host-build-oppo, host-build-rows-oppo), never a per-object one.
 HOST_K2_OPPO_PROBE ?= $(K2_OPPO_PROBE)
-HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDLIMIT=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_TWIN_IMPORT=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
+HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDLIMIT=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_TWIN_IMPORT=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_DIAG_CMDS=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
 ifneq ($(PRIV_DIR),)
 HOST_CXXFLAGS += -I$(PRIV_DIR)
 endif
@@ -965,7 +972,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_TWIN_IMPORT=$(K2_TWIN_IMPORT) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_TWIN_IMPORT=$(K2_TWIN_IMPORT) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_DIAG_CMDS=$(K2_DIAG_CMDS) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.

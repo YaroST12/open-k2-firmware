@@ -17,10 +17,23 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
   0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W QC3 Deep. The Baseus FH22 140W USB-A rerun passed
   2026-12-29 (1.4.3-634, 48 V K2): QC3 sweep 3.6-12 V, SCP sweep 4.5-12 V at 100 mV.
-- **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d; host tests only). The Baseus
+- **Shorter waits in the D+/D- units** (2026-12-29; host tests only). One run per charger at Light, Medium and Deep against a run of
+  the build before: same verdicts, reasons and levels, and the SCP and QC3 sweep graphs point by point.
+  - 70711d49, QC3 joins the QC2 session. **Check:** Baseus 140W USB-A, CUKTECH 120W USB-A, FH22, OnePlus 120W USB-A, Huawei 100W: `QC3 rides
+    the QC2 session`, QC3 5 V passes; a `QC3 join: not taken` line is followed by a full handshake and a normal verdict.
+  - 04bba71e, D+ 0.6 V in the attach settle. **Check:** CUKTECH 120W USB-A stays at 5 V under it, Baseus 140W on both ports, and a bank
+    that rises on D+ 0.6 V with D- at 0 V (Xiaomi 20K): `early D+ bias -> 1`, then a first handshake that passes.
+  - 26ad71de, VOOC listen 800 ms on still lines. **Check:** OnePlus 120W USB-C and USB-A name their ident 10 of 10; a silent USB-A port
+    ends the family about 1.6 s sooner (an edge of its D+ divider keeps the 1600 ms).
+  - d9797cf9, bb4f36f8, cb7d2d10, SCP readback, points under a floor, two-byte set. **Check:** Deep on the FH22 USB-A, Baseus 140W and Huawei
+    100W (USB-C, ~4.0 V floor): same untaken points and floor caution, no `set not taken` on a point the build before measured.
+  - f20ec6d9, QC3 sweep settle. **Check:** Baseus 140W and Huawei 100W, Deep: each point within 10 mV of the build before.
+  - 29844a3e, dead QC3+ batches. **Check:** a charger without QC3+ still reads "no QC3+ response"; Xiaomi 20K and Huawei 100W still
+    pass QC3+.
+- **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d). The Baseus
   FH22 140W USB-A lists SCP 5-12 V; the sweep asked 4.9 V (held at 5 V), then 5.1 V, and read "floor 5.1V, min 5.0V".
-  **Check:** the same port, Deep run with Sweep step 200mV: SCP "sweep 4.5-12V", no caution. A Huawei 100W still shows
-  its ~4.0 V floor.
+  Its top USB-C port passes 2026-12-29 (1.4.3-649): Deep run, Sweep step 200mV, SCP "sweep 4.5-12V", no caution.
+  **Check:** the USB-A port, the same run. A Huawei 100W still shows its ~4.0 V floor.
 - **QC3 deep sweep that stops short read "deep sweep (0 points)"** A failed QC3 / UFCS sweep reports its peak
   (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
   caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
@@ -103,10 +116,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 - **PD Spec: the charger keeps to a 3 A cable** Built 2026-12-29 (user idea). C60 `cable_limit`, weight 20: the last stage of a full run detaches once,
   presents a 3 A / 20 V identity and fails an SPR offer over 3 A or a granted EPR entry. A run over a known cable under 5 A judges that cable.
-  `pdp_epr` "over cable" no longer fails on the list a source sends in SPR mode (Baseus 140W, 1.4.3-634: PDO 8, score 3). Host tests only.
-  **Check:** Baseus 140W, host-powered K2. A full run with the default cable: C60 passes, "EPR refused, reason 1", log `[PDSPEC] cable limit: 3 A / 20 V
-  identity presented`, one extra detach at the end, VBUS at 5 V through the stage; then a plain attach lists 5 A and EPR again. `--families caps`
-  with a saved 60 W cable: C60 passes with no extra detach, C50 has no fail. A charger that ignores the cable fails. A charger of 60 W and 3 A at most
+  `pdp_epr` "over cable" no longer fails on the list a source sends in SPR mode (Baseus 140W, 1.4.3-634: PDO 8, score 3).
+  Seen 2026-12-29 on the Baseus 140W (1.4.3-649, host-powered K2): the full run logs `[PDSPEC] cable limit: 3 A / 20 V identity presented` and passes C60
+  with "limit kept, EPR refused: cable not EPR capable"; a plain attach then lists 20 V 5 A, PPS 5 A and both EPR offers again. `--families caps` with a
+  saved 60 W cable: C60 passes with no extra detach, `pdp_epr` gives only the note "EPR, 3A cable", score 0.
+  **Check:** VBUS stays at 5 V through the stage. A charger that ignores the cable fails. A charger of 60 W and 3 A at most
   reads "max 60W, 3A"; a self-powered K2 "self-powered".
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug

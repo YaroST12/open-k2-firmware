@@ -17,6 +17,7 @@ inline constexpr std::uint32_t kFrameGapUs = 700;      // D+ steady this long (>
 inline constexpr std::uint32_t kLastBitDelayUs = 300;  // last command bit: this long after the last pulse rises
 inline constexpr std::uint32_t kReplyDelayUs = 50;     // phone drives D- this long after the D+ rise
 inline constexpr std::uint32_t kReplyWaitUs = 12000;   // the reply slot starts about 9 ms after the command
+inline constexpr int kEdges = -2;                      // no whole frame, but D+ moved while listening (-1: it sat still)
 inline constexpr int kAllOnes = 0x1FF;                 // D- floating high under the clock: nobody drives it
 
 constexpr std::uint8_t frame_cmd(std::uint16_t frame) { return static_cast<std::uint8_t>(frame >> 1); }   // bit 0 is the trailing 0

@@ -5415,6 +5415,59 @@ static void test_a_busy_link_defers_the_plan_but_not_for_ever() {
     CHECK_EQ(g_stub.journal_pumps > 0, true);
     CHECK_EQ(g_stub.journal_writes_in_arm, 0);
 }
+// Between the UI ticks the main loop pumps the START's journal (ChargerTestSession::pass, one pump a pass): the arm no longer
+// waits a tick per file. A pump over kArmSlowMs, or the last run's drain, falls back to one step per tick; the write gate is unchanged.
+static void test_the_arm_is_pumped_between_the_ticks() {
+    fixture(); two_pdo_charger(); g_stub.arm_pumps = 6;
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    ui.tick(1420);
+    const int ticked = g_stub.journal_pumps;
+    CHECK_EQ(ticked <= 1, true);
+    uint32_t now = 1421;
+    for (; now < 1440 && g_stub.journal_arm_open; ++now) {
+        const int before = g_stub.journal_pumps;
+        ui.charger_test_pass(now);
+        CHECK_EQ(g_stub.journal_pumps - before <= 1, true);   // one file per pass
+    }
+    CHECK_EQ(g_stub.journal_arm_open, false);
+    CHECK_EQ(g_stub.journal_pumps, 6);
+    CHECK_EQ(g_stub.journal_writes_in_arm, 0);
+    CHECK_EQ(g_stub.requests, 0);   // the Runner still runs on its own polls only
+    ui.charger_test_pass(now);      // the meta record, then nothing more to pump
+    ui.charger_test_pass(now + 1);
+    CHECK_EQ(g_stub.journal_log.find('M') != std::string::npos, true);
+    CHECK_EQ(g_stub.journal_pumps, 6);
+}
+static void test_a_slow_pump_goes_back_to_one_a_tick() {
+    fixture(); two_pdo_charger(); g_stub.arm_pumps = 6; g_stub.pump_ms = 6;
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t now = 1420;
+    for (unsigned n = 0; n < 40 && g_stub.journal_pumps == 0; ++n, now += 20) ui.tick(now);
+    const int slow = g_stub.journal_pumps;
+    for (unsigned n = 0; n < 20; ++n) ui.charger_test_pass(++now);
+    CHECK_EQ(g_stub.journal_pumps, slow);
+    g_stub.pump_ms = 0;
+    ui.tick(now += 20);              // a quick pump on the tick: the passes go on again
+    CHECK_EQ(g_stub.journal_pumps, slow + 1);
+    ui.charger_test_pass(++now);
+    CHECK_EQ(g_stub.journal_pumps, slow + 2);
+}
+static void test_a_pass_keeps_the_write_gate_and_leaves_the_drain_to_the_ticks() {
+    fixture(); two_pdo_charger(); g_stub.arm_pumps = 6;
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    const std::array<uint8_t, 4> body{};
+    for (uint32_t now = 1401; now < 1500; ++now) { pdtrace::rx(0xE0, 0x0001, body); ui.charger_test_pass(now); }
+    CHECK_EQ(g_stub.journal_pumps, 0);   // a busy link: not one write
+    fixture(); two_pdo_charger(); g_stub.stage_busy = 3;
+    Ui ui2; open(ui2); CHECK_EQ(ui2.charger_test_set_units(kPdOnly), true);
+    review(ui2); start_press(ui2, 1300); press(ui2, Button::Ok, 1400);
+    for (uint32_t now = 1401; now < 1500; ++now) ui2.charger_test_pass(now);
+    CHECK_EQ(g_stub.prep_steps, 0);
+    CHECK_EQ(g_stub.journal_arms, 0);
+}
 // The source lists one more PDO right after the plan went to flash (inside the Baseline: the list re-sent after our
 // Sink_Capabilities_Extended): the rows are planned again. The new plan goes in as a polled job too (one file per tick, only the
 // rows that changed), and it is complete before the phase marker of the first request that relies on it.
@@ -9309,7 +9362,9 @@ int main() {
     test_resume_host_powered_back_drops_the_rd();
     test_a_final_stop_closes_the_journal_before_it_skips();
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();
-    test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever(); test_a_cancel_during_the_plan_leaves_no_run();
+    test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever();
+    test_the_arm_is_pumped_between_the_ticks(); test_a_slow_pump_goes_back_to_one_a_tick(); test_a_pass_keeps_the_write_gate_and_leaves_the_drain_to_the_ticks();
+    test_a_cancel_during_the_plan_leaves_no_run();
     test_start_saves_the_last_run_first(); test_a_failed_save_of_the_last_run_is_said(); test_a_stop_during_the_save_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
     test_a_row_in_an_engine_window_paints_nothing(); test_the_unit_row_shows_the_step_under_test(); test_a_light_run_bar_starts_empty_and_only_fills();
     test_the_gap_line_names_the_blocked_window(); test_a_started_row_that_ends_as_a_skip_still_logs_its_gap();

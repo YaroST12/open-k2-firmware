@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// `debug cc-probe`: a passive measurement of what a FUSB302 SWITCHES0 value does to a CC line while a charger
+// `debug cc-probe` (K2_DIAG_CMDS=1 builds): a passive measurement of what a FUSB302 SWITCHES0 value does to a CC line while a charger
 // waits for a sink (Rp on CC, no Rd from us, VBUS 0). Pure rules, host-tested in tests/test_cc_probe.cpp; the wire
 // sequence (snapshot, apply, sample, restore) lives in src/drivers/fusb302.cpp (fusb302::cc_probe).
 //

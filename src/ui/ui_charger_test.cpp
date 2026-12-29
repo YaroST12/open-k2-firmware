@@ -357,7 +357,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     const auto fs = fctrig::status();
     in.fc_state = fs.state; in.fc_fail = fs.fail; in.fc_tries = static_cast<uint8_t>(fs.tries);
     in.fc_ident = static_cast<uint8_t>(fs.ident);
-    in.fc_adapter_mv = fs.adapter_mv; in.fc_exiting = fctrig::ufcs_exiting(); in.fc_held = fs.held; in.fc_floor_mv = fs.floor_mv; in.fc_plus_coarse_mv = fs.plus_coarse_mv;
+    in.fc_adapter_mv = fs.adapter_mv; in.fc_exiting = fctrig::ufcs_exiting(); in.fc_held = fs.held; in.fc_still = fs.still; in.fc_floor_mv = fs.floor_mv; in.fc_plus_coarse_mv = fs.plus_coarse_mv;
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
@@ -407,6 +407,7 @@ fc::Fail ChargerTestSession::request_fc(fc::Proto p, int mv, bool retarget, int 
     if (retarget) return fctrig::set_target(mv, true, ufcs_ma, p == fc::Proto::Scp ? ma : -1);
     // A PD-silent attach whose source is still announcing (quiet_ms below the caps' stale time) is not a contract; a load or a foreign sink still refuses.
     const bool silent_caps = ct::legacy_guard_override() && link::silent_caps_only_now();
+    fctrig::vooc_vendor(ct::bbk_vid(card_id_.vid) || fusb302::sink_status().oppo_svid);
     return fctrig::start(p, mv, true, silent_caps, ma, ufcs_ma);
 }
 fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
@@ -421,6 +422,7 @@ fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
     return fctrig::join_scp(mv, ma);
 }
 void ChargerTestSession::fc_keep(bool on) { fctrig::keep(on); }
+bool ChargerTestSession::fc_bias(bool begin) { return fctrig::early_bias(begin); }
 void ChargerTestSession::legacy_only(bool on) { fusb302::legacy_only(on); }
 void ChargerTestSession::pd_rescan() { fusb302::rescan(); }
 // One unit's ends (docs/features/CHARGER_TEST_FLOW.md): detach = Rd off, the 5 V default, VBUS dark; attach = Rd on as a fresh attach, the
@@ -610,6 +612,8 @@ void ChargerTestSession::journal_waited(uint32_t ms) { K2LOG("[CJRN] wait-for-re
 namespace {
 constexpr uint32_t kJrWaitMs = 1000;   // past the 95th percentile of the post-contract requests (charger_journal.hpp)
 constexpr uint32_t kArmWaitMs = 5000;
+// A pump this long (a compaction, a block erase) is not repeated within the same UI tick: the loop gets its ticks between them.
+constexpr uint32_t kArmSlowMs = 5;
 // The journal's write gate on the live link (charger_journal::write_ok), `waited` ms after the write began to wait
 bool journal_may_write(uint32_t now, uint32_t waited, uint32_t max_wait) {
     const pd::SinkStatus& s = fusb302::sink_status();
@@ -633,8 +637,13 @@ void ChargerTestSession::pump_journal() {
     namespace cj = charger_journal;
     cj::hw::pump(runner_.run_id(), journal_options(), runner_.evidence(), runner_.steps());
 }
-// The run's journal: rows and header in pieces (hw::pump), one per tick on a quiet link, the Runner held in its Baseline so that
-// the first above-5 V request (and the phase marker ahead of it) comes after the header. Then the meta record, one more tick.
+// The run's journal: rows and header in pieces (hw::pump) on a quiet link, one per tick or per pass between the ticks, the Runner
+// held in its Baseline so that the first above-5 V request (and the phase marker ahead of it) comes after the header. Then the
+// meta record, one more step.
+void ChargerTestSession::pass(uint32_t now) {
+    // The arm alone, and not the last run's drain (real erases): its files go in a pump a millisecond, not one a tick.
+    if ((arm_ == 1 || arm_ == 2) && !prep_ && !arm_slow_) arm_step(now);
+}
 void ChargerTestSession::arm_step(uint32_t now) {
     namespace cj = charger_journal;
     if (!arm_) return;
@@ -652,7 +661,9 @@ void ChargerTestSession::arm_step(uint32_t now) {
         return;
     }
     if (arm_ == 1) {
+        const uint32_t t0 = systick::millis();
         pump_journal();
+        arm_slow_ = systick::millis() - t0 > kArmSlowMs;
         if (!cj::hw::working()) arm_ = 2;
         return;
     }
@@ -1892,7 +1903,7 @@ void ChargerTestSession::begin_run() {
             rdintent::plan_reattach(run_cable_, run_facts_, fusb302::pin_rd(), fusb302::self_powered(), true);
         claim_asked_ = false;
         if (reattach_ask_ && source_claim_w() != 0) decide_reattach();
-        arm_meta_ = meta; arm_ = 1; arm_t0_ = ctx_.now; jr_wait_ms_ = 0;
+        arm_meta_ = meta; arm_ = 1; arm_slow_ = false; arm_t0_ = ctx_.now; jr_wait_ms_ = 0;
         // The stage must be clear for the run: a last run still on it goes to /jr first ("Saving last run"), else the arm starts now.
         prep_ = !charger_journal::hw::stage_clean(); prep_steps_ = 0; prep_note_until_ = 0;
         if (prep_) K2LOG("[TEST] saving last run before the arm\n");
