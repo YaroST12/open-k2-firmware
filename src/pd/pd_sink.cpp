@@ -395,6 +395,7 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     st_.pos = 0;
     xiaomi_opener_pending_ = false;
     xiaomi_opener_sent_ = false;
+    chain_list_ = ChainList::NoChain;
     discover_svids_pending_ = false;
     vc_.end(vauth::End::Reset);   // and not asked again on this attach
 }
@@ -1220,6 +1221,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             sr_wait_ = false;   // the caps after our Soft_Reset arrived
             if (xiaomi_authed_ && !xm_.reannounced) { xm_.reannounced = true; xm_.reannounce_at = now; }
             if (xm_.n_opened) note_relist(now);
+            if (chain_list_ == ChainList::Awaited) { chain_list_ = ChainList::Heard; chain_list_at_ = now; }
             const bool solicited = get_cap_sent_;
 #if K2_OPPO_PROBE
             // A source that restarts with its caps has ended our DR_Swap AMS: the Accept to come is the Request's.
@@ -1749,6 +1751,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     if (cmd_type != 0) return;  // only REQ from source
     if (!source_has_xiaomi_svid_) note_xiaomi_svid(now);
     xm_.last_step = std::uint8_t(cmd);
+    chain_list_ = ChainList::Awaited;   // a list from here on is the one after the chain, until the source sends another command
     xm_.own_at = now;   // the K2 takes part: the list in force at its first answer is the offer to a device without the chain
     if (!xm_.n_opened) xm_.n_opened = offer_words(caps_, xm_.opened);
 
@@ -1860,6 +1863,11 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     xm_.finish = step;
     xm_.pre = {};
     xm_.n_pre = offer_words(caps_, xm_.pre);
+}
+
+bool Sink::chain_settled(std::uint32_t now) const {
+    return chain_list_ == ChainList::Heard && st_.state == SinkState::Ready && !chain_active(now) && st_.ps_rdy_at &&
+           std::int32_t(st_.ps_rdy_at - chain_list_at_) >= 0 && now - st_.ps_rdy_at >= kChainSettleMs;
 }
 
 // The chain record after a list: another one soon after the chain's last command replaced the first; back on the first, nothing did.

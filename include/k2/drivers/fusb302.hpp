@@ -562,6 +562,9 @@ void survey_wire_abort();
 // A vendor exchange is in progress (Sink::chain_active: Xiaomi's 0x2717 chain, or a Motorola / Richtek answer still out): the sink
 // holds its own Request back; so does the survey.
 bool vdm_chain_active();
+// The Xiaomi chain, the list behind it and our Request on that list are over (Sink::chain_settled), and the line, SOP' too, has been quiet
+// for pd::kChainSettleMs: a question of ours needs no longer settle.
+bool chain_settled();
 // The Motorola / Richtek question (Sink::set_vendor_free, core/survey.cpp drives it) and how this attach's went.
 void set_vendor_free(bool free, pd::vauth::End never);
 const pd::vauth::Chain& vendor_login();

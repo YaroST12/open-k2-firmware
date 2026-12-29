@@ -259,6 +259,7 @@ inline constexpr std::uint32_t kVerifyFreshMs = 1000;
 // slip into the gap; 600 ms covers it with margin and kXiaomiChainBoundMs still caps a stalled chain.
 inline constexpr std::uint32_t kXiaomiChainQuietMs = 600;
 inline constexpr std::uint32_t kXiaomiChainBoundMs = 2500;   // absolute bound from the SVID 0x2717 listing: a stalled chain never holds longer
+inline constexpr std::uint32_t kChainSettleMs = 200;         // Sink::chain_settled(): quiet after the PS_RDY on the list behind the chain
 inline constexpr std::uint32_t kXiaomiCapsWaitMs = 1000;     // after the auth finish (0x27170208 payload 1, else 0x2717020A): wait this long for the re-announced caps
 
 // EPR_Get_Source_Cap asked in SPR mode (the list is informational; no EPR entry): None = not asked this attach,
@@ -574,6 +575,10 @@ public:
     void note_own_cut() { ++tool_resets_; }
     // A vendor exchange must not be cut into: the Xiaomi chain, or our vendor question's answer is still out.
     bool chain_active(std::uint32_t now) const { return xiaomi_chain_active(now) || vc_.awaiting(); }
+    // The source has nothing more to say after its Xiaomi chain in this contract: the chain is over, the list that follows it came and
+    // our Request on it reached PS_RDY kChainSettleMs ago. False without a chain, and while that list is still owed: a message of ours
+    // in its slot draws a Hard Reset (Anker A120M, ~0.2-0.5 s after the chain's last command).
+    bool chain_settled(std::uint32_t now) const;
     void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }
     std::uint8_t mi_key() const { return mi_key_; }
 
@@ -718,6 +723,7 @@ private:
     bool proactive_discover_ = true;
     bool xiaomi_opener_pending_ = false;  // waiting for the pacing delay
     bool xiaomi_opener_sent_ = false;     // the opener went out this contract
+    enum class ChainList : std::uint8_t { NoChain, Awaited, Heard } chain_list_ = ChainList::NoChain;   // the list after this contract's chain
     bool vendor_free_ = false;            // set_vendor_free()
     vauth::End vendor_never_ = vauth::End::None;
     std::uint8_t vendor_asks_ = 0, tool_resets_ = 0;
@@ -737,6 +743,7 @@ private:
     const std::uint32_t* epr_pdos_ = nullptr;   // the twin's EPR objects (set_sink_epr_override)
     std::uint32_t info_deadline_ = 0;
     std::uint32_t xiaomi_opener_at_ = 0;
+    std::uint32_t chain_list_at_ = 0;       // ChainList::Heard: when
     std::uint32_t chain_at_ = 0;      // the last 0x2717-session VDM exchange (either direction)
     std::uint32_t pps_deadline_ = 0;        // request_pps_status(): the answer window's end
     std::uint32_t cap_mv_ = kVsafe5vMv;
