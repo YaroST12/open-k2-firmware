@@ -1324,6 +1324,18 @@ def caps_text(key, bits, b=None, lo=0):
     return w["text"].replace("#", want + w["unit"])
 
 
+UNASKED_WORD = "cable never asked"   # result.hpp kCapsUnasked's word (pdp_fixed, or pdp_epr when the fixed set fails)
+UNASKED_TEXT = "the charger did not read the cable"
+
+
+def cable_caution(checks):
+    """The caution of a charger that never asked the presented cable though it needs its rating (EPR capable, over 60 W, or an offer above
+    3 A), whichever caps cell carries it and whatever that cell names; None when no cell does."""
+    bits = {(w["key"], w["bit"]) for w in load_tables()["caps_words"] if w["text"] == UNASKED_WORD}
+    hit = any(c["key"] == k and c["verdict"] != "skip" and (c["worst"] or 0) & b for c in checks for k, b in bits)
+    return UNASKED_TEXT[0].upper() + UNASKED_TEXT[1:] if hit else None
+
+
 def note_text(key, bits, lo=0):
     """Why a word check's finding is a note (spectext::put_note): the PD revision the named finding fails from (the caps word's own;
     the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision."""
@@ -1332,6 +1344,8 @@ def note_text(key, bits, lo=0):
     w = next((w for w in t["caps_words"] if w["key"] == key and named & w["bit"]), None)
     if key in t["caps_keys"] and (bits or 0) & t["caps_no_sce"]:
         return "no SCE answer: the PDP of the PDOs is a bound"
+    if w is not None and w["text"] == UNASKED_WORD:
+        return UNASKED_TEXT + ", no penalty"
     if w is not None and (not w["rev"] or w["note"]):
         return "a note at every revision"
     if w is not None and w["until"]:   # a rule a later revision replaced
@@ -1631,6 +1645,8 @@ def render_text(r):
                  f"{tm['hr_from_mv']} mV: off {ms(tm['hr_off_ms'])}, dark {ms(tm['hr_dark_ms'])}, on {ms(tm['hr_on_ms'])}, "
                  f"caps {ms(tm['hr_caps_ms'])}; detach from {tm['det_from_mv']} mV: off {ms(tm['det_off_ms'])}, "
                  f"back {ms(tm['det_back_ms'])}; poll gap {tm['poll_gap_ms']} ms")
+    if cable_caution(r["checks"]):
+        lines.append(f"CAUTION: {cable_caution(r['checks'])}")
     if stall_caution(tm):
         lines.append(f"CAUTION: {stall_caution(tm)}")
     if r["transitions"]:

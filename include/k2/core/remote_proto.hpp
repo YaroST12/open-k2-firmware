@@ -652,7 +652,8 @@
 //                                      wire since the wake, saturates) last_edge_ms(2, when the last one came, ms since
 //                                      the wake) poll_gap_max_ms(2, the longest main-loop gap while the lines were held)
 //                                      rec_edges(2) rec_end(1, edges::End: 0 recording, 1 full, 2 idle, 3 detach,
-//                                      4 timeout, 5 cancel, 6 storm), the run's Black Box edge recording.
+//                                      4 timeout, 5 cancel, 6 storm, 7 released: another tool took the RAM, so the
+//                                      wire's counters and the pair log are gone too), the run's Black Box edge recording.
 //                                      Log reply: kept(2) from(2) n(1) { cmd(1) word(2) t_ms(2) vbus_mv(2) } x n, at
 //                                      most 7 rows per page; kept is the pair count of the latest wake (up to 512);
 //                                      word 0xFFFF = not answered; t_ms = the command's start, ms since that wake;

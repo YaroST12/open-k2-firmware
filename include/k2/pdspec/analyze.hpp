@@ -62,7 +62,7 @@ struct StepIn {
 struct StepOut {
     bool valid = false;
     std::int32_t final_mv = 0;             // mean of the window's last kTailUs
-    Timed settle;                          // Accept -> the first sample from which VBUS stays within kSettleTolMv of final_mv
+    Timed settle;                          // Accept -> the first sample from which VBUS stays within kSettleTolMv of final_mv (mean of kSettleLongN)
     bool settled = false;
     // On the raw samples (as analyze_transition): a mean would lag the entry by up to three samples, which the bracket does not cover,
     // and shrink a short excursion; the monitor's +-13 mV scatter is nothing against a +-5 % band.
@@ -89,6 +89,11 @@ inline constexpr std::int32_t kSettleTolMv = 10;     // a PPS step has settled w
 // to +-13 mV, so a raw sample against +-10 mV timed the last noise spike of the window, not the source (Anker IQ4, 2026-11-14:
 // 250-270 ms for a level that arrived 5 ms after the Accept). The mean of four cuts the scatter by half and lags by ~2 samples.
 inline constexpr std::size_t kSettleMeanN = 4;
+// The settle time itself is judged on a longer mean, kSettleLongN samples, stamped where the short one would have crossed (a mean of n
+// lags a step by n / 2). One mean outside the tolerance anywhere in the 300 ms capture restarts the settle, and at a noise of 6.5 mV sd (the
+// meter's and the source's ripple together) the short mean does that in a third of the steps: a settled output read late or never (INA237
+// with single conversions, since 5005ee5c; its 16 averages had hidden it). The long mean's sd is a quarter of a sample's.
+inline constexpr std::size_t kSettleLongN = 16;
 // A turn back against the step (the stable check's ramp end): 20 mV of the mean of four, about 7 sd of the monitor's scatter on it,
 // so noise on a level still waiting to move does not count as one.
 inline constexpr std::int32_t kTurnMv = 20;
@@ -217,6 +222,7 @@ StepOut analyze_step(const Rec& r, StepIn in) {
     o.valid = true;
     o.final_mv = std::int32_t(sum / cnt);
     bool have = false, have_prev = false;
+    std::int32_t long_sum = 0;             // the last kSettleLongN samples after the Accept (fewer at its start)
     bool in_now = false, entered = false;  // the mean inside the band at the latest sample; it has been inside once
     std::uint32_t out_from = 0;            // the first sample of the current stretch outside the band (after the first entry)
     bool peak_set = false;
@@ -257,8 +263,12 @@ StepOut analyze_step(const Rec& r, StepIn in) {
             if (!o.spread_known || mean > hi) hi = mean;
             o.spread_known = true;
         }
-        if (std::abs(mean - o.final_mv) <= kSettleTolMv) {
-            if (!have) { o.settle = {s.t_us - accept_us, gap, true}; have = true; }
+        long_sum += s.vbus_mv;
+        if (wn > kSettleLongN) long_sum -= r.sample(i - kSettleLongN).vbus_mv;
+        const std::size_t ln = wn < kSettleLongN ? wn : kSettleLongN;
+        if (std::abs(long_sum / std::int32_t(ln) - o.final_mv) <= kSettleTolMv) {
+            const std::size_t lag = ln > kSettleMeanN ? (ln - kSettleMeanN) / 2 : 0;
+            if (!have) { o.settle = {r.sample(i - lag).t_us - accept_us, gap, true}; have = true; }
         } else {
             have = false;
             o.settle = {};

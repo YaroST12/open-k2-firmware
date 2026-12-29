@@ -579,10 +579,10 @@ void caps_rules_sbs() {
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
     CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
-    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8 | 256);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8 | 256 | 512);
     CHECK_EQ(caps_meas(r, 0, rev(3, 1)).hi, kCapsNote);
     CHECK_EQ(caps_meas(r, 0, pd::Revision{}).hi, kCapsNote);
-    CHECK_EQ(caps_soft(Check::PdpFixed), 8 | 256);
+    CHECK_EQ(caps_soft(Check::PdpFixed), 8 | 256 | 512);
     // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept; below it only the R2.0 rules (1, 2) fail.
     for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
         CapsRules x = r;
@@ -1039,6 +1039,48 @@ void caps_rules_cable_unread() {
     }
 }
 
+// The charger never asked the presented cable (CapsIn::cable_unasked, user 2026-12-29): a caution for one that is EPR capable, over 60 W
+// or offers more than 3 A, nothing for a simple one. A note at every revision, and it names a cell whatever else that cell holds.
+void caps_rules_cable_unasked() {
+    const std::uint32_t k5 = wf(5000, 3000), e5 = wf(5000, 3000, 1u << 23);
+    const auto run = [](const pd::SourceCaps& c, std::uint8_t w, bool unasked = true, pd::Revision rv = rev(3, 2)) {
+        CapsIn in{&c, nullptr, w, 0, false, rv, true};
+        in.cable_id = kCableRefused;
+        in.cable_unread = true;
+        in.cable_unasked = unasked;
+        return caps_rules(in);
+    };
+    const auto asked = [](const CapsRules& r) { return (r.f[0].bits & kCapsUnasked ? 1 : 0) | (r.f[3].bits & kCapsUnasked ? 2 : 0); };
+    const auto s60 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(3300, 21000, 3000)});   // 21 V 3 A of PPS is no 63 W
+    CHECK_EQ(asked(run(s60, 60)), 0);
+    CHECK_EQ(asked(run(s60, 0)), 0);       // no SCEDB: 60 W by its PDOs
+    CHECK_EQ(asked(run(s60, 65)), 1);      // over 60 W by its SCEDB
+    const auto s45 = spr({k5, wf(9000, 3000), wf(15000, 3000), wpps(3300, 11000, 4050)});
+    CHECK_EQ(asked(run(s45, 45)), 1);      // a PPS offer above 3 A
+    const auto s20 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3250)});
+    CHECK_EQ(asked(run(s20, 65)), 1);
+    const auto ep = spr({e5, wf(9000, 3000), wf(15000, 3000), wf(20000, 3000)});
+    CHECK_EQ(asked(run(ep, 60)), 1);       // EPR capable
+    CHECK_EQ(asked(run(ep, 60, false)), 0);
+    CHECK_EQ(asked(run(s20, 65, false)), 0);
+    for (const pd::Revision rv : {rev(2, 0), rev(3, 0), rev(3, 1), rev(3, 2), rev(3, 3), pd::Revision{}}) {
+        const CapsRules r = run(s20, 65, true, rv), q = run(s20, 65, false, rv);
+        for (std::size_t i = 0; i < kCapsChecks; ++i)   // never a fail, never a point
+            CHECK_EQ(int(caps_verdict(r, i, rv) == Verdict::Fail), int(caps_verdict(q, i, rv) == Verdict::Fail));
+        CHECK_EQ(int(caps_verdict(r, 0, rv)), int(Verdict::Unverified));
+        CHECK_EQ(caps_named_bit(Check::PdpFixed, r.f[0].bits, caps_meas(r, 0, rv).lo), kCapsUnasked);   // ahead of "cable not read"
+    }
+    CHECK_COND(txt(caps_word(Check::PdpFixed, kCapsUnasked)->text) == "cable never asked");
+    CHECK_COND(txt(caps_word(Check::PdpEpr, kCapsUnasked)->text) == "cable never asked");
+    // A fixed set that fails keeps its fail; the caution takes the EPR row, which has nothing to judge without an EPR list.
+    const auto bad = spr({k5, wf(15000, 3000), wf(20000, 3250)});   // no 9 V
+    const CapsRules r = run(bad, 65);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 2))), int(Verdict::Fail));
+    CHECK_EQ(asked(r), 2);
+    CHECK_EQ(int(r.f[3].skip), int(Skip::None));
+    CHECK_EQ(int(caps_verdict(r, 3, rev(3, 2))), int(Verdict::Unverified));
+}
+
 // Each rule against the revision heard (docs/features/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note
 // with no Revision answer; a pass when the list keeps the rule.
 void caps_rules_by_revision() {
@@ -1232,6 +1274,7 @@ int main() {
     caps_rules_cable3a();
     caps_rules_masked_sel();
     caps_rules_cable_unread();
+    caps_rules_cable_unasked();
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();
     levels_of_a_typical_list();

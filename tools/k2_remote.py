@@ -4957,7 +4957,8 @@ SVOOC_SUMMARY_EXT = 36          # 36..44, read when the firmware sends them: i86
 SVOOC_SUMMARY_EXT_BYTES = 45
 SVOOC_SUMMARY_DIAG = 45         # 45..53, read when the firmware sends them: edges(2) last_edge_ms(2) poll_gap_max_ms(2) rec_edges(2) rec_end
 SVOOC_SUMMARY_DIAG_BYTES = 54
-SVOOC_REC_ENDS = ["recording", "full", "idle", "detach", "timeout", "cancelled", "storm"]   # edges::End
+SVOOC_REC_ENDS = ["recording", "full", "idle", "detach", "timeout", "cancelled", "storm", "released"]   # edges::End
+SVOOC_NO_REC = "no recording kept: another tool took its RAM, so the counters and pairs of this run are gone"
 SVOOC_TIMING_BYTES = 15         # status page 1: stall_us(4) at_ms(2) stage(1) ticked_ms(2) rel_timer rel_loop rel_edge (2 each)
 SVOOC_MASKED_MS = 5             # a stage this much longer than the ms clock moved ran with interrupts masked
 STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons",
@@ -5141,6 +5142,9 @@ def cmd_fc_svooc(link, a, sleep=time.sleep, poll_s=0.25):
         kept, pairs = svooc_log(link, a.start, a.count)
         head = decode_svooc_summary(link.call(CMD_FC, bytes([FC_OP_SVOOC, SVOOC_STATUS, 0])).payload)   # for the header
         out = {"kept": kept, "start": a.start, "pairs": pairs}
+        if head.get("diag", {}).get("rec_end") == "released":
+            out["lost"] = True
+            return {"svooc_log": out}
         for k in ("params", "escape", "escape_t_ms"):
             if k in head:
                 out[k] = head[k]
@@ -5212,17 +5216,21 @@ def _svooc_ceiling_lines(s):
 def render_svooc(s):
     lines = [f"svooc trigger {s['stage']}: " + (f"ended by {s['abort']}" if s["abort"] != "none" else "running")
              + f" after {s['elapsed_ms'] / 1000:.1f} s (cap {s['cap_ms'] / 1000:.0f} s), wakes {s['wakes']}"]
-    lines.append(f"  handshake accepted: {'yes' if s['accepted'] else 'no'} (phase {s['phase']}); commands {s['commands']}, "
+    lost = s.get("diag", {}).get("rec_end") == "released"
+    accepted = f"  handshake accepted: {'yes' if s['accepted'] else 'no'}"
+    lines.append(f"{accepted}; {SVOOC_NO_REC}" if lost else
+                 f"{accepted} (phase {s['phase']}); commands {s['commands']}, "
                  f"replies {s['replies']}, missed {s['missed']}, cut {s['cut']}, partials {s['partials']}")
     exit_txt = ("not checked yet" if not s["exit_checked"] else
                 f"{s['vbus_exit_mv']} mV" + ("" if s["exit_ok"] else " - STILL ABOVE 5.5 V after the exit watch"))
     lines.append(f"  VBUS start {s['vbus_start_mv']} mV, max {s['vbus_max_mv']} mV, exit {exit_txt}; "
                  f"max |I| {s['ibus_max_ma']} mA")
     lines.append(f"  PD contract: start {s['contract_start']}, end {s['contract_end']}")
-    lines += _svooc_params_lines(s)
-    lines += _svooc_ceiling_lines(s)
     d = s.get("diag")
-    if d:
+    if not lost:   # the responder's part went with the recording
+        lines += _svooc_params_lines(s)
+        lines += _svooc_ceiling_lines(s)
+    if d and not lost:
         lines.append(f"  diag: {d['edges']} edges to the wire, the last at {d['last_edge_ms']} ms after the wake; "
                      f"longest main-loop gap {d['poll_gap_max_ms']} ms; Black Box recording {d['rec_edges']} edges, "
                      f"ended {d['rec_end']}")
@@ -5246,6 +5254,8 @@ def render_svooc(s):
 
 
 def render_svooc_log(r):
+    if r.get("lost"):
+        return f"svooc pairs: {SVOOC_NO_REC}"
     lines = [f"svooc pairs: {len(r['pairs'])} shown of {r['kept']} kept (from {r['start']}); t = ms after the wake, "
              "VBUS when the pair closed, cmd>reply, --- = not answered"]
     lines += _svooc_params_lines(r)
@@ -6183,7 +6193,8 @@ def decode_lab(p):
 
 
 SNIFF_END = {0: "none", 1: "full", 2: "idle", 3: "detach", 4: "timeout", 5: "cancel",
-             6: "storm"}   # vooc-monitor: the edge-storm guard ended it (data traffic on D+/D-)
+             6: "storm",      # vooc-monitor: the edge-storm guard ended it (data traffic on D+/D-)
+             7: "released"}   # no recording any more: another tool took its RAM
 
 
 LISTEN_END = {0: "none", 1: "done", 2: "stopped", 3: "lost the port"}   # pd::ListenEnd

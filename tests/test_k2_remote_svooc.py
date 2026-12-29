@@ -209,12 +209,26 @@ class SvoocTrigger(unittest.TestCase):
         older["pairs"], older["pairs_kept"] = [], 0
         self.assertNotIn("diag:", kr.render_svooc(older))
 
+    def test_a_released_recording_says_so(self):
+        """Another tool took the RAM (edges::End::Released): no zeros read as a run without commands, no empty log."""
+        p = ext_summary(stage=6, kept=0) + bytes(8) + bytes([7])
+        s = kr.decode_svooc_summary(p)
+        s["pairs"], s["pairs_kept"] = [], 0
+        text = kr.render_svooc(s)
+        self.assertIn(kr.SVOOC_NO_REC, text)
+        self.assertIn("VBUS start", text)   # the report is not in that RAM
+        for gone in ("commands ", "diag:", "ceiling", "responder:"):
+            self.assertNotIn(gone, text)
+        r = kr.cmd_fc_svooc(Link([p], rows=[]), args("svooc-log"))
+        self.assertEqual(kr.render("fc", r), "svooc pairs: " + kr.SVOOC_NO_REC)
+
     def test_recording_ends_follow_the_firmware(self):
         text = cxx_names.read(ROOT / "include/k2/fastcharge/edges.hpp")
         ends = re.search(r"enum class End : std::uint8_t \{([^}]*)\}", text).group(1)
         names = [w.split("=")[0].strip().lower() for w in ends.split(",")]
-        self.assertEqual(names, ["none", "full", "idle", "detach", "timeout", "cancel", "storm"])
-        self.assertEqual(kr.SVOOC_REC_ENDS, ["recording", "full", "idle", "detach", "timeout", "cancelled", "storm"])
+        self.assertEqual(names, ["none", "full", "idle", "detach", "timeout", "cancel", "storm", "released"])
+        self.assertEqual(kr.SNIFF_END[7], "released")
+        self.assertEqual(kr.SVOOC_REC_ENDS, ["recording", "full", "idle", "detach", "timeout", "cancelled", "storm", "released"])
 
     def test_waiver_refused_with_pd_names_the_reason(self):
         link = Link([summary()], start_status=kr.STATUS_BUSY, start_payload=summary(refusal=11))

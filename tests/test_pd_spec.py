@@ -226,6 +226,12 @@ class Tables(unittest.TestCase):
         # Cable Off with no cable read: the over-3 A offer is a note at every revision, and the cable line says so
         self.assertEqual((pb.caps_text("pdp_fixed", 256, 67), pb.note_text("pdp_fixed", 256), pb.word_fail_bits("pdp_fixed", 256, 0x32)),
                          ("cable not read", "a note at every revision", 0))
+        # the charger never asked the presented cable: the caution names it and the report says it, whatever else the cell holds
+        self.assertEqual((pb.caps_text("pdp_fixed", 256 | 512, 0, 10 << 10 | 65), pb.note_text("pdp_fixed", 512), pb.word_fail_bits("pdp_fixed", 512, 0x32)),
+                         ("cable never asked", "the charger did not read the cable, no penalty", 0))
+        cell = lambda key, worst, verdict="unverified": [{"key": key, "worst": worst, "verdict": verdict}]
+        self.assertEqual([pb.cable_caution(c) for c in (cell("pdp_fixed", 512 | 256), cell("pdp_epr", 512 | 1, "fail"), cell("pdp_pps", 512), cell("pdp_fixed", 256))],
+                         ["The charger did not read the cable"] * 2 + [None] * 2)
         self.assertEqual((pb.cable_text(1, 0, 0), pb.cable_text(6, 0, 0), pb.cable_text(1, 100, 20), pb.cable_text(2, 60, 20)),
                          ("off (no cable read: cable rules are notes)", "refused (no cable read: cable rules are notes)", "off (5 A, 20 V)", "3 A (3 A, 20 V)"))
         self.assertEqual(t["skips"][0], "-")

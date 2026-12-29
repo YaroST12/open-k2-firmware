@@ -5,6 +5,7 @@ the section that states each one in every revision we have. Sources: R2.0 V1.3, 
 R3.2 V1.2, R3.3 V1.0 (with its ECNs). Our wording; the spec text stays out of the tree.
 
 Updated 2026-12-13: prose pass
+Updated 2026-12-29: the "cable never asked" caution (pdp_fixed / pdp_epr 512)
 
 ## The claim
 
@@ -49,6 +50,7 @@ The check asks whether a charger meets the revision it says it speaks.
 | 8 | #V out of spec: optional voltage above 9 V, above the top required one, or on an EPR source | - | - | 10.2.3.1 | 3.2.5.1 (1, 3, 5) | 3.2.5.1 (1, 3, 5) | note | a note at every revision (user, 2026-11-29) |
 | 32 | #A over cable | 6.4.1 | 6.4.1 | 6.4.1 | 6.4.1.1 | 3.2.2 (2), 3.2.3 (4) | hard | the cable cannot carry it |
 | 256 | cable not read: over 3 A with Cable Off (or refused) and no cable read on this attach | | | | | | note | the source saw a cable the K2 did not read |
+| 512 | cable never asked: no SOP' request for the presented cable after the re-attach and the one Hard Reset, on a source that is EPR capable, over 60 W (its SCEDB, else its PDOs) or offers over 3 A | | | | | | note | a caution at every revision (user, 2026-12-29); a simpler source needs no cable rating: nothing is said |
 
 ## SPR AVS per PDP (Check pdp_avs)
 
@@ -82,6 +84,7 @@ cable: hard. Bit 64 cable not read (no cable read, as pdp_fixed's 256): a note.
 | 32 | EPR, 3A cable | | | 3.2.5.3 (5) | note | |
 | 64 | #A over cable | 10.2.3.3 | 3.2.5.3 | 3.2.5.3 | hard | |
 | 256 | cable not read (no cable read, as pdp_fixed's 256; bit 32 is not set then) | | | | note | |
+| 512 | cable never asked, as pdp_fixed's 512: here only when that row holds a fail, so that it still shows | | | | note | |
 
 ## Not judged
 

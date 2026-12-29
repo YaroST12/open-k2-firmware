@@ -3752,6 +3752,7 @@ var K2Proto = (function () {
     ["pdp_fixed", 1, "V", "no # fixed", 0x20], ["pdp_fixed", 2, "A", "needs #", 0x20], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
     ["pdp_fixed", 8, "V", "# out of spec", 0x32, true], ["pdp_fixed", 16, "", "no SCE", 0], ["pdp_fixed", 32, "A", "# over cable", 0x20, false, true],
     ["pdp_fixed", 64, "A", "# over PDP", 0x20], ["pdp_fixed", 128, "V", "# W > next V", 0x32], ["pdp_fixed", 256, "", "cable not read", 0x20, true],
+    ["pdp_fixed", 512, "", "cable never asked", 0],
     ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
     ["pdp_avs", 8, "A", "15-20V want #", 0x32], ["pdp_avs", 16, "", "no SCE", 0], ["pdp_avs", 32, "A", "# over cable", 0x20, false, true], ["pdp_avs", 64, "", "cable not read", 0x20, true],
     ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "needs #", 0x30], ["pdp_pps", 4, "", "no SPR AVS", 0x33],
@@ -3761,7 +3762,7 @@ var K2Proto = (function () {
     ["pdp_epr", 1, "", "no 20V fixed", 0x31], ["pdp_epr", 2, "", "20V fixed want 5A", 0x31], ["pdp_epr", 4, "", "no 20V Prog", 0x32],
     ["pdp_epr", 8, "W", "AVS PDP want #", 0x31], ["pdp_epr", 16, "", "no SCE", 0],
     ["pdp_epr", 32, "", "EPR, 3A cable", 0x32, true], ["pdp_epr", 64, "A", "# over cable", 0x20, false, true], ["pdp_epr", 128, "V", "# EPR barred", 0x31],
-    ["pdp_epr", 256, "", "cable not read", 0x20, true]];
+    ["pdp_epr", 256, "", "cable not read", 0x20, true], ["pdp_epr", 512, "", "cable never asked", 0]];
   // The first PD revision each PDO order finding fails on (result.hpp kOrdWords): [bit, rev].
   var PDSPEC_ORDER_REVS = [[2, 0x20], [4, 0x20], [8, 0x20], [16, 0x20], [32, 0x31], [1, 0x32]];
   var PDSPEC_CAPS_PASS = "fits PDP";
@@ -3788,6 +3789,7 @@ var K2Proto = (function () {
     var named = PDSPEC_CAPS_KEYS[key] ? pdSpecCapsNamedBit(key, bits || 0, lo) : bits;
     var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && (named & x[1]); })[0];
     if (PDSPEC_CAPS_KEYS[key] && (bits & 16)) return "no SCE answer: the PDP of the PDOs is a bound";
+    if (w && w[3] === "cable never asked") return "the charger did not read the cable, no penalty";
     if (w && (w[4] === 0 || w[5])) return "a note at every revision";
     var rv = function (r) { return (r >> 4) + "." + (r & 15); };
     if (w && w[7]) return "a fail on PD R" + rv(w[4]) + "-" + rv(w[7]);   // a rule a later revision replaced

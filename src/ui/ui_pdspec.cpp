@@ -17,6 +17,7 @@
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
+#include "k2/drivers/mode_ram.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
@@ -220,6 +221,7 @@ sc::Cable PdSpecSession::cable() {
     c.id = cable_id_;
     c.max_ma = static_cast<std::uint16_t>(cable_ma50_ * 50);
     c.max_mv = static_cast<std::uint16_t>(cable_v_ * 1000);
+    c.unasked = cable_unasked_;
     return c;
 }
 
@@ -288,6 +290,7 @@ void PdSpecSession::present_cable(bool may_detach) {
 void PdSpecSession::drop_cable() {
     const bool read = cable_shown_ && emk_spoof::requests() != cable_req0_;   // the charger asked the presented cable
     cable_shown_ = false;
+    cable_unasked_ = false;
     if (spoofed()) fusb302::ra_run_release();
     if (cable_own_) {
         fusb302::ra_set(false);
@@ -319,8 +322,13 @@ void PdSpecSession::forget_cable() {
 bool PdSpecSession::capture_start(std::uint32_t post_us) {
     capture_stop();
     transcap::release_unkept();
-    if (transcap::active()) return false;
-    if (transcap::arm() != transcap::ArmResult::Ok) return false;
+    const transcap::ArmResult r = transcap::active() ? transcap::ArmResult::Busy : transcap::arm();
+    if (r != transcap::ArmResult::Ok) {
+        if (!capture_refused_)   // once a run: every waveform check reads "capture busy" then
+            K2LOG("[PDSPEC] capture refused (%s): shared RAM held by %s\n", transcap::name(r), mode_ram::name(mode_ram::owner()));
+        capture_refused_ = true;
+        return false;
+    }
     captured_ = true;
     if (!transcap::trigger(transcap::Reason::Manual, post_us)) { capture_stop(); return false; }
     return true;
@@ -726,8 +734,10 @@ void PdSpecSession::wait_restart(std::uint32_t now) {
 }
 
 // The cable could not be shown: the run goes on with the cable rules off and says why (id "refused"), as a refused Ra does at the START.
-void PdSpecSession::cable_refused() {
+// unasked: the one Hard Reset went out and the source still sent no SOP' request (the caps rules' caution; a refused rearm proves nothing).
+void PdSpecSession::cable_refused(bool unasked) {
     drop_cable();
+    cable_unasked_ = unasked;
     cable_real(sc::kCableRefused);
     cable_why_ = kCableWhyNotShown;
     wake_ = Wake::None;
@@ -789,7 +799,7 @@ bool PdSpecSession::cable_read_poll(std::uint32_t now) {
         K2LOG("[PDSPEC] cable read ok\n");
     } else if (static_cast<std::int32_t>(now - wait_pause_until_) >= 0) {
         K2LOG("[PDSPEC] cable not read\n");
-        cable_refused();
+        cable_refused(true);
     } else {
         return false;
     }
@@ -862,7 +872,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         // Ready is latched: the tick that saw it and the ones after it both come here.
         if (st == State::Ready && wake_ == Wake::Plain) {   // back at 5 V: the cable has still not been asked
             if (cable_rearm(now)) return;
-            cable_refused();
+            cable_refused(false);
         } else if (st == State::Ready && wake_ == Wake::Check) {
             // The source is back at 5 V after the real gap: the run starts once its SOP' request reached the spoof. None in the window =
             // it did not read the cable: the Ra stays armed and one Hard Reset makes it start over and ask (the fallback; one per START).
@@ -875,7 +885,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
                 K2LOG("[PDSPEC] cable not asked: VBUS %d mV%s\n", int(ctx_.vbus_fast_mv), fusb302::caps().valid ? "" : K2_P(", no caps"));
                 wake_ = Wake::None;
                 if (!wait_hr_ && cable_rearm(now)) return;
-                cable_refused();
+                cable_refused(wait_hr_);
             }
         }
         if (st == State::Waiting) return;
@@ -980,7 +990,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     report_card::hw::abandon(report_card::hw::Owner::Spec);   // the last run's save, if a write of it is under way
     save_ = Save::None;
     cancel_asked_ = false;
-    captured_ = false;
+    captured_ = capture_refused_ = false;
     rd_away_ = false;
     run_id_ = now_ms ? now_ms : 1;
     keyed_ = false;

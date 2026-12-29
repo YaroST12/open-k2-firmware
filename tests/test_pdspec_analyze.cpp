@@ -148,7 +148,7 @@ void edges_from_markers() {
 }
 
 // A PPS step of 20 mV: VBUS 5000 mV, moves to 5020 mV 12 ms after the Accept with +-2 mV of noise; the final level is the mean of the
-// last 50 ms, the settle time the first sample from which the mean of the last four stays within 10 mV of it.
+// last 50 ms, the settle time the moment from which the mean stays within 10 mV of it.
 void pps_step() {
     Trace t;
     t.fill(-20, 300, [](int ms) {
@@ -206,6 +206,76 @@ void pps_step_recorded() {
     const int before = int(pre_sum / pre_n);
     CHECK_EQ(int(pd::track_step(7000, before, 7020, o.final_mv)), int(pd::Track::None));
     CHECK_EQ(int(pd::track_step(7000, before, 7020, 7039)), int(pd::Track::None));
+}
+
+// ---- the settle row and the meter's noise (P70) ----
+// The capture reads the monitor's register about every millisecond. A monitor model: a conversion ends every conv_us (INA226 280 us,
+// INA237 300 us, docs/hardware/K2.md section 8), rounds to its LSB (1.25 / 3.125 mV) and carries white noise of sd noise_mv; the register
+// holds the mean of the last `avg` of them, renewed every avg conversions (16 = the INA237 capture up to 1.4.3-512, 1 = both chips now).
+// The noise figure is swept: the INA226's is recorded (sd ~3.5 mV), the INA237's is not measured and the source's own ripple adds to both.
+struct Meter { const char* name; int conv_us; double lsb_mv; int avg; };
+constexpr Meter kIna226{"INA226", 280, 1.25, 1}, kIna237{"INA237", 300, 3.125, 1}, kIna237Avg{"INA237, 16 averages", 300, 3.125, 16};
+
+double gauss(std::uint32_t& lcg) {   // the sum of 12 uniform draws
+    double s = 0;
+    for (int i = 0; i < 12; ++i) { lcg = lcg * 1103515245u + 12345u; s += double(lcg >> 8 & 0xFFFF) / 65536.0; }
+    return s - 6.0;
+}
+template <class F>
+Trace metered(const Meter& m, double noise_mv, std::uint32_t seed, F level) {
+    Trace t;
+    std::uint32_t lcg = seed * 2654435761u + 1;
+    int next = -30000, n = 0;   // us
+    double sum = 0, reg = level(-30.0);
+    for (int ms = -20; ms <= 300; ++ms) {
+        for (; next <= ms * 1000; next += m.conv_us) {
+            sum += std::round((level(next / 1000.0) + noise_mv * gauss(lcg)) / m.lsb_mv) * m.lsb_mv;
+            if (++n == m.avg) { reg = sum / n; sum = 0; n = 0; }
+        }
+        t.s.push_back({kT0 + std::uint32_t(ms * 1000), std::uint16_t(std::lround(reg)), 0, 0});
+    }
+    return t;
+}
+// 360 steps of 20 mV (one PPS window's fine zones, up and down); how many read over tPpsSrcTransSmall (25 ms) or never settled.
+template <class F>
+int slow_settles(const Meter& m, double noise_mv, F level) {
+    int bad = 0;
+    for (std::uint32_t k = 0; k < 360; ++k) {
+        const int from = 9000, to = k & 1 ? 8980 : 9020;
+        const Trace t = metered(m, noise_mv, k + 1, [&](double ms) { return level(ms, double(from), double(to)); });
+        const StepOut o = analyze_step(t.view(), {kT0 + 10000, from, to, 25000});
+        CHECK_COND(o.valid);
+        const ProgMeas p = measure_prog({5, false, 0, from, to}, o);
+        CHECK_COND(p.band_c == Check::PpsSettle);
+        bad += !passes(Kind::Max, p.band);
+    }
+    return bad;
+}
+void settle_under_meter_noise() {
+    // A clean source: at the new level 5 ms after the Accept.
+    const auto clean = [](double ms, double from, double to) { return ms < 15 ? from : to; };
+    for (const double sd : {0.0, 2.0, 3.5, 5.0, 6.5, 8.0}) {
+        const int a = slow_settles(kIna226, sd, clean), b = slow_settles(kIna237, sd, clean), old = slow_settles(kIna237Avg, sd, clean);
+        std::printf("  settle, meter noise sd %.1f mV: late or never of 360: INA226 %d, INA237 %d, INA237 with 16 averages %d\n", sd, a, b, old);
+        CHECK_EQ(old, 0);   // the averaging hid the noise: why the row rose with 5005ee5c
+        CHECK_EQ(a, 0);
+        CHECK_EQ(b, 0);
+    }
+    // A source that really is slow fails on both, under the same noise: late by a dead time, a ramp, an exponential approach, a level that
+    // leaves again for 15 ms, and one still moving at the window's end.
+    const auto late = [](double ms, double from, double to) { return ms < 60 ? from : to; };
+    const auto ramp = [](double ms, double from, double to) { return ms < 10 ? from : ms > 90 ? to : from + (to - from) * (ms - 10) / 80; };
+    const auto creep = [](double ms, double from, double to) { return ms < 10 ? from : to + (from - to) * std::exp(-(ms - 10) / 60); };
+    const auto leaves = [](double ms, double from, double to) { return ms < 15 ? from : ms > 120 && ms < 135 ? to + 30 : to; };
+    const auto moving = [](double ms, double from, double to) { return ms < 10 ? from : to + (to > from ? 1 : -1) * (ms - 10); };
+    for (const Meter& m : {kIna226, kIna237})
+        for (const double sd : {0.0, 3.5, 6.5}) {
+            const int n[5] = {slow_settles(m, sd, late), slow_settles(m, sd, ramp), slow_settles(m, sd, creep), slow_settles(m, sd, leaves),
+                              slow_settles(m, sd, moving)};
+            std::printf("  real slow settles, %s, sd %.1f mV: late %d, ramp %d, creep %d, leaves %d, moving %d of 360\n", m.name, sd, n[0], n[1],
+                        n[2], n[3], n[4]);
+            for (const int x : n) CHECK_COND(x >= 342);   // 95 %: the ramp and the creep arrive only 15 ms past the limit, noise reads a few early
+        }
 }
 
 // A slam up (PPS 3.3 -> 11 V): Accept at 10 ms, VBUS rises 100 mV/ms from 15 ms, overshoots to 11.7 V for 4 ms (92-95 ms), then sits
@@ -418,6 +488,7 @@ int main() {
     edges_from_markers();
     pps_step();
     pps_step_recorded();
+    settle_under_meter_noise();
     slam_up_with_overshoot();
     slow_slam_down();
     step_spread();

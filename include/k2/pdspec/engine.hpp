@@ -365,6 +365,9 @@ inline constexpr std::uint8_t kLoadPolls = 5;
 inline constexpr std::uint8_t kOvPolls = 3;
 // The step guard: VBUS over a level + 10 % + 1 V for kOvPolls polls is an overvoltage stop (an overshoot spike stays a measurement).
 constexpr std::int32_t ov_limit_mv(std::int32_t level_mv) { return level_mv + level_mv / 10 + 1000; }
+// A setup move with no PS_RDY: the output stayed up. 85 % of the lowest programmable level (3.3 V), the share under which the charger test
+// calls a dropped level lost (pattern pps-off-at-no-load).
+inline constexpr std::int32_t kNeverUpMv = 2800;
 inline constexpr std::int32_t kMonoAllowMv = 8;          // a 20 mV step may read this much the wrong way (monitor noise)
 // The hold (Ph::Hold): a level whose step window spread by more than stable_doubt_mv is watched kHoldMs more, one that moved the wrong
 // way kHoldLongMs (a level can sit on the wrong phase of a toggle for seconds: UGREEN 65W at 7.92 V held +100 mV over ~2 s of reads);
@@ -464,12 +467,16 @@ struct EngineState {
     Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
     std::uint8_t ov_polls_ = 0;
     bool same_ = false;
+    // The setup move that cost the contract was Accepted, its PS_RDY never came and VBUS stayed up: a finding once the source is back.
+    bool never_pend_ = false;
+    pd::PdoType tgt_type_ = pd::PdoType::Fixed;   // of the level asked for (kept, as lvl_mv_)
     bool lost_pend_ = false, lost_dark_ = false;   // a contract lost with no Hard Reset (lost): counted once VBUS went dark and the source is back
     std::uint8_t loss_a_ = 0, loss_b_ = 0, lost_a_ = 0, lost_b_ = 0;   // source_reset's where (result.hpp kLossPos), counted / pending
 
     std::uint16_t mask_ = kFamAll;
     std::uint16_t tgt_mv_ = 0;
     std::uint16_t lvl_mv_ = 0;          // the level asked for in mV, a fixed PDO's too (kept: the list is gone once the contract is)
+    std::uint16_t wait_mv_ = 0;         // the last VBUS read while the Request waited for its PS_RDY (before the K2's own Hard Reset)
     std::uint16_t rej0_ = 0, wait0_ = 0;
     std::uint16_t cw_busy_ms_ = 0;                      // ... the window's age at the last one (ms)
     std::uint16_t unheld_ = 0;          // the window's levels in doubt not held (holds_pass_ used up): logged at its probes' end
@@ -677,6 +684,7 @@ private:
     void judge_move(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);   // judge_prog, reported per APDO
     void skip(Check c, Skip why) { auto& a = agg_[static_cast<std::size_t>(c)]; if (a.n == 0 && a.skip == Skip::None) a.skip = why; }
     void skip_family(Family f, Skip why);
+    void never_rdy(bool large);
     void next_family();
     void begin_family(std::uint32_t now);
     bool prog_offered();

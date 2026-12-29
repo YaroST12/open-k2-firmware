@@ -1158,6 +1158,7 @@
   "1161": "[HEAT] clear: no MCU reading\n",
   "1162": "[HEAT] lab reading off\n",
   "1163": "[HEAT] lab reading %d dC\n",
-  "1164": "[STORE] lib-save: %u of the cable's answers did not fit and were left out\n"
+  "1164": "[STORE] lib-save: %u of the cable's answers did not fit and were left out\n",
+  "1165": "[PDSPEC] capture refused (%s): shared RAM held by %s\n"
  }
 }

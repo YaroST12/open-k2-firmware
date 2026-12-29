@@ -240,6 +240,12 @@ void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e
     if (epr_capable(c, k) && lim <= 3000 && !in.cable_unread) hit(f[3], 32, 0, 0);
 }
 
+// An SPR offer above 3 A: fixed, PPS (above_3a) or an SPR AVS current.
+bool over_3a(const pd::SourceCaps& c, std::size_t k) {
+    const std::size_t i = find_spr_avs(c, k);
+    return above_3a(c) || (i < k && std::max(avs_ma15(c.pdos[i].raw), avs_ma20(c.pdos[i].raw)) > 3000);
+}
+
 const pd::SourceCaps* epr_list(const CapsIn& in) { return in.epr ? in.epr : in.caps && in.caps->epr ? in.caps : nullptr; }
 
 }  // namespace
@@ -261,7 +267,7 @@ CapsRules caps_rules(const CapsIn& in) {
         if (!r.named) continue;
         for (const CapsWord& w : kCapsWords)
             if (w.check == c && caps_fails(w, heard)) r.f[i].fail |= w.bit;
-        r.f[i].unread = caps_unread_bit(c);
+        r.f[i].unread = in.cable_unasked && (c == Check::PdpFixed || c == Check::PdpEpr) ? kCapsUnasked : caps_unread_bit(c);
         r.f[i].soft = caps_soft(c) | kCapsNoSce;
     }
     const pd::SourceCaps* c = in.caps;
@@ -291,6 +297,8 @@ CapsRules caps_rules(const CapsIn& in) {
     }
     // The cable rules need no PDP: with the SCEDB lost they still judge, and a rule with no finding reads "no SCE".
     if (in.cable_id) cable_limit(*c, k, e && (r.sce_lost || !e->epr_partial) ? e : nullptr, in, r.f);
+    // A simple charger (60 W at most, nothing over 3 A, no EPR) has no use for the cable's rating: not asking it is fine.
+    if (in.cable_unasked && (epr_capable(*c, k) || pmax > 60000 || over_3a(*c, k))) hit(r.f[r.f[0].bits & r.f[0].fail ? 3 : 0], kCapsUnasked, 0, 0);
     for (CapsFind& f : r.f)
         if (f.bits) f.skip = Skip::None;
     return r;
