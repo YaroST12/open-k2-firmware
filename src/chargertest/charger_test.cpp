@@ -652,6 +652,7 @@ bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
 constexpr Unit kDefaultUnits[] = {Unit::Fcp, Unit::Scp, Unit::Afc, Unit::Vooc, Unit::SuperVooc, Unit::SuperVooc65, Unit::Vivo,
                                   Unit::Pd, Unit::Ufcs, Unit::Qc2, Unit::Qc3, Unit::Qc3Plus, Unit::PdLow};
 bool hvdcp_unit(Unit u) { return u == Unit::Fcp || u == Unit::Qc2 || u == Unit::Qc3 || u == Unit::Qc3Plus; }
+bool bias_unit(Unit u) { return u == Unit::Afc || hvdcp_unit(u); }   // the units whose engine start takes an early D+ bias over
 bool has_unit(const UnitList& l, Unit u) { for (size_t n = 0; n < l.n; ++n) if (l.u[n] == u) return true; return false; }
 // The execution order: the list without duplicates (empty = the default order), PdLow never before Pd (its rows are the risky tail).
 // A unit takes part when one of its algorithms is selected (Pd and PdLow both follow the PD algorithms).
@@ -1926,7 +1927,7 @@ void Runner::lines_open_sweep() {
     }
 }
 void Runner::release(const Input& in, bool stop) {
-    stopping_ = stop;
+    stopping_ = stop; early_ = Early::Off;
     if (stop) skip_pending(reason_);
     // Our own D+/D- release of a PD-quiet silent attach: the source's announcement that may follow is its answer to it (own_rel_).
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
@@ -2928,6 +2929,7 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
     // Behind UFCS the early bias starts with the Baseline: the release has just seen the steady 5 V it asks for, after the exit was acked or
     // timed out and the UART let go of both lines. The engine refuses it until they have been at 0 V for its re-detection hold.
+    if (early_ == Early::On) return;   // begun behind a port restart (poll_releasing): it goes on
     early_ = bias ? Early::Armed : Early::Off; early_ms_ = in.now - kEarlyBiasMs;
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
@@ -2985,7 +2987,8 @@ void Runner::poll_detach(const Input& in) {
     if (ending_) { ending_ = false; next(in); }
     else begin_attach(in);
 }
-// D+ at 0.6 V while the attach settles (kEarlyBiasMs), or while the Baseline behind a UFCS unit does (continue_legacy). One try. A port whose DCP check is
+// D+ at 0.6 V while the attach settles (kEarlyBiasMs), while the wait behind the port restart of an FCP / SCP exit runs (poll_releasing), or
+// while the Baseline behind a UFCS unit does (continue_legacy). One try. A port whose DCP check is
 // still due (it went dark, no PD, no verdict yet) keeps its lines free for it. A dip, a load, a PD frame or a Hard Reset under the bias
 // ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it. The source's
 // unanswered repeats of its list are no such frame (pd_fresh_ms): most PD chargers send them for 1 to 9 s of a PD-silent attach.
@@ -3643,6 +3646,10 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     else if (in.vbus_mv >= 0 && in.vbus_mv < 1000) { restart_dark_ = true; restart_wait_ = false; }
     else if (restart_dark_ && safe5(in.vbus_mv)) {
         restart_dark_ = false; restart_wait_ = true; restart_ms_ = in.now;
+        // The port settles as in a fresh attach, so the early bias runs here too; not on a port that also cuts by itself.
+        const size_t i = pick();
+        const bool bias = cut_ours_ && !port_cut_ && !stopping_ && !selfpwr_ && !attach_try_ && !ceil_cycled_ && i != SIZE_MAX && bias_unit(unit_of(steps_[i]));
+        early_ = bias ? Early::Armed : Early::Off; early_ms_ = 0;
         K2LOG("[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n", int(in.vbus_mv));
     }
     // The restarted port's D+/D- block comes back after VBUS (X865, soak test 30: a handshake ~0.2 s after the comeback found D+ high):
@@ -3937,7 +3944,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         evidence_.deep.divider = in.divider;
     if (in.pd.oppo_svid) evidence_.seen |= SeenOppoSvid;   // latched: a Hard Reset in the run clears the sink's own flag
     if (in.pd.qc_svid) evidence_.seen |= SeenQcSvid;
-    if (early_ != Early::Off && (state_ == State::Attach || state_ == State::Baseline)) early_bias(in);
+    if (early_ != Early::Off && (state_ == State::Attach || state_ == State::Baseline || state_ == State::Releasing)) early_bias(in);
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one
     if (link_resets(in.pd) == resets_) { x_svid_ = in.pd.xiaomi_svid; x_authed_ = in.pd.xiaomi_authed; }

@@ -917,7 +917,7 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     if ((!allow_inline || vooc_family(p)) && (vooc_family(p) ? vooc_inline_blocked() : env_.inline_reason() != link::Reason::None))
         return Fail::Inline;
     finish_exit();   // an Exit_UFCS_Mode wait still holding the lines ends now (its reset counts for the re-detection hold below)
-    const bool biased = pre_ != Pre::Off && (p == Proto::Fcp || p == Proto::Qc2 || p == Proto::Qc3 || p == Proto::Qc3Plus);
+    const bool biased = pre_ != Pre::Off && p <= Proto::Fcp;   // QC2, QC3, QC3+, AFC, FCP
     if (held_ || (pre_ != Pre::Off && !biased)) release_bus();   // the re-detection hold below counts from this release
     const std::uint32_t now = env_.now_ms();
     keep_ = accp_quiet_ = false;
@@ -945,7 +945,8 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     if (biased) {   // the early bias is this session's handshake: go on where it stands, the no-drop limit counts from here
         const bool open = pre_ == Pre::Open;
         pre_ = Pre::Off;
-        if (open) hs_opened();
+        if (p == Proto::Afc) afc_from_bias(open);
+        else if (open) hs_opened();
         return Fail::None;
     }
     // Re-detection right after a session: the lines stay at 0 V until the 500 ms hold since that release is over (pattern
@@ -1506,6 +1507,17 @@ void Engine::poll() {
         env_.set_dm(Drive::HiZ);
         go(Phase::VoocRest, kVoocRestMs);
     }
+}
+
+// AFC behind an early bias: the drop its settle waits for (qc::afc_ping_due) came already, or that wait goes on with the time it has had.
+void Engine::afc_from_bias(bool open) {
+    if (open) {   // D- is low since the drop
+        env_.log_afc_settle(dm0_mv_, env_.dm_mv(), 0);
+        go(Phase::AfcSend, 0);
+    } else if (phase_ == Phase::HsWaitDrop) {
+        phase_ = Phase::AfcSettle;
+        afc_short_seen_ = true;
+    } else begin_protocol();
 }
 
 [[gnu::noinline]] void Engine::afc_poll(std::uint32_t now) {

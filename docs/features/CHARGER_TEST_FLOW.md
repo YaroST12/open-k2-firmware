@@ -78,7 +78,10 @@ another. The runner does this:
   them for 1 to 9 s of a PD-silent attach, and the handshake runs under them. The attach's first list, another list, any other frame
   and a list the K2 GoodCRC'd still count. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
   handshake after the wait. The first QC or FCP unit behind a UFCS unit gets the same bias inside its Baseline (300 ms), once
-  the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. The wait behind the port restart that ends an FCP or
+  SCP session (`[CT] port restart`, 1.5 s from the comeback at least) is a fresh attach's settle: the bias runs in it too, after 400 ms of
+  steady 5 V, in front of AFC, FCP and QC. AFC then sends its first ping at the start when the port's D+/D- short is open by then. Not on a
+  port that also cut its output by itself in the run. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - When the attach opens with UFCS, its handshake is sent once as soon as the attach has settled and no new PD frame came for 400 ms

@@ -281,7 +281,7 @@ public:
     // The charger test's first D+/D- unit after an attach: D+ goes to 0.6 V during the attach's settle, so the charger's ~1.25 s HVDCP
     // timer runs under it (pattern idle-0.6V-enters-hvdcp: only while the run asks). begin starts the handshake steps at 5 V with
     // nothing else on the line; every later poll asks again (begin false), within 300 ms, or the lines are released. True = biased. D- goes
-    // to 0 V at the charger's drop, never 0.6 / 0.6 V. The state stays Idle; start() of FCP / QC2 / QC3 / QC3+ goes on from there, any
+    // to 0 V at the charger's drop, never 0.6 / 0.6 V. The state stays Idle; start() of FCP / AFC / QC2 / QC3 / QC3+ goes on from there, any
     // other start, a dip, a rise, an inline reason or a D- that does not follow D+ releases the lines.
     bool early_bias(bool begin);
     bool biased() const { return pre_ != Pre::Off; }
@@ -551,6 +551,7 @@ private:
     void hold_poll(std::uint32_t now);
     void rx_shift(std::size_t n);
     void hsb_poll(std::uint32_t now);
+    void afc_from_bias(bool open);
     void afc_poll(std::uint32_t now);
     void vooc_poll(std::uint32_t now);
     bool qc3_step_known() const;

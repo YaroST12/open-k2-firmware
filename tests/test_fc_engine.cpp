@@ -1659,6 +1659,42 @@ static void early_bias_runs_the_hvdcp_timer_before_the_start() {
         CHECK(c.resets == 0);
     }
 }
+// AFC takes the bias over too: with the short open by the start the first ping goes at once, else at the drop, as without the bias. A short
+// that never opens is pinged after the usual 2 s limit, with the bias's time in it, and one that never closed has no bias to take over.
+static void early_bias_runs_the_afc_settle_before_the_start() {
+    for (const int ahead : {50, 300, 600, 1100, 1600}) for (const bool opens : {true, false}) {
+        FakeCharger c;
+        c.afc_needs_open = true;
+        c.hvdcp = opens;
+        Engine e(c);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.early_bias(true));
+        for (int i = 0; i < ahead; i += 50) { CHECK(e.early_bias(false)); c.run(e, 50); }
+        const std::uint32_t t1 = c.now;
+        CHECK(e.start(Proto::Afc, 9000, true) == Fail::None);
+        CHECK(!e.biased());
+        c.run(e, 4000);
+        CHECK(c.resets == (opens ? 0 : 1));
+        CHECK(!c.xfer_times.empty());
+        const std::uint32_t ping = c.xfer_times.empty() ? 0 : c.xfer_times[0];
+        if (opens) {
+            CHECK(e.state() == State::Active && c.vbus_mv() == 9000 && c.xfer_times.size() == 3);
+            CHECK(ping >= t0 + 1250 && ping <= std::max(t1 + 20, t0 + 1700));
+        } else {
+            CHECK(e.state() == State::Failed && e.fail() == Fail::Unsupported && c.xfer_times.size() == 2);
+            CHECK(ping >= t0 + 2000 && ping <= t0 + 2500);
+        }
+    }
+    FakeCharger c; c.dm_fixed_mv = 0; Engine e(c);
+    CHECK(e.early_bias(true));
+    for (int i = 0; i < 1500; i += 50) { e.early_bias(false); c.run(e, 50); }
+    CHECK(!e.biased());
+    const std::uint32_t t1 = c.now;
+    CHECK(e.start(Proto::Afc, 9000, true) == Fail::None);
+    c.run(e, 1000);
+    CHECK(e.state() == State::Active);
+    CHECK(!c.xfer_times.empty() && c.xfer_times[0] >= t1 + 500 && c.xfer_times[0] <= t1 + 600);
+}
 static void early_bias_lets_go() {
     const auto biased = [](FakeCharger& c, Engine& e, int ms) {
         CHECK(e.early_bias(true));
@@ -3305,6 +3341,7 @@ int main() {
     qc3_join_needs_a_qc3_session();
     qc3_joins_a_live_qc2_session();
     early_bias_runs_the_hvdcp_timer_before_the_start();
+    early_bias_runs_the_afc_settle_before_the_start();
     early_bias_lets_go();
     qc3_join_that_moves_nothing_gets_the_full_handshake();
     scp_join_keeps_the_readback_judging();
