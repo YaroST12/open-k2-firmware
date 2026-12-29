@@ -35,6 +35,7 @@ struct Fake final : ct::Env {
     ct::Input in;
     pd::SourceCaps caps;
     int pd_requests = 0, fc_requests = 0, retargets = 0, releases = 0, fc_releases = 0;
+    int dead_retargets = 0;     // retargets asked of a session that had ended (refused, as the engine does)
     int qc3_floor_mv = 0;       // a QC3 charger's floor above 3.6 V: a QC3 level below it holds here, the engine names it (fc_floor_mv)
     int plus_coarse_mv = 0;     // a QC3+ charger moving in QC3-sized steps: every QC3+ level above 5 V reports it (fc_plus_coarse_mv)
     int qc2_refuse_above = 0;   // a QC2 request above this (mV) is refused: the source's top QC2 level
@@ -313,6 +314,8 @@ struct Fake final : ct::Env {
     fc::Fail request_fc(fc::Proto p, int mv, bool retarget, int ma) override {
         if (!retarget && in.fc_exiting) ++started_exiting;
         if (!alive()) return fc::Fail::NoHandshake;
+        // As Engine::set_target: only a negotiating, active or held session takes a new level, an ended one let the lines go.
+        if (retarget && in.fc_state != fc::State::Negotiating && in.fc_state != fc::State::Active && !in.fc_held) { ++dead_retargets; return fc::Fail::Unsupported; }
         in.fc_held = false;   // a request takes the held lines (a retarget continues them, a new session replaces them)
         floor_end = false;
         ++fc_requests; retargets += retarget; retarget_log.push_back(retarget); protocols.push_back(p); fc_mas.push_back(ma); fc_mvs.push_back(mv);
@@ -9558,6 +9561,16 @@ static void test_qc3_sweep_that_stops_short_is_a_caution() {
     CHECK_EQ(a[0].reason, ct::Reason::Capped);
     CHECK_EQ(ct::caution_text(a[0], t) > 0, true);
     CHECK_STR(t, "top 8.0V, max 12V");
+    // The engine ended that session (NoBand): the closing 5 V row opens its own and passes.
+    for (const Fake* x : {&f, &g}) {
+        CHECK_EQ(x->dead_retargets, 0);
+        CHECK_EQ(x->fc_mvs.back(), 5000);
+        CHECK_EQ(bool(x->retarget_log.back()), false);
+    }
+    const auto& last = q.steps().back();
+    CHECK_EQ(last.algorithm, A::Qc3);
+    CHECK_EQ(last.mv, 5000);
+    CHECK_EQ(last.verdict, ct::Verdict::Pass);
 }
 // ... and stays a fail when the output never moved, was lost, or cannot reach the Class A levels (the 9 / 12 V rows failed).
 static void test_qc3_sweep_that_cannot_reach_class_a_stays_a_fail() {
