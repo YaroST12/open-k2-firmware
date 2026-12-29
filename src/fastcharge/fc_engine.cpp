@@ -289,6 +289,7 @@ void Engine::run_script() {
     if (proto_ == Proto::Scp) {
         adapter_mv_ = 0;   // the set readback judged below must come after this script's writes
         rb_seen_ = rb_match_ = false;
+        scp_rest_mv_ = std::max(0, env_.vbus_mv());
         keep_i_ = 0;
         phase_ = Phase::ScpKeep;
         due_ms_ = band_ms_;
@@ -908,7 +909,7 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     scp_ma_ = scp_ma;
     ufcs_ma_ = ufcs_ma;
     if (p == Proto::Scp) caps_.scp = {};   // validated against the previous session's limits; this session reads them again
-    scp_floor_mv_ = 0;
+    scp_floor_mv_ = scp_refused_mv_ = 0;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;         // the readback of an earlier session says nothing about this one
     applied_mv_ = prev_mv_ = kConfirmAboveMv;   // until the data lines say otherwise, expect 5 V
@@ -968,7 +969,7 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     joined_ = true;
     scp_iset_ma_ = 0;
     caps_.scp = {};
-    scp_floor_mv_ = 0;
+    scp_floor_mv_ = scp_refused_mv_ = 0;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;
     target_mv_ = target_mv;
@@ -1728,6 +1729,21 @@ bool Engine::scp_floored(int vbus, std::uint32_t now) {
     return true;
 }
 
+// A down set under an output floor the 2 s rule already proved in this session: refused after kScpKnownFloorMs, when VBUS has sat on that
+// floor since the writes. A move of 15 mV gives this set the full 2 s back. A level the band check would take is left to it, and a
+// set the readback shows as taken is refused only at a floor scp_floored named, as there.
+bool Engine::scp_known_floor(int vbus, std::uint32_t now) {
+    const int floor = scp_floor_mv_ ? scp_floor_mv_ : scp_refused_mv_, off = std::abs(adapter_mv_ - target_mv_);
+    if (std::abs(vbus - scp_rest_mv_) >= kScpDriftMv) scp_rest_mv_ = -kScpDriftMv;   // moved: never matches again for this set
+    if (!floor || !rb_seen_ || target_mv_ + kScpSetTolMv >= floor || std::abs(vbus - floor) > kScpSetTolMv || scp_rest_mv_ < 0 ||
+        now - band_ms_ < kScpKnownFloorMs) return false;
+    const bool band = in_band(target_mv_, vbus);
+    if (band && !(off >= kScpRbOffMv && std::abs(vbus - adapter_mv_) < std::abs(vbus - target_mv_))) return false;
+    if (!scp_floor_mv_) return off > kScpSetTolMv;
+    if (!band) env_.log_scp_floor(vbus, target_mv_);
+    return true;
+}
+
 bool Engine::scp_unmoved(int vbus) const {
     const int step = target_mv_ - entry_mv_;
     if (std::abs(step) < kScpNoChangeStepMv) return false;
@@ -1814,11 +1830,16 @@ void Engine::poll_step() {
         keep_alive();
         if (state_ == State::Failed) return;
         // Below the output's floor: "set not taken" with the session kept, as a clamped set (a sweep counts the point untaken).
-        if (state_ == State::Negotiating && scp_floored(vbus, now)) return abort(Fail::SetIgnored);
+        if (state_ == State::Negotiating && (scp_known_floor(vbus, now) || scp_floored(vbus, now))) return abort(Fail::SetIgnored);
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
-        if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
-            return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);
-        if (state_ == State::Negotiating && scp_clamped(vbus, now) && now - band_ms_ >= kScpNoChangeMs) return abort(Fail::SetIgnored);
+        if (state_ == State::Negotiating) {
+            const bool clamped = scp_clamped(vbus, now);   // called every pass: it tracks the readback
+            if (now - band_ms_ >= kScpNoChangeMs && (scp_unmoved(vbus) || clamped)) {
+                if (std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv) return abort(Fail::NoChange);
+                if (target_mv_ < vbus) scp_refused_mv_ = vbus;   // scp_known_floor: the lower and next sets need not wait 2 s again
+                return abort(Fail::SetIgnored);
+            }
+        }
         break;
     case Phase::VoocListen:
     case Phase::VoocRest:

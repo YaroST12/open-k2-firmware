@@ -52,6 +52,9 @@ inline constexpr int kScpClampTolMv = 150;
 // A readback this far off the target, with VBUS nearer it than the target, is no band for a Negotiating level (a 100 mV sweep step).
 inline constexpr int kScpRbOffMv = 100;
 inline constexpr std::uint32_t kScpClampMs = 1000;
+// A set under a floor proved in this session: refused this long after its writes with VBUS still on it (Engine::scp_known_floor).
+inline constexpr std::uint32_t kScpKnownFloorMs = 300;
+inline constexpr int kScpDriftMv = 15;
 
 enum class Proto : std::uint8_t { Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
 enum class State : std::uint8_t { Idle, Negotiating, Active, Failed };
@@ -414,6 +417,7 @@ private:
     bool scp_unmoved(int vbus) const;
     bool scp_floored(int vbus, std::uint32_t now);
     bool scp_clamped(int vbus, std::uint32_t now);
+    bool scp_known_floor(int vbus, std::uint32_t now);
     void ufcs_poll(std::uint32_t now);
     void ufcs_track(std::size_t n, UKind kind, std::uint32_t now);
     void ufcs_send_ctl(std::uint8_t cmd, UKind kind);
@@ -528,6 +532,7 @@ private:
     // What VBUS is judged at: the middle of a swinging output, whatever phase this sample fell on.
     int qc3_level(int vbus) const { return qc3_swing_ == 2 ? (qc3_still_mv_ + qc3_prev_mv_) / 2 : vbus; }
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
+    int scp_refused_mv_ K2_BSS_INIT(0), scp_rest_mv_ K2_BSS_INIT(0);   // where a down set was refused (0 = none); VBUS at the writes (< 0: it moved)
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
     std::uint32_t pre_ms_ K2_BSS_INIT(0);                   // early_bias(): when it was asked for last
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)

@@ -2205,6 +2205,63 @@ static void scp_fh22_sweep_retargets_in_one_kept_session() {
         c.run(e, 300);   // the runner's settle before the next point
     }
 }
+// The Deep sweep's points under a proven floor: the first refused one takes the full 2 s, the next ones ~300-400 ms, each one asked. A
+// VBUS that drifts under one of them gives that point its 2 s back, and a point the adapter takes after all is Active.
+static void scp_points_under_a_proven_floor_end_sooner() {
+    const auto ask = [](FakeCharger& c, Engine& e, int mv) {
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 6000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return c.now - t0;
+    };
+    for (const bool clamps : {true, false}) {   // the FH22 reads back its 5 V floor; the Huawei echoes the set and holds ~4.0 V
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        if (!clamps) { c.scp_floor_mv = 0; c.scp_set8_only = false; c.scp_multi_set = false; c.scp_out_floor_mv = 4000; }
+        const int floor = clamps ? 5000 : 4000;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+        const std::uint32_t first = ask(c, e, floor - 500);
+        CHECK(e.fail() == Fail::SetIgnored && e.held() && first >= kScpNoChangeMs);
+        for (const int under : {500, 400, 300}) {
+            if (!clamps && under == 300) continue;   // 3.7 V echoed and held at 4.0 V is inside the band: taken, as before
+            const std::size_t w = c.writes.size();
+            const std::uint32_t ms = ask(c, e, floor - under);
+            CHECK(e.fail() == Fail::SetIgnored && e.held());
+            CHECK(ms >= kScpKnownFloorMs && ms <= 520);
+            CHECK(c.writes.size() > w);
+        }
+        // it moves 20 mV: the whole 2 s for this point
+        CHECK(e.set_target(floor - 400, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        c.run(e, 150);
+        c.vbus = c.vbus_pending = floor - 20;
+        for (int n = 0; n < 6000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        CHECK(e.fail() == Fail::SetIgnored && c.now - t0 >= kScpNoChangeMs);
+        // it takes one after all, slowly
+        c.vbus = c.vbus_pending = floor;
+        c.scp_floor_mv = 0; c.scp_out_floor_mv = 0;
+        c.slew_mv_per_s = 400;
+        ask(c, e, floor - 400);
+        CHECK(e.state() == State::Active);
+        c.slew_mv_per_s = 0;
+        ask(c, e, 6000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == 6000);
+        // a new session proves its floor again
+        c.scp_floor_mv = clamps ? 5000 : 0; c.scp_out_floor_mv = clamps ? 0 : 4000;
+        ask(c, e, floor + 500);
+        e.stop_now();
+        c.run(e, 1000);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 6000);
+        CHECK(e.state() == State::Active);
+        CHECK(ask(c, e, floor - 500) >= kScpNoChangeMs && e.fail() == Fail::SetIgnored);
+    }
+}
 // The set readback right after the writes: a match with VBUS on its way makes the level Active at once, a readback that lags the write is
 // read again, and an adapter that echoes a set it does not follow still waits ~200 ms for a second match, as before.
 static void scp_readback_is_judged_with_vbus() {
@@ -3098,7 +3155,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); accp_stop_at_5v_is_a_timeout_exit_not_a_reset(); accp_stop_above_5v_writes_5v_first(); accp_stop_above_5v_with_refused_write_resets(); accp_exit_is_only_for_active_accp_sessions(); accp_exit_then_the_next_session(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
-    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus();
+    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus(); scp_points_under_a_proven_floor_end_sooner();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();
