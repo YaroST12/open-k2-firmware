@@ -148,6 +148,7 @@ bool has_efficiency(const Record &r);
 class Recorder {
 public:
     enum class Start : std::uint8_t { Ok, Busy, NoMonitor, BadArg };
+    [[gnu::noinline]] constexpr Recorder() {}
     Start start(Mode m, Wiring w, const Config &c, std::uint16_t id);
     // One power-monitor sample (`online` false: the monitor did not answer; nothing is integrated, the next sample primes).
     void sample(std::uint32_t now_ms, std::int32_t mv, std::int32_t ma, bool online);

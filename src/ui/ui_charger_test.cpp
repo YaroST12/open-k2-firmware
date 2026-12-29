@@ -356,7 +356,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.fc_caps = &fctrig::caps();
     const auto fs = fctrig::status();
     in.fc_state = fs.state; in.fc_fail = fs.fail; in.fc_tries = static_cast<uint8_t>(fs.tries);
-    in.fc_ident = static_cast<uint8_t>(fs.ident);
+    in.fc_ident = static_cast<uint8_t>(fs.ident); in.fc_heard = fs.heard;
     in.fc_adapter_mv = fs.adapter_mv; in.fc_exiting = fctrig::ufcs_exiting(); in.fc_held = fs.held; in.fc_still = fs.still; in.fc_floor_mv = fs.floor_mv; in.fc_plus_coarse_mv = fs.plus_coarse_mv; in.fc_pending_mv = fs.pending_mv;
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;

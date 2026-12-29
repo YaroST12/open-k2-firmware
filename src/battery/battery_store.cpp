@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "k2/battery/battery.hpp"
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/fs.hpp"
 #include "k2/core/ringlog.hpp"
 
@@ -18,9 +19,8 @@ Path make_path(const char *prefix, std::uint16_t id) {
     Path p{};
     std::size_t i = 0;
     while (*prefix) p[i++] = *prefix++;
-    char d[5];
-    int n = 0;
-    do { d[n++] = char('0' + id % 10); id /= 10; } while (id);
+    char d[kDecDigits];
+    unsigned n = dec_digits(d, id);
     while (n) p[i++] = d[--n];
     for (const char c : {'.', 'r', 'e', 'c'}) p[i++] = c;
     p[i] = 0;

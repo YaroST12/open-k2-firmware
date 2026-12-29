@@ -390,6 +390,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - The early D+ bias runs under a source's repeated list ("perf(chargertest): early D+ bias under the source's repeats"): Baseus
     140W Light with Huawei/Samsung on logs "[FC] early D+ bias -> 1" before "start FCP", FCP answers about 0.9 s sooner. Also UGREEN
     X865, Anker IQ4, Lenovo C135, OnePlus 120W and A120M, first unit FCP or QC: the same rows and levels.
+  - UFCS inside the first wait ("perf(chargertest): try UFCS inside the first wait"): Baseus 140W Light and Medium start UFCS right
+    behind "Verify 5V" and pass the same rows. Anker Nano Neo 65W, 20 runs: "[CT] early UFCS: no reply" is followed by a normal UFCS
+    unit, VBUS stays up in between, and UFCS is missed less often than before (32 of 142 starts). A charger without UFCS (OnePlus
+    120W, NOVOO RG100): the usual "no handshake" skip at the usual time, QC and FCP as before.
+  - QC2 20 V on a Class A charger ends after 0.8 s ("perf(chargertest): end the QC2 20 V row sooner on a flat 12 V"): Baseus 140W
+    Medium, "Class A: no 20V" as before. JT-P18 USB-A and the Blade H1 bank still pass QC2 20 V.
+  - The 150 ms behind a 5 V PPS row too ("perf(chargertest): 150 ms at 5 V behind a 5 V PPS row"): Baseus 140W Medium, about 150 ms
+    from its 5 V PS_RDY to the next Trigger; the row behind it passes.
   - A deaf source's legacy exit ends after 1 s (00a42aa7): Baseus 140W Light with SCP on logs "no contract in 1000ms"; A120M 75
     or more exits, Light (SCP at 5 V alone) and Medium, without a dark port.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**

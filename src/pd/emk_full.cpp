@@ -46,7 +46,7 @@ bool is_ack_of(const Row& r, std::uint16_t svid, std::uint8_t cmd) {
 // An ACK of Discover Modes for any SVID.
 bool is_modes_ack(const Row& r) { return is_ack_of(r, static_cast<std::uint16_t>(r.hdr_val >> 16), kCmdModes); }
 
-Row row_at(std::span<const std::uint8_t> block, unsigned i) {
+[[gnu::noinline]] Row row_at(std::span<const std::uint8_t> block, unsigned i) {
     Row r;
     std::memcpy(&r, block.data() + emk_quirk::kBlockHeader + i * emk_quirk::kRowBytes, emk_quirk::kRowBytes);
     return r;

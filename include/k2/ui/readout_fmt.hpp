@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "k2/core/hot.h"
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
@@ -28,9 +29,8 @@ struct Out {
         for (char c : v) put(c);
     }
     constexpr void digits(uint32_t v, int width) {   // zero padded to `width`
-        char t[10];
-        int k = 0;
-        do { t[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        char t[kDecDigits];
+        int k = static_cast<int>(dec_digits(t, v));
         for (int i = k; i < width; i++) put('0');
         while (k) put(t[--k]);
     }

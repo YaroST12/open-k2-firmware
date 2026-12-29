@@ -70,7 +70,7 @@ another. The runner does this:
 - Behind the run's last QC session VBUS settles at 5 V for 200 ms (`Runner::last_qc_back`), not 500: no unit follows. An attach that set an FCP or
   SCP level, a cut or a dip keeps the 500 ms.
 - Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`, the sink's `back_at` stamp). After a dip, a reset,
-  a list change, a 5 V row or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
+  a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
@@ -81,6 +81,10 @@ another. The runner does this:
   the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
+- When the attach opens with UFCS, its handshake is sent once as soon as the attach has settled and no new PD frame came for 400 ms
+  (`Runner::early_ufcs`). A frame of the source makes it the unit's session, about 1 s sooner. Without one the lines go to 0 V at least
+  500 ms before the usual handshake, which keeps its time, its tries and its verdict; nothing of the early try is recorded. Only on a
+  source that spoke PD or a port with the DCP short, not on a retry attach or a self-powered K2, and never with less than 850 ms left.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
   wait, so this does not depend on the runner's gap.
@@ -92,7 +96,8 @@ another. The runner does this:
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V
   passed) is part of the default selection. It runs inside the QC2 / QC3 units, after their Class A rows. A Class A charger
-  leaves the band `kClassAStuckMs` (1.5 s) after entering 12 V.
+  leaves the band `kClassAStuckMs` (1.5 s) after entering 12 V, its QC2 row `kClassAStuckQc2Ms` (0.8 s) after it when VBUS was flat
+  within 10 mV for the last 300 ms (every QC2 20 V row on record that passed from 12 V left the band within 82 ms).
   - The K2's own limits stay in front of the 20 V request (the run's voltage cap and the monitor ceiling: a cap below 20 V
     gives `OverCap` before any pulse).
   - A Class A charger that stops at 12 V does not follow the 20 V request. The 20 V row (a request that times out or lands

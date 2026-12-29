@@ -145,7 +145,7 @@ void exti_on() {
 
 void storm_service(std::uint32_t now_ms);
 
-void finish(edges::End why) {
+K2_SIZE void finish(edges::End why) {
     g_st.live = false;
     if (g_st.stream) {
         g_st.stream = false;
@@ -184,7 +184,7 @@ void finish(edges::End why) {
 
 }  // namespace
 
-ArmResult arm() {
+K2_SIZE ArmResult arm() {
     if (g_st.hook_owned) return ArmResult::Busy;   // the SuperVOOC trigger drives D-
     if (g_st.status.state != State::Idle) return ArmResult::Ok;
     if (!take_ram()) {
@@ -386,7 +386,7 @@ std::uint32_t hook_buf_gen() { return g_st.buf_gen; }
 
 namespace {
 
-void monitor_log(unsigned ev, const vooc::Summary& s) {
+K2_SIZE void monitor_log(unsigned ev, const vooc::Summary& s) {
     if (ev & vooc::kSessionEnd) {
         K2LOG("[VOOC] session %u end frames=%u pairs=%u hs=%u/%u ident=0x%02X/0x%03X cmds=%u+%u r82=0x%03X min=0x%03X "
               "max=0x%03X n=%u p82_us=%u\n",
@@ -449,7 +449,7 @@ void storm_service(std::uint32_t now_ms) {
     }
 }
 
-void monitor_start() {
+K2_SIZE void monitor_start() {
     {
         Critical cs;
         dec().reset();
@@ -464,7 +464,7 @@ void monitor_start() {
     K2LOG("[VOOC] monitor on (inline: D+ PA7 / D- PB1, PB2 floating)\n");
 }
 
-void monitor_stop(bool lines_free) {
+K2_SIZE void monitor_stop(bool lines_free) {
     unsigned ev;
     vooc::Summary s;
     {

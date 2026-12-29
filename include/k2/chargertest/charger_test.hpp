@@ -287,6 +287,9 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 // The attach's first unit is FCP or QC: D+ goes to 0.6 V after this much steady 5 V without a PD frame or a Hard Reset, so the charger's
 // HVDCP timer (~1.25 s) runs inside the settle above. Not shorter: a charger that opens early would sit at QC2's 5 V code for longer.
 inline constexpr uint32_t kEarlyBiasMs = 400;
+// The attach's first unit is UFCS: one try of its handshake inside kLegacyFirstWaitMs (Runner::early_ufcs). It needs kUfcsEarlyMs (three
+// handshakes and a first answer) in front of the engine's 500 ms at 0 V that the usual handshake wants behind it.
+inline constexpr uint32_t kUfcsEarlyMs = 350, kUfcsRedetectMs = 500;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
@@ -614,6 +617,7 @@ struct Input {
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
+    bool fc_heard = false;  // fctrig::Status::heard: the UFCS source sent a frame in this session
     bool fc_exiting = false;   // fctrig::ufcs_exiting(): the session left (state Idle) but still holds the lines (UFCS exit, ACCP timeout exit)
     int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
@@ -1015,6 +1019,8 @@ inline constexpr int kCappedFloorMv = 5500;
 // nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait. The dwell counts from the
 // band's entry (the QC3 row climbs from 5 V); a Class B charger left the band within 1.0 s (QC3, n=12) and 77-82 ms (QC2).
 inline constexpr uint32_t kClassAStuckMs = 1500;
+// QC2 asks for 20 V in one step: with VBUS flat (kClassATopFlatMv) for the last kClassATopMs this is enough. An output that moves keeps the rest.
+inline constexpr uint32_t kClassAStuckQc2Ms = 800;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
 // The QC3 climb of a run whose QC2 20 V row already held 12 V under the 20 V code: kClassATopPendingMv of up pulses unanswered on an output
 // flat within +-kClassATopFlatMv for this long is the same top, and the climb is not repeated. Above the ~200 ms a slow source takes to start
@@ -1445,6 +1451,7 @@ private:
     bool hand_epr_ K2_BSS_INIT(false);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     uint32_t early_ms_ K2_BSS_INIT(0);       // steady 5 V since (0 = VBUS not up yet in this attach)
+    uint32_t first_due_ms_ K2_BSS_INIT(0);   // the attach's first handshake, kLegacyFirstWaitMs behind its settle
     size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     Options opts_{};
     svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
@@ -1573,7 +1580,12 @@ private:
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
     bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
-    enum class Early : uint8_t { Off, Armed, On } early_ K2_BSS_INIT(Early::Off);   // the early D+ bias of this attach (early_bias)
+    enum class Early : uint8_t { Off, Armed, On, Wait } early_ K2_BSS_INIT(Early::Off);   // the early D+ bias of this attach (early_bias)
+    // The early UFCS try: Armed in the attach's first wait, On = its row runs and nothing was heard, Wait = nobody answered, the row is Pending
+    // again and asked at first_due_ms_, the time it has without the try.
+    Early ufcs_ K2_BSS_INIT(Early::Off);
+    void early_ufcs(const Input&);
+    bool ufcs_again(const Input&);
     bool qc3_joined_ K2_BSS_INIT(false);   // the QC3 unit rides the QC2 unit's session (ride_session)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)

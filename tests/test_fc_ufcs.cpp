@@ -1000,6 +1000,28 @@ static void exit_without_ack_is_capped() {
     CHECK(c.exit_logs.size() == 1 && !c.exit_logs[0].acked && c.exit_logs[0].ms >= 200);
 }
 
+// A source that never spoke is past its own wait for our Ping: there is nothing to leave, the lines are let go at once. Before that it may
+// still be in UFCS mode: the polite exit.
+static void stop_of_an_unheard_session() {
+    for (const bool late : {false, true}) {
+        FakeUfcs c;
+        c.answers = false;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, true) == Fail::None);
+        c.run_until(e, [&] { return c.opens == 1 && !c.wire.empty(); }, 1500);
+        c.run(e, late ? 160 : 60);
+        CHECK(e.state() == State::Negotiating && !e.ufcs_heard());
+        e.stop();
+        CHECK(e.exiting() == !late);
+        CHECK(c.resets == (late ? 1 : 0));
+    }
+    FakeUfcs c;
+    Engine e(c);
+    CHECK(e.start(Proto::Ufcs, 5000, true) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.ufcs_heard());
+}
+
 // start() while the exit runs ends it first (lines released, the reset stamped for the re-detection hold) and opens the new
 // session; a repeated stop() (stop_all, a charger test's release) keeps waiting for the ACK, stop_now() ends the wait at once.
 static void start_or_stop_during_exit() {
@@ -1082,7 +1104,7 @@ int main() {
     ping_listen_window();
     tuner_shapes_the_opener();
     capabilities_opener();
-    late_source_is_heard();
+    late_source_is_heard(); stop_of_an_unheard_session();
     drops_are_reported();
     level_not_offered();
     rejected();

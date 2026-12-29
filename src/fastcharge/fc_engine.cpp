@@ -56,6 +56,7 @@ constexpr int kVoocGuardMv = 5000;                 // abort above 110 % of this 
 constexpr std::uint32_t kUfcsSilenceMs = 500;      // a running session that hears nothing at all for this long is lost
 constexpr std::uint32_t kUfcsBusyRetryMs = 100;    // Refuse "busy": the Request again after this (the standard names no wait)
 constexpr std::uint32_t kUfcsExitMs = 200;         // Exit_UFCS_Mode: the sink's check window (reference 5.3), the cap on the ACK wait
+constexpr std::uint32_t kUfcsNoPingMs = 150;       // past the source's tWaitPing (110-120 ms): it left UFCS mode without us
 constexpr int kUfcsTries = 3;                      // asks per phase (Get_Output_Capabilities, Request) before "no response"
 // The opener's retransmit interval, the listen window before "no response" and the opener code are the
 // UFCS tuner's (k2/fastcharge/ufcs_tune.hpp; defaults 20 ms, 500 ms, Get_Output_Capabilities). The first
@@ -1218,6 +1219,8 @@ void Engine::stop() {
     if (accp && accp_exit_ok(true)) return accp_exit_begin(false);
     if (accp) env_.log_accp_exit(false, env_.vbus_mv(), 0);
     if (proto_ != Proto::Ufcs || !uart_up_ || state_ == State::Failed) return stop_now();
+    // Nothing heard this long after the handshake: a source that took it has given up on our Ping (tWaitPing) and is back in DCP by itself.
+    if (phase_ == Phase::UfcsPing && !uheard_ && env_.now_ms() - phase_ms_ >= kUfcsNoPingMs) return stop_now();
     // Leave UFCS mode the polite way (Exit_UFCS_Mode, reference 5.3): the source goes back to DCP and 5 V with its ACK. The
     // UART keeps D- idle high until that ACK (or kUfcsExitMs); the bus reset right after the frame held D- low while the
     // source was still in UFCS mode, which is a hardware reset (pattern ufcs-exit-cuts-vbus, inferred). The Exit is numbered
