@@ -23,7 +23,8 @@ to finish before deciding again:
   Steps of 600 mV or more cannot land inside that band.
 - The step is learned from the first probe batch (10 pulses) and then used for the expected pulse count; a level
   above (entry + expected pulses x step + one step, at least 100 mV) is `Overvoltage`, aborted.
-- QC3+ pulses (100 in a row) that leave VBUS within 150 mV of the entry level mean the adapter does not do QC3+:
+- QC3+ batches after one that moved nothing wait 300 ms, not 500, while VBUS stays within 15 mV of the entry level.
+- QC3+ pulses (50 in a row, 5 batches) that leave VBUS within 150 mV of the entry level mean the adapter does not do QC3+:
   "no QC3+ response", a skipped group, not a failure.
 - After any QC session both lines are held at 0 V for 500 ms before the next detection starts. The Black Box
   records one `qc3-batch` mark per batch (VBUS and signed pulse count).

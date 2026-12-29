@@ -504,8 +504,10 @@ static void qc3_sweep_points_read_the_nearest_level() {
         int worst = 0;
         for (int mv = 3600; mv <= 12000; mv += 200) {
             CHECK(e.set_target(mv, true) == Fail::None);
+            const int up = c.pulses_up;
+            if (mv > 3600) { c.run(e, 60); CHECK(c.pulses_up == up || !e.qc3_still()); }   // a pulse went out: the quiet starts over
             c.run(e, mv == 3600 ? 6000 : 1500);
-            CHECK(e.state() == State::Active);
+            CHECK(e.state() == State::Active && e.qc3_still());
             if (std::abs(c.vbus - mv) > worst) worst = std::abs(c.vbus - mv);
         }
         if (worst > 115) std::printf("  qc3 sweep base %d: worst error %d mV\n", base, worst);
@@ -607,6 +609,36 @@ static void qc3plus_without_response_is_no_response() {
     c.run(e, 12000);
     CHECK(e.state() == State::Failed && e.fail() == Fail::NoResponse);
     CHECK(c.vbus_mv() <= 5100);
+}
+
+// The dead batches: the first waits the full 500 ms, the later ones 300 ms while VBUS sits within 15 mV of the entry level; every one of the 50
+// pulses goes out in batches of 10. A move of 15 mV gives the 500 ms back, and a charger that starts to slew 200 ms after its pulses is heard.
+static void qc3plus_dead_batches_wait_shorter_after_the_first() {
+    for (const int drift : {0, 20}) {
+        FakeCharger c; c.plus_step_mv = 0;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+        for (int n = 0; n < 12000 && e.state() == State::Negotiating; ++n) {
+            if (c.qc3_batches.size() == 2) c.vbus = c.vbus_pending = 5000 + drift;
+            c.run(e, 1);
+        }
+        CHECK(e.fail() == Fail::NoResponse);
+        CHECK(c.qc3_batches.size() == 5);
+        for (const auto& b : c.qc3_batches) CHECK(b.n == 10);
+        for (std::size_t i = 1; i < c.qc3_batches.size(); ++i) {
+            const auto gap = c.qc3_batches[i].t - c.qc3_batches[i - 1].t;
+            const std::uint32_t want = i == 1 || drift ? 500 : 300;
+            CHECK(gap >= want && gap <= want + 60);
+        }
+    }
+    FakeCharger c; c.plus_step_mv = 0; c.qc3_delay_ms = 200; c.slew_mv_per_s = 1000;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+    for (int n = 0; n < 12000 && e.state() == State::Negotiating; ++n) {
+        if (c.qc3_batches.size() == 2) c.plus_step_mv = 20;   // it answers from the third batch on, late
+        c.run(e, 1);
+    }
+    CHECK(e.state() == State::Active && std::abs(c.vbus_mv() - 9000) <= 300);
 }
 
 // The 5 V row of a continuous-mode unit (REMAX 10K USB-A, 2026-11-08): the bank idles at 5.176 V, 26 mV over the +150 mV pass band,
@@ -2205,6 +2237,187 @@ static void scp_fh22_sweep_retargets_in_one_kept_session() {
         c.run(e, 300);   // the runner's settle before the next point
     }
 }
+// The short set: once a level above 5.55 V moved VBUS 300 mV with the two-byte 0xB8 write acked and its set read back, later levels send that
+// write alone. Never at 5.55 V or below, never for an adapter that refuses it, and one miss sends the whole list again, for good.
+static void scp_short_set_follows_a_proven_write() {
+    const auto level = [](FakeCharger& c, Engine& e, int mv) {
+        c.writes.clear(); c.mwrites.clear();
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 4000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        c.run(e, 150);
+        return c.now - t0;
+    };
+    const auto open = [](FakeCharger& c, Engine& e) {
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+    };
+    const auto followed = [](FakeCharger& c, Engine& e, int mv) { return e.state() == State::Active && c.vbus_mv() == mv; };
+    {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 5600);   // 600 mV and above the 8-bit register: the proof, sent in full itself
+        CHECK(followed(c, e, 5600) && c.writes.size() == 2 && c.mwrites.size() == 1);
+        for (const int mv : {5700, 5800, 9000, 5600}) {
+            level(c, e, mv);
+            CHECK(followed(c, e, mv) && c.writes.empty() && c.mwrites.size() == 1);
+        }
+        level(c, e, 5500);
+        CHECK(followed(c, e, 5500) && c.writes.size() == 3 && c.mwrites.size() == 1);   // 0xCA too
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.empty());
+        // it stops following the write: the same point falls back to the whole list, and the session stays with it
+        c.multi_deaf = true; c.scp_set8_only = false;
+        CHECK(level(c, e, 6100) < 700);
+        CHECK(followed(c, e, 6100) && c.writes.size() == 2 && c.mwrites.size() == 2);
+        c.multi_deaf = false;
+        level(c, e, 9000);
+        CHECK(followed(c, e, 9000) && c.writes.size() == 2);
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.size() == 2);
+    }
+    {   // a NACK of the lone write
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 9000);
+        c.multi_nack = true; c.scp_set8_only = false;
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.size() == 2 && c.mwrites.size() == 2);
+    }
+    {   // an adapter that follows the single-byte pair and refuses the multi-byte write never gets there; nor does a new session
+        FakeCharger c;
+        fh22_usba(c);
+        c.scp_set8_only = false;
+        Engine e(c);
+        open(c, e);
+        for (const int mv : {9000, 6000, 7000}) { level(c, e, mv); CHECK(followed(c, e, mv) && c.writes.size() == 2); }
+    }
+    {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 9000);
+        e.stop_now();
+        c.run(e, 1000);
+        open(c, e);
+        level(c, e, 5600);
+        CHECK(followed(c, e, 5600) && c.writes.size() == 2);
+    }
+}
+// The Deep sweep's points under a proven floor: the first refused one takes the full 2 s, the next ones ~300-400 ms, each one asked. A
+// VBUS that drifts under one of them gives that point its 2 s back, and a point the adapter takes after all is Active.
+static void scp_points_under_a_proven_floor_end_sooner() {
+    const auto ask = [](FakeCharger& c, Engine& e, int mv) {
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 6000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return c.now - t0;
+    };
+    for (const bool clamps : {true, false}) {   // the FH22 reads back its 5 V floor; the Huawei echoes the set and holds ~4.0 V
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        if (!clamps) { c.scp_floor_mv = 0; c.scp_set8_only = false; c.scp_multi_set = false; c.scp_out_floor_mv = 4000; }
+        const int floor = clamps ? 5000 : 4000;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+        const std::uint32_t first = ask(c, e, floor - 500);
+        CHECK(e.fail() == Fail::SetIgnored && e.held() && first >= kScpNoChangeMs);
+        for (const int under : {500, 400, 300}) {
+            if (!clamps && under == 300) continue;   // 3.7 V echoed and held at 4.0 V is inside the band: taken, as before
+            const std::size_t w = c.writes.size();
+            const std::uint32_t ms = ask(c, e, floor - under);
+            CHECK(e.fail() == Fail::SetIgnored && e.held());
+            CHECK(ms >= kScpKnownFloorMs && ms <= 520);
+            CHECK(c.writes.size() > w);
+        }
+        // it moves 20 mV: the whole 2 s for this point
+        CHECK(e.set_target(floor - 400, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        c.run(e, 150);
+        c.vbus = c.vbus_pending = floor - 20;
+        for (int n = 0; n < 6000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        CHECK(e.fail() == Fail::SetIgnored && c.now - t0 >= kScpNoChangeMs);
+        // it takes one after all, slowly
+        c.vbus = c.vbus_pending = floor;
+        c.scp_floor_mv = 0; c.scp_out_floor_mv = 0;
+        c.slew_mv_per_s = 400;
+        ask(c, e, floor - 400);
+        CHECK(e.state() == State::Active);
+        c.slew_mv_per_s = 0;
+        ask(c, e, 6000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == 6000);
+        // a new session proves its floor again
+        c.scp_floor_mv = clamps ? 5000 : 0; c.scp_out_floor_mv = clamps ? 0 : 4000;
+        ask(c, e, floor + 500);
+        e.stop_now();
+        c.run(e, 1000);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 6000);
+        CHECK(e.state() == State::Active);
+        CHECK(ask(c, e, floor - 500) >= kScpNoChangeMs && e.fail() == Fail::SetIgnored);
+    }
+}
+// The set readback right after the writes: a match with VBUS on its way makes the level Active at once, a readback that lags the write is
+// read again, and an adapter that echoes a set it does not follow still waits ~200 ms for a second match, as before.
+static void scp_readback_is_judged_with_vbus() {
+    const auto level = [](FakeCharger& c, Engine& e, int mv) {
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 3000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return c.now - t0;
+    };
+    for (const int lag : {0, 60}) {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        c.rb_lag_ms = std::uint32_t(lag);
+        for (const int mv : {6000, 6100, 6200, 9000, 6000}) {
+            const std::uint32_t ms = level(c, e, mv);
+            CHECK(e.state() == State::Active && c.vbus_mv() == mv && e.adapter_mv() == mv);
+            CHECK(ms <= (lag ? 240u : 130u));
+            c.run(e, 150);
+            const std::size_t n0 = c.reads.size();
+            c.run(e, 1000);
+            CHECK(c.reads.size() - n0 >= 8 && c.reads.size() - n0 <= 10);   // Active: the 100 ms keep-alive as before
+        }
+    }
+    {   // the registers take the set, the output stays: 5.1 V from 5.0 V is inside the band all along
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        c.apply_at = 0; c.hold_vbus = true;
+        c.slew_mv_per_s = 1;   // it does not follow
+        const std::uint32_t ms = level(c, e, 5100);
+        CHECK(e.state() == State::Active && ms >= 200 && ms <= 340);
+    }
+    {   // a level asked twice moves nothing: the second match counts
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 6000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        const std::uint32_t ms = level(c, e, 6000);
+        CHECK(e.state() == State::Active && ms >= 200 && ms <= 340);
+    }
+}
 // An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
 static void scp_fh22_ignored_16bit_set_is_set_not_taken() {
     for (const int target : {10000, 4500}) {
@@ -3001,6 +3214,7 @@ int main() {
     qc3_last_steps_are_single_pulses();
     qc3_open_loop_bound_aborts_a_runaway();
     qc3plus_without_response_is_no_response();
+    qc3plus_dead_batches_wait_shorter_after_the_first();
     qc3_5v_inside_vsafe5_that_ignores_the_pulse_is_done();
     qc3_5v_above_the_band_is_stepped_down_when_the_charger_answers();
     qc3_5v_outside_vsafe5_that_ignores_the_pulse_still_times_out();
@@ -3048,7 +3262,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); accp_stop_at_5v_is_a_timeout_exit_not_a_reset(); accp_stop_above_5v_writes_5v_first(); accp_stop_above_5v_with_refused_write_resets(); accp_exit_is_only_for_active_accp_sessions(); accp_exit_then_the_next_session(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
-    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session();
+    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus(); scp_points_under_a_proven_floor_end_sooner(); scp_short_set_follows_a_proven_write();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();

@@ -390,7 +390,7 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     get_cap_sent_ = false;
     refresh_pending_ = false;
     src_id_ = 0;
-    st_.epr_mode = false;
+    st_.epr_mode = st_.epr_left = false;
     contract_ = false;
     st_.pos = 0;
     xiaomi_opener_pending_ = false;
@@ -1243,13 +1243,14 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             mark_to_caps();
         } else if (type == kDataEprMode && payload.size() >= 4) {
             const std::uint8_t action = payload[3];
-            if (action == kEprExit) { st_.epr_mode = false; return; }
+            if (action == kEprExit) { st_.epr_mode = st_.epr_left = false; return; }
             if (st_.state != SinkState::EprEntering) return;
             cancel_repeat();
             if (action == kEprAck) {
                 deadline_ = now + kEprEnterMs;
             } else if (action == kEprSucceeded) {
                 st_.epr_mode = true;
+                st_.epr_left = false;
                 st_.state = SinkState::EprWaitCaps;
                 deadline_ = now + kEprCapsMs;
                 get_cap_at_ = now + 400;
@@ -1417,7 +1418,7 @@ void Sink::on_tx_result(bool ok, std::uint32_t now) {
         } else if (critical && st_.state == SinkState::EprEntering) {
             deadline_ = now + kEprEnterMs;
         }
-        if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) st_.epr_mode = false;
+        if (!ext && type == kDataEprMode && last_tx_.len >= 4 && last_tx_.data[3] == kEprExit) { st_.epr_mode = false; st_.epr_left = true; }
         if (!ext && type == kCtlGetPpsStatus && last_tx_.len == 0) pps_.ask_us = start_us;
         if (!ext && type == kCtlSoftReset && last_tx_.len == 0) { st_.sr_tx_us = start_us; st_.sr_accept_us = 0; }
         return;

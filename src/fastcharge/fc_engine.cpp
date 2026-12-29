@@ -21,11 +21,13 @@ constexpr int kPreMinMv = 4750, kPreMaxMv = 5500;   // vSafe5V: a dip or a rise 
 constexpr std::uint32_t kBandTimeoutMs = 3000, kLostMs = 1000, kPrevHoldMs = 1000;
 constexpr std::uint32_t kScpJoinSettleMs = 2000;   // FCP 12 V -> 5 V on a join; past it the join falls back to a fresh SCP start
 constexpr std::uint32_t kScpJoinBaselineMs = 300;  // then this long at vSafe5V before the first SCP read (the units' Baseline floor)
+constexpr std::uint32_t kScpRbLateMs = 200, kScpRbRetryMs = 50;   // SCP set readback: see scp_readback(); the pause between two pairs
+constexpr int kScpRbMoveMv = 10;                                  // least VBUS move that counts for a small step
 constexpr std::uint32_t kQc3JoinSettleMs = 8000;   // QC2 back to 5 V on a QC3 join: an unloaded output falls slowly (the Runner's own release wait)
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
-constexpr std::uint32_t kQc3StableQuietMs = 100;   // no movement of kQc3MoveMv for this long before "stable" counts
+constexpr std::uint32_t kQc3PlusDeadMs = 300;   // ... and this for a QC3+ batch after one that moved nothing, VBUS still at the entry level
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
 constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
@@ -178,10 +180,15 @@ void Engine::build_script() {
     using Op = Action::Op;
     using Chk = Action::Chk;
     script_n_ = 0;
+    scp_lone_ = false;
     auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint16_t val, std::uint16_t wait) {
         if (script_n_ < script_.size()) script_[script_n_++] = {op, chk, reg, val, wait};
     };
     auto set_v = [&](int mv) {
+        if (scp_short_ == Short::On && mv > accp::kScpMaxMv8 && std::abs(mv - entry_mv_) >= kScpSetTolMv) {   // the one write it was seen to follow
+            scp_lone_ = true;
+            return add(Op::Write16, Chk::Soft, accp::kRegScpVapply, static_cast<std::uint16_t>(mv), 0);
+        }
         add(Op::Write, Chk::None, accp::kRegScpVset, accp::hi8(mv), 0);
         add(Op::Write, Chk::None, accp::kRegScpVset + 1, accp::lo8(mv), 0);
         // FH22 USB-A: the applied set takes only a multi-byte write; adapters that refuse it (NACK) keep the paths below.
@@ -278,6 +285,8 @@ void Engine::run_script() {
             env_.log_write(a.reg, static_cast<std::uint8_t>(a.val), acked);
         }
         if (!acked && a.chk != Chk::Soft) return abort(Fail::NoResponse);
+        if (wide) scp_wide_ = acked;
+        if (wide && !acked && scp_lone_) return scp_full_set();
     }
     due_ms_ = env_.now_ms() + a.wait_ms;
     if (++script_i_ < script_n_) return;
@@ -286,17 +295,19 @@ void Engine::run_script() {
     keep_fail_ = 0;
     if (proto_ == Proto::Scp) {
         adapter_mv_ = 0;   // the set readback judged below must come after this script's writes
-        rb_seen_ = false;
+        rb_seen_ = rb_match_ = false;
+        scp_rest_mv_ = std::max(0, env_.vbus_mv());
         keep_i_ = 0;
         phase_ = Phase::ScpKeep;
-        due_ms_ = band_ms_ + accp::kScpKeepAliveMs;
+        due_ms_ = band_ms_;
     } else {
         phase_ = Phase::Band;
     }
 }
 
 // SCP watchdog: ACCP traffic at least every 100 ms (the charger drops out after 500 ms of silence).
-// Cycles through the 16-bit voltage (0xB8/0xB9) and current (0xBA/0xBB) readbacks, one byte a pass.
+// Cycles through the 16-bit voltage (0xB8/0xB9) and current (0xBA/0xBB) readbacks, one byte a pass. Right after a level's writes the two
+// voltage bytes are read back to back, again every kScpRbRetryMs until the set is judged (scp_readback).
 void Engine::keep_alive() {
     static constexpr std::uint8_t kRegs[4] = {accp::kRegScpVread, accp::kRegScpVread + 1, accp::kRegScpIread,
                                               accp::kRegScpIread + 1};
@@ -304,13 +315,38 @@ void Engine::keep_alive() {
     if (reg_read(kRegs[keep_i_], v)) {
         keep_fail_ = 0;
         keep_raw_[keep_i_] = v;
-        if (keep_i_ == 1) { adapter_mv_ = accp::be16(keep_raw_[0], keep_raw_[1]); rb_seen_ = true; }
+        if (keep_i_ == 1) { adapter_mv_ = accp::be16(keep_raw_[0], keep_raw_[1]); scp_readback(); }
         if (keep_i_ == 3) adapter_ma_ = accp::be16(keep_raw_[2], keep_raw_[3]);
     } else if (++keep_fail_ >= 3) {
         return abort(env_.vbus_mv() >= target_mv_ * 85 / 100 ? Fail::NoResponse : Fail::SourceLost);   // relative to the target
     }
     keep_i_ = (keep_i_ + 1) % 4;
     due_ms_ = env_.now_ms() + accp::kScpKeepAliveMs;
+    if (rb_seen_ || state_ != State::Negotiating) return;
+    if (keep_fail_) { keep_i_ = 0; return; }   // a miss keeps the pace: three of them take as long as ever
+    if (keep_i_ == 1) due_ms_ -= accp::kScpKeepAliveMs;
+    else { keep_i_ = 0; due_ms_ -= accp::kScpKeepAliveMs - kScpRbRetryMs; }
+}
+// Is the level's set readback good to judge the band with? A match counts at once only when VBUS moved with it: some adapters echo a
+// set they do not follow, and then a second match kScpRbLateMs after the writes is asked, as long as a mismatch is read again before
+// it is believed (an adapter whose registers lag its ACK).
+void Engine::scp_readback() {
+    const bool late = env_.now_ms() - band_ms_ >= kScpRbLateMs, match = std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv;
+    const bool moved = match && scp_moved(env_.vbus_mv());
+    if (late && scp_lone_ && !moved) return scp_full_set();
+    if (match ? moved || (late && rb_match_) : late) rb_seen_ = true;
+    rb_match_ = match;
+}
+// The short set was refused or not followed: this level again with every write, and no short set for the rest of the session.
+void Engine::scp_full_set() {
+    scp_short_ = Short::Never;
+    build_script();
+    begin_script();
+}
+// VBUS went toward the target since the level was asked: half the step, 100 mV of a large one.
+bool Engine::scp_moved(int vbus) const {
+    const int step = target_mv_ - entry_mv_, up = step > 0 ? vbus - entry_mv_ : entry_mv_ - vbus;
+    return up >= std::clamp(std::abs(step) / 2, kScpRbMoveMv, kScpNoChangeMv);
 }
 
 // Send the message built in utx_ and keep it until its ACK arrives (reverse-engineered: every message
@@ -888,7 +924,8 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     scp_ma_ = scp_ma;
     ufcs_ma_ = ufcs_ma;
     if (p == Proto::Scp) caps_.scp = {};   // validated against the previous session's limits; this session reads them again
-    scp_floor_mv_ = 0;
+    scp_floor_mv_ = scp_refused_mv_ = 0;
+    scp_short_ = Short::Off;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;         // the readback of an earlier session says nothing about this one
     applied_mv_ = prev_mv_ = kConfirmAboveMv;   // until the data lines say otherwise, expect 5 V
@@ -948,7 +985,8 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     joined_ = true;
     scp_iset_ma_ = 0;
     caps_.scp = {};
-    scp_floor_mv_ = 0;
+    scp_floor_mv_ = scp_refused_mv_ = 0;
+    scp_short_ = Short::Off;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;
     target_mv_ = target_mv;
@@ -1080,6 +1118,10 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     const Fail f = validate(proto_, target_mv, confirmed);
     if (f != Fail::None) return f;
     const std::uint32_t now = env_.now_ms();
+    // A level above the 8-bit register's reach that moved VBUS 300 mV or more with the two-byte write acked and its set read back: this
+    // adapter follows that write, the later levels send it alone.
+    if (scp_short_ == Short::Off && state_ == State::Active && scp_wide_ && rb_match_ && target_mv_ > accp::kScpMaxMv8 &&
+        std::abs(env_.vbus_mv() - entry_mv_) >= kScpNoChangeStepMv) scp_short_ = Short::On;
     held_ = false;   // the kept session runs again: its keep-alive is the engine's, as in any SCP session
     keep_fail_ = 0;
     if (proto_ == Proto::Scp) scp_ma_ = new_ma;
@@ -1545,6 +1587,10 @@ void Engine::qc3_name_floor(int vbus) {
     env_.log_qc3_floor(vbus, target_mv_);
 }
 
+bool Engine::qc3_still() const {
+    return proto_ == Proto::Qc3 && phase_ == Phase::Qc3Loop && env_.now_ms() - qc3_sent_ms_ >= kQc3StableQuietMs;
+}
+
 [[gnu::noinline]] bool Engine::qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v) {
     if (phase_ == Phase::Qc3Enter) {
         if (now >= due_ms_) {
@@ -1598,7 +1644,8 @@ void Engine::qc3_name_floor(int vbus) {
         // QC3 takes three quarters of the step as the pulse showing: half of one is a 100 mV toggle (8.0 <-> 8.1 V), and the level is
         // now aimed at closely enough that a pulse judged early sends one too many.
         const bool shown = (dv > 0) == (qc3_cmd_n_ > 0) && adv >= n * qc3_step_mv_ * (m == qc::Mode::Qc3 ? 3 : 2) / 4;
-        const bool quiet = now - qc3_sent_ms_ >= kQc3StillMs;
+        const bool dead = m == qc::Mode::Qc3Plus && !qc3_learned_ && qc3_nomove_ && std::abs(vbus - entry_mv_) < kQc3MoveMv;
+        const bool quiet = now - qc3_sent_ms_ >= (dead ? kQc3PlusDeadMs : kQc3StillMs);
         const bool stable = shown && qc3_settle_.stable() && now - qc3_sent_ms_ >= kQc3StableQuietMs;
         if (quiet || stable) {
             qc3_pending_mv_ = 0;
@@ -1708,6 +1755,21 @@ bool Engine::scp_floored(int vbus, std::uint32_t now) {
     return true;
 }
 
+// A down set under an output floor the 2 s rule already proved in this session: refused after kScpKnownFloorMs, when VBUS has sat on that
+// floor since the writes. A move of 15 mV gives this set the full 2 s back. A level the band check would take is left to it, and a
+// set the readback shows as taken is refused only at a floor scp_floored named, as there.
+bool Engine::scp_known_floor(int vbus, std::uint32_t now) {
+    const int floor = scp_floor_mv_ ? scp_floor_mv_ : scp_refused_mv_, off = std::abs(adapter_mv_ - target_mv_);
+    if (std::abs(vbus - scp_rest_mv_) >= kScpDriftMv) scp_rest_mv_ = -kScpDriftMv;   // moved: never matches again for this set
+    if (!floor || !rb_seen_ || target_mv_ + kScpSetTolMv >= floor || std::abs(vbus - floor) > kScpSetTolMv || scp_rest_mv_ < 0 ||
+        now - band_ms_ < kScpKnownFloorMs) return false;
+    const bool band = in_band(target_mv_, vbus);
+    if (band && !(off >= kScpRbOffMv && std::abs(vbus - adapter_mv_) < std::abs(vbus - target_mv_))) return false;
+    if (!scp_floor_mv_) return off > kScpSetTolMv;
+    if (!band) env_.log_scp_floor(vbus, target_mv_);
+    return true;
+}
+
 bool Engine::scp_unmoved(int vbus) const {
     const int step = target_mv_ - entry_mv_;
     if (std::abs(step) < kScpNoChangeStepMv) return false;
@@ -1792,13 +1854,18 @@ void Engine::poll_step() {
     case Phase::ScpKeep:
         if (now < due_ms_) return;
         keep_alive();
-        if (state_ == State::Failed) return;
+        if (state_ == State::Failed || phase_ != Phase::ScpKeep) return;   // over, or the level is being written again (scp_full_set)
         // Below the output's floor: "set not taken" with the session kept, as a clamped set (a sweep counts the point untaken).
-        if (state_ == State::Negotiating && scp_floored(vbus, now)) return abort(Fail::SetIgnored);
+        if (state_ == State::Negotiating && (scp_known_floor(vbus, now) || scp_floored(vbus, now))) return abort(Fail::SetIgnored);
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
-        if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
-            return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);
-        if (state_ == State::Negotiating && scp_clamped(vbus, now) && now - band_ms_ >= kScpNoChangeMs) return abort(Fail::SetIgnored);
+        if (state_ == State::Negotiating) {
+            const bool clamped = scp_clamped(vbus, now);   // called every pass: it tracks the readback
+            if (now - band_ms_ >= kScpNoChangeMs && (scp_unmoved(vbus) || clamped)) {
+                if (std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv) return abort(Fail::NoChange);
+                if (target_mv_ < vbus) scp_refused_mv_ = vbus;   // scp_known_floor: the lower and next sets need not wait 2 s again
+                return abort(Fail::SetIgnored);
+            }
+        }
         break;
     case Phase::VoocListen:
     case Phase::VoocRest:
@@ -1825,7 +1892,7 @@ void Engine::poll_step() {
     static_assert(kQc2TransitionMs == 12000);
     // SCP: VBUS nearer a set readback kScpRbOffMv or more off the target than the target is the adapter's own level (the FH22 holds 4.8 V
     // at its 5 V floor, inside 4.8 V's band): not reached; scp_clamped ends it "set not taken". Only while Negotiating: an Active level stays.
-    // The level's first readback comes ~200 ms after its writes: until then a Negotiating SCP level waits for it.
+    // Until the level's readback is judged (scp_readback: at once with VBUS moving, else ~200 ms after the writes) a level waits for it.
     const bool rb_held = proto_ == Proto::Scp && (!rb_seen_ || (adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) >= kScpRbOffMv &&
                          std::abs(vbus - adapter_mv_) < std::abs(vbus - target_mv_)));
     if (band && !(rb_held && state_ == State::Negotiating)) {

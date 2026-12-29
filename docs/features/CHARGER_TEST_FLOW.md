@@ -81,7 +81,7 @@ another. The runner does this:
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
   the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
   band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
-- A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
+- A QC3+ attempt where VBUS never leaves ~5 V (50 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
 - QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V
@@ -552,7 +552,9 @@ The SCP deep sweep (Deep only; Tests list "SCP sweep", `charger-scp-sweep on|off
 answers BadArg and logs `[TEST] scp sweep refused: Deep only`) is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
 listed max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, with retargets in one kept ACCP
 session. A point the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own
-171-cell record (3.0-20.0 V) after the 640 PD points. Host tests: `test_scp_sweep_follows_the_adapter_limits`,
+171-cell record (3.0-20.0 V) after the 640 PD points. A point closes after 100 ms of steady VBUS (`kSweepSettleMs`). For the QC3 sweep
+these are the 100 ms without a pulse or a move that the engine waits for before it reports the level; a level that swings in them gets
+the 100 ms after the report. Host tests: `test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle`, `test_scp_sweep_follows_the_adapter_limits`,
 `test_scp_sweep_placeholder_never_sweeps_blind`, `test_scp_sweep_is_trimmed_by_a_ruled_out_raise`.
 
 Sessions: Legacy (1), Pd (2), Legacy (3), PdLow (4). A session boundary is only a mode change, so a custom order that
@@ -875,7 +877,9 @@ budget) instead of the rows being re-planned away. The cable the run read stays 
 Restart rules for a mid-run re-announce (user decision 2026-11-09):
 
 - Settle first: after any new list, no Request is sent until the list has been unchanged for `kListSettleMs` (1500 ms). Each list
-  that arrives inside the window restarts it. The sink's single-Request gate still applies.
+  that arrives inside the window restarts it. The sink's single-Request gate still applies. One exception (`Runner::known_return`):
+  a list this attach has held for the full 1500 ms and that comes back because the K2 itself left or entered EPR mode. A list that
+  differs, changes by itself, follows a reset or the source's own exit, or belongs to an unfinished Xiaomi chain settles in full.
 - The row in flight is restarted at its new slot and current word once the list has settled (the restart is not a try:
   `tries` counts only source failures). A row not offered ends `Withdrawn`, then releases to 5 V through the sink gate.
 - Before the PD unit closes, the end-of-unit sweep in `next()` re-checks the Withdrawn rows against the list in force (after a

@@ -2080,8 +2080,17 @@ int main() {
         CHECK_EQ(r.last_type(), kDataEprMode);
         CHECK_EQ(r.sent.back().data[3], kEprExit);
         CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(r.sink.status().epr_left, true);   // our own exit, until a new entry, the source's exit or a reset
         CHECK_EQ(r.sink.status().held, false);
         CHECK_EQ(r.sink.status().mv, 5000);
+        r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
+        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+        CHECK_EQ(r.sink.status().epr_mode, true);
+        CHECK_EQ(r.sink.status().epr_left, false);
+        r.data(kDataEprMode, std::uint32_t(kEprExit) << 24);
+        CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(r.sink.status().epr_left, false);
     }
 
     // ---- EPR mode: a Source_Capabilities that is not the answer to our Get_Source_Cap is a Hard Reset by the SINK

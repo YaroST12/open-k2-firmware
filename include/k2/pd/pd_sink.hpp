@@ -300,6 +300,7 @@ struct SinkStatus {
     // does not). The charger test keeps its release window open while this is set. Never set without a live VBUS feed.
     bool verifying = false;
     bool epr_mode = false;
+    bool epr_left = false;    // the K2 itself left EPR mode last (its EPR_Mode Exit was sent), and no reset or new entry since
     std::uint8_t pos = 0;     // contract position when Ready
     std::uint16_t mv = 0, ma = 0;
     // Timing of the last Request's answers, the sink's `now` stamps (0 = did not happen since the Accept): the source's Accept, and
