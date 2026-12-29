@@ -634,7 +634,7 @@ Same FH22 family as the 1C 100W brick above, a different converter: no 19.4 V fo
   - 10 V 2.25 A (16-bit 0xB0/0xB1 write only) and 4.5 V 3 A (also the 8-bit 0xCA write that moves TOPADRE and CUKTECH) are acked. VBUS stays 5.00 V: "acked, no change". 12 V is skipped after the 10 V miss.
   - The label lists SCP 10 V 2.25 A on the USB-A port only.
   - **USB-A port, 2026-12-08**: SCP 10 V and 12 V reached through the multi-byte 0xB8 write (pattern `scp-16bit-set-stored-not-applied`). Deep run on 1.4.2-147-5485b928: SCP 5 V / 10 V 22.5 W / 12 V 27 W / 5 V pass, 4.5 V skipped "set not taken" (5 V floor), FCP 5/9/12, AFC 9/12, UFCS 7/7, QC2 3/3, QC3 5/5 pass. Total 25 pass / 0 fail / 13 skip.
-  - The USB-C ports with this build: not run yet.
+  - **Top USB-C port, 2026-12-29** (1.4.3-634 and 1.4.3-649, EPR cable identity, no load): SCP 5, 10 and 12 V and the 4.5-12 V sweep pass at 100 and 200 mV steps, 4.5 V skipped "set not taken" (5 V floor). Deep run 49 pass / 0 fail, 28 V fixed and AVS included.
 - Xiaomi SVID 0x2717 listed; the sink-initiated chain ends with Not_Supported on the 9th message (3 tries), Mi 6A rows skipped "chain unfinished". Under investigation by the operator.
 - **2026-11-17 late (1.0.3-109-3a0af610)**: the chain now completes and is ACCEPTED.
   - Runtime HMAC (priv/ keys) answers 0205 with the adapter-0 digest `CE9BB12D…` and 0108 with `4E450D73…`. The charger answers `0x27170208 = 00000001` (verified) on every attach, with every cable (none / own 0x315B / genuine Xiaomi 20K 0x2717 / spoofed CUKTECH 2B01:4051, mi-2717, kowsi-6a).
