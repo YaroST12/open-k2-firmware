@@ -62,7 +62,7 @@ another. The runner does this:
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
   PD-silent attach settled.
-- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob). PD rows hold 1000 ms.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms. PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.

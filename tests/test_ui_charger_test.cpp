@@ -5726,8 +5726,8 @@ static void test_the_gap_line_names_the_blocked_window() {
     for (uint32_t now = 1500; now <= 400000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         const bool quiet = ui.charger_test_stage() == kRunningStage && r.quiet();
-        if (quiet && r.index() != prev_idx) { prev_idx = r.index(); if (target == ~size_t(0) && prev_idx >= 2) { target = prev_idx; first = now + 200; } }
-        // Row `target`: an engine window from 200 ms into the row for 300 ms (inside a D+/D- row's 500 ms hold; this loop reads the
+        if (quiet && r.index() != prev_idx) { prev_idx = r.index(); if (target == ~size_t(0) && prev_idx >= 2 && r.steps()[prev_idx].mv > 5000) { target = prev_idx; first = now + 200; } }
+        // Row `target`: an engine window from 200 ms into the row for 300 ms (inside a raised D+/D- row's 500 ms hold, a 5 V row is over by then; this loop reads the
         // index a tick late, so a window cut by the row's end would bill its last tick to the next row).
         g_stub.fc_critical = quiet && r.index() == target && now >= first && now < first + 300;
         const bool was_open = open;

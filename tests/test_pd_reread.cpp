@@ -204,6 +204,21 @@ void test_attach_waits_for_the_contract_then_settles() {
     CHECK_EQ(g.r.status().attach_failed, false);
 }
 
+// The driver saw the source's chain, the list behind it and our answer end: the settle ends with them, not a second after the contract.
+void test_a_finished_chain_ends_the_settle() {
+    for (const bool settled : {false, true}) {
+        Rig g; g.start(kRereadCapsExt | kRereadIdentity, 2, 6, true);
+        g.link.hold = true;                       // the chain runs
+        const std::uint32_t t0 = g.now;
+        for (int i = 0; i < 50; i++) CHECK_EQ(g.step(), false);
+        g.link.hold = false; g.link.settled = settled;
+        CHECK_EQ(g.next(2000), true);
+        const std::uint32_t took = g.now - t0;
+        if (settled) CHECK_EQ(took <= 550u, true);
+        else CHECK_EQ(took >= kRereadSettleMs, true);   // no list came behind the chain: the whole settle
+    }
+}
+
 void test_attach_budget_starts_after_the_settle() {
     Rig g; g.link.contract = false;
     g.start(kRereadDefault, 2, 0, true);
@@ -548,6 +563,7 @@ void test_a_hold_does_not_stretch_the_budget_or_the_answer_wait() {
 }  // namespace
 
 int main() {
+    test_a_finished_chain_ends_the_settle();
     test_a_held_link_sends_nothing_until_the_hold_ends();
     test_a_hold_does_not_stretch_the_budget_or_the_answer_wait();
     test_lab_order_is_unchanged_and_mfr_info_comes_last();

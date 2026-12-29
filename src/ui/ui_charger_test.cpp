@@ -361,6 +361,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
+    in.chain_done = fusb302::chain_settled();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
     in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
     // D+/D- free for the ceiling stage (only the release before it waits on this).
@@ -1112,7 +1113,7 @@ void ChargerTestSession::capture_identity() {
 // presents it (no sink inline) and enters Waiting, which poll() carries until VBUS and the caps are up (or the wait
 // gave up), then the usual preflight runs on the fresh reading. True = Waiting entered; false = nothing to wait for.
 bool ChargerTestSession::start_begin() {
-    vid_read_ = 0;
+    vid_read_ = 0; safe5_t0_ = 0;
     // A dialog identity (Ra mode on) takes the Rd path whatever VBUS shows: the Rd is what the run owns the Ra mode through.
     if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active()))) {
         // Rd already on: a finished re-read's attach is still lingering. The run takes the Rd and the contract over
@@ -1771,6 +1772,7 @@ void ChargerTestSession::launch() {
     if (vid_wait()) return;   // reading the charger's ID first: poll() calls launch() again once it is in
     if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
         K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
+        safe5_t0_ = 0;   // nobody watches VBUS under the warning
         set_stage(Stage::ListWarn);
         return;
     }
@@ -1808,12 +1810,14 @@ bool vid_read_busy(std::uint32_t elapsed_ms) { return fusb302::reread_status().s
 bool ChargerTestSession::vid_wait() {
     if (vid_read_ == 2) return false;
     if (vid_read_ == 1) {
+        if (!ctx_.pm_online || !pd::is_vsafe5(ctx_.vbus_fast_mv)) safe5_t0_ = 0;
+        else if (!safe5_t0_) safe5_t0_ = ctx_.now;
         if (vid_read_busy(ctx_.now - vid_t0_)) return true;
         vid_read_ = 2;
         K2LOG("[TEST] VID read: 0x%04X (%u ms)\n", unsigned(live_card_identity().vid), unsigned(ctx_.now - vid_t0_));
         return false;
     }
-    vid_read_ = 2;
+    vid_read_ = 2; safe5_t0_ = 0;
     const VidRead g = vid_read_start();
     if (g == VidRead::Refused) K2LOG("[TEST] VID read refused\n");
     if (g != VidRead::Started) return false;
@@ -1836,6 +1840,7 @@ void ChargerTestSession::begin_run() {
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
+    in.safe5_ms = safe5_t0_ ? ctx_.now - safe5_t0_ : 0;
     journal_active_ = false; capture_kept_ = false; reattach_plan_ = false; reattach_ask_ = false; reattach_ = 0;
     capture_identity();
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)

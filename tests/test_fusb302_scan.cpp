@@ -2389,6 +2389,47 @@ void check_back_to_boot(const AttachState& boot) {
 // re-announces its list ~205 ms after the last exchange. The re-read's Get_Source_Cap_Extended / Discover Identity sent in that
 // slot drew the source's Hard Reset 26 ms later; PD Spec was fine because it waits out Env::settle_busy (the chain). The re-read
 // now waits for the chain too (RereadLink::hold), so the re-announce meets a silent K2 that only answers it.
+// With the list behind the chain answered up to PS_RDY the settle is over: the first message leaves pd::kChainSettleMs later (and
+// never inside the chain's own quiet window), not a full second after the contract. Without that PS_RDY (or any list, above) nothing gets shorter.
+void test_reread_goes_on_right_behind_an_answered_reannounce() {
+    reread_attach_to_ready();
+    unsigned id = 0;
+    auto from_source = [&](unsigned type, std::vector<std::uint32_t> d) {
+        push_frame(0xE0, std::uint16_t(type | 0x100 | (2u << 6) | ((id++ & 7u) << 9) | (unsigned(d.size()) << 12)), d);
+    };
+    auto run = [&](unsigned ms) { for (unsigned i = 0; i < ms / 5; i++) { g_ms += 5; fusb302::poll(); fusb302::service(); } };
+    run(50);
+    from_source(0x0F, {0xFF00A042u, 0x27170000u}); run(50);
+    from_source(0x0F, {0x27170201u});
+    const std::uint32_t cmd_at = g_ms;
+    run(200);
+    CHECK_EQ(fusb302::chain_settled(), false);                 // the list is still owed
+    from_source(0x01, {0x0801912Cu});
+    bool asked = false;
+    for (unsigned i = 0; i < 300 && !asked; i++) {
+        g_txfifo.clear();
+        g_ms += 5; fusb302::poll(); fusb302::service();
+        asked = g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && (g_txfifo[5] & 0x1F) == 2;
+    }
+    CHECK_EQ(asked, true);
+    run(20);
+    from_source(0x03, {}); run(20);                            // Accept
+    CHECK_EQ(fusb302::chain_settled(), false);
+    from_source(0x06, {});                                     // PS_RDY
+    const std::uint32_t t0 = g_ms;
+    unsigned first_ext = 0;
+    for (unsigned i = 0; i < 300 && !first_ext; i++) {
+        g_txfifo.clear();
+        g_ms += 5; fusb302::poll(); fusb302::service();
+        if (g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && g_txfifo[3] == 0x13 && (g_txfifo[5] & 0x1F) == 0x11 && (g_txfifo[6] & 0xF1) == 0) first_ext = g_ms - t0;
+    }
+    std::printf("[reread] first message %u ms after the re-announce's PS_RDY, %u ms after the chain's last command\n", first_ext, unsigned(t0 + first_ext - cmd_at));
+    CHECK_EQ(first_ext >= pd::kChainSettleMs, true);
+    const std::uint32_t after_cmd = t0 + first_ext - cmd_at;   // the chain itself counts as over kXiaomiChainQuietMs after its last command
+    CHECK_EQ(after_cmd >= pd::kXiaomiChainQuietMs && after_cmd <= pd::kXiaomiChainQuietMs + 200, true);   // + our own answer to it
+    end_start_test();
+}
+
 void test_reread_waits_out_the_xiaomi_chain_before_its_first_message() {
     reread_attach_to_ready();                                  // Ready; the re-read is in its 1 s settle
     unsigned id = 0;
@@ -10654,6 +10695,7 @@ int main() {
     test_the_caps_after_the_sinks_own_hard_reset_get_a_request();
     test_reread_abort_drops_the_contract_and_rd();
     test_reread_waits_out_the_xiaomi_chain_before_its_first_message();
+    test_reread_goes_on_right_behind_an_answered_reannounce();
     test_reread_end_drops_the_contract_and_rd_after_the_linger();
     test_survey_wire_abort_keeps_the_woken_attach();
     test_reread_abort_while_waiting_for_a_source_releases_rd();

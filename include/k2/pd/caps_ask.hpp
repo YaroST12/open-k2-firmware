@@ -29,6 +29,7 @@ public:
         std::uint32_t caps_rx = 0;   // Source_Capabilities messages received so far
         bool ready = false;          // the sink holds a Ready contract with caps
         bool quiet = true;           // no SOP' message to the armed spoof for pd::kSopQuietMs
+        bool chain_done = false;     // the source's vendor chain and the list behind it are over (Sink::chain_settled): nothing to wait for
     };
     void begin(std::uint32_t now) { on_ = true; sent_ = tried_ = settling_ = false; t_ = now; end_ = End::None; }
     void cancel() { on_ = false; }
@@ -36,8 +37,10 @@ public:
     bool due() const { return on_ && !sent_; }   // the caller asks once ripe() and reports with sent()
     End end() const { return end_; }
 
-    // Before the ask: the contract Ready and the line quiet for kCapsAskSettleMs, or kCapsAskHoldMs since begin().
+    // Before the ask: the contract Ready and the line quiet for kCapsAskSettleMs (or the vendor chain seen to its end), or kCapsAskHoldMs
+    // since begin().
     bool ripe(const In& in) {
+        if (in.ready && in.chain_done) return true;
         if (in.ready && in.quiet) {
             if (!settling_) { settling_ = true; since_ = in.now; }
             if (in.now - since_ >= kCapsAskSettleMs) return true;

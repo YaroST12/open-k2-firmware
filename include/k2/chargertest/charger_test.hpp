@@ -280,6 +280,9 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
+// The row's evidence may close it sooner (Runner::legacy_proven).
+inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
+inline constexpr int kLegacyFlatMv = 20;
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
 inline constexpr uint32_t kLegacyBaselineMinMs = 300;
@@ -564,9 +567,11 @@ struct Input {
     // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
     bool cable_read = false, cable_quiet = true;
+    bool chain_done = false;   // fusb302::chain_settled(): the vendor chain and the list behind it are over, the attach's ask need not wait
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
+    uint32_t safe5_ms = 0;   // at START: VBUS has been inside vSafe5V this long without a dip (0 = not watched)
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
@@ -1008,7 +1013,7 @@ public:
     unsigned count() const { return n_; }
     // The sweep point's early test: the samples of the last span_ms alone (the output after its ramp, not the ramp still in the
     // window): at least kWalkSteadySamples of them, all within kWalkSteadyMv. Too few (a slow poll cadence) reads not steady.
-    bool tail_steady(uint32_t now_ms, uint32_t span_ms) const {
+    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv) const {
         unsigned k = 0; int lo = 0, hi = 0;
         for (unsigned i = 0; i < n_; ++i) {
             if (now_ms - t_[i] > span_ms) continue;
@@ -1016,7 +1021,7 @@ public:
             if (!k || v_[i] > hi) hi = v_[i];
             ++k;
         }
-        return k >= kWalkSteadySamples && hi - lo <= kWalkSteadyMv;
+        return k >= kWalkSteadySamples && hi - lo <= flat_mv;
     }
     int tail_mean(uint32_t now_ms, uint32_t span_ms, int fallback) const {
         int32_t sum = 0, k = 0;
@@ -1054,8 +1059,8 @@ public:
     // refusal names what latched the inline state (pd::inline_cause_name: load or sink request). Only outside a run.
     void note_preflight_refusal(Reason r, int vbus_mv, const char* detail = nullptr);
     uint16_t refusal_mv() const { return refusal_mv_; }   // the measured VBUS of the recorded preflight refusal
-    // While held, a run that has just been start()ed stays in its Baseline: nothing is judged or requested, and the Baseline's
-    // clocks restart at every poll (so its 500 ms of vSafe5V count from the release). The page holds a run while it writes the
+    // While held, a run that has just been start()ed stays in its Baseline: nothing is judged or requested, but its 500 ms of vSafe5V
+    // already count (poll_impl() says when they do not). The page holds a run while it writes the
     // journal's plan in pieces, so the first phase marker (the one write that must precede an above-5 V request) lands after the
     // header. start() clears it; it only acts in the Baseline.
     void hold(bool on) { held_ = on; }
@@ -1265,6 +1270,7 @@ private:
     [[gnu::noinline]] void poll_impl(Input&, const pd::SourceCaps&);
     void count_unit_time(uint32_t now);
     uint32_t hold_ms() const;
+    bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
     // The SVOOC ceiling stage: queued by finish() when the VOOC family was detected and the options asked for it, begun by next()
     // once the family session is released (D+/D- free, 5 V), ended by poll_ceiling(). One stage per run.
     bool ceiling_wanted() const;
@@ -1476,6 +1482,8 @@ private:
     pd::CapsAsk ask_{};
 #endif
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
+    bool ask_early_ K2_BSS_INIT(false), ask_long_ K2_BSS_INIT(false);   // the ask went out behind the chain; such an ask went wrong in this run
+    uint32_t ask_sig_ K2_BSS_INIT(0), ask_hr_ K2_BSS_INIT(0);           // the list and the reset count when the attach's ask began
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)
     bool contract_wrong_ K2_BSS_INIT(false);   // latched in poll_attach: PS_RDY at PDO 1 was seen during this attach wait with VBUS outside vSafe5V

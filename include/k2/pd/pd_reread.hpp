@@ -14,8 +14,8 @@
 // (Not_Supported, Reject, NAK) is told apart from silence in notsup_mask.
 // With attach the run first waits for a contract (the driver makes one: Rd plus a Request for PDO 1 through the
 // single-owner sink path, because a passive K2 never ACKs the caps and the charger never talks to it), then lets the
-// line settle for kRereadSettleMs so whatever the charger sends after PS_RDY (Get_Sink_Cap) is heard before our first
-// message; the step budget starts after that.
+// line settle for kRereadSettleMs (less when the driver saw the charger's own conversation end, RereadLink::settled) so
+// whatever the charger sends after PS_RDY (Get_Sink_Cap) is heard before our first message; the step budget starts after that.
 #pragma once
 #include <cstdint>
 #include <span>
@@ -54,6 +54,9 @@ struct RereadLink {
     // re-announces its list ~0.2 s after the chain's last exchange and Hard Resets when a message of ours is on the wire then
     // (scan START, Anker A120M, 2026-12-20). Answer waits and the run's budget keep counting.
     bool hold = false;
+    // The source's chain, the list behind it and our Request on that list are over (Sink::chain_settled, the line quiet): the settle
+    // ends now. Never set for a source without a chain: a second list may still come (0.35-0.5 s after PS_RDY on several chargers).
+    bool settled = false;
 };
 
 // Run options. The lab commands leave them at the default; the survey asks for its own order (the questions that most
