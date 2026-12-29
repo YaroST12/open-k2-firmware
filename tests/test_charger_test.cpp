@@ -6834,6 +6834,36 @@ static void test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound() {
         CHECK_EQ(x.detach_at - x.hold_at >= ct::kLegacyExitMs, true); CHECK_EQ(x.detach_at - x.hold_at <= ct::kLegacyExitMs + 30, true);
     }
 }
+// A source that acknowledges nothing in the exit (Input::deaf) is detached at kLegacyExitDeafMs. A frame, a Hard Reset, VBUS off vSafe5V and
+// an attach that set an FCP level each bring the whole wait back; so does an exit where it is only silent.
+static void test_a_deaf_source_ends_the_legacy_exit_early() {
+    enum Case { Deaf, Silent, Talks, HardReset, Dip, FcpLevel, NextAttach };
+    for (const Case c : {Deaf, Silent, Talks, HardReset, Dip, FcpLevel, NextAttach}) {
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.silent_after_rd = c != HardReset; ct::Runner r(f);
+        const bool fcp = c == FcpLevel || c == NextAttach;
+        auto o = fcp ? with_units(ct::bit(A::Fcp) | ct::bit(A::Qc2), {ct::Unit::Fcp}) : with_units(ct::bit(A::Qc2), {ct::Unit::Qc2});
+        if (c == NextAttach) o.level = ct::Level::Light;   // the 5 V row alone sets no level
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        uint32_t hold_at = 0;
+        for (unsigned n = 0; n < 300000 && f.detaches < 2; n += 10) {
+            const uint32_t in_exit = hold_at ? f.in.now - hold_at : 0;
+            f.in.deaf = c != Silent && in_exit >= 410 && !(c == Talks && in_exit >= 700);
+            if (c == HardReset && in_exit == 500) f.source_hard_reset();
+            if (c == Dip && in_exit == 500) f.in.vbus_mv = 4600;
+            if (c == Dip && in_exit == 520) f.in.vbus_mv = 5000;
+            f.tick(r, 10);
+            if (f.holds == 1 && !hold_at) hold_at = f.in.now;
+        }
+        CHECK_EQ(f.detaches, 2);
+        const uint32_t waited = f.detach_times.back() - hold_at;
+        const uint32_t want = c == Deaf || c == NextAttach ? ct::kLegacyExitDeafMs : ct::kLegacyExitMs;
+        if (c == HardReset) CHECK_EQ(waited > ct::kLegacyExitDeafMs + 500, true);
+        else { if (waited < want || waited > want + 20) printf("deaf exit case %d: %u ms\n", int(c), unsigned(waited)); CHECK_EQ(waited >= want && waited <= want + 20, true); }
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 300000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        if (c == Deaf) CHECK_EQ(r.handover().outcome, ct::HandoverOutcome::FellBack);   // not a dark charger
+    }
+}
 // A source that never listed PD has nothing to talk to: the run ends as before (no hold, one detach).
 // A legacy exit that ends "no contract (hard reset)" is a charger that stopped finishing transitions and goes dark (Anker
 // A120M): the run carries it as the handover outcome Dark, the Results warning says what to do. Every other ending of
@@ -11497,7 +11527,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_deaf_source_ends_the_legacy_exit_early(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

@@ -1743,7 +1743,7 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
-        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = rough_ = true;
+        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = rough_ = lx_long_ = true;
         const bool join = fc_join_;
         fc_join_ = false;
         auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
@@ -2899,7 +2899,7 @@ void Runner::poll_detach(const Input& in) {
     const bool always_on = !sagged_ && !evidence_.num_pdos;
     const bool plain = !rough_ && !rel_rd_ && in.now - att_ms_ >= kDetachOffMinMs;
     if (!dark_wait_.update(in.now, in.vbus_mv, always_on, plain ? kDetachPlainDarkMs : kDetachDarkHoldMs) && !no_dark_wait(in)) return;
-    rough_ = up5_ = false;   // the next attach starts clean
+    rough_ = up5_ = lx_long_ = false;   // the next attach starts clean
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -2977,7 +2977,9 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     if (hr && in.vbus_mv >= 0 && in.vbus_mv < kDipMinMv) { if (!lx_dark_ms_) lx_dark_ms_ = in.now ? in.now : 1; } else lx_dark_ms_ = 0;
     const bool gone = lx_dark_ms_ && in.now - lx_dark_ms_ >= kLegacyExitGoneMs;
     const bool contract = caps.valid && caps.active_cc && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && safe5(in.vbus_mv);
-    const bool over = hr ? in.now - lx_hr_ms_ >= kLegacyExitHrMs || waited >= kLegacyExitCapMs : waited >= kLegacyExitMs;
+    if (!safe5(in.vbus_mv)) lx_long_ = true;
+    const bool deaf = in.deaf && !lx_long_;   // deaf ends with the source's first frame; a Hard Reset takes its own bounds
+    const bool over = hr ? in.now - lx_hr_ms_ >= kLegacyExitHrMs || waited >= kLegacyExitCapMs : waited >= (deaf ? kLegacyExitDeafMs : kLegacyExitMs);
     if (!contract && !over && !gone) return;
     if (contract && hr) K2LOG("[CT] legacy exit: 5V contract in %ums after a Hard Reset, Rd off\n", unsigned(waited));
     else if (contract) K2LOG("[CT] legacy exit: 5V contract in %ums, Rd off\n", unsigned(waited));
@@ -3400,7 +3402,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
-    no_cc_ = port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = true;   // a resumed run: the attach's past is unknown
+    no_cc_ = port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = lx_long_ = true;   // a resumed run: the attach's past is unknown
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;

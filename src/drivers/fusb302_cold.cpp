@@ -2749,6 +2749,7 @@ void unit_hold(bool legacy) {
     g_st.legacy_only = legacy;
     sink().note_own_cut();
     sink().detach();
+    g_st.hold_tx = 0;
     if (!legacy) sink().soft_reset(systick::millis(), true);
     g_st.detach.reset();
     g_st.engine.reset_source();
@@ -3004,6 +3005,7 @@ pd::BusyWhy busy_why() {
     }
 }
 
+bool hold_unanswered() { return g_st.hold_tx == (kHoldSrNack | kHoldGscNack) && !g_st.pd_traffic; }
 bool chain_settled() { return pd_quiet_ms() >= pd::kChainSettleMs && sink().chain_settled(systick::millis()); }
 bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }

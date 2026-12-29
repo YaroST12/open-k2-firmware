@@ -385,6 +385,9 @@ inline constexpr uint32_t kDipTailMs = 1000;
 // fallback, Get_Source_Cap, comes at 400 ms). Detaches from a PD Ready contract never latched an Anker A120M (hundreds in soaks);
 // about 1 in 15-20 Rd-offs that ended a PD-silent session did (2026-12-20/21).
 inline constexpr uint32_t kLegacyExitMs = 3000;
+// A source that acknowledges neither the Soft_Reset nor the Get_Source_Cap has its PD off until the next attach (Baseus 140W after an SCP
+// session at 5 V: silent for the whole 3 s). Its wait ends here, unless the attach set an FCP or SCP level or VBUS left vSafe5V in the exit.
+inline constexpr uint32_t kLegacyExitDeafMs = 1000;
 // A Hard Reset (the K2's or the source's) inside that wait moves the bound: the Rd-off must not land in the recovery (Anker A120M
 // 2026-12-21: our PS_RDY timeout Hard Reset at +1.5 s, the source's own at +2.6 s, the bound fired at +3.0 s). kLegacyExitHrMs after the
 // LAST Hard Reset: tSrcRecover (0.66-1 s of VBUS off) + tSrcTurnOn (up to 275 ms) + the caps (tTypeCSendSourceCap 100-200 ms) + the
@@ -584,6 +587,7 @@ struct Input {
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
     bool cable_read = false, cable_quiet = true;
     bool chain_done = false;   // fusb302::chain_settled(): the vendor chain and the list behind it are over, the attach's ask need not wait
+    bool deaf = false;   // fusb302::hold_unanswered(): since hold(Pd) neither our Soft_Reset nor our Get_Source_Cap got a GoodCRC, and no frame came
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
@@ -1473,6 +1477,7 @@ private:
     // own_rel_ = the last fc release of a silent Legacy attach is watched (kOwnReleaseCapsMs), own_rel_ms_ = its time; reann_ = what this
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
     uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
+    bool lx_long_ K2_BSS_INIT(false);   // this attach set an FCP or SCP level, or VBUS left vSafe5V in its exit: no kLegacyExitDeafMs
     bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
     uint32_t lx_hr_ K2_BSS_INIT(0), lx_hr_ms_ K2_BSS_INIT(0), lx_dark_ms_ K2_BSS_INIT(0);   // link_resets() at the start, the last Hard Reset's time (0 = none), VBUS dark since
     // pattern usb-a-no-load-auto-off (kCutMv): the cut clocks of the legacy attach. cut_start_ms_ = the first sample under kCutMv of the

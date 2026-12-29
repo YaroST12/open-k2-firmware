@@ -398,7 +398,7 @@ bool transmit_inline(const pd::TxMsg& m) {
 constexpr std::uint8_t kIdFailed = 8;   // in msg_id beside the 3-bit id, so every reset of the id to 0 clears it
 
 bool transmit(const pd::TxMsg& m) {
-    g_st.tx_timed_out = false;
+    g_st.tx_timed_out = g_st.tx_nack = false;
     if (!g_st.tx_allowed) {
         // Passive mode: no frame ever goes on CC - no GoodCRC, no Reject/Accept/Soft_Reset answer, not even a Hard
         // Reset - until an active user feature demands the wire (see the CrcDemand in active_tick()).
@@ -480,6 +480,7 @@ bool transmit(const pd::TxMsg& m) {
         std::uint8_t irq = 0;
         if (rd_int(irq) && (irq & pd::fusberr::kIntCollision)) res = pdtrace::TxResult::Collision;
     }
+    g_st.tx_nack = res == pdtrace::TxResult::RetryFail;
     pdtrace::tx_result(res, std::uint32_t(waited), last_ia);
     K2LOG("[TX] type %d header 0x%04X len %d: %s\n", m.header & 0x1F, header, m.len,
                 ok ? "GoodCRC" : "no GoodCRC");   // k2-plain: hot path
@@ -1169,6 +1170,8 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
         const bool tool_hr = m.hard_reset && g_st.hr_tool_armed;
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
+        const unsigned kind = m.header & 0x1F;
+        g_st.hold_tx |= !g_st.tx_nack ? kHoldOther : kind == pd::kCtlSoftReset ? kHoldSrNack : kind == pd::kCtlGetSourceCap ? kHoldGscNack : kHoldOther;
         sink().set_stamp_us(g_st.tx_start_us);
         sink().on_tx_result(tx_ok, systick::millis());   // the send may have taken 40 ms: the repeat and the Accept timer run from its end
         if (tool_hr && tx_ok && !inline_now() && !g_st.sop_prime_hook) {
