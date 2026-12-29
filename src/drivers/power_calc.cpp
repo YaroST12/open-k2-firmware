@@ -4,6 +4,7 @@
 #include "k2/drivers/power_calc.hpp"
 
 #include "k2/core/hot.h"
+#include "k2/core/math_opt.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::power {
@@ -20,22 +21,6 @@ constexpr Scale scale(Chip chip) {
     case Chip::Ina237: return {409600, 614400, 54000};
     default:           return {0, 0, 0};
     }
-}
-
-// Exact x / d for any 64-bit x and 1 <= d <= 65535 using 32-bit UDIV/reciprocal only.
-inline
-std::uint64_t udiv64_by_u16(std::uint64_t x, std::uint16_t d) {
-    const std::uint32_t hi = static_cast<std::uint32_t>(x >> 32);
-    const std::uint32_t lo = static_cast<std::uint32_t>(x);
-    if (hi == 0) return lo / d;
-    const std::uint32_t q_hi = hi / d;
-    std::uint32_t rem = hi % d;
-    const std::uint32_t t1 = (rem << 16) | (lo >> 16);
-    const std::uint32_t q1 = t1 / d;
-    rem = t1 % d;
-    const std::uint32_t t2 = (rem << 16) | (lo & 0xFFFFu);
-    const std::uint32_t q2 = t2 / d;
-    return (static_cast<std::uint64_t>(q_hi) << 32) | (q1 << 16) | q2;
 }
 
 }  // namespace
@@ -150,7 +135,7 @@ std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
 
 std::int32_t mw(std::int32_t vbus_mv, std::int32_t current_ma) {
     const std::uint64_t prod = std::uint64_t{magnitude(vbus_mv)} * magnitude(current_ma);
-    const std::int32_t mag = static_cast<std::int32_t>(udiv64_by_u16(prod, 1000u));
+    const std::int32_t mag = static_cast<std::int32_t>(math::div_u64_u16(prod, 1000u));
     return (vbus_mv < 0) != (current_ma < 0) ? -mag : mag;
 }
 
@@ -182,7 +167,7 @@ std::int32_t Average::mean() const {
     if (count_ == 0) return 0;
     const std::int64_t sum = sum_;
     const std::uint64_t mag = sum < 0 ? 0ULL - static_cast<std::uint64_t>(sum) : static_cast<std::uint64_t>(sum);
-    const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : udiv64_by_u16(mag, static_cast<std::uint16_t>(count_));
+    const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : math::div_u64_u16(mag, static_cast<std::uint16_t>(count_));
     return sum < 0 ? static_cast<std::int32_t>(0ULL - q) : static_cast<std::int32_t>(q);
 }
 

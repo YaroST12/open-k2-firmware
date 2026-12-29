@@ -604,7 +604,7 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
     queue(m);
 }
 
-void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
+[[gnu::noinline]] void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
     if (may_defer && (xiaomi_chain_active(now) || own_ams_open() || txok_.hold(rev_, now))) {
         deferred_ = Deferred::EprEnter;
         st_.epr_fail = 0;

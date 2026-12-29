@@ -59,6 +59,7 @@
 #include <string_view>
 
 #include "k2/core/bbstore.hpp"
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/fs.hpp"
 #include "k2/core/packstore.hpp"
 #include "k2/core/scratch.hpp"
@@ -543,9 +544,8 @@ private:
                 char suf[8];
                 std::size_t sl = 0;
                 suf[sl++] = ' ';
-                char digits[4];
-                int nd = 0;
-                for (unsigned v = ord; v > 0; v /= 10) digits[nd++] = char('0' + v % 10);
+                char digits[kDecDigits];
+                unsigned nd = ord ? dec_digits(digits, ord) : 0;
                 while (nd > 0) suf[sl++] = digits[--nd];
                 std::size_t keep = std::min(blen, kNameMax - sl);
                 while (keep > 0 && base[keep - 1] == ' ') keep--;

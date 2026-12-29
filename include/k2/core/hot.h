@@ -39,8 +39,15 @@
 
 #if defined(__GNUC__)
 #define K2_COLD [[gnu::cold]]
+/* A cold function of a speed file (one that runs past the zero-wait window): built for size, like the cold files. */
+#if defined(__arm__)
+#define K2_SIZE [[gnu::optimize("Oz")]]
+#else
+#define K2_SIZE
+#endif
 #else
 #define K2_COLD
+#define K2_SIZE
 #endif
 
 #endif /* K2_CORE_HOT_H_ */

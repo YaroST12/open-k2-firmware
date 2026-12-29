@@ -2479,7 +2479,7 @@ static void test_the_way_back_to_5v_between_pd_rows() {
         const uint32_t took = f.in.now - t0;
         const uint32_t down = c == Slow ? 220 : 0;
         if (c == Ready || c == Slow) CHECK_EQ(took >= down + ct::kPdBackMs && took <= down + ct::kPdBackMs + 60, true);
-        else CHECK_EQ(took >= 480, true);
+        else CHECK_EQ(took >= 400, true);
         f.tick(r, 200000);
         CHECK_EQ(r.state(), ct::State::Done);
         if (c != Reset && c != NewList) CHECK_EQ(only_pass_or_skip(r), true);

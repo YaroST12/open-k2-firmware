@@ -5,25 +5,12 @@
 
 #include <utility>
 
+#include "k2/core/math_opt.hpp"
 #include "k2/core/ringlog.hpp"
 
 namespace k2::battery {
 
 namespace {
-[[gnu::noinline]]
-std::uint64_t udiv64_by_u16(std::uint64_t x, std::uint16_t d) {
-    const std::uint32_t hi = std::uint32_t(x >> 32);
-    if (hi == 0) return std::uint32_t(x) / d;
-    const std::uint32_t q_hi = hi / d;
-    std::uint32_t rem = hi % d;
-    const std::uint32_t lo = std::uint32_t(x);
-    const std::uint32_t w2 = (rem << 16) | (lo >> 16);
-    const std::uint32_t q2 = w2 / d;
-    rem = w2 % d;
-    const std::uint32_t w1 = (rem << 16) | (lo & 0xFFFFu);
-    return (std::uint64_t(q_hi) << 32) | (std::uint64_t(q2) << 16) | (w1 / d);
-}
-
 std::uint64_t udiv64(std::uint64_t num, std::uint64_t den) {
     if (den == 0 || num < den) return 0;
     if ((num >> 32) == 0 && (den >> 32) == 0) {
@@ -46,7 +33,7 @@ std::uint64_t udiv64(std::uint64_t num, std::uint64_t den) {
 std::int64_t sdiv64_by_u16(std::int64_t num, std::uint16_t den) {
     const bool neg = num < 0;
     const std::uint64_t mag = neg ? std::uint64_t(-(num + 1)) + 1u : std::uint64_t(num);
-    const std::uint64_t q = udiv64_by_u16(mag, den);
+    const std::uint64_t q = math::div_u64_u16(mag, den);
     return neg ? -std::int64_t(q) : std::int64_t(q);
 }
 
@@ -253,8 +240,8 @@ void Recorder::sample(std::uint32_t now_ms, std::int32_t mv, std::int32_t ma, bo
 bool Recorder::empty() const {
     Sums s;
     for (int i = 0; i < phases_; i++) {
-        s.uwh_in += udiv64_by_u16(ph_[i].uj_in, 3600u);
-        s.uwh_out += udiv64_by_u16(ph_[i].uj_out, 3600u);
+        s.uwh_in += math::div_u64_u16(ph_[i].uj_in, 3600u);
+        s.uwh_out += math::div_u64_u16(ph_[i].uj_out, 3600u);
     }
     return battery::empty(s);
 }
@@ -298,8 +285,8 @@ void Recorder::to_record(Record &r) const {
     for (int i = 0; i < phases_; i++) {
         const Phase &p = ph_[i];
         r.ph[i] = PhaseRec{p.kind, p.end, p.gaps, p.ms / 1000u,
-                           std::uint32_t(udiv64_by_u16(p.uj_in, 3600u)), std::uint32_t(udiv64_by_u16(p.uj_out, 3600u)),
-                           std::uint32_t(udiv64_by_u16(p.uc_in, 3600u)), std::uint32_t(udiv64_by_u16(p.uc_out, 3600u)),
+                           std::uint32_t(math::div_u64_u16(p.uj_in, 3600u)), std::uint32_t(math::div_u64_u16(p.uj_out, 3600u)),
+                           std::uint32_t(math::div_u64_u16(p.uc_in, 3600u)), std::uint32_t(math::div_u64_u16(p.uc_out, 3600u)),
                            p.in_rev};
     }
     r.pts = curve_.pts;

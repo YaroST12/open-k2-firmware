@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "k2/core/idle.hpp"
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::uidisp {
@@ -40,9 +41,8 @@ constexpr int index_of(std::span<const std::uint16_t> options, std::uint16_t sec
 
 namespace detail {
 constexpr std::size_t put_num(std::span<char> out, std::size_t n, unsigned v) {
-    char d[5];
-    int k = 0;
-    do { d[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v && k < 5);
+    char d[kDecDigits];
+    unsigned k = dec_digits(d, v);
     while (k && n + 1 < out.size()) out[n++] = d[--k];
     return n;
 }
