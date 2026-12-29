@@ -79,7 +79,7 @@ struct RegWrite { Reg reg; std::uint8_t value; };
 // The full passive configuration, in the order the driver writes it: power, CC routing, masks,
 // SOP enables, CONTROL2/CONTROL4/OCPreg, then PD_RESET so the PD logic starts from the new setup. Used after SW_RES at boot
 // and after every detach. Auto-CRC is off.
-constexpr std::array<RegWrite, 14> passive_config(std::uint8_t cc) {
+[[gnu::noinline]] constexpr std::array<RegWrite, 14> passive_config(std::uint8_t cc) {
     return {{
         {kPower, kPwrAll},
         {kSwitches0, sw0(cc)},

@@ -311,7 +311,7 @@ K2_ST_BODY("05_power") bool check_power(Out& o) {
         acc = fnv_step(acc, static_cast<std::uint32_t>(w));
     }
 
-    // The 64-bit slow paths. mV x mA above 2^32 reaches udiv64_by_u16 with hi != 0 (the loop above never does).
+    // The 64-bit slow paths. mV x mA above 2^32 reaches math::div_u64_u16 with hi != 0 (the loop above never does).
     ok = ok && power::mw(keep(85000), keep(54000)) == 4'590'000;
     ok = ok && power::mw(keep(-85000), keep(54000)) == -4'590'000;
     ok = ok && power::mw(keep(80000), keep(-60000)) == -4'800'000;
@@ -342,7 +342,7 @@ K2_ST_BODY("05_power") bool check_power(Out& o) {
         acc = fnv_step(acc, static_cast<std::uint32_t>(got));
     }
 
-    // Average: a sum past 2^32 (udiv64_by_u16 with hi != 0), a negative one, and the full 128-deep ring (shift path).
+    // Average: a sum past 2^32 (div_u64_u16 with hi != 0), a negative one, and the full 128-deep ring (shift path).
     power::Average avg;
     for (int k = 0; k < 5; ++k) avg.push(keep(std::int32_t{1'073'741'824}));
     ok = ok && avg.count() == 5 && avg.mean() == 1'073'741'824;
