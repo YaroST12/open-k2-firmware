@@ -1112,7 +1112,7 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
-constexpr uint32_t kLegacyRowMs = 400, kPdRowMs = 1100;   // beside the hold: request, rise and the way back to 5 V
+constexpr uint32_t kLegacyRowMs = 400, kPdRowMs = 550;   // beside the hold: request, rise and the way back to 5 V
 bool never_offered(const Step& s) {
     if (s.verdict != Verdict::Skip) return false;
     if (s.reason == Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
@@ -1170,7 +1170,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
                                                                         (unit_of(s) == Unit::Qc3 && (seen & (1u << unsigned(Unit::Qc2)))) ||
                                                                         (unit_of(s) == Unit::Qc3Plus && (seen & (1u << unsigned(Unit::Qc3)))));
                 if (legacy && chained) out.estimate_ms += joins ? (unit_of(s) != Unit::Qc3Plus ? kLegacyBaselineMinMs : 0) : std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
-                else out.estimate_ms += legacy ? kEstLegacyUnitMs + legacy_tune(LegacyKnob::FirstWaitMs) : kEstPdUnitMs;
+                else out.estimate_ms += legacy ? kEstLegacyUnitMs + (unit_of(s) == Unit::Ufcs ? 0 : legacy_tune(LegacyKnob::FirstWaitMs)) : kEstPdUnitMs;   // UFCS answers inside the wait (early_ufcs)
                 if (legacy && !joins) out.estimate_ms += kEstHandshakeMs;
                 chained = legacy && legacy_tune(LegacyKnob::Chain);
             }

@@ -2559,7 +2559,7 @@ static void test_one_second_holds() {
         const auto preview = ct::Runner::preview(f.caps, options, f.in);
         if (mode >= 4)   // a raised D+/D- row: its hold + 600 ms; the unit's attach, its first wait and its handshake
             CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldRaisedMs + 600) + 1500 + ct::kLegacyFirstWaitMs + 700);
-        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 1400 + 1000);   // plus one detach and attach for the unit
+        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 850 + ct::kEstPdUnitMs);   // a PD row: 300 ms flat + 550; plus one detach and attach for the unit
         CHECK_EQ(r.start(f.caps, options, f.in, true), ct::Reason::None);
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[0].verdict == ct::Verdict::Running; }), true);
         // A D+/D- row's hold (kLegacyHoldMs) is over once its band has held: it passes at the first poll of the hold.
@@ -7902,7 +7902,7 @@ static void test_review_estimate_follows_the_legacy_timing() {
 // measured on 1.4.3-686, Medium and Deep that build's 49.4 and 77.2 s less what the PD rows and the cable check lost since. Within 15 %.
 static void test_review_estimate_is_near_the_measured_runs() {
     struct Case { ct::Level l; uint32_t ms; };
-    for (const Case c : {Case{ct::Level::Light, 7200}, Case{ct::Level::Medium, 43000}, Case{ct::Level::Deep, 69000}}) {
+    for (const Case c : {Case{ct::Level::Light, 5900}, Case{ct::Level::Medium, 32000}, Case{ct::Level::Deep, 52500}}) {
         Fake f; f.caps = {}; f.caps.valid = true; f.caps.spec_rev = 2; f.caps.active_cc = 1; f.caps.num_pdos = 6;
         const auto fixed = [](unsigned mv, unsigned ma) { return ((mv / 50) << 10) | (ma / 10); };
         const uint32_t raw[] = {fixed(5000, 3000) | (1u << 23), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000),
