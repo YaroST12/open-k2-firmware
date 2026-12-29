@@ -209,6 +209,28 @@ int main() {
         CHECK_STR(apple_why_name(AppleWhy::NoMode), "nomode");
     }
 
+    // ---- an answer for another register, or one a word short, is no answer: no ack, and the read under way still ends well ----
+    {
+        Fake clean, f;
+        clean.discover_and_run();
+        f.discover_and_run(0);
+        while (f.read_addrs().empty() && f.now < 2000) f.step();
+        CHECK_EQ(f.read_addrs().size(), 1u);
+        const std::uint8_t nn = std::uint8_t(f.sent.back().w[1] >> 8);
+        const std::size_t before = f.sent.size();
+        AppleVdm stray;
+        stray.w[0] = apple_read_obj(nn);
+        stray.w[1] = f.sent.back().w[2] + 4;
+        stray.n = std::uint8_t(2 + nn);
+        f.feed(stray);
+        stray.w[1] -= 4;
+        stray.n--;
+        f.feed(stray);
+        CHECK_EQ(f.sent.size(), before);
+        f.run(2000);
+        CHECK_COND(f.read_addrs() == clean.read_addrs());
+    }
+
     // ---- the SVIDs ACK word: [0x2717] unarmed, [0x2717, 0x05AC] armed ----
     {
         AppleReadout e;

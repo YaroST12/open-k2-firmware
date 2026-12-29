@@ -186,6 +186,15 @@ class Fails(Tree):
             with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(q.main(), 1)
             self.assertIn("defines no function test_gone", err.getvalue())
+            self.assertIn("only 1 rows read", err.getvalue())
+            path.write_text(doc(["| `p` | does | handles | `tests/test_a.cpp: test_called` |"] * 70))
+            (Path(self.root) / "tests" / "test_a.cpp").write_text("/* a block\n   comment */ static int x = '\"';\n" + "".join(
+                f"void test_{i}() {{}}\n" for i in range(1001)) + "void test_called() {}\nint main() { test_called(); " +
+                " ".join(f"test_{i}();" for i in range(1001)) + " }\n")
+            out = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                self.assertEqual(q.main(), 0, err.getvalue())
+            self.assertIn("pattern table: 70 rows, 70 with tests, 0 none", out.getvalue())
         finally:
             q.ROOT = old
 
