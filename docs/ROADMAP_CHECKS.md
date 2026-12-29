@@ -161,6 +161,11 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## PPS or AVS charger
 
+- **PD Spec: meter noise no longer restarts the PPS settle** Fixed in 92871e14: `pps_settle` is judged on a mean of 16
+  samples. In a host model the mean of 4 read a third of clean steps late at 6.5 mV of noise on either monitor, the
+  INA237's 16 averages none; the INA237's real noise is not measured. The row stays unverified and not scored.
+  **Check:** 48 V K2 (HW Q7.03), Lenovo C135, PD Spec, cable EPR 50V 5A, as on 2026-12-28: `pps_settle` fails near the 8
+  of 360 of 1.4.3-512, not the 116 of 1.4.3-554, the score unchanged by it. Same charger on the 36 V K2: a like count.
 - **PD Spec matrix shows an unverified check as fail** Fixed in 8e7b0ad3; matrix cells read "unverified" on the K2
   (verified 2026-12-24, 1.4.3-419-30b05689, UGREEN 65W). **Check:** the APDO matrix P70 cells (`i` web, `U` host text)
   on a new share of a PPS charger.
@@ -182,6 +187,13 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## PD charger with special behaviour (offers that change, refusals)
 
+- **PD Spec: caution when the charger never asks the cable** Built in e7b0fe94 (user decision 2026-12-29). No SOP'
+  request after the re-attach gap and the one Hard Reset: the run goes on as Off with the toast; a charger that is EPR
+  capable, over 60 W or offers over 3 A also gets the note `cable never asked`, no penalty. Host tests only. **Check:**
+  host-powered K2, warm START with cable EPR 50V 5A on such a charger (log `[PDSPEC] cable not read` or `cable not
+  asked` after `hr for cable`): Results shows "note" on Fixed per PDP (EPR per PDP when that one fails), OK reads `cable
+  never asked`, `k2_remote pd-spec` prints `CAUTION: The charger did not read the cable`, the card and the web page show
+  the note. A charger of 60 W or less, 3 A at most: the toast only. A charger that asks (Baseus 140W): no note.
 - **A refused question took the asked level with it** Fixed in 754609fe and 0a2cd1dc: a refusal of the K2's own
   question ends the question and the Request goes out. Host tests only. **Check:** a charger that refuses
   EPR_Get_Source_Cap: `pd attach`, then `pd request 2` inside the auto read: 9 V comes and no "rejected".
@@ -858,6 +870,12 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## A state not made on purpose yet
 
+- **PD Spec: a missing PS_RDY on a setup move is a finding** Fixed in 66b1bcc8: a level Accepted with no PS_RDY fails
+  `ps_rdy_time`, `pps_ps_rdy`, `avs_ps_rdy` or `eavs_ps_rdy` with "never" on moves that measure nothing too, when VBUS
+  stayed up and the source came back after the K2's Hard Reset. Host tests only; not seen on a charger. **Check:** a
+  source that Accepts a level and sends no PS_RDY with VBUS up: that row reads "never" at the level and `source_reset`
+  stays 0. On a good charger: full PD Spec, no "never" in these rows; stop one run with Back in the PPS timeout item
+  and unplug during another: neither adds one.
 - **Trigger blocks the loop 460 ms after `pd detach`** Fixed in 6aa3fc7e: detached by command, a rescan does nothing;
   else the CC cycle runs in steps from the main loop. The refusal is verified (2026-12-23, 1.4.3-254-27daa7c1).
   **Check:** the stepped CC cycle: `pd detach`, `page trigger`, `debug loop` shows no pass over 20 ms; then a Refresh

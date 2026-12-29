@@ -41,8 +41,8 @@ Rules:
   records no answer).
 - **PD Spec stopped on a bank that withdraws PPS after the PPS timeout, and saved nothing** 2026-12-16, Baseus Blade
   H1 HD 20K bank, USB-C. Fixed in bfc1b4ba (keeps the verdict, records "PPS withdrawn after timeout until re-attach",
-  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. **Left:** decide whether a
-  stopped run should save what it finished (it would replace the card's last full run). **Check:** same bank, Deep
+  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. Decided 2026-12-29 (user): a
+  stopped run is not saved, the card keeps its last full run. **Check:** same bank, Deep
   with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
   list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
   "PPS withdrawn until re-attach".
@@ -58,11 +58,6 @@ Rules:
 - **PD Spec cable arming, self-powered K2** (2026-11-29). Host-powered is done (17cd8f28). A charger-powered K2 keeps
   today's start: no re-attach, cable rules off, a refused Ra mode logged.
   **Left:** decide: leave as is, blink and land on Review, or add a run resume.
-- **PD Spec: decide the warm re-attach whose charger never asks the cable** (2026-12-08; user: keep A for now, decide
-  later). No SOP' request after the re-attach gap and the one Hard Reset. A) run on as Off with toast `Cable not
-  asked. Run as Off` (current); B) refuse START (`Cable not asked. Retry`, charger kept up); C) refuse only when a
-  spoof is picked.
-  **Left:** user decision.
 - **PD Spec: decide the self-powered K2 with a spoof picked** (2026-12-08; user: keep A for now, decide later). A
   re-attach would reboot it. A) run without the cable with toast `Spoof not shown` and status reason bits (current);
   B) refuse START; C) switch the pick to Off and say so (`K2 on charger: cable Off`).
@@ -118,13 +113,6 @@ Rules:
   fixed and seen 2026-12-04 (5ed052e7, cbaec1eb; 1.3.0-888, Baseus 140W). **Left:** the card, `ct_start.py` /
   `k2_remote` summaries and the web still derived PD3.0 for a run that only heard the EPR list (the card had no
   EPR-list bit; Evidence flags were full).
-- **PD Spec hides a source that accepts a setup move and never sends PS_RDY** Found 2026-12-28 by reading the code,
-  not seen on a charger: VBUS stays up, the K2 sends the Hard Reset, the family can end with every check passing and
-  `source_reset` at 0. **Left:** `pps_ps_rdy` (or the fixed one) should fail with "never" at that level.
-- **The PPS settle row sees fewer settled steps since the faster meter capture** 2026-12-28, 48 V K2 HW Q7.03, Lenovo
-  C135, PD Spec, EPR 50V 5A identity: `pps_settle` 8 of 360 steps over the limit or not seen on 1.4.3-512, 116 on
-  1.4.3-554. The row is unverified and not scored (score 46 on both). Likely, not checked: the mean of 4 samples now
-  spans about 4 ms of a noisier reading, so it leaves the 10 mV band more often. **Left:** check the cause and fix.
 - **`emarker spoof status` unanswered once after a fast-charge scan** Open unexplained event, about 1 in 20,000
   commands: one reply missing within 1 s, the next one answered. Seen 2026-12-24 (soak test 45), 2026-12-25
   (1.4.3-492, a `ping`, K2 idle at 5 V, loop gaps 4 ms, no queue drop), 2026-12-28 (1.4.3-500, 36 V K2, Baseus 140W,
