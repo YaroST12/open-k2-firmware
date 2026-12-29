@@ -589,7 +589,7 @@ Write the host test first for pure logic (`tests/test_<name>.cpp`; add the sourc
    never right; if it is, add it to `flash_map.hpp`.
 4. A new log line: `K2LOG` with a `[TAG]`. A new RAM buffer over a few hundred bytes: check `make stack-report`
    and the size / stack gates.
-5. `make gate`; record the `size` delta in the commit body.
+5. `make gate-quick`; record the `size` delta in the commit body.
 
 ---
 

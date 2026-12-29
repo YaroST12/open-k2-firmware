@@ -289,7 +289,7 @@ their tables; `tools/loop_survey.py` on hardware confirms it. When a ceiling hol
      | Diag | 45.8 | 1.2 |
      | CT wizard / running / results | 15.7 / 41.0 / 29.3 | 1.3 / 1.3 / 1.3 |
 
-     The 10 ms PD service ceiling is now enforced in `test_paint_survey` (part of `make gate`).
+     The 10 ms PD service ceiling is now enforced in `test_paint_survey` (part of both gates).
      The world replay's service max went from 28-30 ms (Home) and 29-47 ms (Detail) to 23-24 ms on all 18 pages, and
      stays report-only there. Every remaining gap over 10 ms (one per phase, 13-24 ms) is a blocking CC scan
      (`detect_cc_orientation`, from the pass or from the hook's `scan_service`), which is step 6.

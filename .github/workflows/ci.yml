@@ -5,8 +5,8 @@
 #   = `make docker-build K2_WERROR=1` and the checks that read the ELF and map: bootloader layout invariants, stack
 #   budget, map check (no malloc / operator new / __cxa_ / 64-bit divmod), hot block inside the zero-wait flash window,
 #   image free against the release reference.
-# Not run here: host tests, sanitizers, variant builds, perf and the static analysers. The coordinator runs the full
-#   `make gate` locally before every push of main; this job only proves the pushed tree builds the same image.
+# Not run here: host tests, sanitizers, variant builds, perf and the static analysers. The coordinator runs
+#   `make gate-quick` locally before every push of main; this job only proves the pushed tree builds the same image.
 name: ci
 
 on:

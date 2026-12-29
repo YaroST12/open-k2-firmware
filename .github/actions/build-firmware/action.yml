@@ -3,7 +3,7 @@
 # fetch-depth: 0 and submodules: true (git describe needs the tags; TinyUSB and lwIP are submodules).
 # The runner only proves the image builds: `python3 tools/gate.py --ci` = `make docker-build K2_WERROR=1` plus the checks
 # that read the ELF and map (bootloader invariants, stack budget, map, hot block, image free). Host tests, sanitizers,
-# variant builds and perf are not run here: the coordinator runs the full `make gate` before every push.
+# variant builds and perf are not run here: the coordinator runs `make gate-quick` before every push.
 # Result: build/open_k2.{k2,bin,elf}.
 name: Build firmware
 description: Build open_k2 in the Docker toolchain image, optionally with the image checks of tools/gate.py --ci

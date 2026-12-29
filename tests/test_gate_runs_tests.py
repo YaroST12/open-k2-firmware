@@ -109,7 +109,23 @@ def unrun(files, commands, allow=()):
     return out
 
 
+# web tests that only the full gate runs (tests/support/tier.mjs), by the start of their name; what the quick gate keeps of each
+FULL_ONLY = {
+    "every published charger page draws": "/chargers/ draws the index and a charger page",
+    "web_qa_real.mjs through the relay": "the relay's own tests there, and the dashboard tests on the fake K2",
+    "the shell runner: the page over the K2 bridge": "the whole flow: one button, the split, the choices",
+}
+
+
 class Tree(unittest.TestCase):
+    def test_the_web_tests_of_the_full_gate_only_are_listed(self):
+        found = [m for p in sorted((ROOT / "tests").glob("test_*.mjs"))
+                 for m in re.findall(r'^\s*test\("([^"]*)", \{[^}]*\bfullOnly\b', p.read_text(), re.M)]
+        self.assertEqual(sum(p.read_text().count("|| fullOnly") for p in (ROOT / "tests").glob("test_*.mjs")), len(found))
+        self.assertEqual(len(found), len(FULL_ONLY))
+        for start in FULL_ONLY:
+            self.assertEqual(sum(n.startswith(start) for n in found), 1, start)
+
     def test_every_test_is_run_by_a_gate_step(self):
         files = {p.name: p.read_text() if p.suffix == ".py" else "" for p in (ROOT / "tests").glob("test_*") if p.is_file()}
         allow, _ = check_quirk_guards.allowlist((ROOT / check_quirk_guards.ALLOW).read_text())

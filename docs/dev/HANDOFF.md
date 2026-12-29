@@ -42,8 +42,9 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    network), or copy them from a populated checkout. `third_party/fonts` is tracked. Without them the build fails.
 2. **Build**: `make docker-build` (needs the `open-k2-builder` image, `make docker-image` once). The host has no
    ARM toolchain.
-3. **Gate**: `make gate` = build with -Werror, layout invariants, map check, command-id uniqueness, all tests,
-   size against `tools/size_baseline.txt`. About 20 s with parallel make. Docs-only commits do not need it.
+3. **Gate**: `make gate-quick` per branch, and before a merge, a flash and a push: build with -Werror, layout invariants, stack,
+   map, boot emulator, command ids, doc links, quirk guards, all tests, size. `make gate` about once per version bump: the same
+   with the wide test sweeps, the sanitizers and the variant images ([TESTING.md](TESTING.md#the-two-gates)). Docs-only commits need neither.
 4. **Smoke**: `make smoke` = gate + flash + `tools/hw_smoke.py`, results in `build/smoke/<hash>/`. It needs the K2
    on the HID port (C-to-A cable) with USB Link on (Settings > USB Link > HID; HID+WebUSB is the default). The K2 is a shared device with one owner, the coordinator: nobody flashes it or changes VBUS
    unattended, and run no ad-hoc flash loops.
@@ -77,7 +78,7 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    hot block, when an H line (profile heat > 0) lies past 0x08040000 (the window is full: trim the hot block, mark a
    cold path, or drop the coldest H lines), and in the selftest image when the body of a deadline or hot check, or a helper it
    is timed with, is past the window. Unlisted k2 functions are info only.
-10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` also builds `build-selftest/`, which copies
+10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` (not `gate-quick`) also builds `build-selftest/`, which copies
    `build/`'s zero-wait placement. With the K2 free: flash `build-selftest/open_k2.k2`, `make perf-check`, then flash
    `build/open_k2.k2` back.
 

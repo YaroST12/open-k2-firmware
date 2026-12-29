@@ -346,10 +346,11 @@ The host has no ARM toolchain; everything builds in the `open-k2-builder` Docker
 make docker-image     # once
 make docker-build     # build/open_k2.elf, .bin, .k2 (the container to flash)
 make test             # host unit tests (C++, Python, node)
-make gate             # build with -Werror, invariants, map check, command ids, all tests, size
+make gate-quick       # build with -Werror, invariants, map check, command ids, all tests, size
+make gate             # the same with the wide sweeps, sanitizers and variant images
 ```
 
-Run `make gate` locally before every push: it runs the whole test suite. CI builds the image and runs `tools/gate.py --ci` only, the checks that read the ELF and map. A normal `make docker-build` is quick.
+Run `make gate-quick` locally per branch and before every push, and `make gate` about once per version bump ([docs/dev/TESTING.md](docs/dev/TESTING.md)). CI builds the image and runs `tools/gate.py --ci` only, the checks that read the ELF and map. A normal `make docker-build` is quick.
 
 **`third_party/` must be populated.** TinyUSB and lwIP are git submodules (`third_party/tinyusb`, `third_party/lwip`). A fresh clone or a new git worktree has them empty, and the build then fails. Run `git submodule update --init third_party/tinyusb third_party/lwip`, or copy them from a populated checkout into a new worktree: `cp -a /path/to/open-k2-firmware/third_party/{tinyusb,lwip} third_party/`.
 

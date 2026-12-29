@@ -2518,7 +2518,7 @@ def main(argv: list[str] | None = None) -> int:
         stale.append(f"STALE size report {a.tsv}: it measured {tsv_image(a.tsv) or 'an unrecorded image'}, the shipping build is {ship['version'] or 'unknown'}")
     if stale and not a.allow_stale:
         print("\n".join(["REFUSED, nothing audited:"] + [f"  {s}" for s in stale] + [
-            "Rebuild both images (make gate-quick, or make docker-build and the K2_SELFTEST=1 build), then python3 tools/size_report.py.",
+            "Rebuild both images (make gate, or make docker-build and the K2_SELFTEST=1 build), then python3 tools/size_report.py.",
             "--allow-stale audits the old image anyway."]), file=sys.stderr)
         return 5
     elf_path = build_dir / "open_k2.elf"
