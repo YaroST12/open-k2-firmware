@@ -73,12 +73,13 @@ enum class Fail : std::uint8_t {
 inline constexpr std::size_t kVoocBurstSteps = 80, kVoocTrainSteps = 13 * 4 + 3;
 
 // The VOOC family's detection session (one session answers VOOC, SVOOC and SVOOC65): wake, listen, and when nothing was
-// heard rest and wake again with the other wake list (burst, then train). The adapter clocked its first ident 539 ms
-// after a wake in both captures (2026-11-11 phone burst and no-phone train), so a listen of 1.6 s has the ident in with
-// over a second to spare; two tries cover both wake lists. A silent adapter ends the session after
-// 2 x 1.6 s listen + 2.0 s rest = 5.2 s (plus the two wake plays, 24 ms and 48 ms, played before each listen), so the
-// whole session still fits one clean window of a port that cuts VBUS at 5 V (charger test kCutStepBudgetMs, 5.5 s): a
-// 2.0 s listen would not.
+// heard rest and wake again with the other wake list (burst, then train). The adapter clocked its first ident 495-555 ms
+// after a wake in every capture, so lines that sat still for kVoocQuietListenMs end the listen. Any D+ edge, any frame (all ones
+// too), or a source known by its VID as OPPO / OnePlus / vivo keeps the full 1.6 s for the rest of the session. Two tries cover
+// both wake lists, always both (the OnePlus USB-C port answered only the second). A still line ends the session after
+// 2 x 0.8 s + 2.0 s rest = 3.6 s; at most 2 x 1.6 s + 2.0 s = 5.2 s (plus the two wake plays, 24 ms and 48 ms), which still
+// fits one clean window of a port that cuts VBUS at 5 V (charger test kCutStepBudgetMs, 5.5 s): a 2.0 s listen would not.
+inline constexpr std::uint32_t kVoocQuietListenMs = 800;
 inline constexpr std::uint32_t kVoocWakeListenMs = 1600;   // no ident this long after a wake: rest and try again
 inline constexpr std::uint32_t kVoocRestMs = 2000;         // lines idle between wakes
 inline constexpr int kVoocTries = 2;                       // wakes before the adapter is called silent ("no answer")
@@ -288,6 +289,8 @@ public:
     // SCP detection. The state reads Failed with that fail until then; stop(), start() or kScpHoldMs release it. start() clears the flag.
     void keep(bool on) { keep_ = on; }
     bool held() const { return held_; }
+    // The source is an OPPO / OnePlus / vivo one by its USB VID: the next VOOC sessions listen the full time after each wake.
+    void vooc_vendor(bool on) { vooc_vendor_ = on; }
     // SCP inside a live FCP session (the charger test's FCP -> SCP hand-over): FCP brings the output back to 5 V, then the SCP script
     // runs on the same ACCP session, no D+/D- reset and no strict handshake. A charger that does not answer the SCP type read there
     // (silence, a NACK, type bit 4 clear) or never gets back to 5 V gets today's fresh start (release, strict handshake): the join
@@ -454,6 +457,7 @@ private:
     bool afc_retried_ K2_BSS_INIT(false);    // the one retry of an unanswered first AFC exchange was used
     bool afc_short_seen_ K2_BSS_INIT(false); // the settle has judged D- once (qc::afc_ping_due)
     bool acked_ K2_BSS_INIT(false);
+    bool vooc_vendor_ K2_BSS_INIT(false), vooc_full_ K2_BSS_INIT(false);   // vooc_vendor(); this session listens the full time
     std::uint8_t vooc_ident_ K2_BSS_INIT(0);   // VOOC: wakes sent, frames heard (not all ones)
     std::uint8_t ux_n_ K2_BSS_INIT(0), ux_drop_ K2_BSS_INIT(0);        // bytes held / bytes to drop (both below ufcs::kFrameMax)
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)

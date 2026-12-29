@@ -1268,6 +1268,7 @@ Fail start(Proto proto, int mv, bool confirmed, bool allow_inline, int, int) {
 void keep(bool) {}
 bool early_bias(bool) { return false; }
 bool biased() { return false; }
+void vooc_vendor(bool) {}
 Fail join_scp(int, int) { return Fail::Unsupported; }
 Fail join_qc3(Proto, int) { return Fail::Unsupported; }
 Fail set_target(int mv, bool confirmed, int, int) {

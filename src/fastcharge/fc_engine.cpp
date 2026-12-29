@@ -848,7 +848,7 @@ void Engine::begin_protocol() {
         ux_n_ = 0;
         go(Phase::VivoOpen, 0);
     } else {                        // VOOC / SVOOC / SVOOC65: one detection, the same for all three
-        vooc_frames_ = 0; vooc_ident_ = 0;
+        vooc_frames_ = 0; vooc_ident_ = 0; vooc_full_ = vooc_vendor_;
         applied_mv_ = prev_mv_ = kVoocGuardMv;   // VBUS above 5.5 V at any point ends the session
         vooc_tries_ = 0;
         vooc_wake();
@@ -1439,12 +1439,13 @@ void Engine::poll() {
     // Listen only. The first ident ends the session in this poll (abort releases both lines: 0 V for 500 ms, then
     // passive idle); every other frame is counted and left unanswered. Nothing here drives D-.
     const int f = env_.vooc_rx(kVoocRxTimeoutUs);
+    if (f != -1) vooc_full_ = true;   // the line moved: an adapter may be starting late
     if (vooc::heard(f)) {
         ++vooc_frames_;
         const std::uint8_t cmd = vooc::frame_cmd(static_cast<std::uint16_t>(f));
         if (vooc::is_detect_opener(cmd)) { vooc_ident_ = cmd; return abort(Fail::Detected); }
     }
-    if (now - band_ms_ >= kVoocWakeListenMs) {
+    if (now - band_ms_ >= (vooc_full_ ? kVoocWakeListenMs : kVoocQuietListenMs)) {
         if (vooc_tries_ >= kVoocTries) return abort(vooc_frames_ > 0 ? Fail::NoResponse : Fail::NoAnswer);
         env_.set_dp(Drive::HiZ);        // rest: both lines idle, then another wake
         env_.set_dm(Drive::HiZ);

@@ -334,7 +334,8 @@ legacy row in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC, QC2 5 V
     VIVO 2.0 s, QC2 5 V 2.4 s, QC3 and QC3+ 5 V 3.6 s, UFCS 5 V 1.2 s. All fit. `test_fc_engine`, `test_fc_vivo` and `test_fc_ufcs`
     hold the silent worst cases (no handshake, handshake but no answer, no UFCS / VIVO reply, no Power_Ready) to the same budget.
   - The VOOC family (VOOC, SVOOC, SVOOC65) was the only one that did not fit (a silent session ran 10.5 s, 5.8 to 6.4 s per attempt
-    before a cut hit it). Its detection is now 2 tries, 1.6 s listen, 2.0 s rest = 5.2 s (`fc::kVoocDetectMaxMs`, tests
+    before a cut hit it). Its detection is now 2 tries, 2.0 s rest and a listen of 0.8 s on
+    still lines (3.6 s) or 1.6 s once D+ moved or the VID is OPPO / OnePlus / vivo (5.2 s, `fc::kVoocDetectMaxMs`, tests
     `tests/test_fc_engine.cpp`, `tests/test_charger_test.cpp`).
   - The exception is a class: any raised-target row the adapter never answers sits at 5 V until the row timeout (12 s, QC2 15 s),
     longer than one clean window. The SCP 10 V row is the one seen (a cut hit it at 46.4 s and the retry waited out the 12 s without

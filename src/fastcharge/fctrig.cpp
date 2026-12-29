@@ -747,6 +747,7 @@ bool early_bias(bool begin) {
     return on;
 }
 bool biased() { return g_engine.biased(); }
+void vooc_vendor(bool on) { g_engine.vooc_vendor(on); }
 
 Fail join_scp(int target_mv, int scp_ma) {
     const Fail f = g_engine.join_scp(target_mv, scp_ma);

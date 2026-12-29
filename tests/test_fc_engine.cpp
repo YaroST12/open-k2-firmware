@@ -2577,7 +2577,8 @@ static void vooc_silent_session_fits_the_derived_budget() {
         CHECK(e.start(p, 5000, false) == Fail::None);
         for (int n = 0; n < 20000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
         CHECK(e.state() == State::Failed && e.fail() == Fail::NoAnswer);
-        CHECK(c.now - t0 <= kVoocDetectMaxMs + 150);
+        CHECK(c.now - t0 <= 2 * kVoocQuietListenMs + kVoocRestMs + 150);   // still lines: the short listens
+        CHECK(c.wakes == kVoocTries);
         CHECK(c.now - t0 <= k2::charger_test::kCutStepBudgetMs);
     }
 }
@@ -2629,12 +2630,40 @@ static void silent_5v_steps_fit_the_cut_window() {
     }
 }
 
+// What ends a listen at 800 ms is a line that sat still: an ident at 700 ms is in, any D+ edge or frame before then (the all-ones one
+// too) and a known vendor keep the full 1.6 s after both wakes, so an adapter that clocks at 1.5 s is still heard.
+static void vooc_listen_is_short_only_on_still_lines() {
+    const auto run = [](FakeCharger& c, bool vendor) {
+        Engine e(c);
+        e.vooc_vendor(vendor);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.start(Proto::Vooc, 5000, false) == Fail::None);
+        for (int n = 0; n < 20000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return std::pair{c.now - t0, e.fail()};
+    };
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 700;
+        CHECK(run(c, false).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;   // still lines until 1.5 s: not waited for
+        CHECK(run(c, false).second == Fail::NoAnswer && c.wakes == 2); }
+    {   FakeCharger c; c.vooc_edge_ms = 780; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;
+        CHECK(run(c, false).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c; c.vooc_edge_ms = 780;   // activity, then nothing: both full listens
+        const auto [ms, why] = run(c, false);
+        CHECK(why == Fail::NoAnswer && ms >= kVoocDetectMaxMs && ms <= kVoocDetectMaxMs + 150); }
+    {   FakeCharger c; c.vooc_raw = {0x1FF};
+        const auto [ms, why] = run(c, false);
+        CHECK(why == Fail::NoAnswer && ms >= kVoocDetectMaxMs && ms <= kVoocDetectMaxMs + 150); }
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;
+        CHECK(run(c, true).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c;
+        CHECK(run(c, true).first >= kVoocDetectMaxMs && c.now <= k2::charger_test::kCutStepBudgetMs); }
+}
 static void vooc_silent_charger() {
     FakeCharger c;
     Engine e(c);
     CHECK(e.start(Proto::Vooc, 5000, false) == Fail::None);
-    c.run(e, 5000);   // 2 listens and the rest between them: silent is called only after both wakes
-    CHECK(e.state() == State::Negotiating);
+    c.run(e, 3500);   // 2 listens and the rest between them: silent is called only after both wakes
+    CHECK(e.state() == State::Negotiating && c.wakes == 2);
     c.run(e, 30000);
     CHECK(e.state() == State::Failed && e.fail() == Fail::NoAnswer);
     CHECK(c.resets == 1);
@@ -3038,6 +3067,7 @@ int main() {
     legacy_5v_steps_fit_the_cut_window();
     silent_5v_steps_fit_the_cut_window();
     vooc_silent_charger();
+    vooc_listen_is_short_only_on_still_lines();
     vooc_wake_retries_until_the_adapter_clocks();
     vooc_wake_gives_up_after_the_last_try();
     vooc_silent_session_fits_the_derived_budget();
