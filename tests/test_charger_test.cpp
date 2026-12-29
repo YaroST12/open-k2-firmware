@@ -2572,6 +2572,192 @@ static void test_one_second_holds() {
         CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Pass);
     }
 }
+// A poll between two UI ticks (Input::between): it ends a wait on the reading that ends it, judges nothing and adds no sample.
+static void between(Fake& f, ct::Runner& r, unsigned ms, int vbus = -2) {
+    f.in.now += ms;
+    ct::Input in = f.in; in.between = true;
+    if (vbus != -2) in.vbus_mv = vbus;
+    r.poll(in, f.caps);
+}
+static void test_a_poll_between_ticks_ends_a_hold_and_fails_nothing() {
+    Fake f; f.step_ms = 20; ct::Runner r(f);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), ct::kLegacyHoldMs + 100), true);   // a PD row holds, it does not close on its evidence
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    CHECK_EQ(r.state(), ct::State::Baseline);
+    between(f, r, 5, 9000); between(f, r, 5, 0);   // off 5 V between ticks: no verdict
+    CHECK_EQ(r.state(), ct::State::Baseline);
+    for (unsigned n = 0; n < 20000 && r.state() != ct::State::Holding; n += 20) f.tick(r, 20);
+    CHECK_EQ(r.state(), ct::State::Holding);
+    const size_t row = r.index();
+    const int level = f.in.vbus_mv;
+    // Gone, over the limit, out of band, not ready: none of it fails the row between ticks.
+    between(f, r, 1, 0); between(f, r, 1, 60000); between(f, r, 1, 4000);
+    const auto pd = f.in.pd; f.in.pd.state = pd::SinkState::Transition; between(f, r, 1); f.in.pd = pd;
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Running); CHECK_EQ(r.state(), ct::State::Holding);
+    between(f, r, r.hold_left_ms(f.in.now) - 1);
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Running);
+    between(f, r, 1);   // the hold is over on this very millisecond
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Pass);
+    CHECK_EQ(int(r.steps()[row].measured_mv), level);
+    ct::legacy_tune_reset();
+}
+// A PD row closed on its evidence (pd_proven) counts and closes on the ticks alone: no reading between them enters or breaks its window.
+static void test_a_proven_pd_row_ignores_the_polls_between_ticks() {
+    uint32_t closed[2] = {};
+    for (const bool mid : {false, true}) {
+        Fake f; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        const auto row = [&] { return r.index() < r.steps().size() && r.steps()[r.index()].mv == 9000 && r.state() == ct::State::Requesting; };
+        for (unsigned n = 0; n < 60000 && !row(); n += 20) f.tick(r, 20);
+        const size_t at = r.index();
+        const uint32_t t0 = f.in.now;
+        for (unsigned n = 0; n < 200 && r.steps()[at].verdict == ct::Verdict::Running; ++n) {
+            if (mid) { between(f, r, 10, 9000 + ct::kPdFlatMv + 5); f.step_ms = 10; f.tick(r, 10); } else f.tick(r, 20);
+        }
+        CHECK_EQ(r.steps()[at].verdict, ct::Verdict::Pass); CHECK_EQ(int(r.steps()[at].measured_mv), 9000);
+        closed[mid] = f.in.now - t0;
+    }
+    CHECK_EQ(closed[1] <= closed[0], true);
+}
+// The evidence closes (legacy_proven, sweep_settled) take their window from the ticks' samples alone; a poll between two ticks
+// recognises it, holding its own reading against the same band.
+static void test_a_raised_row_is_proven_between_ticks_only_on_a_flat_reading() {
+    uint32_t held = 0;   // the tick on which ticks alone prove it (the first one kLegacyHoldRaisedMs into the window)
+    for (const int bump : {-1, 0, ct::kLegacyFlatMv + 10}) {
+        Fake f; f.caps = {}; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Qc2)}, f.in, true), ct::Reason::None);
+        const auto proven = [&] { return r.index() == 1 && r.state() == ct::State::Holding; };
+        for (unsigned n = 0; n < 60000 && !proven() && !(bump >= 0 && f.in.now + 20 == held); n += 20) f.tick(r, 20);
+        if (bump < 0) { CHECK_EQ(proven(), true); held = f.in.now; continue; }
+        CHECK_EQ(r.state(), ct::State::Requesting);
+        between(f, r, 10, 9000 + bump);   // 250 ms in, half a tick early
+        CHECK_EQ(proven(), bump == 0);
+    }
+}
+static ct::Options with_units(uint32_t selected, std::initializer_list<ct::Unit> l);
+static fc::Caps scp_caps_of(int min_mv, int max_mv, int min_ma, int max_ma);
+static ufcs::Cap ufcs_mode(int pos, int min_mv, int max_mv, int min_ma, int max_ma);
+static fc::Caps ufcs_caps_of(std::initializer_list<ufcs::Cap> modes);
+static void test_a_sweep_point_closes_between_ticks_on_the_ticks_samples() {
+    if (!ct::kQc3Sweep) return;
+    for (const int bump : {0, 40}) {
+        Fake f; f.caps = {}; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return r.index() < r.steps().size() && ct::is_sweep(r.steps()[r.index()]) && f.fc_mvs.size() > 3; }, 120000), true);
+        size_t n = f.fc_mvs.size();
+        for (unsigned k = 0; k < 100 && f.fc_mvs.size() == n; ++k) f.tick(r, 20);
+        n = f.fc_mvs.size();                       // the next point is asked
+        f.tick(r, 100);                            // five ticks on it: the window's samples (the first starts it)
+        CHECK_EQ(f.fc_mvs.size(), n);
+        const int level = f.in.vbus_mv;
+        between(f, r, 19);
+        CHECK_EQ(f.fc_mvs.size(), n);              // 99 ms: not yet
+        between(f, r, 1, level + bump);
+        CHECK_EQ(f.fc_mvs.size(), n + (bump ? 0 : 1));
+    }
+}
+// The early window of LegacyKnob::SweepEarly: ten conversions over 60 ms within 3 mV, no drift, the output moved.
+static void test_the_early_window_counts_fresh_flat_moved_samples() {
+    const auto closes = [](auto mv, unsigned step = ct::kEarlyFreshMs, int from = 5000, int ask = 100) {   // the ms at which it closes, 0 = never in 300
+        ct::SweepEarly e; e.ask(from, ask);
+        for (uint32_t t = step; t <= 300; t += step) if (e.add(1000 + t, mv(t)) && e.done()) return t;
+        return 0u;
+    };
+    const auto flat = [](uint32_t) { return 5100; };
+    CHECK_EQ(closes(flat), 66u);                      // the first sample is the window's start
+    CHECK_EQ(closes(flat, 3), 63u);                   // reads 3 ms apart: every second one counts
+    CHECK_EQ(closes(flat, 20), 200u);                 // too sparse for ten in 60 ms: ten all the same
+    CHECK_EQ(closes(flat, 6, 5100), 0u);              // still at the level it had when the point was asked
+    CHECK_EQ(closes(flat, 6, 5049), 66u); CHECK_EQ(closes(flat, 6, 5051), 0u);
+    CHECK_EQ(closes(flat, 6, 5100, 0), 66u);          // the same level asked again
+    CHECK_EQ(closes([](uint32_t t) { return 5100 + int(t / 6 % 2) * 3; }), 66u);
+    CHECK_EQ(closes([](uint32_t t) { return 5100 + int(t / 6 % 2) * 4; }), 0u);
+    CHECK_EQ(closes([](uint32_t t) { return t < 36 ? 5100 : 5102; }) > 66u, true);   // inside 3 mV, the halves 2 mV apart
+    CHECK_EQ(closes([](uint32_t t) { return 5100 + int(t) / 10; }), 0u);              // a slew of 0.1 V/s
+    CHECK_EQ(closes([](uint32_t t) { return t < 60 ? 5060 : 5100; }), 120u);          // the ramp's end starts it over
+    ct::SweepEarly e; e.ask(0, 0);
+    for (uint32_t t = 0; t < 10; ++t) e.add(t * 7, 5098 + int(t % 2) * 3);
+    CHECK_EQ(e.done(), true); CHECK_EQ(e.mean(), 5100);   // 5099.5
+    CHECK_EQ(e.holds(5101), true); CHECK_EQ(e.holds(5102), false);
+}
+// One build, both ways (LegacyKnob::SweepEarly): the same points, verdict and levels, sooner where the output is flat and at the same time
+// where it is not. Passes every 6 ms between 20 ms ticks, as ChargerTestSession::pass makes them. Off, the knob changes nothing.
+static void test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other() {
+    enum Case { Flat, Ripple, LateMove };
+    static const auto ufcs = ufcs_caps_of({ufcs_mode(1, 5000, 11000, 1000, 3000)});
+    static const auto scp = scp_caps_of(5000, 11000, 300, 3000);
+    for (const bool is_scp : {false, true}) {
+        if (!is_scp && !ct::kUfcsSweep) continue;
+        for (const Case c : {Flat, Ripple, LateMove}) {
+            uint32_t took[2] = {}; std::vector<int> pts[2]; int worst[2] = {}, min_err[2] = {}, max_err[2] = {}; ct::Step row[2];
+            for (const int on : {0, 1}) {
+                Fake f; f.caps = {}; f.serve_caps = is_scp ? &scp : &ufcs; ct::Runner r(f);
+                CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SweepEarly), uint32_t(on)), true);
+                const auto o = is_scp ? with_units(ct::bit(A::Scp), {ct::Unit::Scp}) : with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs});
+                CHECK_EQ(r.start(f.caps, ct::with_level(o, ct::Level::Deep), f.in, true), ct::Reason::None);
+                const auto sweeping = [&] { return r.index() < r.steps().size() && ct::is_sweep(r.steps()[r.index()]) && r.state() == ct::State::Requesting; };
+                f.step_ms = 20;
+                for (unsigned n = 0; n < 900000 && !sweeping(); n += 20) f.tick(r, 20);
+                CHECK_EQ(sweeping(), true);
+                if (!sweeping()) return;
+                const size_t at = r.index();
+                const uint32_t t0 = f.in.now;
+                size_t asked = f.fc_mvs.size(); uint32_t ask_t = t0; int old = f.in.vbus_mv, now_mv = old;
+                const auto level = [&] {   // what the monitor reads now
+                    if (f.fc_mvs.size() != asked) { asked = f.fc_mvs.size(); ask_t = f.in.now; old = now_mv; }
+                    now_mv = f.fc_mvs.back() + 7;
+                    if (c == Ripple) return now_mv + (f.in.now / 6 % 2 ? 4 : -4);
+                    return c == LateMove && f.in.now - ask_t < 80 ? old : now_mv;
+                };
+                while (r.steps()[at].verdict == ct::Verdict::Running && f.in.now - t0 < 200000) {
+                    for (unsigned k = 0; k < 3; ++k) { f.in.now += 6; f.in.vbus_mv = level(); between(f, r, 0); }
+                    f.in.now += 2; f.in.vbus_mv = level(); r.poll(f.in, f.caps);
+                }
+                took[on] = f.in.now - t0; row[on] = r.steps()[at];
+                pts[on].assign(f.fc_mvs.begin(), f.fc_mvs.end());
+                if (is_scp) {
+                    const auto* rw = r.sweep_view().find(uint8_t(A::Scp), row[on].pos, ct::sweep_low(row[on]));
+                    CHECK_EQ(rw != nullptr, true);
+                    if (rw) { worst[on] = rw->sum.worst_err; min_err[on] = rw->sum.min_err; max_err[on] = rw->sum.max_err; }
+                }
+            }
+            ct::legacy_tune_reset();
+            std::printf("[sweep-early] %s case %d: %u -> %u ms\n", is_scp ? "scp" : "ufcs", int(c), took[0], took[1]);
+            CHECK_EQ(row[0].verdict, ct::Verdict::Pass); CHECK_EQ(int(row[0].verdict), int(row[1].verdict)); CHECK_EQ(int(row[0].reason), int(row[1].reason));
+            CHECK_EQ(pts[0] == pts[1], true);
+            CHECK_EQ(std::abs(worst[0] - worst[1]) <= 1, true); CHECK_EQ(std::abs(min_err[0] - min_err[1]) <= 1, true); CHECK_EQ(std::abs(max_err[0] - max_err[1]) <= 1, true);
+            if (is_scp && c != Ripple) { CHECK_EQ(min_err[1], 7); CHECK_EQ(max_err[1], 7); }
+            if (c == Ripple) CHECK_EQ(took[0], took[1]);
+            else CHECK_EQ(took[1] < took[0], true);
+        }
+    }
+}
+static void test_the_reading_in_hand_must_lie_in_the_window_band() {
+    ct::WalkSteady w;
+    for (uint32_t t = 1000; t <= 1040; t += 20) w.add(t, 5000);
+    CHECK_EQ(w.tail_steady(1055, 100, ct::kWalkSteadyMv, 5000 + ct::kWalkSteadyMv), true);
+    CHECK_EQ(w.tail_steady(1055, 100, ct::kWalkSteadyMv, 5000 + ct::kWalkSteadyMv + 1), false);
+    CHECK_EQ(w.tail_steady(1055, 100), true);
+    CHECK_EQ(w.count(), 3u);
+}
+// A held START and the identity question count on ticks alone: core/survey.cpp opens the vendor's turn on its own round.
+static void test_a_held_start_and_the_identity_question_wait_for_ticks() {
+    { Fake f; f.step_ms = 20; ct::Runner r(f);
+      CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+      r.hold(true);
+      for (unsigned n = 0; n < 200; ++n) between(f, r, 5);
+      r.hold(false); f.tick(r, 20);
+      CHECK_EQ(r.state(), ct::State::Baseline); }
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.probe_answer_ms = 60000; f.step_ms = 20; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    for (unsigned n = 0; n < 20000 && !f.probe_starts; n += 20) f.tick(r, 20);
+    CHECK_EQ(f.probe_starts, 1);
+    f.in.probe_done = true; f.in.vendor_busy = true;
+    between(f, r, 5);
+    CHECK_EQ(r.vendor_window(), false);
+    f.tick(r, 0); f.in.probe_done = true; r.poll(f.in, f.caps);
+    CHECK_EQ(r.vendor_window(), true);
+}
 static void test_qc2_settles_within_two_percent() {
     Fake f; f.caps = {};
     ct::Runner r(f);
@@ -5103,6 +5289,15 @@ static void test_the_epr_list_heard_before_the_entry_needs_no_settle() {
         CHECK_EQ(run_until(f, r, [&] { return r.index() != row || r.steps()[row].verdict != ct::Verdict::Running; }, 60000), true);
         took[k] = f.in.now - t0;
         CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Pass);
+        if (k != Same) continue;
+        // the second entry, however short the first EPR stage was: the list is known, the 28 V row closes on its own proof as well
+        const auto at28 = [&] { return r.index() < r.steps().size() && r.steps()[r.index()].mv == 28000 && r.steps()[r.index()].verdict == ct::Verdict::Running && f.caps.epr; };
+        CHECK_EQ(run_until(f, r, at28, 60000), true);
+        const size_t row28 = r.index();
+        const uint32_t t28 = f.in.now;
+        CHECK_EQ(run_until(f, r, [&] { return r.steps()[row28].verdict != ct::Verdict::Running; }, 60000), true);
+        CHECK_EQ(r.steps()[row28].verdict, ct::Verdict::Pass);
+        CHECK_EQ(f.in.now - t28 <= took[Same] + 100, true);
     }
     for (int k = Differs; k < Cases; ++k) CHECK_EQ(took[k] >= took[Same] + 300, true);
 }
@@ -7601,6 +7796,8 @@ static void test_legacy_tune_knobs() {
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 300), true);
     ct::legacy_tune_reset();
     CHECK_EQ(ct::legacy_tune_set(9, 1), false);
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::SweepEarly), 0u);   // off: today's waits
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SweepEarly), 2), false);
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 3), false);   // a level, not a time: only the known ones
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 0), true);
@@ -11810,6 +12007,13 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
     }
 }
 int main() {
+    test_a_poll_between_ticks_ends_a_hold_and_fails_nothing();
+    test_a_proven_pd_row_ignores_the_polls_between_ticks();
+    test_a_raised_row_is_proven_between_ticks_only_on_a_flat_reading();
+    test_a_sweep_point_closes_between_ticks_on_the_ticks_samples();
+    test_the_early_window_counts_fresh_flat_moved_samples(); test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other();
+    test_the_reading_in_hand_must_lie_in_the_window_band();
+    test_a_held_start_and_the_identity_question_wait_for_ticks();
     test_divider_signature_is_deep_only();
     test_switching_is_a_deep_check();
     test_switching_tail_is_not_repeated_after_a_reboot();

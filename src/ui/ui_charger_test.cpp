@@ -643,6 +643,20 @@ void ChargerTestSession::pump_journal() {
 void ChargerTestSession::pass(uint32_t now) {
     // The arm alone, and not the last run's drain (real erases): its files go in a pump a millisecond, not one a tick.
     if ((arm_ == 1 || arm_ == 2) && !prep_ && !arm_slow_) arm_step(now);
+    // The Runner between the ticks, so a wait ends on the first reading that ends it, not up to 20 ms later: a fresh VBUS register
+    // read, once per conversion of the monitor (INA226 4.5 ms at 16 averages, INA228 8.2 ms); with the SweepEarly knob on, which counts
+    // conversions, never the same one twice. Not over a sliced paint, whose rows it reads; the display filter, the meters and the page
+    // keep the tick.
+    if (arm_ || reattach_ || resume_pending_ || !runner_.busy() || ctx_.ui->painting() || !ctx_.pm_online ||
+        now - run_ms_ < (power::chip() == power::Chip::Ina228 ? 10u
+                         : charger_test::legacy_tune(charger_test::LegacyKnob::SweepEarly) ? charger_test::kEarlyFreshMs : 5u)) return;
+    int32_t mv;
+    if (!power::fast_vbus_mv(mv) || mv < 0) return;
+    ctx_.now = now;
+    const auto before = runner_.state();
+    runner_tick(now, mv);
+    if (!runner_.busy()) journal_pump(now);   // as on a tick: a finished run's journal gets its pump before it closes
+    after_runner(now, before);
 }
 void ChargerTestSession::arm_step(uint32_t now) {
     namespace cj = charger_journal;
@@ -1246,9 +1260,12 @@ void ChargerTestSession::wait_abort() {
 }
 namespace { bool g_vbus_glitch = false; }
 void ChargerTestSession::debug_vbus_glitch() { g_vbus_glitch = true; }
-void ChargerTestSession::runner_tick(uint32_t now) {
+// `fast_mv` >= 0: a poll between two ticks with its own VBUS reading (pass()).
+void ChargerTestSession::runner_tick(uint32_t now, int32_t fast_mv) {
     auto in = input(now);
-    if (g_vbus_glitch) { g_vbus_glitch = false; K2LOG("[TEST] debug vbus glitch: %d mV read as 0\n", int(in.vbus_mv)); in.vbus_mv = 0; }
+    run_ms_ = now;
+    if (fast_mv >= 0) { in.between = true; in.vbus_mv = fast_mv; }
+    else if (g_vbus_glitch) { g_vbus_glitch = false; K2LOG("[TEST] debug vbus glitch: %d mV read as 0\n", int(in.vbus_mv)); in.vbus_mv = 0; }
     runner_.poll(in, fusb302::caps());
     take_epr_list();
 }
@@ -1324,6 +1341,10 @@ void ChargerTestSession::poll(uint32_t now) {
     if (reattach_) reattach_step(now);
     runner_tick(now);
     journal_pump(now);   // out of the row: the held-back records go in now, one file per tick on a quiet link
+    after_runner(now, before);
+}
+// What a Runner poll leaves to do, on a tick's poll or one between: the row that began, a suspended run, a finished one.
+void ChargerTestSession::after_runner(uint32_t now, ct::State before) {
     // The row that just began (the Runner has no hook for it): its first pass as Running names it for the live stream.
     if (const auto idx = runner_.index(); idx < runner_.steps().size() && idx != g_ev_row && runner_.steps()[idx].verdict == ct::Verdict::Running) {
         const auto& s = runner_.steps()[idx];

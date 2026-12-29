@@ -26,6 +26,16 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   pumped one per 1 ms loop pass, back to one per 20 ms tick after a pump over 5 ms.
   **Check:** START on the Baseus 140W: `[CJRN] begin ok` with elapsed close to busy; `debug loop` worst pass and a Request
   answer time unchanged; a run cut by a reboot resumes.
+- **Runner polled between the UI ticks** (dc08f852; host tests and ARM build only). While a run is active the Runner is
+  polled every 5 ms (10 ms on an INA228) with its own VBUS read. Verdicts, measured levels and every ms constant are meant to
+  be unchanged.
+  **Check:** the Baseus 140W, one Deep run before and after on the same port: same verdicts, reasons and levels on every
+  row, shorter timeline; Light and Medium too; one run on the 48 V K2; `debug loop` worst pass unchanged.
+- **Early sweep points, an experiment** (knob `sweep_early`, off by default; host tests only). A flat UFCS / SCP sweep point
+  may close on 10 conversions over 60 ms instead of 100 ms.
+  **Check:** the Baseus 140W, three Deep runs with `charger-legacy-tune sweep_early 0` and three with 1, one build, recorded:
+  the `[CT] point` lines of the same setpoint agree within the spread of the three runs at 0, same row verdicts and reasons.
+  Then a Huawei or Samsung charger with an SCP sweep. Only that decides whether the default changes.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names

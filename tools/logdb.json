@@ -1169,6 +1169,7 @@
   "1172": "[TEST] unit attach: START's contract kept\n",
   "1173": "[PROBE] started known=%u\n",
   "1174": "[CT] cable check: the run's own cable, the unit goes on in this attach\n",
-  "1175": "[CT] early UFCS: no reply, asked again in %dms\n"
+  "1175": "[CT] point %u mV: %d mV, window %u ms, %u samples, early %u, %u ms after the ask\n",
+  "1176": "[CT] early UFCS: no reply, asked again in %dms\n"
  }
 }

@@ -1199,8 +1199,11 @@ class LegacyTune(unittest.TestCase):
         self.assertEqual(list(out), kr.LEGACY_KNOBS[:5])
         out = kr.cmd_charger_legacy_tune(self.Lab(6), a)    # a firmware from before accp_exit
         self.assertEqual(list(out), kr.LEGACY_KNOBS[:6])
-        out = kr.cmd_charger_legacy_tune(self.Lab(7), a)
+        out = kr.cmd_charger_legacy_tune(self.Lab(7), a)    # a firmware from before sweep_early
+        self.assertEqual(list(out), kr.LEGACY_KNOBS[:7])
+        out = kr.cmd_charger_legacy_tune(self.Lab(8), a)
         self.assertEqual(list(out), kr.LEGACY_KNOBS)
+        self.assertEqual(out["sweep_early"], 2507)
         self.assertEqual(out["chain_level"], 2505)
         self.assertEqual(out["accp_exit"], 2506)
 
