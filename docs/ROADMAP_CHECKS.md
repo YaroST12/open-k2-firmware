@@ -675,7 +675,9 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   before. (4) More than eight answers (an active cable with several SVIDs): "Saved. Answers cut: N". (5) With the Baseus
   140W, K2 in its top plug: `pd attach --cable <id>` of the Thunderbolt entry: `[SURVEY] auto read` runs and 28 V is
   listed; `emarker unmatched` has no Discover SVIDs or Modes request (the CHARGER_QUIRKS row on the cable question).
-  With a USB4 host on the spoof: it lists the cable's Thunderbolt mode (no such host tried).
+  With a USB4 host on the spoof: it lists the cable's Thunderbolt mode (no such host tried). (6) The attach sniff now
+  also drops the last full read (CHARGER_QUIRKS, the source's cable read row): NOVOO 100W with an e-marked cable,
+  `pd attach` and Link Reset & re-read x3, an `[EMARK]` line each time and the contract back.
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** Fixed on k2/fcdark-1224: the top
   pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. **Check:** Review
   with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up,
