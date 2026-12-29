@@ -938,7 +938,7 @@ var K2Report = (function () {
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
   // The header's warning for a handover that explains a bad run (charger_test::handover_warning); "" for every other outcome.
-  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover" };
+  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover", dark: "Charger dark: unplug 3min" };
   function handoverWarning(card) { return HANDOVER_WARNING[card && card.handover] || ""; }
   // The OPPO fact: the SVID, and that nothing was sent.
   var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";

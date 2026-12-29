@@ -1250,6 +1250,7 @@ static void test_same_results_notices_any_row() {
     d = a; d.state = ct::State::Stopped; CHECK_EQ(rc::same_results(a, d), false);
     d = a; d.cable.max_ma = 3000;       CHECK_EQ(rc::same_results(a, d), false);
     d = a; d.handover = ct::HandoverOutcome::InContract; CHECK_EQ(rc::same_results(a, d), false);
+    d = a; d.handover = ct::HandoverOutcome::Dark; CHECK_EQ(rc::same_results(a, d), false);   // a dark charger is a new result
     d = a; d.ufcs[0] = {50, 200, 3000}; CHECK_EQ(rc::same_results(a, d), false);
 }
 // What the card keeps is 100 mV: two runs whose measured levels round to the same step are the same card, and a level that sits on

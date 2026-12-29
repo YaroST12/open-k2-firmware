@@ -3781,6 +3781,13 @@ static void test_charger_test_wire() {
     f.test_results.evidence.dpdm = ct::Lines::Short;
     CHECK_EQ(encode_charger_test(cutbuf, f.test_results, 0, false, 2), 42);
     CHECK_EQ(run_word() >> 30, 2u);
+    // bit 27 of the same word: the run's charger went dark (handover outcome Dark); the selection stays whole
+    f.test_results.dark = true;
+    CHECK_EQ(encode_charger_test(cutbuf, f.test_results, 0, false, 2), 42);
+    CHECK_EQ(run_word() >> 27 & 1, 1u); CHECK_EQ(run_word() & 0x07FFFFFFu, 0x7u);
+    f.test_results.dark = false;
+    CHECK_EQ(encode_charger_test(cutbuf, f.test_results, 0, false, 2), 42);
+    CHECK_EQ(run_word() >> 27 & 1, 0u);
     f.test_results.evidence.dpdm = ct::Lines::Unknown; f.test_results.evidence.selected = 0; f.test_results.level = ct::Level::Medium;
     f.test_results.evidence.cut_retries = 0;
 

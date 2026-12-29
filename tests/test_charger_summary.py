@@ -424,6 +424,37 @@ def test_a_qc3_floor_is_a_caution_with_the_swept_range():
     assert "⚠ floor 4.0V, min 3.4V" in text, text
 
 
+def test_a_qc3_sweep_that_stops_short_is_a_caution_with_the_level_reached():
+    # A QC3 sweep that stopped below its top passes with "capped below target"; a FAIL with that reason stays capped
+    step = {"protocol": "qc3", "pos": 0, "result": "pass", "reason": "capped below target", "detail_reason": "deep sweep",
+            "target_mv": 13600, "measured_mv": 13560, "continuous": True, "raw_pdo": (20000 << 16) | 3600, "attempts": 1,
+            "sweep": True, "detail": 161}
+    text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": [step]})
+    assert "⚠ top 13.6V (QC3 allows 20V)" in text, text
+    assert "1 caution" in text
+    step.update(raw_pdo=(12000 << 16) | 3600, measured_mv=7903)
+    text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": [step]})
+    assert "⚠ top 7.9V (QC3 allows 12V)" in text, text
+    step.update(result="fail")
+    text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": [step]})
+    assert "allows" not in text and "1 caution" not in text, text
+
+
+def test_a_dark_charger_says_what_to_do():
+    # A dark charger: live (run_selected bit 27) and on the card (handover "dark"); any other handover says nothing
+    words = "Charger went dark. Unplug it from the wall for 3 min"
+    run = {"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": [], "selection": {"dark": True}}
+    assert words in charger_summary.summarize(run)
+    run["selection"]["dark"] = False
+    assert words not in charger_summary.summarize(run)
+    import report_card
+    fix = Path(__file__).parent / "fixtures" / "report_card_sample.hex"
+    card = report_card.decode(bytes.fromhex(fix.read_text().strip()))
+    card["handover"] = "dark"
+    text = charger_summary.summarize_card(card)
+    assert words in text and "Handover:" not in text, text
+
+
 def test_offered_current_reads_pd_rows_only():
     # OnePlus 120W Deep, 2026-12-15 (1.4.2-1030): 3 A PDOs, a QC3 sweep moved to its 5 V floor (range word 12000 << 16 | 5000). The header read
     # "source offers 9.04 A" (5000 & 0x3FF = 904 as a fixed PDO's current), and 5.28 A from a 3.6-12 V word; the highest offer is 3 A.

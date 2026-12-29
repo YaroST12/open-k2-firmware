@@ -240,7 +240,7 @@ static std::string golden() {
     for (std::size_t i = 0; i < std::size(cards); ++i) o += notes_json(cards[i].name, cards[i].c) + (i + 1 < std::size(cards) ? ",\n" : "\n");
     o += "  ],\n  \"handover\": [";
     // Each handover outcome's header warning (charger_test::handover_warning; "" = none): the card's handover word, then the K2's words.
-    static const char* kHo[] = {"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"};
+    static const char* kHo[] = {"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark"};
     for (unsigned h = 0; h < std::size(kHo); ++h) {
         const char* w = ct::handover_warning(static_cast<ct::HandoverOutcome>(h));
         char d[32];

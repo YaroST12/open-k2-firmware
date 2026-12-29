@@ -288,8 +288,8 @@ size_t encode_charger_test(std::span<uint8_t> out, const ChargerTestSnapshot& s,
     if (modern) {
         using E = charger_test::Evidence;
         const E& e = s.evidence;
-        static_assert(unsigned(charger_test::Algorithm::Count) <= 28, "the run's level sits above the algorithm bits");
-        w.u32((e.selected & 0x0FFFFFFFu) | (uint32_t(s.level) & 3u) << 28 | (uint32_t(e.dpdm) & 3u) << 30); w.u32(s.configured);   // bits 30..31: the D+/D- check
+        static_assert(unsigned(charger_test::Algorithm::Count) <= 27, "the dark bit and the run's level sit above the algorithm bits");
+        w.u32((e.selected & 0x07FFFFFFu) | uint32_t(s.dark) << 27 | (uint32_t(s.level) & 3u) << 28 | (uint32_t(e.dpdm) & 3u) << 30); w.u32(s.configured);   // bits 30..31: the D+/D- check
         w.u8((e.wire_rev & 3) | ((s.stage & 15) << 2) | (std::min<unsigned>(s.resumed, 3) << 6));
         w.u8((e.reported.rev_major << 4) | e.reported.rev_minor); w.u8(e.flags);
         w.fields(&e, kPack<K2_F(E, monitor_mv, 2), K2_F(E, cable_mv, 2), K2_F(E, cable_ma, 2)>);

@@ -1234,7 +1234,7 @@ void CardsPage::paint_detail() {
     StrBuf<32> t;
     cur_title(t);
     StrBuf<32> id;
-    // A handover fault or reboot takes the line (user, 2026-12-10: the Results' warning, kError at the same place), over the PD SPEC
+    // A handover warning (fault, reboot, dark charger) takes the line (user, 2026-12-10: the Results' warning, kError at the same place), over the PD SPEC
     // card's section header too: no other K2 screen says it.
     const char *warn = charger_test::handover_warning(cd.handover);
     if (warn) id.put(warn);

@@ -27,13 +27,6 @@ Rules:
   Thunderbolt 3 dock: opening Link twice did not wake it; Trigger woke it in 0.3 s and Refresh on Link does too. Since
   2026-12-14 `conn::wake_candidate()` leaves a dual-role port out on purpose, so a phone is not made to charge the K2
   (read from the code, not traced). **Left:** Trigger has no such rule; decide whether it should.
-- **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
-  2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
-  the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
-  (pattern `dark-with-rp-no-vbus`). Built: 27e02134, dd8cb31a, a1ce4103, d107dae2 (verified 2026-12-21); b48f57bb
-  (sink answers caps after its own Hard Reset) is host-tested only. Settings > Huawei/Samsung Off (default) avoids it
-  (47 of 47 Medium runs). **Left:** user decision: show a run whose legacy exit ended `no contract (hard reset)` as a
-  charger finding. Also check b48f57bb, and more SCP charger-test exits (one on 2026-12-23 is too few).
 - **PD Spec: OK on a Lists row (before the last) and Review's "Last result" landed on the Charger library list, not on
   the run's card** Fixed in 5abd9ad4 and 5e602809, verified 2026-12-20 and 2026-12-23. The fix changed the Library: it
   now shows one row per list of a charger (`Store::numbers_with_lists`, lead first), not one per charger; a user-named
@@ -46,10 +39,6 @@ Rules:
   with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
   list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
   "PPS withdrawn until re-attach".
-- **QC3 deep sweep that stops short read "deep sweep (0 points)"** Fixed in bfc1b4ba (a failed QC3 / UFCS sweep
-  reports its peak); verified 2026-12-23 (1.4.3-254-27daa7c1, UGREEN 65W): 8200 asked, 7903 measured, no point count.
-  **Left:** user call: should a QC3 ceiling below the sweep's top (taken from QC2 Class B 20 V) read as a caution like
-  the floor, instead of a fail?
 - **littlefs second pass: stale-half pre-erase, 12 fetch slots, 2026-12-19** Built in b068ea0d and 4508a934; verified
   2026-12-19 (36 V K2, Baseus 140W) for the pre-erase, PD Spec saves and reboots. **Left:** user question: `kMaxRuns`
   4 and `kMaxSpecCards` 8 mean one START that ends in 5 lists replaces most of the kept runs and sections of other
@@ -324,8 +313,8 @@ Rules:
 - **Charger-test Results without notes** (2026-12-10, k2/results-order 7429aada, 30b89e5a; host tests). Built: K2
   Results keep only SOURCE rebalanced and SV cap; a handover reboot shows "Rebooted in the handover" in red on Results,
   card head and web report.
-  **Left:** the web dashboard's live Results summary has no handover outcome in its results reply, so no warning until
-  the card is saved.
+  **Left:** the web dashboard's live Results summary has no handover outcome in its results reply but the dark charger
+  (041d85b3), so no warning for a handover reboot until the card is saved.
   Hardware: a Deep run on an OnePlus or Huawei charger shows no QC/OEM/OPPO/SCP rows on Results or the saved card,
   k2_remote still reports them; a resumed run whose handover took the K2 down past its budget shows the red line.
   "Handover fault" is not reachable (no runner path sets it).

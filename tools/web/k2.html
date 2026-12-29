@@ -1538,11 +1538,12 @@ var K2Proto = (function () {
       draft = draft & 0x07FFFFFF;
       var runLevel = (runMask >>> 28) & 3;      // run bits 28..29: the level the run in hand ran at
       var dpdm = ["unknown", "open", "short"][runMask >>> 30];   // run bits 30..31: the D+/D- check of this attach (0 on older firmware; 3 is no word)
-      runMask = (runMask & 0x0FFFFFFF) >>> 0;
+      var dark = !!(runMask & 0x08000000);       // run bit 27: the charger went dark (no contract after a Hard Reset)
+      runMask = (runMask & 0x07FFFFFF) >>> 0;
       wire = p[23] & 3;
       if (dpdm === undefined || (runMask | draft) & ~TEST_ALL || level >= TEST_LEVELS.length || runLevel >= TEST_LEVELS.length || stage >= TEST_STAGES.length || (p[39] & 15) > 11)
         throw new FrameError("invalid charger-test selection or evidence");
-      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, scp_sweep: scpSweep, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
+      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, scp_sweep: scpSweep, dark: dark, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
                         run: TEST_ALGORITHMS.filter(function (_, i) { return runMask & (1 << i); }),
                         configured: TEST_ALGORITHMS.filter(function (_, i) { return draft & (1 << i); }) };
       out.stage = TEST_STAGES[stage];
@@ -7008,7 +7009,8 @@ var CtGrid = (function () {
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
-  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1 };
+  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1,
+    "capped below target": 1 };   // on a pass only: a QC3 sweep that stopped below its top
   var PROG_FLAGS = ["overshoot", "slow rise", "transient", "level off"];
   function isCaution(s) { return s.result === "pass" && CAUTIONS[s.reason] === 1; }
   // The caution's words, as charger_test::caution_text says them on the device.
@@ -7024,6 +7026,8 @@ var CtGrid = (function () {
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
     if (s.reason === "max current failed") return milli(s.detail * 50) + "A failed, 1A ok";   // detail = the current first asked, 50 mA units
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
+    if (s.reason === "capped below target")   // the level reached; QC3 allows 20 V (Class B) or 12 V, by the sweep's top
+      return "top " + (((s.raw && s.raw.measured_mv) || s.measured_mv || 0) / 1000).toFixed(1) + "V (QC3 allows " + ((s.pdo >>> 16) > 12000 ? 20 : 12) + "V)";
     if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
   }
@@ -7689,7 +7693,7 @@ var CtGrid = (function () {
 
   return { webMetrics: webMetrics, milli: milli, pdVersion: pdVersion, pdVersionText: pdVersionText, isHunt: isHunt, isSweep: isSweep, isFullCurrent: isFullCurrent, protocolWord: protocolWord, pdoMa: pdoMa,
            ampsMa: ampsMa, params: params, summary: summary, bestLine: bestLine, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
-           ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
+           ufcsLevel: ufcsLevel, skipTag: skipTag, cautionText: cautionText, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,
            oemChip: oemChip, tallyOf: tallyOf, tallyText: tallyText };
 })();
@@ -8868,7 +8872,7 @@ var K2Report = (function () {
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
   // The header's warning for a handover that explains a bad run (charger_test::handover_warning); "" for every other outcome.
-  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover" };
+  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover", dark: "Charger dark: unplug 3min" };
   function handoverWarning(card) { return HANDOVER_WARNING[card && card.handover] || ""; }
   // The OPPO fact: the SVID, and that nothing was sent.
   var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";
@@ -10359,7 +10363,7 @@ var K2Card = (function () {
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
     "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
-  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"];
+  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark"];
   var VERDICT = ["none", "pass", "fail", "skip"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
     "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
@@ -11659,6 +11663,7 @@ var K2Card = (function () {
 
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
+    if (card.handover === "dark") run.push(row("Charger", "went dark. Unplug it from the wall for 3 min"));
     // The source's identity facts (no Notes panel since 2026-12-10): kept in the record view.
     if (card.oppo_svid) run.push(row("OPPO SVID", "listed (0x22D9, discovery only)"));
     if (card.scp_ma) run.push(row("SCP cap", (card.scp_ma / 1000) + " A"));
@@ -16792,7 +16797,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       r.steps = old.steps;
     S.chargerTest = r;
     ctPubPrep(r);
-    put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : ""));
+    put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : "") + (r.selection && r.selection.dark ? " / Charger dark: unplug 3min" : ""));
     kv($("ct-debug-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
       ["Wizard now", r.stage || "Unavailable in legacy firmware"],
@@ -17278,10 +17283,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function stepText(s) {
     return s.group.toUpperCase() + " " + s.protocol + (s.target_mv ? " " + volts(s.target_mv, 2) + " V" : "") +
       (s.measured_mv ? " (measured " + volts(s.measured_mv, 2) + " V)" : "") + ": " +
-      (s.result === "pass" && (s.reason === "output folds back" || s.reason === "output dips" || s.reason === "step resolution" || s.reason === "transition check" || s.reason === "floor above QC3 min" || s.reason === "floor above SCP min") ?
+      (s.result === "pass" && (s.reason === "output folds back" || s.reason === "output dips" || s.reason === "step resolution" || s.reason === "transition check" || s.reason === "floor above QC3 min" || s.reason === "floor above SCP min" || s.reason === "capped below target") ?
         "CAUTION - " + (s.reason === "output folds back" ? "folds back" : s.reason === "output dips" ? "dips" : s.reason === "transition check" ? s.detail_reason :
                         s.reason === "floor above QC3 min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)" :
-                        s.reason === "floor above SCP min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V, min " + ((s.target_mv || 0) / 1000).toFixed(1) + "V" : s.explanation || s.reason) :
+                        s.reason === "floor above SCP min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V, min " + ((s.target_mv || 0) / 1000).toFixed(1) + "V" :
+                        s.reason === "capped below target" ? CtGrid.cautionText({ reason: s.reason, measured_mv: s.measured_mv, pdo: s.raw_pdo || 0 }) : s.explanation || s.reason) :
         s.result.toUpperCase()) +   // a fold, a dip, a step walk off its quantum or a transition flag: neither pass nor fail
       (s.result === "fail" || s.result === "skip" ? " - " + (s.explanation || s.reason) : "");
   }
@@ -17291,6 +17297,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var cur = il ? null : CT.rows[st.current];
     var head = "Run #" + st.run_id + " · step " + Math.min(st.current + 1, st.total) + " of " + st.total + " · " + st.state;
     if (v && v.run_elapsed_s) head += " · " + fmtSecs(v.run_elapsed_s);
+    if (st.selection && st.selection.dark) head += " · Charger dark: unplug 3min";
     put("ctr-headline", head);
     $("ctr-progress").max = st.total || 1; $("ctr-progress").value = Math.min(st.current, st.total);
     // a sweep row reads as the K2's Running view: the row's range (step_label) and its phase line ("Sweep 42%", runview::put_phase)

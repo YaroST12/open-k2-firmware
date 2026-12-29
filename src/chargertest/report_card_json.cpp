@@ -14,7 +14,7 @@ namespace k2::report_card {
 
 namespace {
 constexpr const char* kVerdict[] = {"none", "pass", "fail", "skip"};
-constexpr auto kHandover = strpack::texts<"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract">;
+constexpr auto kHandover = strpack::texts<"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark">;
 }  // namespace
 
 // The card name is restricted to [A-Za-z0-9 -_.] by valid_name, so it needs no escaping.
@@ -221,7 +221,9 @@ std::size_t render_summary(const Card& c, std::span<char> out) {
         t.put(" \xC2\xB7 source rebalanced x%u", unsigned(c.rebalanced));
     if (c.level != ct::Level::Medium) t.put(" \xC2\xB7 %s run", ct::name(c.level));
     t.put("\n");
-    if (c.handover != ct::HandoverOutcome::NotTried) {
+    if (c.handover == ct::HandoverOutcome::Dark) {
+        t.put_raw(K2_PSV("Charger went dark. Unplug it from the wall for 3 min\n"));
+    } else if (c.handover != ct::HandoverOutcome::NotTried) {
         K2_TPUT(t, "Handover: %s after ", kHandover[unsigned(c.handover)]);
         K2_TPUT(t, "%u.%u s\n", unsigned(c.handover_ds) / 10, unsigned(c.handover_ds) % 10);
     }

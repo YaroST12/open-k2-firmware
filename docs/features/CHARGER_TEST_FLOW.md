@@ -653,7 +653,9 @@ the pick that was made.
      `<=12.0V 10.9A edge storm`). The stop time and "claimed" are the web's (the dashboard's `svoocLines`; a Deep card's
      `SVOOC ceiling` section).
    - A handover fault or a reboot in the handover replaces the best line with `Handover fault` / `Rebooted in the handover` in the
-     error colour (`charger_test::handover_warning`). Every other handover outcome stays in the record and the shell.
+     error colour (`charger_test::handover_warning`). A charger left dark by the legacy exit (`no contract (hard reset)`, the
+     K2 sent the Hard Reset and no contract came back) reads `Charger dark: unplug 3min` there; a later attach that comes up
+     drops it. A silent `no caps` ending is normal and is not shown. Every other handover outcome stays in the record and the shell.
 2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
 3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its rating, plain `Off` when the pick
    is Off: a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its
