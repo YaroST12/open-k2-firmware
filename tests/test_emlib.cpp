@@ -666,7 +666,7 @@ static void test_save_read_on_a_full_volume() {
     const cable_full::Full full = tbt_read();
     const emlib::Result r = l.save_read(cable(1), &full);
     CHECK_EQ(int(r.err), int(emlib::Err::Full));
-    CHECK_EQ(r.updated, 0);
+    CHECK_EQ(r.updated, 1);
     CHECK_EQ(raw(l, 1) == before, 1);
     CHECK_EQ(l.count(), 1);
 }

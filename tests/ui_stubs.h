@@ -310,6 +310,7 @@ struct StubState {
     std::vector<k2::fc::ScanResult> fc_scan_res;   // fctrig::scan_results
     std::vector<k2::emlib::Entry> lib;    // storage::lib_*: the stub library, numbers 1.. in order
     k2::emlib::Err lib_err = k2::emlib::Err::Ok;   // forced error for lib_save_current / lib_remove
+    std::optional<k2::emlib::Result> lib_current;  // when set, what lib_save_current() answers
     int lib_saves = 0, lib_removes = 0;
     std::uint32_t spoof_requests = 0;
     std::uint32_t spoof_replies = 0;         // emk_spoof::replies(): answers the armed identity sent (provenance: the spoof answered)

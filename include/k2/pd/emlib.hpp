@@ -86,7 +86,7 @@ struct Result {
     Err err = Err::Ok;
     std::uint16_t seq = 0;                       // the cable's number (save)
     bool existed = false;                        // save: the same cable was saved before; nothing written
-    bool updated = false;                        // save_read: that entry took the full read's answers
+    bool updated = false;                        // save_read: the cable's entry took the full read, or (err) refused it
     std::uint8_t dropped = 0;                    // save_read: answers past the eighth, left out of what it wrote
 };
 
@@ -234,8 +234,8 @@ public:
             if (read_file(thin, cur) == 0) { r.err = Err::Flash; return r; }
             cur.version = static_cast<std::uint16_t>(cur.version + 1);
             r.seq = thin;
-            r.err = store(cur, now);
-            r.updated = r.err == Err::Ok;
+            r.updated = true;
+            r.err = store(cur, now);   // refused: the old record stands
         } else {
             r = add(in, now);
         }
