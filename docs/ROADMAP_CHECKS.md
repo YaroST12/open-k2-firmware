@@ -9,6 +9,15 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## Charger-test speed and image size (2026-12-29)
 
+- **D+/D- units with fewer repeats** (2026-12-29; host tests and ARM build only). Medium and Deep before and after on the same
+  charger: same rows, verdicts, reasons and levels.
+  - QC3 takes QC2's session at a Class A top (5921747c) and ends its 20 V climb at the first plateau (0a1528ec): a Class A
+    charger with QC2 and QC3 logs the join behind "Class A" and one climb to 12 V. A Class B charger, and the Baseus CJ11 (20 V by
+    QC3 only), keep their 20 V rows.
+  - The QC3 row back at 5 V (4418d41c) and the single last pulse (0d1ced1b): Baseus 140W, OnePlus 120W USB-A (slow fall),
+    Huawei 100W (214 mV steps, two single pulses as before).
+  - D+ bias in the Baseline behind UFCS (28bb632b): a charger with UFCS and QC, 10 Medium runs without a failed QC2 5 V row.
+  - Three flat QC3+ bursts (817649ed): Xiaomi 20K bank, Huawei 100W and Xiaomi 120W USB-A still pass QC3+.
 - **START journal pumped between the UI ticks** (a69eea17; host tests and ARM build only). The START's section files are
   pumped one per 1 ms loop pass, back to one per 20 ms tick after a pump over 5 ms.
   **Check:** START on the Baseus 140W: `[CJRN] begin ok` with elapsed close to busy; `debug loop` worst pass and a Request
