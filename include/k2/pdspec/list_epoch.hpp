@@ -68,6 +68,7 @@ struct Judged {
     std::uint8_t fams = 0;                          // single-item families judged (1 << Family)
     std::uint8_t lpass[kLists] = {};                // the presentation pass each list ran in
     std::uint8_t ran = 0;                           // bit i: a run ended on list[i] (its own card holds that run: a return to it starts clean)
+    bool limit = false;                             // the cable limit stage ran (once a group, whatever the list)
     std::uint8_t seg = 0, pass = 0;                 // the segment (a run a list change ended) and the cable presentation the group is at
 
     constexpr int index(std::uint32_t w) const {

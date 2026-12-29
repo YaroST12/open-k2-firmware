@@ -101,6 +101,13 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## EPR charger (Baseus 140W or another 140 W)
 
+- **PD Spec: the charger keeps to a 3 A cable** Built 2026-12-29 (user idea). C60 `cable_limit`, weight 20: the last stage of a full run detaches once,
+  presents a 3 A / 20 V identity and fails an SPR offer over 3 A or a granted EPR entry. A run over a known cable under 5 A judges that cable.
+  `pdp_epr` "over cable" no longer fails on the list a source sends in SPR mode (Baseus 140W, 1.4.3-634: PDO 8, score 3). Host tests only.
+  **Check:** Baseus 140W, host-powered K2. A full run with the default cable: C60 passes, "EPR refused, reason 1", log `[PDSPEC] cable limit: 3 A / 20 V
+  identity presented`, one extra detach at the end, VBUS at 5 V through the stage; then a plain attach lists 5 A and EPR again. `--families caps`
+  with a saved 60 W cable: C60 passes with no extra detach, C50 has no fail. A charger that ignores the cable fails. A charger of 60 W and 3 A at most
+  reads "max 60W, 3A"; a self-powered K2 "self-powered".
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug
   vbus-glitch` recovery seen on the Baseus 140W and UGREEN 65W (2026-12-23). Soaks up to 2026-12-05 had no lost rows

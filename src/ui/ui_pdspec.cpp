@@ -98,6 +98,7 @@ sc::Snapshot PdSpecSession::snapshot() {
     s.self_powered = self_supplied();
     s.state = st.state; s.result = st.result; s.pos = st.pos; s.mv = st.mv;
     s.epr_mode = st.epr_mode;
+    s.epr_fail = st.epr_fail;
     s.req_us = st.req_us; s.accept_us = st.accept_us; s.ps_rdy_us = st.ps_rdy_us;
     s.accept_at = st.accept_at; s.ps_rdy_at = st.ps_rdy_at;
     s.hard_resets = st.hard_resets; s.source_hard_resets = st.source_hard_resets;
@@ -284,6 +285,26 @@ void PdSpecSession::present_cable(bool may_detach) {
     k.vid = f.vid; k.pid = f.pid; k.max_mv = f.max_mv; k.max_ma = f.max_ma;
     cable_cls_ = report_card::cable_class(k);
 }
+// The cable limit's re-attach (Engine::limit_begin), inside the detach gap: the K2's own 3 A / 20 V identity takes the place of the run's,
+// so the source reads it at the Rd's return. The run's meta (cable, card class, provenance) stays what the run was made with; drop_cable
+// takes the identity off and detaches a charger that read it, as after any presented cable. An identity the user had armed comes back.
+bool PdSpecSession::limit_present() {
+    prov_now(save_prov_);
+    prov_kept_ = true;
+    if (!fusb302::ra_allowed(false)) return false;
+    if (!cable_own_ && emk_spoof::active()) lim_back_ = ctx_.cables.armed_choice();
+    // SVDM 2.0, passive, no VID of a maker, USB 2.0, 3 A, 20 V, not EPR capable.
+    static constexpr std::uint32_t kVdos[] = {0xFF00A041u, (3u << 27) | 0x1209u, 0u, 0x00010001u, (2u << 18) | (1u << 13) | (1u << 5)};
+    if (emk_spoof::arm(emrec::make(kVdos, 2, "3A 20V")) != emk_spoof::Err::Ok) return false;   // k2-plain: the record's name bytes
+    cable_own_ = cable_shown_ = limit_on_ = true;
+    cable_req0_ = emk_spoof::requests();
+    if (!fusb302::ra_set(true)) return false;
+    fusb302::ra_run_own();
+    K2LOG("[PDSPEC] cable limit: 3 A / 20 V identity presented\n");
+    return true;
+}
+bool PdSpecSession::limit_asked() { return !limit_on_ || emk_spoof::requests() != cable_req0_; }
+
 // The run's own claims on the line go: the Ra mode it owned and the spoof it armed, the run ownership of one the user armed, and the
 // forced attach line the Ra mode set (ra_set(false) leaves it, as the charger test's end frees it too): left on CC2 a charger
 // replugged the other way round, or on another port, never attached until a reboot (hardware 2026-11-29).
@@ -291,12 +312,20 @@ void PdSpecSession::drop_cable() {
     const bool read = cable_shown_ && emk_spoof::requests() != cable_req0_;   // the charger asked the presented cable
     cable_shown_ = false;
     cable_unasked_ = false;
-    if (spoofed()) fusb302::ra_run_release();
+    const bool mine = spoofed() || limit_on_;
+    limit_on_ = false;
+    if (mine) fusb302::ra_run_release();
     if (cable_own_) {
         fusb302::ra_set(false);
         ctx_.cables.disarm();
+        if (lim_back_.kind != ctcable::Kind::Off) {
+            ctcable::Facts f{};
+            char name[emlib::kNameMax + 1] = {};
+            if (ctx_.cables.arm(lim_back_, f, name) != CableIdentityList::ArmErr::Ok) K2LOG("[PDSPEC] end: the armed identity did not come back\n");
+        }
     }
-    if (spoofed() && !fusb302::ra_active()) fusb302::set_force_line(0);
+    lim_back_ = {};
+    if (mine && !fusb302::ra_active()) fusb302::set_force_line(0);
     cable_own_ = false;
     if (read && !waiting_) forget_cable();
 }
@@ -498,7 +527,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
     save_t_ = 0;   // the give-up clock starts at the first save try, on the poll's clock
     if (save_ == Save::Pending) {   // the save's inputs that would move between its passes
         save_cx_ = report_card::hw::context();
-        prov_now(save_prov_);
+        if (!prov_kept_) prov_now(save_prov_);
         save_passes_ = 0;
         v6_said_ = false;
         stage::meter.spec_reset();
@@ -993,6 +1022,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     cancel_asked_ = false;
     captured_ = capture_refused_ = false;
     rd_away_ = false;
+    prov_kept_ = false;
     run_id_ = now_ms ? now_ms : 1;
     keyed_ = false;
     note_identity(true);   // until the start window settles (on_settle takes it again)
@@ -1396,7 +1426,8 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     h.notes = e.notes();
     h.fp = id_.fp;
     std::array<std::uint8_t, provenance::kBytes> prov;
-    prov_now(prov);
+    if (prov_kept_) prov = save_prov_;
+    else prov_now(prov);
     h.prov = prov.data();
     const sc::ProbeLists pl = e.probe_lists();
     h.lists = &pl;

@@ -1159,6 +1159,8 @@
   "1162": "[HEAT] lab reading off\n",
   "1163": "[HEAT] lab reading %d dC\n",
   "1164": "[STORE] lib-save: %u of the cable's answers did not fit and were left out\n",
-  "1165": "[PDSPEC] capture refused (%s): shared RAM held by %s\n"
+  "1165": "[PDSPEC] capture refused (%s): shared RAM held by %s\n",
+  "1166": "[PDSPEC] cable limit: 3 A / 20 V identity presented\n",
+  "1167": "[PDSPEC] end: the armed identity did not come back\n"
  }
 }
