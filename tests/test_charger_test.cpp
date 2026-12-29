@@ -11049,6 +11049,27 @@ static void test_cable_gated_ask_costs_about_a_second_per_attach() {
     }
     std::printf("[caps-ask] Pd + PdLow run %u ms plain (6 PDOs), %u ms asked (7 PDOs, more rows)\n", unsigned(total[0]), unsigned(total[1]));
 }
+// The attach's 500 ms at vSafe5V count from the contract's PS_RDY through the ask: the first Request goes out kAttachTailMs behind an answer
+// with the same list. A dip, a Hard Reset or another list in the ask starts them over.
+static void test_the_attach_settle_counts_through_the_ask() {
+    enum Case { Same, Dip, HardReset, NewList };
+    for (const Case c : {Same, Dip, HardReset, NewList}) {
+        Fake f; gated_fake(f, 1, true); f.step_ms = 20;
+        if (c != NewList) f.gated_list = f.first_list;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+        for (unsigned n = 0; n < 20000 && !f.caps_asks; n += 20) f.tick(r, 20);
+        CHECK_EQ(f.caps_asks, 1);
+        if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 20); f.in.vbus_mv = 5000; }
+        if (c == HardReset) ++f.in.pd.source_hard_resets;
+        for (unsigned n = 0; n < 5000 && r.state() == ct::State::Attach; n += 20) f.tick(r, 20);
+        CHECK_EQ(r.state(), ct::State::Baseline);
+        const uint32_t t0 = f.in.now;
+        for (unsigned n = 0; n < 5000 && !f.pd_requests; n += 20) f.tick(r, 20);
+        const uint32_t took = f.in.now - t0;
+        if (c == Same) CHECK_EQ(took >= ct::kAttachTailMs && took <= ct::kAttachTailMs + 40, true); else CHECK_EQ(took >= 250, true);
+    }
+}
 // An ask nobody answers, or that the line never lets out, is a note (counted on the evidence); the unit runs on the first list.
 static void test_cable_gated_ask_unanswered_or_refused_is_a_note() {
     for (int mode : {2, 3}) {
@@ -11237,7 +11258,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_the_attach_settle_counts_through_the_ask(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();

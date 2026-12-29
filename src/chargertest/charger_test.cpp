@@ -2861,6 +2861,7 @@ void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = first_detach_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
+    att5_ms_ = keep_unit_ ? keep_ms_ : 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
@@ -2917,6 +2918,14 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     lx_ = false;
     end_detach(in);
 }
+// A dip, a Hard Reset, a new session or another list starts the attach's 5 V clock over; the answer to our own Get_Source_Cap with the same list does not.
+void Runner::attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {
+    const uint32_t key = attach_key(in, caps);
+    const bool up = caps.valid && safe5(in.vbus_mv);
+    if (!up || key != attach_key_ || gap > 250) att5_ms_ = 0;
+    attach_key_ = key;
+    if (!att5_ms_ && up && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1) att5_ms_ = in.now ? in.now : 1;
+}
 void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {   // gap: ms since the previous poll (poll_impl() has already moved last_ms_)
     if (lx_) { poll_legacy_exit(in, caps); return; }
     if (mode_ == Mode::Legacy) {
@@ -2964,6 +2973,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // WrongVoltage failure records the max, not the reading at the timeout, and PS_RDY at PDO 1 seen with VBUS outside
     // vSafe5V stays latched even after the source tears the port down (pattern shared-bus-split: the splitter cuts
     // VBUS+Rp before kAttachContractMs runs out, so the fail sites below cannot re-ask the sink state).
+    attach_steady(in, caps, gap);
     if (in.vbus_mv > attach_max_mv_) attach_max_mv_ = in.vbus_mv;
     if (in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && !safe5(in.vbus_mv)) contract_wrong_ = true;
     if (att_ == Att::Caps) {
@@ -3000,7 +3010,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
     if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
-        att_ = Att::Ask; ask_.begin(in.now); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
+        att_ = Att::Ask; ask_.begin(in.now, att5_ms_ ? in.now - att5_ms_ : 0); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
@@ -3013,6 +3023,8 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
     enter_baseline(in, false);   // the usual 500 ms of vSafe5V, then the first row
+    // They count from the contract's PS_RDY, through the Get_Source_Cap, up to kAttachTailMs behind its answer. An EPR entry comes next: all of them.
+    if (att5_ms_ && att5_ms_ != in.now && epr_stage_ != 1) { stable_ = true; stable_ms_ = in.now - std::min(in.now - att5_ms_, 500 - kAttachTailMs); }
 }
 // The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
 // Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.

@@ -283,6 +283,7 @@ inline constexpr uint32_t kLegacyHoldMs = 500;
 // The row's evidence may close it sooner (Runner::legacy_proven).
 inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
 inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 40;
+inline constexpr uint32_t kAttachTailMs = 100;   // the least of a Pd attach's 500 ms at vSafe5V that is left behind its last answer (Runner::attach_steady)
 inline constexpr uint32_t kPdBackMs = 150;   // vSafe5V between two PD rows once the 5 V contract's PS_RDY came (Runner::back_at_5v), else 500
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
@@ -1331,6 +1332,8 @@ private:
     // START's attach for the first Pd unit: keep_ms_ = when its contract came (0 = none, or something changed since), attach_key_ = its
     // session, resets and list. keep_unit_ = begin_attach() goes on in it.
     uint32_t keep_ms_ K2_BSS_INIT(0), attach_key_ K2_BSS_INIT(0); bool keep_unit_ K2_BSS_INIT(false);
+    uint32_t att5_ms_ K2_BSS_INIT(0);   // a Pd attach: vSafe5V without a break since the contract's PS_RDY, the same attach_key_ (0 = not yet)
+    void attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap);
     int attach_max_mv_ K2_BSS_INIT(0);       // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)
     // Restart rules for a mid-run re-announce (2026-11-09): every new list opens a settle window (list_ms_ = when the
     // list in hand first arrived, list_sig_ = its caps_sig; an invalid->valid transition is a new list too). No Request

@@ -31,7 +31,8 @@ public:
         bool quiet = true;           // no SOP' message to the armed spoof for pd::kSopQuietMs
         bool chain_done = false;     // the source's vendor chain and the list behind it are over (Sink::chain_settled): nothing to wait for
     };
-    void begin(std::uint32_t now) { on_ = true; sent_ = tried_ = settling_ = false; t_ = now; end_ = End::None; }
+    // stood: how long the contract has already been held at now (it counts towards kCapsAskSettleMs while the cable talk is quiet).
+    void begin(std::uint32_t now, std::uint32_t stood = 0) { on_ = true; sent_ = tried_ = settling_ = false; t_ = now; stood_ = stood; end_ = End::None; }
     void cancel() { on_ = false; }
     bool active() const { return on_; }
     bool due() const { return on_ && !sent_; }   // the caller asks once ripe() and reports with sent()
@@ -42,10 +43,10 @@ public:
     bool ripe(const In& in) {
         if (in.ready && in.chain_done) return true;
         if (in.ready && in.quiet) {
-            if (!settling_) { settling_ = true; since_ = in.now; }
+            if (!settling_) { settling_ = true; since_ = in.now - stood_; }
             if (in.now - since_ >= kCapsAskSettleMs) return true;
         } else {
-            settling_ = false;
+            settling_ = false; stood_ = 0;
         }
         return in.now - t_ >= kCapsAskHoldMs;
     }
@@ -70,7 +71,7 @@ private:
     End finish(End e) { on_ = false; end_ = e; return e; }
     bool on_ K2_BSS_INIT(false), sent_ K2_BSS_INIT(false), tried_ K2_BSS_INIT(false), settling_ K2_BSS_INIT(false);
     End end_ K2_BSS_INIT(End::None);
-    std::uint32_t t_ K2_BSS_INIT(0), rx0_ K2_BSS_INIT(0), busy_t_ K2_BSS_INIT(0), since_ K2_BSS_INIT(0);
+    std::uint32_t t_ K2_BSS_INIT(0), rx0_ K2_BSS_INIT(0), busy_t_ K2_BSS_INIT(0), since_ K2_BSS_INIT(0), stood_ K2_BSS_INIT(0);
 };
 
 }  // namespace k2::pd

@@ -93,6 +93,19 @@ void test_the_ask_waits_for_a_quiet_line() {
     CHECK_EQ(a.ripe(in), false);
     in.now = kCapsAskHoldMs;
     CHECK_EQ(a.ripe(in), true);   // never quiet: asked at the bound
+    CapsAsk s;                    // a contract that already stood counts, as long as the cable talk is quiet
+    s.begin(5000, 600);
+    CapsAsk::In q = at(5000, 1);
+    CHECK_EQ(s.ripe(q), false);
+    q.now = 5000 + kCapsAskSettleMs - 600;
+    CHECK_EQ(s.ripe(q), true);
+    s.begin(5000, 600);
+    q.now = 5010; q.quiet = false;
+    CHECK_EQ(s.ripe(q), false);
+    q.now = 5020; q.quiet = true;
+    CHECK_EQ(s.ripe(q), false);
+    q.now = 5020 + kCapsAskSettleMs - 1;
+    CHECK_EQ(s.ripe(q), false);   // talk in between: the full settle
     CapsAsk b;                    // a vendor chain seen to its end needs no settle, but a Ready contract
     b.begin(0);
     CapsAsk::In c = at(10, 1, false);
