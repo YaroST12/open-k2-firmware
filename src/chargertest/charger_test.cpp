@@ -1993,7 +1993,6 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if (vooc_family) {
         s.tries = in.fc_tries;
         if (vooc_found && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
-        if (evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     }
     if (s.group == Group::Pd) {
         // Item G: the row's PS_RDY quirks go to the run's evidence and the log (no verdict reads them, the card does not show them yet).
@@ -2425,14 +2424,11 @@ void Runner::ride_session(size_t i, Unit u, const Input& in) {
 }
 // The run's one scheduler: the unit in progress goes on with its next row; when it has none left it ends with its detach, and
 // the next detached state starts the next unit (docs/features/CHARGER_TEST_FLOW.md).
-// The VOOC family's units wear the OPPO cable identity from their attach on (Env::identity_oppo): the identity can only change at
-// an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
-// instead of keeping the session.
 static constexpr bool vooc_unit(Unit u) { return kVoocUnits & bit(u); }
 static constexpr bool bbk_unit(Unit u) { return vooc_unit(u) || u == Unit::Vivo; }
-// Legacy -> Legacy keeps the PD-silent session (continue_legacy), unless the OPPO cable identity changes at the hand-over.
+// Legacy -> Legacy keeps the PD-silent session (continue_legacy).
 bool Runner::legacy_continues(Unit u) const {
-    return mode_ == Mode::Legacy && mode(u) == Mode::Legacy && legacy_active_ && silent_ && (vooc_unit(u) == vooc_unit(unit_) || !env_.oppo_available());
+    return mode_ == Mode::Legacy && mode(u) == Mode::Legacy && legacy_active_ && silent_;
 }
 // The next pending row runs in this attach: a row of the unit in progress, or a Legacy unit next() continues the session with.
 bool Runner::next_rides_attach() const {
@@ -2783,11 +2779,7 @@ void Runner::begin_attach(const Input& in) {
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
     if (selfpwr_) { env_.hold(mode_); return; }
-    // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
-    oppo_att_ = mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo();
-    oppo_dark_ms_ = 0;
-    if (oppo_att_) evidence_.oppo_cable = true;
-    else env_.identity(mode_ != Mode::Legacy);
+    env_.identity(mode_ != Mode::Legacy);   // the Ra mode + spoof only for the PD units (pattern ra-disables-legacy)
     env_.attach(mode_);
 }
 // The unit's charger never came back: the rows fail with NoReattach, or, when no list was ever heard (not a PD source), are skipped.
@@ -2857,21 +2849,9 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             enter_baseline(in, true);
             return;
         }
-        // A source that keeps its output off for the OPPO identity (Rp on, VBUS under vSafe5V min): the family's rows end with that cause
-        // now, not after the 20 s give-up ending "blocked by PD".
-        if (oppo_att_ && caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv) {
-            if (!oppo_dark_ms_) oppo_dark_ms_ = in.now ? in.now : 1;
-            if (in.now - oppo_dark_ms_ >= kOppoNoVbusMs) {
-                K2LOG("[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n", int(in.vbus_mv), unsigned(in.now - att_ms_));
-                skip_unit(Reason::NoVbusOppo);
-                skip_rows(kVoocUnits, Reason::NoVbusOppo);
-                end_detach(in);
-                return;
-            }
-        } else oppo_dark_ms_ = 0;
         // Rp on the line and still no VBUS: the retry's Rd cycle now, not after the give-up wait.
         const bool rp_no_vbus = caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe0Mv && in.now - att_ms_ >= kLegacyNoVbusMs;
-        if (rp_no_vbus && !oppo_att_ && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {   // the OPPO identity: above
+        if (rp_no_vbus && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {
             K2LOG("[CT] Rp without VBUS %ums into the attach: Rd cycle\n", unsigned(in.now - att_ms_));
             attach_try_ = 1; begin_detach(in); return;
         }
@@ -2988,7 +2968,6 @@ bool Runner::begin_ceiling(const Input& in) {
 // What the trigger has shown so far goes to the evidence (the word only ever rises: the highest ask accepted).
 void Runner::note_ceiling(const Input& in, svooc_ceiling::End e) {
     evidence_.svooc_end = static_cast<uint8_t>(e);
-    if (evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
     evidence_.svooc_word = std::max(evidence_.svooc_word, in.svooc_word);
     evidence_.svooc_asks = std::max(evidence_.svooc_asks, in.svooc_asks);
     evidence_.svooc_vmax_mv = std::max(evidence_.svooc_vmax_mv, in.svooc_vmax_mv);

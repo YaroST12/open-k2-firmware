@@ -16,7 +16,7 @@ struct ModuleState {
     bool active = false;
     bool run_scoped = false;   // armed by the interrogation: it answers inline too (inside the driver's window)
     std::uint8_t msg_id = 0;
-    std::uint16_t oppo_auth = 0;   // OnePlus cable challenges seen (never reset by arm(), see oppo_auth_reset)
+    bool oppo_seen = false;   // the OnePlus cable challenge was logged (once; arm() never resets it)
     std::uint32_t replies = 0;
     std::uint32_t mi_answered = 0;   // cable-auth challenges answered (a subset of replies)
     std::uint32_t requests = 0;
@@ -114,10 +114,10 @@ void on_sop_prime(std::uint8_t sop, std::uint16_t header, std::span<const std::u
         g_st.mi_answered++;
         return;
     }
-    // The OnePlus challenge repeats every ~20 ms while unanswered: counted, one log line, no reply, never "unmatched".
+    // The OnePlus challenge repeats every ~20 ms while unanswered (no key): one log line, no reply, never "unmatched".
     if (is_oppo_cable_challenge(header, payload)) {
-        if (g_st.oppo_auth < 0xFFFFu) g_st.oppo_auth = std::uint16_t(g_st.oppo_auth + 1);
-        if (g_st.oppo_auth == 1) K2LOG("[EMK] oppo cable challenge seen, unanswered\n");
+        if (!g_st.oppo_seen) K2LOG("[EMK] oppo cable challenge seen, unanswered\n");
+        g_st.oppo_seen = true;
         return;
     }
     const Outcome o = respond(g_st.rec, g_st.quirks, emk_quirk::kSopP, header, payload, g_st.msg_id);
@@ -192,8 +192,6 @@ emk_quirk::Quirks& scratch_quirks() { return g_st.quirks; }
 
 void set_mi_auth(const MiAuthCfg& c) { g_mi_auth = c; }
 std::uint32_t mi_answered() { return g_st.mi_answered; }
-std::uint16_t oppo_auth() { return g_st.oppo_auth; }
-void oppo_auth_reset() { g_st.oppo_auth = 0; }
 MiAuthCfg mi_auth() { return g_mi_auth; }
 
 }  // namespace k2::emk_spoof

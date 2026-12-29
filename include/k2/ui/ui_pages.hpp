@@ -529,10 +529,7 @@ private:
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
     void one_wire_step(uint32_t now);  // pattern ra-on-the-cable-cc: the identity off for the run once the driver names a one-wire cable
     bool one_wire() const;             // this run found a one-wire cable (run_guard_ = report_card::kCableGuardOneWire)
-    bool oppo_available() const K2_CT_ENV_OVERRIDE;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
-    bool identity_oppo() K2_CT_ENV_OVERRIDE;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
     charger_test::CableSkip cable_identity(charger_test::CableId) K2_CT_ENV_OVERRIDE;   // the cable check's identity for the next attach (run_cable_ untouched)
-    uint16_t oppo_challenges() const;  // SOP' auth challenges left unanswered during the OPPO identity windows of this run
     void hold(charger_test::Mode) K2_CT_ENV_OVERRIDE;
     bool probe_identity(bool) K2_CT_ENV_OVERRIDE;
     pd::Err epr_info_ask() K2_CT_ENV_OVERRIDE;
@@ -600,8 +597,6 @@ private:
     bool dialog_ra_ K2_BSS_INIT(false);              // the dialog turned the Ra mode on (release_run turns it off)
     bool cc_armed_ K2_BSS_INIT(false);               // the armed identity is a cable check read's, not the run's choice
     bool list_old_ K2_BSS_INIT(false);               // the held offers were heard with another identity than the run's next attach
-    bool oppo_forced_ K2_BSS_INIT(false);            // the armed identity is the OPPO units' OnePlus cable, not the run's choice
-    bool oppo_user_ K2_BSS_INIT(false);              // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
@@ -611,7 +606,6 @@ private:
     bool remote_confirm_ K2_BSS_INIT(false);         // a remote START's confirm window: poll() confirms it once the Ra guard's window is full
     bool claim_asked_ K2_BSS_INIT(false);            // the claim wait started its probe (Get_Source_Cap_Extended and the rest of the quick probe)
     K2_BSS_OBJ(ctcable::Choice, run_cable_);          // the identity of the current / last run
-    uint16_t oppo_seen_ K2_BSS_INIT(0);              // unanswered OPPO cable challenges of the closed OPPO windows (this run)
 
     // --- Hot 32-bit pointers/scalars in offset 32..124 (16-bit Thumb ldr/str) ---
     UiContext& ctx_;
@@ -641,7 +635,6 @@ private:
     mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_fixed_ma_ K2_BSS_INIT(0);
     mutable uint16_t seen_cable_over5_ma_ K2_BSS_INIT(0);
-    uint16_t oppo_base_ K2_BSS_INIT(0);              // emk_spoof::oppo_auth() when the open window began
     bool entering_ K2_BSS_INIT(false);               // enter() is switching the stage: nothing of this page is on screen yet
     bool epr_differs_ K2_BSS_INIT(false);            // this run's EPR list did not match its start list (logged once, list_ kept SPR)
     bool epr_info_done_ K2_BSS_INIT(false);          // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)

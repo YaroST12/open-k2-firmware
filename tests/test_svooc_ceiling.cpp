@@ -159,35 +159,6 @@ void test_result_text() {
         char two[2];
         CHECK_EQ(int(sc::format_ident(0xA8, two)), 0);   // too short for the whole word: nothing, never a cut
     }
-    // The OPPO row: the cable, the unanswered challenges, then the ceiling words when the stage ran.
-    {
-        char o[sc::kOppoChars];
-        const sc::Outcome stopped{0x06D, End::Stopped, 11020, 3300, std::uint8_t(svooc::Abort::None)};
-        CHECK_EQ(int(sc::format_oppo(3, stopped, true, o)), int(std::strlen(o)));
-        CHECK_STR(o, "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
-        sc::format_oppo(0, stopped, false, o);   // no stage: the cable and the count alone
-        CHECK_STR(o, "cable presented, auth unanswered (0)");
-        // no PD link (Huawei 100W USB-A, 2026-12-17): no challenge could come, the row says why instead of a count
-        sc::format_oppo(0, stopped, false, o, true);
-        CHECK_STR(o, "cable presented, no PD link, auth not asked");
-        CHECK_EQ(int(sc::oppo_cable_code(false, 0, 0)), int(sc::kOppoNone));
-        CHECK_EQ(int(sc::oppo_cable_code(true, 0, 0)), int(sc::kOppoNoPd));
-        CHECK_EQ(int(sc::oppo_cable_code(true, 0, 2)), int(sc::kOppoPresented));   // a challenge seen: the count stands
-        CHECK_EQ(int(sc::oppo_cable_code(true, 6, 0)), int(sc::kOppoPresented));
-        // The worst case: five digits of count and the longest ceiling phrase (90 characters) fit the buffer.
-        const sc::Outcome worst{0x06D, End::Aborted, 11120, 0, std::uint8_t(svooc::Abort::OffScript)};
-        CHECK_EQ(int(sc::format_oppo(65535, worst, true, o)), 90);
-        CHECK_STR(o, "cable presented, auth unanswered (65535), aborted: off-script, <=11.1V, 10.9A 121W claimed");
-        CHECK_EQ(int(sc::format_oppo(0, worst, true, o, true)), 93);   // the no-PD-link words: 3 longer than the five-digit count, in the buffer
-        CHECK_STR(o, "cable presented, no PD link, auth not asked, aborted: off-script, <=11.1V, 10.9A 121W claimed");
-        for (unsigned a = 0; a <= unsigned(svooc::Abort::ContractChanged) + 1; ++a) {
-            const sc::Outcome w{0x06D, End::Aborted, 11120, 0, std::uint8_t(a)};
-            CHECK(sc::format_oppo(65535, w, true, o) <= 90);
-        }
-        char tiny[8];
-        CHECK_EQ(int(sc::format_oppo(1, stopped, true, tiny)), 7);   // cut and terminated
-        CHECK_EQ(int(sc::format_oppo(1, stopped, true, std::span<char>{})), 0);
-    }
     // A short buffer truncates and still terminates.
     char tiny[4];
     CHECK_EQ(int(sc::format_cap({0x06D, End::Judged}, tiny)), 3);

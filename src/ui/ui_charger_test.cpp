@@ -338,7 +338,6 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.reported = fusb302::source_revision(); in.pd_traffic = fusb302::pd_traffic(); in.pd_seen_attach = fusb302::pd_seen_attach();
     in.one_wire = one_wire();
     in.spoof_on = emk_spoof::active() && !in.one_wire;   // a one-wire cable: no source reads an identity over it (ra-on-the-cable-cc)
-    in.oppo_auth = oppo_challenges();
     if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) {
         in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma;
         in.spoof_fixed_ma = run_facts_.fixed_ma; in.spoof_over5_ma = run_facts_.over5_ma;
@@ -1450,16 +1449,9 @@ void ChargerTestSession::release_run(bool rd) {
 // header names it and identity(true) arms it again.
 void ChargerTestSession::drop_identity() {
     ra_live_ = false;
-    const bool back_to_user = oppo_forced_ && oppo_user_;
-    if (oppo_forced_) { oppo_seen_ = static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + (emk_spoof::oppo_auth() - oppo_base_))); oppo_forced_ = oppo_user_ = false; }
     if (dialog_ra_) { fusb302::ra_set(false); fusb302::set_force_line(0); }
-    if (dialog_spoof_ && !spoof_user_ && !back_to_user) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
+    if (dialog_spoof_ && !spoof_user_) ctx_.cables.disarm();   // what a run armed goes with it; the user's own Tools spoof stays
     dialog_ra_ = dialog_spoof_ = spoof_user_ = false;
-    if (back_to_user) {   // the OPPO window had taken the user's Tools spoof over: its record goes back (no Ra), armed as the user left it
-        ctcable::Facts facts{};
-        char name[emlib::kNameMax + 1] = {};
-        if (ctx_.cables.arm(run_cable_, facts, name) != CableIdentityList::ArmErr::Ok) K2LOG("[TEST] Tools spoof: could not be put back after the OPPO unit\n");
-    }
 }
 // The identity per unit mode (charger_test::Env::identity): on for the Pd-mode units, off for the Legacy ones. Baseus 70W
 // (2026-11-07): under the Ra mode every D+/D- handshake got no answer; with plain Rd 27 of 54 rows passed. Called by the runner
@@ -1470,41 +1462,13 @@ void ChargerTestSession::identity(bool on) {
     // the run, or by the cable check's 5 A identity, stays for good: it goes, and LAST shows what this run heard.
     if (list_old_) { list_old_ = false; held::clear_source_for_reset(); }
     if (cc_armed_) { cc_armed_ = false; drop_identity(); }   // the cable check's last read: its identity goes before the run's own
-    if (one_wire()) { if (dialog_ra_ || dialog_spoof_ || oppo_forced_) drop_identity(); return; }   // gone for the run (one_wire_step)
-    if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
+    if (one_wire()) { if (dialog_ra_ || dialog_spoof_) drop_identity(); return; }   // gone for the run (one_wire_step)
+    if (run_cable_.kind == ctcable::Kind::Off) return;
     if (!on) { drop_identity(); runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
-    if (!oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
-    drop_identity();   // an OPPO identity goes here: the run's own choice (none: nothing) is what the next unit wears
-    if (run_cable_.kind == ctcable::Kind::Off) { runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
+    if (dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
+    drop_identity();
     if (arm_cable(run_cable_, true)) { fusb302::ra_run_own(); runev::emit(runev::Code::Identity, ctx_.now, 1); }
     else K2LOG("[TEST] cable identity: could not be re-armed for the Pd unit\n");
-}
-// The OPPO units (VOOC family, D+/D-) always present the built-in OnePlus cable (VID 22D9, 20 V 5 A) on SOP', whatever the run's
-// cable step picked (docs/features/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
-// and the card header's name stay the run's own: the next identity(true) / identity(false) puts the run's choice back.
-// The charger's SOP' AUTH challenge stays unanswered (no keys); the spoof counts the ones it sees.
-bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode && !one_wire(); }
-bool ChargerTestSession::identity_oppo() {
-    if (one_wire()) return false;
-    if (oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return true;   // OPPO unit after an OPPO unit
-    // The Tools spoof the run presents as its own pick: armed and the run's choice, but not armed by the run (an earlier drop_identity()
-    // cleared the flags and left it armed).
-    const bool user = oppo_user_ || (!oppo_forced_ && run_cable_.kind != ctcable::Kind::Off && emk_spoof::active() &&
-                                     (spoof_user_ || !dialog_spoof_) && ctx_.cables.armed_choice() == run_cable_);
-    drop_identity();
-    const auto keep_cable = run_cable_;
-    const auto keep_facts = run_facts_;
-    char keep_name[sizeof run_cable_name_];
-    std::memcpy(keep_name, run_cable_name_, sizeof keep_name);
-    const bool ok = arm_cable(ctcable::Choice{ctcable::Kind::Builtin, static_cast<uint16_t>(emrec::kOnePlusId)}, true);
-    run_cable_ = keep_cable; run_facts_ = keep_facts;
-    std::memcpy(run_cable_name_, keep_name, sizeof keep_name);
-    if (!ok) { K2LOG("[TEST] OPPO cable identity: could not be armed\n"); return false; }
-    fusb302::ra_run_own();
-    oppo_forced_ = true; oppo_user_ = user;
-    oppo_base_ = emk_spoof::oppo_auth();
-    runev::emit(runev::Code::Identity, ctx_.now, 1);
-    return true;
 }
 // The cable check (charger_test::Env::cable_identity): no e-marker = no spoof and no Ra mode; the 3 A read presents the generic cable
 // with its current field at 3 A, the 5 A read the built-in EPR 50 V 5 A cable (the identity proven on hardware). Called while detached;
@@ -1540,7 +1504,7 @@ ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
 // pattern ra-on-the-cable-cc (user 2026-12-17, Q1/Q2): the run's Ra landed on a cable's one CC wire (CC1: the source sees an Ra and no
 // Rd and never offers) or sits on a dead CC1 the source never sees (CC2). The identity goes for the rest of the run: the Ra, the forced
 // line and the spoof off, the run's Rd stays, so the scan finds the live wire with no gap; no later unit re-arms it (identity,
-// identity_oppo, cable_identity). The card says so (guard kCableGuardOneWire). A pinned self-powered K2 keeps its lines: a warning only.
+// cable_identity). The card says so (guard kCableGuardOneWire). A pinned self-powered K2 keeps its lines: a warning only.
 void ChargerTestSession::one_wire_step(uint32_t now) {
     if (one_wire() || !dialog_ra_) return;
     const uint8_t line = fusb302::ra_one_wire();
@@ -1556,10 +1520,6 @@ void ChargerTestSession::one_wire_step(uint32_t now) {
     if (stage_ == Stage::Waiting && !wait_.paused()) wait_.restart(now);   // a fresh caps window on the live wire
 }
 bool ChargerTestSession::one_wire() const { return (run_guard_ & 0x7F) == report_card::kCableGuardOneWire; }
-uint16_t ChargerTestSession::oppo_challenges() const {
-    const unsigned open = oppo_forced_ ? emk_spoof::oppo_auth() - oppo_base_ : 0u;
-    return static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + open));
-}
 // The Ra guard (include/k2/pd/ra_guard.hpp): the lines are read while the dialog is open, with the K2 passive, so the
 // Ra mode is never turned on across a cable. A sample every raguard::kSampleMs; the verdict follows the peak of the last 8.
 void ChargerTestSession::guard_sample(uint32_t now) {
@@ -1863,7 +1823,6 @@ void ChargerTestSession::begin_run() {
 #endif
     seen_cable_ = false; seen_cable_fixed_ma_ = 0; seen_cable_over5_ma_ = 0;   // a new run reads its own cable
     list_old_ = true;      // and holds the offers its own identity hears (identity())
-    oppo_seen_ = 0;        // the OPPO challenge count is per run
     att_req0_ = 0;         // until the first unit attach: the reads since the arm
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.

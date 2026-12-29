@@ -314,7 +314,6 @@ struct StubState {
     std::uint32_t spoof_requests = 0;
     std::uint32_t spoof_replies = 0;         // emk_spoof::replies(): answers the armed identity sent (provenance: the spoof answered)
     bool sop_quiet = true;   // survey::sop_quiet(): the charger's SOP' talk to the spoof is over
-    std::uint16_t oppo_auth = 0;   // emk_spoof::oppo_auth(): the OnePlus cable challenges the spoof saw, left unanswered
     bool spoof_on = false;
     int spoof_arms = 0, spoof_disarms = 0;
     uint32_t spoof_generation = 0;
