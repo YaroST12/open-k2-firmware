@@ -38,6 +38,25 @@ int main() {
     CHECK(pdtrace::remote(pdtrace::kOpCapRead, std::uint32_t(slot) << 16, out) > pdtrace::kReadHeader);
     for (unsigned k = 0; k <= pdtrace::kCapSlots; k++)   // every slot, every offset, one past the end too
         for (std::uint32_t off = 0; off < 64; off++) pdtrace::remote(pdtrace::kOpCapRead, (k << 16) | off, out);
+    {   // the ring's own ops: freeze stops it and says so, status and clear report the oldest cursor and the head
+        const auto u32 = [&](unsigned at) { return std::uint32_t(out[at] | out[at + 1] << 8 | out[at + 2] << 16 | std::uint32_t(out[at + 3]) << 24); };
+        CHECK(pdtrace::remote(pdtrace::kOpFreeze, 1, out) == pdtrace::kReadHeader);
+        CHECK(out[0] & pdtrace::kFlagFrozen);
+        const std::uint32_t head = u32(5);
+        CHECK(head > u32(1));                                  // something is in it
+        pdtrace::mark(pdtrace::kMarkCaps, 1, 2);
+        CHECK(pdtrace::remote(pdtrace::kOpFreeze, 1, out) && u32(5) == head);   // frozen: the mark is not taken
+        CHECK(pdtrace::remote(pdtrace::kOpFreeze, 0, out) && out[0] == 0);
+        pdtrace::mark(pdtrace::kMarkCaps, 1, 2);
+        CHECK(pdtrace::remote(pdtrace::kOpFreeze, 0, out) && u32(5) > head);
+        const std::uint32_t tail = u32(1);
+        CHECK(pdtrace::remote(pdtrace::kOpRead, tail, out) > pdtrace::kReadHeader);
+        CHECK(u32(1) > tail);                                  // the cursor of the next read
+        CHECK(pdtrace::remote(pdtrace::kOpClear, 0, out) == pdtrace::kReadHeader && u32(1) == u32(5));   // empty
+        CHECK(pdtrace::remote(pdtrace::kOpCapClear, 0, out) == pdtrace::kReadHeader);
+        CHECK(pdtrace::capture_info(unsigned(slot)).trigger != pdtrace::Trigger::Refusal);
+        CHECK(pdtrace::remote(pdtrace::kOpRead, 0, std::span(out).first(pdtrace::kReadHeader - 1)) == 0);
+    }
     alarm(0);
     std::printf("test_pdtrace_capread: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;

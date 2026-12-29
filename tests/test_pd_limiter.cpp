@@ -805,5 +805,40 @@ int main() {
         const std::uint32_t fx_only[] = {kCaps[0], kCaps[1], kCaps[2], kCaps[3], kCaps[4]};
         CHECK_EQ(forge_caps(fx_only, c, f), 4u);
     }
+    {
+        // The power picker: the fixed offers' whole watts, ascending, no doubles, all below the charger's best.
+        std::vector<Pdo> p;
+        for (std::uint32_t w : {fixed(5000, 3000), fixed(20000, 5000), fixed(9000, 3000), fixed(15000, 1800), fixed(12000, 3000),
+                                fixed(5000, 500), pps(11000, 3300, 5000)})
+            p.push_back(decode_pdo(w));
+        LimPick k[4]{};
+        CHECK_EQ(lim_picks(p, k), 3u);   // 2.5 W is under the floor, 100 W is the best, 27 W is there once
+        CHECK_EQ(k[0].mw, 15000u); CHECK_EQ(k[0].mv, 5000); CHECK_EQ(k[0].ma, 3000);
+        CHECK_EQ(k[1].mw, 27000u); CHECK_EQ(k[1].mv, 9000);
+        CHECK_EQ(k[2].mw, 36000u); CHECK_EQ(k[2].mv, 12000);
+        CHECK_EQ(lim_picks(p, std::span(k).first(1)), 1u);
+        CHECK_EQ(lim_picks({}, k), 0u);
+    }
+    {
+        // Battery and Variable objects: a battery Request asks for power (250 mW units), a variable one for current; caps clamp both.
+        const std::uint32_t batt = 0x40000000u | (12000 / 50) << 20 | (5000 / 50) << 10 | 30000 / 250;
+        const std::uint32_t var = 0x80000000u | (12000 / 50) << 20 | (5000 / 50) << 10 | 3000 / 10;
+        const std::uint32_t caps[] = {fixed(5000, 3000), batt, var};
+        CHECK_EQ(request_mw(2u << 28 | (20000 / 250) << 10 | 30000 / 250, caps), 20000u);
+        CHECK_EQ(request_mw(rq_fixed(1, 2000, 3000), caps), 10000u);
+        CHECK_EQ(request_mw(rq_fixed(4, 2000, 3000), caps), 0u);   // past the list
+        CHECK_EQ(request_mw(rq_fixed(0, 2000, 3000), caps), 0u);
+        LimConfig c{};
+        c.fixed.max_ma = 1000;
+        std::uint32_t f[7]{};
+        CHECK_EQ(forge_caps(caps, c, f), 3u);
+        CHECK_EQ(f[1] & 0x3FFu, 12000u * 1000 / 1000 / 250);   // 12 V x 1 A in 250 mW units
+        CHECK_EQ(f[1] & ~0x3FFu, batt & ~0x3FFu);
+        CHECK_EQ(f[2], (var & ~0x3FFu) | 100u);
+        CHECK_COND(request_complies(2u << 28 | 48 << 10 | 48, caps, {f, 3}, c));
+        CHECK_COND(!request_complies(2u << 28 | 49 << 10 | 49, caps, {f, 3}, c));
+        CHECK_COND(!request_complies(2u << 28 | 48 << 10 | 49, caps, {f, 3}, c));                // the maximum counts too ...
+        CHECK_COND(request_complies(2u << 28 | 1u << 27 | 48 << 10 | 49, caps, {f, 3}, c));      // ... but not as a GiveBack minimum
+    }
     return test_report("test_pd_limiter");
 }

@@ -429,6 +429,16 @@ static void test_emarker_latency_and_speed_codes() {
     a[4] = (2u << 18) | (9u << 13) | (1u << 5);   /* 1001b is invalid for a passive cable */
     emarker(a, 5, &e);
     CHECK_STR(e.latency_str, "n/a");
+    const char* const ns[] = {"n/a", "<10 ns (~1 m)", "10-20 ns (~2 m)", "20-30 ns (~3 m)", "30-40 ns (~4 m)", "40-50 ns (~5 m)",
+                              "50-60 ns (~6 m)", "60-70 ns (~7 m)"};
+    for (uint32_t c = 0; c < 8; c++) {   /* the codes both kinds share */
+        a[4] = (2u << 18) | (c << 13) | (1u << 5);
+        emarker(a, 5, &e);
+        CHECK_STR(e.latency_str, ns[c]);
+        b[4] = act | (c << 13);
+        emarker(b, 6, &e);
+        CHECK_STR(e.latency_str, ns[c]);
+    }
 }
 
 /* Active VDO2 of a v1.2 cable (VDO1 23:21 = 010b): bits 10:8 and 2 are reserved, so a clear bit 8 is not "USB4 supported";
@@ -462,6 +472,11 @@ static void test_emarker_vpd_is_no_cable() {
 }
 
 static void test_control_name() {
+    CHECK_STR(control_name(0x02), "GotoMin");
+    CHECK_STR(control_name(0x04), "Reject");
+    CHECK_STR(control_name(0x05), "Ping");
+    CHECK_STR(control_name(0x08), "Get_Sink_Cap");
+    CHECK_STR(control_name(0x0C), "Wait");
     CHECK_STR(control_name(0x01), "GoodCRC");
     CHECK_STR(control_name(0x03), "Accept");
     CHECK_STR(control_name(0x06), "PS_RDY");

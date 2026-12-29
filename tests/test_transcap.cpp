@@ -495,6 +495,31 @@ static void test_ends_early_only_for_a_hold_capture_already_frozen() {
     CHECK_EQ(ends_early(t, State::Frozen), true);    // the window was over before the failure
 }
 
+// The marks of a capture: what the source answered, our requests with their position, and GoodCRC left out.
+static void test_messages_get_their_marks() {
+    const auto m = [](bool rx, unsigned type, unsigned nobj = 0, std::uint32_t obj0 = 0, bool ext = false) {
+        return classify_pd(rx, std::uint16_t(type | nobj << 12 | (ext ? 0x8000u : 0u)), obj0);
+    };
+    const struct { unsigned type; Mark mark; } rx[] = {{3, Mark::Accept}, {4, Mark::Reject}, {6, Mark::PsRdy}, {12, Mark::Wait}};
+    for (const auto& c : rx) {
+        CHECK_EQ(int(m(true, c.type).code), int(c.mark));
+        CHECK_EQ(m(true, c.type).arg, c.type);
+        CHECK_EQ(int(m(false, c.type).code), int(Mark::Tx));               // ours is no answer
+        CHECK_EQ(int(m(true, c.type, 1).code), int(Mark::Rx));             // the same number as a data message
+    }
+    for (const bool dir : {false, true}) {
+        CHECK_EQ(int(m(dir, 1).code), int(Mark::None));
+        CHECK_EQ(int(m(dir, 13).code), int(Mark::SoftReset));
+    }
+    for (const unsigned type : {2u, 9u}) {                                  // Request and EPR_Request
+        CHECK_EQ(int(m(false, type, 1, 0x93000000u).code), int(Mark::TxRequest));
+        CHECK_EQ(m(false, type, 1, 0x93000000u).step, 9);
+        CHECK_EQ(int(m(true, type, 1, 0x93000000u).code), int(Mark::Rx));
+        CHECK_EQ(int(m(false, type, 1, 0x93000000u, true).code), int(Mark::Tx));
+    }
+    CHECK_EQ(int(m(true, 11).code), int(Mark::Rx));
+}
+
 int main() {
     dump_for_python();
     test_clear_zeroes_everything();
@@ -527,5 +552,6 @@ int main() {
     test_unkept_frozen_is_only_a_finished_capture_nobody_waits_for();
     test_tag_binds_a_capture_to_its_step();
     test_ends_early_only_for_a_hold_capture_already_frozen();
+    test_messages_get_their_marks();
     return test_report("test_transcap");
 }
