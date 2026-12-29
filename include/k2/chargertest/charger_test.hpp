@@ -552,6 +552,7 @@ struct Input {
     fc::State fc_state = fc::State::Idle;
     fc::Fail fc_fail = fc::Fail::None;
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    int fc_pending_mv = 0;  // fctrig::Status::pending_mv: QC3 pulses VBUS has not answered yet
     bool fc_still = false;  // fctrig::Status::still: QC3, no pulse and no move for fc::kQc3StableQuietMs
     bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
     bool inline_load = false, fake = false, cable_observed = false, spoof_on = false;
@@ -1005,6 +1006,11 @@ inline constexpr int kCappedFloorMv = 5500;
 // band's entry (the QC3 row climbs from 5 V); a Class B charger left the band within 1.0 s (QC3, n=12) and 77-82 ms (QC2).
 inline constexpr uint32_t kClassAStuckMs = 1500;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
+// The QC3 climb of a run whose QC2 20 V row already held 12 V under the 20 V code: kClassATopPendingMv of up pulses unanswered on an output
+// flat within +-kClassATopFlatMv for this long is the same top, and the climb is not repeated. Above the ~200 ms a slow source takes to start
+// its slew. Any other run keeps kClassAStuckMs and the engine's two dead batches.
+inline constexpr uint32_t kClassATopMs = 300;
+inline constexpr int kClassATopPendingMv = 1000, kClassATopFlatMv = 10;
 class VbusMean {
 public:
     void clear() { q8_ = -1; }
@@ -1430,6 +1436,8 @@ private:
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
     // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
     uint32_t a_band_ms_ K2_BSS_INIT(0);
+    uint32_t top_ms_ K2_BSS_INIT(0);     // the QC3 climb: up pulses unanswered at top_mv_ since (kClassATopMs; 0 = not at a top)
+    uint16_t top_mv_ K2_BSS_INIT(0);
     uint16_t climb_mv_ K2_BSS_INIT(0);   // that row's last VBUS while the engine was still at it: the top of its climb (0 = no sample)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together

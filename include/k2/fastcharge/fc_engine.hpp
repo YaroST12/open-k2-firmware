@@ -368,6 +368,7 @@ public:
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)
     // QC3+: this session's charger moved in ~200 mV steps (per burst up, per pulse down), not 20 mV per pulse: the step, else 0.
     int plus_coarse_mv() const { return plus_coarse_mv_; }
+    int qc3_pending_mv() const { return proto_ == Proto::Qc3 && phase_ == Phase::Qc3Loop ? qc3_pending_mv_ : 0; }   // pulses sent, VBUS not moved yet
     bool qc3_still() const;   // QC3: kQc3StableQuietMs since the last pulse and the last move (the charger test's sweep counts it as its settle)
     int qc3_floor_mv() const { return qc3_floor_mv_; }   // QC3: the level the charger stopped at under down pulses (0 = none seen)
     int adapter_ma() const { return adapter_ma_; }

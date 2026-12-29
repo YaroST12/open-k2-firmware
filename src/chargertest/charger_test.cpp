@@ -608,6 +608,12 @@ bool qc3_class_b_peak_passed(std::span<const Step> steps) {
     for (const auto& x : steps) if (x.algorithm == Algorithm::Qc3ClassB && x.mv == 20000 && x.verdict == Verdict::Pass) return true;
     return false;
 }
+// This run's QC2 20 V row read Class A with the output at 12 V under the 20 V code (not one that fell back to 5 V: see above).
+bool qc2_held_12v(std::span<const Step> steps) {
+    for (const auto& x : steps) if (x.algorithm == Algorithm::Qc2ClassB && x.mv == 20000 && x.verdict == Verdict::Skip && x.reason == Reason::ClassAOnly &&
+        x.measured_mv >= kClassAStuckLoMv && x.measured_mv <= kClassAStuckHiMv) return true;
+    return false;
+}
 // JT-P18 USB-C (2026-11-07): the port speaks no QC and QC2 5/9/12 V all failed "no handshake", yet the QC2 Class B 20 V row read "Class A
 // only". That reason says the charger does QC2 and stops at 12 V, which needs a QC2 handshake that worked: a Class A row of the run
 // that failed in the engine (Reason::Request) with none passed is the evidence it never did, and the Class B row carries that failure.
@@ -1730,7 +1736,7 @@ void Runner::request(const Input& in) {
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
-    a_band_ms_ = 0;
+    a_band_ms_ = top_ms_ = 0;
     climb_mv_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
@@ -3803,6 +3809,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             climb_mv_ = static_cast<uint16_t>(std::min(in.vbus_mv, 65535));
             if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
             else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
+            if (!a_band_ms_ || in.fc_pending_mv < kClassATopPendingMv) top_ms_ = 0;
+            else if (!top_ms_ || gap > 250 || std::abs(in.vbus_mv - int(top_mv_)) > kClassATopFlatMv) { top_ms_ = in.now ? in.now : 1; top_mv_ = climb_mv_; }
         }
         if (state_ == State::Requesting && ready && !banded && !is_sweep(s) && plat_mv_ && in.now - plat_ms_ >= kCappedPlateauMs &&
             capped(eff, in, ready)) {
@@ -3811,7 +3819,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         }
         // A QC3 row that rode the QC2 session may hold a second handshake (Engine::fresh_start): the engine's own 12 s still ends it.
         const uint32_t timeout = s.group == Group::Qc2 || (s.group == Group::Qc3 && qc3_joined_) ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
-        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && in.now - a_band_ms_ >= kClassAStuckMs;
+        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && (in.now - a_band_ms_ >= kClassAStuckMs ||
+            (s.algorithm == Algorithm::Qc3ClassB && top_ms_ && in.now - top_ms_ >= kClassATopMs && qc2_held_12v({steps_.data(), count_})));
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {
                 finish(in, Verdict::Fail, capped(eff, in, ready) ? Reason::Capped :
