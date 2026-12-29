@@ -1378,7 +1378,8 @@ private:
     void sweep_untaken(const Input&);
     bool sweep_to_floor(const Input&);
     void plus_coarse_grade(int step_mv);   // a QC3 sweep whose first point sits below the charger's floor: start it at the floor   // an SCP point held elsewhere ("set not taken"): counted, the next point
-    void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
+    bool qc3_stopped_short(Verdict, Reason, uint8_t detail) const;   // the QC3 sweep row's fail that is a caution (finish_row)
+    void sweep_close(Step&, bool stopped_short);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed

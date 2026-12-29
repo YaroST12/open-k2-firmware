@@ -35,7 +35,8 @@ DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point 
 QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
 SCP_FLOOR = "floor above SCP min"   # Reason::ScpFloor: the SCP sweep's first point taken lay above the listed min (its raw_pdo lo)
 MAX_REFUSED = "max current failed"   # Reason::MaxRefused: the row passed at 1 A after its maximum (detail * 50 mA) was refused or reset on
-CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR, SCP_FLOOR, MAX_REFUSED)
+CAPPED = "capped below target"   # Reason::Capped on a pass: a QC3 sweep that stopped below its top (a fail keeps its capped words)
+CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR, SCP_FLOOR, MAX_REFUSED, CAPPED)
 WALK_STEP_MV = {"pps": 20, "qc3+": 20}   # charger_test::walk_step_mv: PPS and QC3+ in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
@@ -117,6 +118,8 @@ def _caution_words(s):
         return f"{step_label.milli(s['detail'] * 50)}A failed, 1A ok"
     if s["reason"] == QC_FLOOR:   # the sweep's range starts at the floor
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V (QC3 allows 3.6V)"
+    if s["reason"] == CAPPED:   # measured_mv = the level reached; QC3 allows 20 V (Class B) or 12 V, by the sweep's top
+        return f"top {s.get('measured_mv', 0) / 1000:.1f}V (QC3 allows {20 if s.get('raw_pdo', 0) >> 16 > 12000 else 12}V)"
     if s["reason"] == SCP_FLOOR:
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V, min {s.get('target_mv', 0) / 1000:.1f}V"   # target_mv = the listed min
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
