@@ -10,6 +10,7 @@
 #include "test_util.h"
 
 using namespace k2;
+using specsec::Cell;   // the suite TU has more than one Cell
 namespace sc = k2::pdspec;
 using C = sc::Check;
 

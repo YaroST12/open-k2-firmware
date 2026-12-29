@@ -84,8 +84,8 @@ K2_EEPROM_CAL_CLEAR ?= 0
 # K2_SPECROWS=1 adds the per-transition list to the PD spec section (needs K2_PDSPEC=1): the engine's row projection, the row
 # texts, the list on a check's detail page, the journal's /jr/spt.rec and the remote read 0x0B [8, off16]. Off by default: the
 # shipping K2_WEBUSB=1 K2_PDSPEC=1 K2_PDSTRESS=1 image does not have the flash for it (a check's detail then shows its summary
-# table). The host tests build both ways: the default pass has it off, test-specrows (a gate step) builds it on in
-# host-build-rows. See include/k2/core/build_config.h.
+# table). The host tests build both ways: the default pass has it off, the gcc sanitizer pass of make hard-gate has it on
+# (test-specrows runs that pass alone, without the sanitizers, in host-build-rows). See include/k2/core/build_config.h.
 K2_SPECROWS ?= 0
 # K2_SCREENSHOT=1 builds the RLE565/strip screenshot capture path and Settings > Screenshot row back in
 # (include/k2/core/build_config.h). On by default since 2026-11-19 (2.1 KB); host tests enable it via HOST_CXXFLAGS.
@@ -603,9 +603,9 @@ HOST_K2_SCREENSHOT = 1
 # The per-transition list of the PD spec section (K2_SPECROWS) is off in the default host pass, as in the shipping image: the flag
 # changes struct layouts, so it is a whole-tree choice (a second pass with its own HOST_DIR, test-specrows), never a per-object one.
 HOST_K2_SPECROWS ?= 0
-# The OPPO lab probe follows the firmware flag (K2_OPPO_PROBE, off by default): the host tests of the probe, the sink-initiated
-# DR_Swap, the FUSB302 data-role bit and the command 0x4D run only with `make test K2_OPPO_PROBE=1`. The flag changes the Sink
-# layout, so it is a whole-tree choice with its own object directory (host-build-oppo, host-build-rows-oppo), never a per-object one.
+# The OPPO lab probe follows the firmware flag (K2_OPPO_PROBE, off by default): the probe's own tests always run
+# (OPPO_TESTS below), its FUSB302 data-role bit and command 0x4D in the clang sanitizer pass or with `make test K2_OPPO_PROBE=1`. The
+# flag changes the Sink layout, so for the rest it is a whole-tree choice with its own object directory (host-build-oppo).
 HOST_K2_OPPO_PROBE ?= $(K2_OPPO_PROBE)
 HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDLIMIT=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_TWIN_IMPORT=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
 ifneq ($(PRIV_DIR),)
@@ -615,9 +615,6 @@ TEST_CXX_LIB   = $(SRC_DIR)/ui/ui.cpp $(SRC_DIR)/ui/ui_hot.cpp $(SRC_DIR)/ui/ui_
 TEST_CXX_SRCS  = $(wildcard tests/test_*.cpp)
 ifneq ($(HOST_K2_SPECROWS),1)
 TEST_CXX_SRCS := $(filter-out tests/test_spec_rows.cpp, $(TEST_CXX_SRCS))   # the per-transition rows' own tests: only the K2_SPECROWS=1 pass
-endif
-ifneq ($(HOST_K2_OPPO_PROBE),1)
-TEST_CXX_SRCS := $(filter-out tests/test_oppo_probe.cpp tests/test_pd_sink_oppo.cpp, $(TEST_CXX_SRCS))   # the OPPO lab probe's own tests: only the K2_OPPO_PROBE=1 pass
 endif
 TEST_CXX_LIB  += tests/trunc_log.cpp tests/overlap_log.cpp $(SRC_DIR)/ui/orientation.cpp $(SRC_DIR)/core/shell.cpp $(SRC_DIR)/core/lab.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_reread.cpp $(SRC_DIR)/pd/pd_survey.cpp $(SRC_DIR)/core/held.cpp $(SRC_DIR)/pd/apple_readout.cpp
@@ -666,7 +663,72 @@ TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/device_serial.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/guard/guard.cpp $(SRC_DIR)/guard/supply.cpp $(SRC_DIR)/guard/guard_wire.cpp
-TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
+# Test suites: most host tests are built as members of one binary per area (tools/test_suites.py). Parsing the shared headers is
+# most of what a small test costs, so a suite parses and links them once; each member still runs in a process of its own (a fork)
+# from fresh state. A new test_*.cpp needs no entry (it is then a binary of its own); add it here when it only needs the
+# library. `make host-build/test_x && ./host-build/test_x` still builds any one alone, `./host-build/suite_pd test_pd_crc`
+# runs some members. Not in a suite: tests with flags, sources or a link line of their own.
+SUITES = core pd app spec ct remote ui_tools ui_pages ui_paint
+SUITE_core = test_home_cell test_accp test_adc_calc test_afc test_ai_recog test_bootmode test_boottrace test_cc_probe test_device_serial \
+    test_dpdm test_edge_guard test_eekeep test_eeprom_calc test_factory_wipe test_fastcharge_classify test_fault \
+    test_fc_pd_exit test_fc_release test_fc_scan test_flash test_flash_map test_gap_meter test_hclk_div \
+    test_hw_revision test_i2c_retry test_i2c_timing test_idle test_idle_cfg test_lab test_linefallback \
+    test_load_guard test_logfmt test_loop_stats test_math_opt test_math_selftest test_mcu_heat test_memstat \
+    test_mode_ram test_mpu_calc test_net_frame test_pc_link test_pc_prof test_power_calc test_qc test_qc35 \
+    test_ra_probe test_rtdc_auth test_scan_pace test_shell test_stack_probe test_stop test_svooc_ceiling \
+    test_svooc_run test_svooc_script test_svooc_wire test_systick test_tx_queue test_ufcs test_ufcs_diag \
+    test_ufcs_frame test_ufcs_hs test_ufcs_probe test_ufcs_tune test_vbus_pulse test_vivo_frame test_vooc \
+    test_vooc_decode test_wire_queue
+SUITE_pd = test_apple_readout test_attach_pick test_attach_wait test_binlog test_boot_ra test_cable_fact test_cable_full \
+    test_cable_presence test_caps_ask test_caps_log_gate test_caps_sane test_cc_crossed test_ct_cable \
+    test_dbg_stream test_emk_attached test_emk_learn test_emk_quirk test_emk_ra test_emk_retry test_emk_scan \
+    test_emk_variant test_fusb_err test_handback test_link_guard test_loop_guard test_moto_auth test_pd \
+    test_pd_ccmode test_pd_ccscan test_pd_contract test_pd_crc test_pd_diag test_pd_emarker_plan test_pd_engine \
+    test_pd_ext test_pd_held test_pd_identify test_pd_interrogate test_pd_limiter test_pd_link test_pd_listen \
+    test_pd_passive test_pd_phy test_pd_probe test_pd_reread test_pd_rescan test_pd_rxstamp test_pd_sink \
+    test_pd_sink_getcap test_pd_sink_replies test_pd_sink_vendor test_pd_sink_xiaomi test_pd_survey test_pd_tabs \
+    test_pd_trigger_prep test_pd_txok test_pd_vconn test_pd_vdm test_pd_verdict test_pd_version test_pdtrace \
+    test_pdtrace_capread test_pdtrace_refusal test_pdtrace_retain test_power_source test_present_read test_ra_class \
+    test_ra_guard test_rd_intent test_rdseek test_rescan_bridge test_trace_hid test_trace_stream test_vendor_auth \
+    test_wait_plus test_xiaomi_auth
+SUITE_app = test_battery test_battery_synth test_black_map test_blend test_bootinfo test_buttons test_cablepref test_capture \
+    test_card_lock test_compat test_emjson test_emlib test_emrec test_flow_anim test_fmt test_font_decode test_fs \
+    test_fs_maint test_fs_put test_graphs_model test_guard test_guard_supply test_home_cards \
+    test_home_model test_home_proto test_host_report test_journal_stage test_kit test_lcd_timing test_lease \
+    test_limit_rows test_list_view test_logring test_loop_probe test_lz test_offer_rows test_orientation \
+    test_packstore test_page_arena test_paint_budget test_paint_meter test_pixel_sink test_qr test_qrshare \
+    test_readout_fmt test_resume_text test_ringlog test_round test_scratch test_sniff_store test_store test_strpack \
+    test_text test_trend test_twin_lib test_twin_predict test_twin_rows test_twin_usbdata test_ui_calc \
+    test_ui_connection test_ui_emarker test_ui_emmenu test_ui_events test_ui_labels test_ui_layout test_ui_lines \
+    test_ui_match test_ui_pdtrig test_ui_ring test_ui_row_fuzz test_ui_tools test_ui_trigger test_ui_wants \
+    test_ui_widgets test_uiprefs test_usb_fp test_usb_link test_usb_webusb test_usbcfg test_value_edit test_vendors \
+    test_virtual_button
+SUITE_spec = test_edges test_pdspec_analyze test_pdspec_engine test_pdspec_judge test_pdspec_list_epoch test_pdspec_plan \
+    test_pdspec_result test_pdspec_shape test_pdspec_toggle test_pdstress_digest test_pdstress_dist \
+    test_pdstress_engine test_pdstress_journal test_pdstress_plan test_pdstress_result test_pdstress_score \
+    test_pdstress_store test_prog_check test_prog_track test_smoothing test_spec_apdo test_spec_text test_spec_tool \
+    test_stage_meter test_sweep test_transcap test_transcap_store
+SUITE_ct = test_card_steps test_card_tone test_change_events test_charger_journal test_charger_test test_ct_band \
+    test_fc_engine test_fc_ufcs test_fc_vivo test_frame_rx test_http_api test_list_tag test_mi_unlock test_oem_watts \
+    test_overlap_guard test_pd_source test_pdtrace_link test_pdtrace_stamp test_provenance test_qrshare_link \
+    test_qrshare_records test_qrview test_report_card test_report_card_deep test_report_card_delta \
+    test_report_card_json test_report_card_remote test_report_card_store test_result_layout test_run_view \
+    test_run_writes test_shell_toast test_shell_words test_spec_record test_step_label test_twin_live \
+    test_twin_present test_twin_wire test_ui_cable_list test_ui_elem test_volume_budget test_web_card_golden
+SUITE_remote = test_bootscreen test_bss_obj_zero test_capture_lock test_remote_proto test_remote_replies test_settings_set \
+    test_theme test_ui_arena test_ui_battery test_ui_capture test_ui_compat test_ui_diagnosis test_ui_guard \
+    test_ui_twin
+SUITE_ui_tools = test_card_steps_render test_ui_cards test_ui_charger_test test_ui_ct_list_frame test_ui_loop_probe \
+    test_ui_pdspec_session test_ui_pdspec_tool test_ui_pdstress test_ui_pdstress_page test_ui_qrtest test_ui_share \
+    test_ui_wizard
+SUITE_ui_pages = test_ripple test_ripple_lab test_ui_busy_reason test_ui_conn_flicker test_ui_connection_page test_ui_display \
+    test_ui_flow_trend test_ui_graphs test_ui_heat test_ui_home test_ui_home_landscape test_ui_memory test_ui_pages \
+    test_ui_readout_filter test_ui_session
+SUITE_ui_paint = test_paint_more test_paint_survey test_ui_extremes test_ui_glyph_rotation test_ui_mockup test_ui_no_dashes \
+    test_ui_no_truncation test_ui_overdraw test_ui_paint_census test_ui_paint_gate test_ui_perf \
+    test_ui_prog_unify_mockups test_ui_redraw test_ui_rotation test_ui_toast_erase test_ui_update_budget
+SUITE_MEMBERS  = $(foreach s,$(SUITES),$(SUITE_$(s)))
+TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(filter-out $(SUITE_MEMBERS:%=tests/%.cpp), $(TEST_CXX_SRCS))) $(SUITES:%=$(HOST_DIR)/suite_%)
 
 # Every library source is compiled once into $(HOST_DIR)/obj/<set>/<path>.o (with -MMD -MP
 # dependency files) and each test only compiles its own .cpp and links the library. The library is a static
@@ -711,6 +773,12 @@ $(OBJ_DIR)/scan/%.o: %.cpp
 	@$(call RUN,HOST_SCAN_CMD)
 $(OBJ_DIR)/tests/%.o: tests/%.cpp
 	@$(call RUN,HOST_CXX_CMD)
+# The suite source: written when a member, the generator or the member list (this Makefile) changed.
+$(foreach s,$(SUITES),$(eval $(HOST_DIR)/gen/suite_$(s).cpp: $(SUITE_$(s):%=tests/%.cpp)))
+$(HOST_DIR)/gen/suite_%.cpp: tools/test_suites.py Makefile
+	@$(PYTHON) tools/test_suites.py $@ $(SUITE_$*)
+$(OBJ_DIR)/tests/suite_%.o: $(HOST_DIR)/gen/suite_%.cpp
+	@$(call RUN,HOST_CXX_CMD)
 
 # The descriptor tests include src/drivers/usb_descriptors.cpp, which needs TinyUSB's headers.
 USB_DESC_TESTS = test_usb_desc_hidonly test_usb_desc_net test_usb_desc_nonet test_usb_desc_shell test_usb_desc_webusb test_usb_desc_nowebusb test_usb_pma
@@ -729,6 +797,8 @@ $(LIB_A): $(filter-out $(LIB_PLAIN_OBJS), $(LIB_OBJS))
 	@for o in $^; do if nm $$o | grep -q _GLOBAL__sub_I_; then echo "$$o has a static constructor: add it to LIB_PLAIN_OBJS"; exit 1; fi; done
 	@rm -f $@ && $(HOST_AR) rcs $@ $^
 $(HOST_DIR)/%: $(OBJ_DIR)/tests/%.o $(LIB_PLAIN_OBJS) $(LIB_A)
+	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
+$(HOST_DIR)/suite_%: $(OBJ_DIR)/tests/suite_%.o $(OBJ_DIR)/tests/suite_main.o $(LIB_PLAIN_OBJS) $(LIB_A)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
 
 # The e-marker scan test runs the real src/drivers/fusb302.cpp against a fake chip, so it cannot share
@@ -770,6 +840,17 @@ HOST_WSVOOC_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -
 $(OBJ_DIR)/wsvooc/%.o: %.cpp
 	@$(call RUN,HOST_WSVOOC_CMD)
 $(HOST_DIR)/test_world_svooc: $(WSVOOC_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/ui_stubs.o, $(LIB_PLAIN_OBJS)) $(LIB_A)
+	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
+
+# The OPPO lab probe's own tests (K2_OPPO_PROBE=1, off by default): the flag changes the Sink layout, so the
+# sources it reaches are an object set of their own, first on the link line. The flag's two tests in test_remote_proto and test_fusb302_scan run in the sanitizer pass of
+# make gate, whose whole tree is built with it (tools/static_check.sh).
+OPPO_TESTS     = test_oppo_probe test_pd_sink_oppo
+OPPO_OBJS      = $(patsubst %.cpp, $(OBJ_DIR)/oppo/%.o, $(SRC_DIR)/pd/oppo_probe.cpp $(SRC_DIR)/pd/pd_sink.cpp)
+$(OBJ_DIR)/oppo/%.o: HOST_K2_OPPO_PROBE = 1
+$(OBJ_DIR)/oppo/%.o: %.cpp
+	@$(call RUN,HOST_CXX_CMD)
+$(OPPO_TESTS:%=$(HOST_DIR)/%): $(HOST_DIR)/%: $(OBJ_DIR)/oppo/tests/%.o $(OPPO_OBJS) $(LIB_PLAIN_OBJS) $(LIB_A)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
 
 # The spoof state test uses its fake receive/transmit hook, not the UI driver's stand-ins.
@@ -828,10 +909,11 @@ $(HOST_DIR)/run/%.ok: $(HOST_DIR)/%
 # The littlefs suites run again on an unmapped RAM disk (K2_LFS_UNMAPPED=1): the read-callback path of the K2 littlefs patch
 # (third_party/littlefs/K2_PATCHES.md); the plain run is the mapped path, as on the K2.
 LFS_UNMAPPED_TESTS = test_fs test_fs_put test_fs_maint test_packstore test_charger_journal test_run_writes test_volume_budget test_report_card_store
-TEST_STAMPS   += $(patsubst %, $(HOST_DIR)/run/%.unmapped.ok, $(LFS_UNMAPPED_TESTS))
+LFS_UNMAPPED_SUITES = $(foreach s,$(SUITES),$(if $(filter $(LFS_UNMAPPED_TESTS),$(SUITE_$(s))),suite_$(s)))
+TEST_STAMPS   += $(patsubst %, $(HOST_DIR)/run/%.unmapped.ok, $(LFS_UNMAPPED_SUITES))
 $(HOST_DIR)/run/%.unmapped.ok: $(HOST_DIR)/%
 	@mkdir -p $(dir $@)
-	@K2_LFS_UNMAPPED=1 K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< (unmapped) hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
+	@K2_LFS_UNMAPPED=1 K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< $(filter $(LFS_UNMAPPED_TESTS),$(SUITE_$(*:suite_%=%))) && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< (unmapped) hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
 test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
@@ -840,19 +922,13 @@ NODE_TESTS = tests/test_k2guard.mjs tests/test_k2proto.mjs tests/test_webbusy.mj
 NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs tests/test_k2guardpage.mjs
 # The modules whose tests are top-level functions: tools/py_tests.py (unittest) sees none of them, pytest runs them.
 PYTEST_TESTS = tests/test_charger_summary.py tests/test_pd_version.py tests/test_proto_lab.py tests/test_report_card_py.py tests/test_sniff_stream.py
-# The OPPO lab probe's tests exist only in a K2_OPPO_PROBE=1 build: its own two files, and two files with a flag-only test each
-# (tools/check_quirk_guards_allow.txt). Only these four run, in that pass's object directory.
-OPPO_TESTS = test_oppo_probe test_pd_sink_oppo test_remote_proto test_fusb302_scan
 # The Python modules and the web tests run beside each other under -j (make test always has it, K2_J). The web tests need
 # nothing from the host build, so they start at once; the Python modules read the K2_DUMP files of the C++ tests. The gate
 # runs test-host beside its other steps and node-tests alone: the web tests have wall-clock waits that a full machine misses.
 # tests/test_gate_runs_tests.py fails when a test is in none of these lists.
-.PHONY: py-unit py-pytest node-tests test-host test-oppo
-# A K2_OPPO_PROBE=1 pass runs the OPPO tests itself: a second run of them would share its object directory.
-test-host: py-unit py-pytest $(if $(filter 1,$(HOST_K2_OPPO_PROBE)),,test-oppo)
+.PHONY: py-unit py-pytest node-tests test-host
+test-host: py-unit py-pytest
 test-py: test-host node-tests
-test-oppo:
-	@$(MAKE) HOST_K2_OPPO_PROBE=1 HOST_DIR=host-build-oppo $(OPPO_TESTS:%=host-build-oppo/run/%.ok)
 py-unit py-pytest: test-run $(HOST_DIR)/bbdiag
 py-unit:
 	@K2_DEVICE=any $(PYTHON) tools/py_tests.py -s tests -j $(K2_J)

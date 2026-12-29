@@ -1091,7 +1091,6 @@ static void test_scp_sweep_card() {
 }
 
 // K2_DUMP=dir writes each rotation's panel.
-extern bool k2_stub_rings_off;
 // The PD SPEC section's seen line: a spec-only card whose kept run was seen 3 times this boot, then one that keeps no run. The line is
 // drawn (pixels in its band) and the grid starts under it. K2_DUMP=dir: dir/k2_cards_spec_seen_<run|norun>_r<rot>.panel.
 static void test_spec_seen_line() {

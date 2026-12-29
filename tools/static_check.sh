@@ -55,21 +55,22 @@ run_cppcheck() {
         >"$out/cppcheck.log" 2>&1
 }
 
-# One sanitizer pass: $1 = name (build dir and log), $2 = C++ compiler command, $3 = C compiler command, $4 = flags.
+# One sanitizer pass: $1 = name (build dir and log), $2 = C++ compiler command, $3 = C compiler command, $4 = flags,
+# $5 = the K2_<FLAG>=1 host pass it runs. The plain host pass (make test-host) has these flags off, as in the shipping image, so
+# the tests that need one run here and take no object directory of their own (FLAG_PASSES in tools/gate.py).
 sanitize_pass() {
     local flags="$4 -fno-sanitize-recover=all -fno-omit-frame-pointer"
     # make does not see a change of flags or of compiler: stamp both in the build directory and start clean on a change.
     local dir="$root/build/san-$1" stamp
-    # K2_OPPO_PROBE (the OPPO lab probe, off by default) changes the Sink layout: it is part of the stamp, so a flip starts clean.
-    local oppo="${K2_OPPO_PROBE:-0}"
-    stamp="$2 $3 $flags oppo=$oppo $(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)"
+    # $5 changes struct layouts: it is part of the stamp, so a flip starts clean.
+    stamp="$2 $3 $flags $5 $(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)"
     [ "$(cat "$dir/.stamp" 2>/dev/null)" = "$stamp" ] || rm -rf "$dir"
     mkdir -p "$dir" && printf '%s' "$stamp" >"$dir/.stamp"
     # --init so the container stops with this script (see the trap below); timeout: the whole pass's hang guard, which also
     # ends a container whose docker client was SIGKILLed (no signal reaches it then).
     docker run --rm --init --name "k2-san-$1-$$" --user "$(id -u):$(id -g)" -e UBSAN_OPTIONS=print_stacktrace=1 \
         -v "$root":/workspace -w /workspace "$img" \
-        timeout -k 30 "${K2_SAN_TIMEOUT:-3600}" make -k -j"${K2_J:-4}" test-run K2_OPPO_PROBE="$oppo" HOST_DIR="build/san-$1" HOST_CXX="$2 $flags" HOST_CC="$3 $flags" \
+        timeout -k 30 "${K2_SAN_TIMEOUT:-3600}" make -k -j"${K2_J:-4}" test-run "HOST_$5" HOST_DIR="build/san-$1" HOST_CXX="$2 $flags" HOST_CC="$3 $flags" \
         >"$out/sanitize-$1.log" 2>&1
     local rc=$?
     # The closing line the gate reads: an incremental run re-runs only the changed tests, so the log alone cannot say that
@@ -89,9 +90,9 @@ stop_sanitize() {
 run_sanitize() {
     trap stop_sanitize INT TERM HUP
     local base="-fsanitize=address,undefined,float-divide-by-zero,float-cast-overflow"
-    sanitize_pass gcc g++ gcc "$base" &
+    sanitize_pass gcc g++ gcc "$base" K2_SPECROWS=1 &
     sanitize_pass clang clang++ clang \
-        "$base,local-bounds,implicit-integer-sign-change -fsanitize-ignorelist=tools/sanitize_ignorelist.txt" &
+        "$base,local-bounds,implicit-integer-sign-change -fsanitize-ignorelist=tools/sanitize_ignorelist.txt" K2_OPPO_PROBE=1 &
     wait
 }
 
@@ -99,10 +100,10 @@ run_sanitize_one() {
     trap stop_sanitize INT TERM HUP
     local base="-fsanitize=address,undefined,float-divide-by-zero,float-cast-overflow"
     if [ "$1" = "gcc" ]; then
-        sanitize_pass gcc g++ gcc "$base"
+        sanitize_pass gcc g++ gcc "$base" K2_SPECROWS=1
     else
         sanitize_pass clang clang++ clang \
-            "$base,local-bounds,implicit-integer-sign-change -fsanitize-ignorelist=tools/sanitize_ignorelist.txt"
+            "$base,local-bounds,implicit-integer-sign-change -fsanitize-ignorelist=tools/sanitize_ignorelist.txt" K2_OPPO_PROBE=1
     fi
 }
 

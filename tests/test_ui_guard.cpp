@@ -18,7 +18,6 @@
 
 using namespace k2;
 namespace gd = k2::guard;
-void stub_guard_reset();
 
 namespace {
 gd::Facts g_f;

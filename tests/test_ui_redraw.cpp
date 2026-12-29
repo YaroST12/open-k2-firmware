@@ -32,7 +32,6 @@
 using namespace k2;
 namespace ct = charger_test;
 namespace gd = k2::guard;
-void stub_guard_reset();
 
 namespace {
 

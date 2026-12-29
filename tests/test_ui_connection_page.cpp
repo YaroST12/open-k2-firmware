@@ -21,7 +21,6 @@
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "ui_nav.h"
-void stub_guard_reset();
 
 using namespace k2;
 

@@ -82,6 +82,15 @@ class Merge(unittest.TestCase):
         self.assertEqual(len(ui), 1)
         self.assertIn("host-build/obj/lib/", ui[0]["output"])  # lib is the first set, so it wins
 
+    def test_a_suite_lists_its_members(self):
+        gen = "host-build/gen/suite_pd.cpp"
+        root = self.build({gen: '#line 1 "tests/test_a.cpp"\n#line 1 "tests/test_b.cpp"\n', "tests/test_b.cpp": "",
+                           "host-build/obj/tests/suite_pd.o.cmd": f"g++ -O0 -Itests -c {gen} -o host-build/obj/tests/suite_pd.o\n"})
+        db = compdb.collect(root, ["build"], ["host-build"], str(root))
+        self.assertEqual(len([e for e in db if e["file"].endswith("tests/test_a.cpp")]), 1)
+        self.assertEqual([e["arguments"][4] for e in db if e["file"].endswith("tests/test_b.cpp")], ["tests/test_b.cpp"])
+        self.assertFalse([e for e in db if "gen/" in e["file"]])
+
     def test_stale_fragment_of_a_deleted_source_is_dropped(self):
         root = self.build({"build/gone/old.o.cmd": "arm-none-eabi-g++ -c src/gone/old.cpp -o build/gone/old.o\n"})
         db = compdb.collect(root, ["build"], ["host-build"], str(root))

@@ -961,12 +961,14 @@ def make_target(target):
 
 # The make targets of the test steps; tests/test_gate_runs_tests.py holds every file of tests/ to them.
 HOST_TEST_TARGETS = ("test-host",)
-HARD_TEST_TARGETS = ("test-specrows",)     # hard-gate only
+# The tests a build flag compiles in run in the sanitizer pass of that flag (tools/static_check.sh): {flag: its pass}. The gcc
+# pass is hard-gate's.
+FLAG_PASSES = {"K2_OPPO_PROBE": "clang", "K2_SPECROWS": "gcc"}
 WEB_TEST_TARGETS = ("node-tests",)
 
 
 def step_tests():
-    for target in HOST_TEST_TARGETS + (HARD_TEST_TARGETS if HARD else ()):
+    for target in HOST_TEST_TARGETS:
         make_target(target)
 
 

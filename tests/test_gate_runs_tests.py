@@ -17,18 +17,24 @@ import check_quirk_guards  # noqa: E402
 import gate  # noqa: E402
 
 # the host pass (object directory) that runs a test which a flag compiles in (tools/check_quirk_guards_allow.txt)
-FLAG_DIRS = {"K2_OPPO_PROBE": "host-build-oppo", "K2_SPECROWS": "host-build-rows"}
+FLAG_DIRS = {flag: f"build/san-{name}" for flag, name in gate.FLAG_PASSES.items()}
 
 
 def dry_run():
     """The commands of the gate's test targets, as make would run them on a clean tree."""
     env = {k: v for k, v in os.environ.items()
            if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES") and not k.startswith(("K2_", "HOST_"))}
-    targets = gate.HOST_TEST_TARGETS + gate.HARD_TEST_TARGETS + gate.WEB_TEST_TARGETS
-    r = subprocess.run(["make", "-n", "-B", *targets], cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
-    if r.returncode:
-        raise AssertionError(f"make -n {' '.join(targets)} failed:\n{r.stderr[-3000:]}")
-    return r.stdout
+    script, out = (ROOT / "tools/static_check.sh").read_text(), ""
+    runs = [gate.HOST_TEST_TARGETS + gate.WEB_TEST_TARGETS]
+    for flag, name in gate.FLAG_PASSES.items():
+        assert re.search(rf"^ *sanitize_pass {name} (.*\\\n)?.* {flag}=1( &)?$", script, re.M), f"{name}: not the {flag}=1 pass"
+        runs.append(("test-run", f"HOST_{flag}=1", f"HOST_DIR={FLAG_DIRS[flag]}"))
+    for args in runs:
+        r = subprocess.run(["make", "-n", "-B", *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            raise AssertionError(f"make -n {' '.join(args)} failed:\n{r.stderr[-3000:]}")
+        out += r.stdout
+    return out
 
 
 def python_tests(source):
@@ -67,7 +73,10 @@ def python_tests(source):
 
 def unrun(files, commands, allow=()):
     """The problems of {name in tests/: source} against the dry run's commands; `allow` is the quirk guard allowlist."""
-    stamps = set(re.findall(r"(host-build[\w-]*)/run/(test_\w+?)(?:\.unmapped)?\.ok", commands))
+    stamps = set(re.findall(r"(host-build[\w-]*|build/san-\w+)/run/(\w+?)(?:\.unmapped)?\.ok", commands))
+    for where, suite, members in re.findall(r"tools/test_suites\.py (\S+)/gen/(suite_\w+)\.cpp ([\w ]+)", commands):
+        if (where, suite) in stamps:
+            stamps |= {(where, t) for t in members.split()}
     built = {name for _, name in stamps}
     web = set(re.findall(r"tests/(test_\w+\.mjs)", commands))
     pytest = {f for line in commands.splitlines() if "-m pytest" in line for f in re.findall(r"tests/(test_\w+\.py)", line)}
@@ -108,7 +117,10 @@ class Tree(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
-RUNS = """K2_DUMP=host-build timeout -k 10 1200 host-build/test_a && touch host-build/run/test_a.ok
+RUNS = """python3 tools/test_suites.py host-build/gen/suite_s.cpp test_in test_in2
+python3 tools/test_suites.py host-build/gen/suite_never_run.cpp test_out
+touch host-build/run/suite_s.ok
+K2_DUMP=host-build timeout -k 10 1200 host-build/test_a && touch host-build/run/test_a.ok
 node --test tests/test_w.mjs
 python3 tools/py_tests.py -s tests -j 4
 K2_DEVICE=any python3 -m pytest -q tests/test_listed.py
@@ -124,6 +136,10 @@ class Guard(unittest.TestCase):
     def test_what_the_steps_run_passes(self):
         self.assertEqual(self.check({"test_a.cpp": "", "test_w.mjs": "", "test_c.py": CASE, "test_listed.py": BARE,
                                      "test_util.h": ""}), [])
+
+    def test_a_suite_runs_its_members_only_when_it_runs(self):
+        got = self.check({"test_in.cpp": "", "test_in2.cpp": "", "test_out.cpp": ""})
+        self.assertEqual([p.split(":")[0] for p in got], ["tests/test_out.cpp"])
 
     def test_a_file_outside_every_list_is_named(self):
         got = self.check({"test_b.cpp": "", "test_v.mjs": "", "test_o.sh": ""})
