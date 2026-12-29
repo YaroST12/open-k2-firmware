@@ -12,9 +12,9 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 
 ## Roles
 
-- The **coordinator** is the session talking to the user: it briefs workers, reviews, merges worker branches into `main` in the main checkout, gates, flashes and pushes. `main` is the one integration branch: worktrees branch off it, and work merges back only after its gates pass.
+- The **coordinator** is the session talking to the user: it briefs workers, reviews, merges worker branches into `main` in the main checkout, gates, flashes and pushes. `main` is the one integration branch: worktrees branch off it, and work reaches it through a gated batch (see Gates and git).
 - **Workers** (k2-dev, k2-qa, k2-qa-hw) work on their own branch in `.claude/worktrees/<topic>` and do what their brief says.
-- Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision). Small fixes (a few lines in one file) the coordinator makes itself on a worktree branch, gated like any other (user decision 2026-12-10).
+- Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision). Small fixes (a few lines in one file) the coordinator makes itself on a worktree branch, gated with the next batch (user decision 2026-12-10).
 - Workers (k2-dev, k2-qa, k2-qa-hw) run on Sonnet at high effort (user decision 2026-12-19).
 - Up to 4 agents at once: a user limit, a backstop rather than a target. Split work by the context each part needs.
 - k2-qa / k2-qa-hw check finished work: once per batch, after the gate and flash, before the push, against the batch's ROADMAP Validate steps. Send specific failures back to the worker.
@@ -31,7 +31,12 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 
 ## Gates and git
 
-- `make gate-quick K2_J=6` is the everyday gate (user decision 2026-12-29): a worker is done when it passes in its worktree on the commit it reports, and the coordinator runs it on the merged `main` before flashing or pushing. The full `make gate K2_J=6` runs about once per version bump, before the user tags, or when a change needs what only it has (second-compiler sanitizers, build variants).
+- `make gate-quick K2_J=6` is the everyday gate, run once per batch by the coordinator (user decision 2026-12-29):
+  - A worker is done when its targeted host tests and the ARM build pass and its work is committed. It runs no gate, unless the brief asks for one: risky work (PD timing, attach, Hard Reset, storage formats) gets its own.
+  - The coordinator reviews the finished branches, merges them into one batch branch off `main` (`k2/batch-<date>`, a worktree with its submodules) and gates that. When it passes, `main` moves to that commit by fast-forward and is not gated again before the flash or push; docs-only commits on top need no new gate.
+  - A failure goes back to the worker whose change caused it. Split the batch only when that is not clear.
+  - One gate at a time on this PC. Measurement and soak jobs wait or run at low priority.
+- The full `make gate K2_J=6` runs about once per version bump, before the user tags, or when a change needs what only it has (second-compiler sanitizers, build variants).
 - Push: coordinator only, a gated `main`, after merging the bot's `charger: publish` commits:
   `git fetch -q origin main && git merge --no-edit origin/main && git push origin main`
 - Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.

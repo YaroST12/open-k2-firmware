@@ -1256,17 +1256,17 @@ static bool start_cell_says(std::string_view hint) {
 // Review carries no alert band and no warning lines (user decision 2026-11-21): the other port is START's hint only. The table
 // starts at the body top, the rule and the 64 px ticket follow, and no amber is painted above the ticket (the Tests row is text).
 // The idle footer is empty: "Check the other port" only repeated the fixed warning, so no toast rides on a bare Review.
-// A fresh draft sweeps every 200 mV; Review names the step beside the level at Deep (the QC3, UFCS and SCP sweeps), and says nothing
+// A fresh draft sweeps every 100 mV; Review names the step beside the level at Deep (the QC3, UFCS and SCP sweeps), and says nothing
 // of it below Deep (no sweep runs there; the PPS / AVS sweeps are PD Spec's since 2026-12-19).
 static void dump_screen(const char* name);
 static void test_review_names_the_sweep_step() {
     fixture();
     {
         Ui ui; open(ui);
-        CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step200));
+        CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step100));
         CHECK_EQ(ui.charger_test_set_sweep_depth(ctsweep::kDepthCount), false);
         CHECK_EQ(ui.charger_test_set_sweep_depth(uint8_t(ctsweep::Depth::Phone)), false);   // retired 2026-12-19
-        CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step200));
+        CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step100));
     }
     struct Case { ct::Level level; ctsweep::Depth depth; const char* text; };
     static const Case cases[] = {
@@ -1626,7 +1626,7 @@ static void test_scp_sweep_row_in_the_huawei_entries() {
     move(ui, 2, 1310); ui.tick(1310);
     dump_screen("ct_group_scp_sweep");   // K2_DUMP render
     check_row_text(2, "SCP sweep", kText, kFocusFill, 2, 150);
-    check_row_note(2, "Every 200mV, no load");   // the default depth
+    check_row_note(2, "Every 100mV, no load");   // the default depth
     press(ui, Button::Ok, 1320); ui.tick(1320);
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
     press(ui, Button::Ok, 1330); ui.tick(1330);

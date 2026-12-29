@@ -35,6 +35,7 @@ struct Fake final : ct::Env {
     ct::Input in;
     pd::SourceCaps caps;
     int pd_requests = 0, fc_requests = 0, retargets = 0, releases = 0, fc_releases = 0;
+    int dead_retargets = 0;     // retargets asked of a session that had ended (refused, as the engine does)
     int qc3_floor_mv = 0;       // a QC3 charger's floor above 3.6 V: a QC3 level below it holds here, the engine names it (fc_floor_mv)
     int plus_coarse_mv = 0;     // a QC3+ charger moving in QC3-sized steps: every QC3+ level above 5 V reports it (fc_plus_coarse_mv)
     int qc2_refuse_above = 0;   // a QC2 request above this (mV) is refused: the source's top QC2 level
@@ -313,6 +314,8 @@ struct Fake final : ct::Env {
     fc::Fail request_fc(fc::Proto p, int mv, bool retarget, int ma) override {
         if (!retarget && in.fc_exiting) ++started_exiting;
         if (!alive()) return fc::Fail::NoHandshake;
+        // As Engine::set_target: only a negotiating, active or held session takes a new level, an ended one let the lines go.
+        if (retarget && in.fc_state != fc::State::Negotiating && in.fc_state != fc::State::Active && !in.fc_held) { ++dead_retargets; return fc::Fail::Unsupported; }
         in.fc_held = false;   // a request takes the held lines (a retarget continues them, a new session replaces them)
         floor_end = false;
         ++fc_requests; retargets += retarget; retarget_log.push_back(retarget); protocols.push_back(p); fc_mas.push_back(ma); fc_mvs.push_back(mv);
@@ -7192,6 +7195,38 @@ static void test_legacy_attach_that_never_falls_back_is_blocked_by_pd() {
     CHECK_EQ(f.attaches_legacy >= 3, true);
     CHECK_EQ(f.detaches >= 4, true);
 }
+// Dark covers the handover's earlier finding only while no attach comes up: a charger that proves alive gets it back.
+static void test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome() {
+    const auto o = with_units(ct::bit(A::Qc2) | ct::bit(A::Qc3) | ct::bit(A::Pd3Fixed), {ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Pd});
+    const auto dark_then_alive = [](Fake& f, ct::Runner& r, ct::HandoverOutcome before) {
+        CHECK_EQ(run_until(f, r, [&] { return f.holds_pd == 1; }, 400000), true);   // QC3's legacy exit
+        CHECK_EQ(r.handover().outcome, before);
+        f.tick(r, 2500);
+        f.source_hard_reset();
+        CHECK_EQ(run_until(f, r, [&] { return r.handover().outcome == ct::HandoverOutcome::Dark; }, 20000), true);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 600000), true);
+        CHECK_EQ(r.handover().outcome, before);
+    };
+    {   // PD stayed up through the QC2 unit
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 7600; ct::Runner r(f);
+        wait_quiet();
+        f.stays_pd = true;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 3; }, 400000), true);
+        f.stays_pd = false;
+        dark_then_alive(f, r, ct::HandoverOutcome::StayedPd);
+    }
+    {   // the K2 rebooted in the QC2 handover once too often
+        Fake p; ct::Runner plan(p);
+        CHECK_EQ(plan.start(p.caps, o, p.in, true), ct::Reason::None);
+        const std::vector<ct::Step> rows(plan.steps().begin(), plan.steps().end());
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 7600; ct::Runner r(f);
+        r.restore(o, plan.evidence(), 1, rows, ct::Phase::Handover, 0, 0, size_t(ct::Unit::Qc2), uint8_t(ct::kRebootBudget - 1), false);
+        CHECK_EQ(r.handover().outcome, ct::HandoverOutcome::Reboot);
+        CHECK_EQ(r.resume(f.in, true), ct::Reason::None);
+        dark_then_alive(f, r, ct::HandoverOutcome::Reboot);
+    }
+}
 // User 2026-11-29: a VOOC-family / VIVO unit on a source that speaks PD gives up after one window, no longer retry.
 static void test_bbk_unit_on_a_pd_source_gives_up_quick() {
     for (const auto u : {ct::Unit::Vooc, ct::Unit::Vivo}) {
@@ -9558,6 +9593,16 @@ static void test_qc3_sweep_that_stops_short_is_a_caution() {
     CHECK_EQ(a[0].reason, ct::Reason::Capped);
     CHECK_EQ(ct::caution_text(a[0], t) > 0, true);
     CHECK_STR(t, "top 8.0V, max 12V");
+    // The engine ended that session (NoBand): the closing 5 V row opens its own and passes.
+    for (const Fake* x : {&f, &g}) {
+        CHECK_EQ(x->dead_retargets, 0);
+        CHECK_EQ(x->fc_mvs.back(), 5000);
+        CHECK_EQ(bool(x->retarget_log.back()), false);
+    }
+    const auto& last = q.steps().back();
+    CHECK_EQ(last.algorithm, A::Qc3);
+    CHECK_EQ(last.mv, 5000);
+    CHECK_EQ(last.verdict, ct::Verdict::Pass);
 }
 // ... and stays a fail when the output never moved, was lost, or cannot reach the Class A levels (the 9 / 12 V rows failed).
 static void test_qc3_sweep_that_cannot_reach_class_a_stays_a_fail() {
@@ -9658,6 +9703,18 @@ static void test_scp_sweep_follows_the_adapter_limits() {
     CHECK_EQ(sw[0].reason, ct::Reason::None);   // Q2 b: the first point taken is the listed 5.0 V min, the K2 asked from 4.5 V
     CHECK_EQ(rw->sum.points, 71u);     // 5.0 .. 12.0 V
     CHECK_EQ(rw->sum.untaken, 5u);     // 4.5 .. 4.9 V held at the floor
+    // At 200 mV the grid steps over the listed 5.0 V (4.9, 5.1): nothing from it up was refused, so 5.1 V is no floor (FH22, 2026-12-29).
+    Fake f2; f2.caps = {}; f2.serve_caps = &caps; f2.scp_floor_mv = 5000;
+    ct::Runner r2(f2);
+    auto o2 = o; o2.sweep_depth = ctsweep::Depth::Step200;
+    CHECK_EQ(r2.start(f2.caps, o2, f2.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f2, r2, [&] { return r2.state() == ct::State::Done; }, 900000), true);
+    const auto sw2 = scp_sweep_rows(r2);
+    CHECK_EQ(sw2.size(), 1u);
+    if (sw2.empty()) return;
+    CHECK_EQ(sw2[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw2[0].reason, ct::Reason::None);
+    CHECK_EQ(sw2[0].pdo, (12000u << 16) | 4500u);
     CHECK_EQ(rw->sum.peak_mv, 12000);
     CHECK_EQ(rw->sum.fold_mv, 0);
 }
@@ -10914,7 +10971,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

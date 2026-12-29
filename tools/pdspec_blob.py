@@ -308,7 +308,7 @@ def decode_section(b, detail=None):
             want = cell.pop("b")
             if d["key"] == "pdo_order" and measured and cell["count"]:
                 order_b, order_lo = want or 0, cell["limit"][0]
-            if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
+            if (d["key"] in t["caps_keys"] or d["key"] == "cable_limit") and cell["count"]:   # a caps rule's want rides in the detail's b
                 cell["value_text"] = cell_text(d["key"], d["unit"], value, want, cell["limit"][0] if cell["limit"] else 0)
         cells.append(cell)
     if detail is not None and order_b is not None:
@@ -1354,6 +1354,23 @@ def note_text(key, bits, lo=0):
     return f"a fail from PD R{rev >> 4}.{rev & 15} on"
 
 
+EPR_REFUSED = {1: "cable not EPR capable", 2: "source failed to become VCONN source", 3: "sink RDO flag clear", 4: "source cannot enter now",
+               5: "PDO flag clear"}   # EPR_Mode Enter Failed's data byte (pd_trace.EPR_ENTER_FAILED)
+
+
+def limit_word(v, b=None):
+    """The cable limit's finding (spectext::put_limit_word): value = result.hpp kLimOffer 1 / kLimEpr 2; b = the offer's current in 50 mA,
+    on a pass the EPR refusal's reason (0 = no EPR offered, 0xFF = no reply)."""
+    out = []
+    if v & 1:
+        out.append(("an offer" if b is None else f"{b / 20:g} A") + " over the cable's limit")
+    if v & 2:
+        out.append("EPR entered")
+    if out or b is None:
+        return ", ".join(out) or "limit kept"
+    return "limit kept" + ("" if b == 0 else ", EPR refused: " + ("no reply" if b == 0xFF else EPR_REFUSED.get(b, f"reason {b}")))
+
+
 def cell_text(key, unit, v, b=None, lo=0):
     """A cell's worst value as the K2 words it: PPS_Status bits, the PDO order and the caps rule findings as words, the rest by unit.
     b: a caps rule's want (the detail's b); lo: the detail's lo (caps_named_bit)."""
@@ -1362,6 +1379,8 @@ def cell_text(key, unit, v, b=None, lo=0):
             return ps_text(v)
         if key == "pdo_order":
             return order_text(v)
+        if key == "cable_limit":
+            return limit_word(v, b)
         if key in load_tables()["caps_keys"]:
             return caps_text(key, v, b, lo)
         if key in GAIN_KEYS:   # the gain error and the line's offset; an AVS line near 0.80 / 1.25 is a units bug
@@ -1371,6 +1390,8 @@ def cell_text(key, unit, v, b=None, lo=0):
 
 
 def fmt_limit(c):
+    if c.get("key") == "cable_limit":
+        return "the cable's rating, no EPR"
     if c.get("key") == "pdo_order":   # the limit is the rule set (spectext::detail_value): AVS after PPS fails from PD R3.2 on
         return "later rules: note" if c["hi"] else "spec order"   # hi: findings above the claim, notes
     if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB, 0x200 = none heard)
@@ -1401,7 +1422,7 @@ def fmt_at(k, c, version=2, passes=None):
         return loss_text(c)
     if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
-    if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
+    if c["key"] in load_tables()["caps_keys"] or c["key"] == "cable_limit":   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
     if c["key"] in GAIN_KEYS or c["key"] in RANGE_KEYS:   # a whole pass: its APDO and step (b is the offset / the effective bottom)
         kind = "pps" if c["key"].startswith("pps_") else "avs"

@@ -15,38 +15,36 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   5 V pass on both ports (USB-A: small down batches, VBUS never under ~4.5 V on the way to 5 V), no `QC3+ failed ...
   overvoltage`, [QC3] step stays >= 20, QC3+ rows past 5 V Caution "steps 2x0mV, not 20mV" with a `[QC3+] steps` line,
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
-  0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W and Baseus 140W QC3 Deep, Baseus FH22 USB-A SCP
-  Deep.
+  0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W QC3 Deep. The Baseus FH22 140W USB-A rerun passed
+  2026-12-29 (1.4.3-634, 48 V K2): QC3 sweep 3.6-12 V, SCP sweep 4.5-12 V at 100 mV.
+- **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d; host tests only). The Baseus
+  FH22 140W USB-A lists SCP 5-12 V; the sweep asked 4.9 V (held at 5 V), then 5.1 V, and read "floor 5.1V, min 5.0V".
+  **Check:** the same port, Deep run with Sweep step 200mV: SCP "sweep 4.5-12V", no caution. A Huawei 100W still shows
+  its ~4.0 V floor.
 - **QC3 deep sweep that stops short read "deep sweep (0 points)"** A failed QC3 / UFCS sweep reports its peak
   (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
   caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
   tests and ARM build only). A sweep that never moved, lost the source or could not reach a Class A level stays a fail.
-  UFCS sweeps are unchanged. **Check:** UGREEN 65W and a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
+  UFCS sweeps are unchanged. The 5 V row after such a sweep asked a session the engine had ended and read as a fail; it
+  now opens its own (90ef59b1; host tests only). **Check:** UGREEN 65W or a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
   Caution, N.N the level the meter read last: "top N.NV, max 12V" (or "max 20V") on the K2, on Steps and on the saved
   card; "top N.NV (QC3 allows 12V)" (or 20V) in `k2_remote charger-test`, `k2_remote cards show` and the web dashboard.
-  The 9 V and 12 V rows read as before.
+  The 9 V and 12 V rows read as before, and the QC3 5 V row after the sweep passes.
 - **SCP above 5.55 V never followed** (2026-12-08). The 16-bit set now uses a multi-byte write `0x1B, 0xB8, 2, hi, lo`
   (b9b3600b, 9882d85c, 5485b928). Verified 2026-12-08 on the FH22 USB-A port: 10 V and 12 V 3/3, Deep run 25 pass / 0
   fail / 13 skip.
-  **Check:** the FH22 USB-C ports, and the adapters on the 8-bit path (TOPADRE, CUKTECH, Anker) with the extra
-  multi-byte write.
-- **CPU clock: 120 MHz by default, 240 MHz where it counts** (`k2/perf-clock`). Verified 2026-12-23 and the watts
-  2026-12-28 (15 mA less than at 240 MHz). UFCS, SCP, QC and SuperVOOC always run at 240 MHz. 60 MHz is a lab value
-  only.
-  **Check:** a QC3, a UFCS and an SCP charger scan as before with `--hclk auto`; `power` during the run reads `240 MHz
-  held by fc`.
+  The FH22 140W top USB-C port passes too: 5, 10 and 12 V and the 4.5-12 V sweep, 2026-12-29 (1.4.3-634).
+  **Check:** the adapters on the 8-bit path (TOPADRE, CUKTECH, Anker) with the extra multi-byte write.
 - **The QC3 line reads the measured maximum** (2026-12-28; 7dffc29f; host tests, renders and ARM build only). When every
   QC3 level passed, the QC3 line is one word, "max 11.9V", from the QC3 Class B 20 V row (never the 12 V row); also in
   cards with step records, web, share pages and qc3_max_mv.
   **Check:** Class A charger, Medium run: QC3 reads "max" and matches the Class B 20 V step on Steps; the Baseus Blade
   H1 (or another charger that stops above 12 V): the value above 12 V; a Class B charger: about 20 V; save the card and
   open its share link: same value.
-- **`make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392** Fixed on k2/perf-1224 (hot list and local
-  fill); perf-check verified and baseline taken again 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W.
-  **Check:** a QC and an AFC trigger still answer (systick::delay_us and dpdm::init left the zero-wait tail).
 - **No black cells in the charger test's Results** (user 2026-12-23; k2/bugs-1223). Levels not run are now listed in
   each unit's Skipped line. Light run seen 2026-12-23, 1.4.3-316-e5f5e6ce, 48 V K2, UGREEN 65W (PD, PPS, AVS); Medium
-  and Deep on 1.4.3-332-01457371 had no black cell.
+  and Deep on 1.4.3-332-01457371 had no black cell. Light run on the Baseus FH22 140W USB-A 2026-12-29 (1.4.3-634): 5 pass,
+  0 fail, 30 skip, 5 V only; the shell text lists every level not run as skipped. The screen was not looked at.
   **Check:** Light run on a charger with QC3, SCP or UFCS and VIVO: no black cell with a left bar, green 5V and
   "detected", "Skipped QC3 9V 12V" and the other units' levels in Skipped lines, the head's "-" count equals them; OK on
   the SCP line and on a skipped level toasts the claimed watts; saved card and k2.html read the same. One Medium or Deep
@@ -56,7 +54,7 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   on a UGREEN 65W and an Anker Nano Neo 65W.
   **Check:** a charger that really does QC3+ (QC3+ pulses after QC3 pulses in one session) or a QC3 Class B one (pass
   take-back); an always-on USB-A port: Pd unit skipped "no PD" (an always-on port that announces PD only after a real
-  VBUS cycle could fool it).
+  VBUS cycle could fool it). The Pd skip was seen 2026-12-29 on the Baseus FH22 140W USB-A (1.4.3-634).
 - **Module state structs, second set: 8 modules** (2026-12-05, k2/state-structs2; 8 modules moved to one constinit g_st,
   not run on a K2 at the time).
   **Check:** perf-check on a selftest image (systick micros/ticks now inline sample()), a PD soak, a UFCS or QC trigger.
@@ -65,7 +63,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** a UFCS trigger; idle dim and off by eye.
 - **Shell words on the host, CDC parser behind K2_LAB** (2026-12-04, k2/shell-host 36ad5c42..58ee3f5b, eebb4c22,
   e443ed81). Seen 2026-12-23, 1.4.3-214-2c32dc0e: sh words, lab refusal, log stream, pd_trace stream.
-  **Check:** sh fc trigger qc2 9000 (above 5 V) arms the lease over HID and k2sh keeps it.
+  `k2_remote fc trigger qc2 --volts 9` armed the 30 s lease and the port was back at 5 V after it, 2026-12-29 (1.4.3-634).
+  **Check:** the same from k2sh, which keeps the lease.
 - **Compat size pass + gate image-free floor** (2026-12-04, k2/compat-trim a88d5db6..c559a936, 20826dc8). Compat Setup,
   Pick and Result seen 2026-12-23, 1.4.3-214-2c32dc0e.
   **Check:** Compat with a charger that has no PD list.
@@ -99,20 +98,16 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   chargers with the D+/D- identities and see the widget name them.
 - **QC 2.0 / 3.0 / 3+ trigger** Done (`qc`, `fctrig`): QC 2.0, QC 3.0 continuous and Class B verified; QC 3+ at 5 V
   only. **Check:** QC 3+ above 5 V.
-- **One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+)** Done (`fc_scan`, `fc_engine`), guard rechecked through
-  reset phases, up to 9 V, not verified. **Check:** run it on legacy chargers and compare the detections.
 
 ## EPR charger (Baseus 140W or another 140 W)
 
-- **PD Spec after a SuperVOOC step: every waveform check read "capture busy"** Seen 2026-12-29 (1.4.3-605, 48 V K2,
-  Baseus 140W, twice: 25 pass, 1 fail, 44 skip, 2 unverified): the D+/D- sniffer kept the shared RAM until a reboot.
-  Fixed in f84ccea8: an idle sniffer gives it to the capture, its last recording then reads "released", and a refused capture
-  logs `[PDSPEC] capture refused` with the holder. Host tests only. **Check:** Deep with the SuperVOOC step, then PD Spec
-  without a reboot: no "capture busy" row, no `capture refused` line. Then `k2_remote fc svooc-log` and `lab sniff
-  status` say the recording is gone; a second Deep runs its SuperVOOC step as before.
-- **`pd request 9` on a charger without EPR costs the contract** Fixed in dcc82b62: refused with "bad PDO position",
-  nothing is sent. Verified on a non-EPR charger 2026-12-24 (1.4.3-429-464ddb7d). **Check:** on an EPR charger with an
-  EPR cable a 28 V request still works.
+- **PD Spec: the charger keeps to a 3 A cable** Built 2026-12-29 (user idea). C60 `cable_limit`, weight 20: the last stage of a full run detaches once,
+  presents a 3 A / 20 V identity and fails an SPR offer over 3 A or a granted EPR entry. A run over a known cable under 5 A judges that cable.
+  `pdp_epr` "over cable" no longer fails on the list a source sends in SPR mode (Baseus 140W, 1.4.3-634: PDO 8, score 3). Host tests only.
+  **Check:** Baseus 140W, host-powered K2. A full run with the default cable: C60 passes, "EPR refused, reason 1", log `[PDSPEC] cable limit: 3 A / 20 V
+  identity presented`, one extra detach at the end, VBUS at 5 V through the stage; then a plain attach lists 5 A and EPR again. `--families caps`
+  with a saved 60 W cable: C60 passes with no extra detach, C50 has no fail. A charger that ignores the cable fails. A charger of 60 W and 3 A at most
+  reads "max 60W, 3A"; a self-powered K2 "self-powered".
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug
   vbus-glitch` recovery seen on the Baseus 140W and UGREEN 65W (2026-12-23). Soaks up to 2026-12-05 had no lost rows
@@ -123,16 +118,17 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Untangle the two tests: Scan protocols and Validate PD Spec run alone** (user 2026-12-19; k2/untangle
   7ed921c6..e9f19186). Steps 1 and 2 verified 2026-12-19 (fw 1226, Baseus 140W, OnePlus 120W); 2026-12-24, 1.4.3-419:
   charger-sweep on refused, no Walk rows. (4) passed
-  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family.
-  **Check:** (3) Deep test on the Baseus 140W plans no PPS/AVS sweep or walk row, the SCP sweep still runs on an SCP
-  charger, no PD Spec starts after. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
+  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family. (3) passed
+  2026-12-29 (1.4.3-634, same charger, USB-C): no PPS or AVS sweep in the Deep run, the SCP sweep ran, no PD Spec after it.
+  **Check:** (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
   on it, also on another list: log "[CARD] scan joins card N", one card with both sections, no "changed, was run" line.
   (6) charger-sweep on logs "[TEST] pps/avs sweep refused: PD Spec runs the sweeps".
 - **Web Offer details list the EPR offers; the remote keeps the held EPR list** (2026-12-08; k2/web-offers-epr). On
   2026-12-23 (Baseus 140W) the held EPR list was lost after a PD and SCP run; both faults are recorded as fixed under
   Current bugs.
-  **Check:** the pdos fix on a K2: after a Deep run, the K2 Offers page, the dashboard ("EPR held") and k2_remote pdos
-  (held: true) show the same EPR offers. Web page at about 960 px after a Light run: details PDOs 1-9 with 7 grey, "8
+  After a Light and a Deep run on the Baseus FH22 140W, k2_remote pdos kept both EPR offers (held: true), 2026-12-29
+  (1.4.3-634).
+  **Check:** after a Deep run, the K2 Offers page and the dashboard ("EPR held") show the same EPR offers. Web page at about 960 px after a Light run: details PDOs 1-9 with 7 grey, "8
   PDOs, EPR listed only", 28V and 15-28V (5A) rows, no overlap; --json pdos epr_list.pdos 8 and 9.
 - **A Light run's EPR list kept, marked "listed only"** (user 2026-12-08; k2/light-epr-list 72740072, 48d49eb2,
   d7338ee1). Verified part 2026-12-23, 1.4.3-254-27daa7c1, Baseus 140W: Light run keeps 9 PDOs, 140 W, listed true.
@@ -279,6 +275,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## OnePlus or OPPO charger
 
+- **PD Spec after a SuperVOOC step: every waveform check read "capture busy"** Seen 2026-12-29 (1.4.3-605, 48 V K2,
+  Baseus 140W, twice: 25 pass, 1 fail, 44 skip, 2 unverified): the D+/D- sniffer kept the shared RAM until a reboot.
+  Fixed in f84ccea8: an idle sniffer gives it to the capture, its last recording then reads "released", and a refused capture
+  logs `[PDSPEC] capture refused` with the holder. Verified
+  2026-12-29 (1.4.3-634) with the passive sniffer (`lab sniff arm`, `cancel`, then `transcap arm` and PD Spec): a live
+  sniffer refuses, an idle one gives the RAM, no "capture busy". **Check:** the SuperVOOC trigger's own path, on the OnePlus
+  120W: Deep with its SuperVOOC step, then PD Spec without a reboot: no "capture busy" row, no `capture refused` line;
+  `k2_remote fc svooc-log` then says the recording is gone, and a second Deep runs its SuperVOOC step as before.
 - **Deep Charger Test and PD Spec: one sweep, two readers** (user 2026-12-15; superseded). Deep and PD Spec are
   separate again; since 2026-12-19 the charger test runs no PD sweeps. Built and verified 2026-12-24: the upward QC3
   and UFCS sweeps, the Cable, D+/D- and Switch rows (9ee30a52, d46624f8), and Last result on Review (d4c74907). The

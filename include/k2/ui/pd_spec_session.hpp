@@ -47,6 +47,8 @@ inline constexpr std::uint32_t kSaveGiveUpMs = 60000;
 
 class PdSpecSession final : private pdspec::Env {
 public:
+    bool limit_present() K2_ENV_OVERRIDE;   // the cable limit stage's identity (engine.hpp)
+    bool limit_asked() K2_ENV_OVERRIDE;
     explicit PdSpecSession(UiContext& c) : ctx_(c) {}
 
     // Starts a run of the families in `families` (the family mask, pdspec kFam*; 0 = all) with the options in `opts` (pdspec::kOptFull20);
@@ -321,6 +323,9 @@ private:
     std::uint8_t vid_cls_ K2_BSS_ZERO;
     bool cable_own_ K2_BSS_ZERO;           // this tool armed the spoof
     bool cable_shown_ K2_BSS_ZERO;         // present_cable armed an identity this START (Ra and spoof on)
+    bool limit_on_ K2_BSS_ZERO;            // limit_present put the K2's 3 A identity on (until drop_cable)
+    bool prov_kept_ K2_BSS_ZERO;           // ... and took save_prov_ before it: the provenance is the run's cable, not that one
+    ctcable::Choice lim_back_ K2_BSS_ZERO; // the identity the user had armed before it (Off = none)
     bool forget_ K2_BSS_ZERO;              // the gap_ is forget_cable's: its attach goes out on a live source too
     // The rows live in ui_pdspec.cpp's own state (one resident session): the Ui object keeps its member offsets, which the selftest
     // image's inlining of Ui::repaint depends on (gate step 12).

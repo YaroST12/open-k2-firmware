@@ -418,7 +418,8 @@ Snapshot snapshot() {
         s.report = run_obj().report();
     }
     if (!wire_valid()) {   // the wire's log went with the RAM (or a later recording took its place)
-        if (g_st.run_inited) s.rec_end = static_cast<std::uint8_t>(edges::End::Released);
+        // wire_inited: a refused first start recorded nothing that could be lost.
+        if (g_st.run_inited && g_st.wire_inited) s.rec_end = static_cast<std::uint8_t>(edges::End::Released);
         return s;
     }
     Critical cs;

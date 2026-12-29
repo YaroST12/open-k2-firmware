@@ -349,6 +349,11 @@ struct CapsRules {
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
 };
 CapsRules caps_rules(const CapsIn& in);
+// EPR capable, a PDP over 60 W or an offer over 3 A. A simple charger (false) has no use for the cable's rating: not asking it is fine.
+bool cable_matters(const pd::SourceCaps& c, std::uint8_t sce_w);
+// The highest SPR offer (fixed, PPS, SPR AVS) above lim_ma (pos 0 = none), and whether PDO 1 flags EPR (Check::CableLimit).
+struct LimitFind { std::uint8_t pos = 0; bool epr = false; std::uint16_t ma = 0; };
+LimitFind over_cable(const pd::SourceCaps& c, std::uint32_t lim_ma);
 // An EPR list was heard whole (the EPR caps rule judges it): the claim is R3.1 at least.
 bool epr_caps_seen(const CapsIn& in);
 // The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended,

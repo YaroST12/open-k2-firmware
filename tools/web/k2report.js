@@ -83,6 +83,7 @@ var K2Report = (function () {
     C30: "AVS beside 15 V fixed, currents match",
     C40: "PPS range and current the PDP allows",
     C50: "EPR keeps 20 V 5 A and AVS PDP matches",
+    C60: "No offer over a 3 A cable, EPR refused on it",
     T10: "Accept within 15 ms + 2 ms on the wire",
     T20: "PS_RDY within 325 ms (SPR), 760 ms (EPR)",
     T30: "VBUS still for 25 ms after the Accept",

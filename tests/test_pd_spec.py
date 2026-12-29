@@ -145,7 +145,7 @@ int main() {
         std::printf("check %s|%s|%u|%d|%s\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred), key);
     }
     for (const Check c : kByKey) std::printf("bykey %s\n", d(def(c).key));
-    for (int i = 0; i <= int(Skip::NoSce); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
+    for (int i = 0; i <= int(kSkipLast); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
     for (int i = 0; i <= int(CapsNote::AvsOnly); i++) std::printf("note %s\n", d(caps_note_name(CapsNote(i))));
     for (int k = 0; k < 2; k++)
         for (int c = 0; c < 3; c++) std::printf("step %d\n", int(step_mv(k ? ProgKind::Avs : ProgKind::Pps, std::uint8_t(c))));
@@ -192,7 +192,7 @@ class Tables(unittest.TestCase):
 
     def test_parsed_tables(self):
         t = pb.load_tables()
-        self.assertEqual(len(t["checks"]), 72)
+        self.assertEqual(len(t["checks"]), 73)
         self.assertEqual(t["checks"][0]["key"], "accept_time")
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["key"], "source_reset")   # PSC1 blobs end here; the new checks are appended
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["weight"], 20)
@@ -208,7 +208,7 @@ class Tables(unittest.TestCase):
         self.assertEqual([(c["ref"], c["key"], c["inferred"]) for c in t["checks"][63:]],
                          [("P25", "pps_toggle", False), ("A25", "avs_toggle", False), ("E25", "eavs_toggle", False), ("P55", "pps_backlash", False),
                           ("A55", "avs_backlash", False), ("E55", "eavs_backlash", False), ("T60", "apdo_entry", False), ("T70", "apdo_handoff", False),
-                          ("P61", "pps_rdy_spec", False)])
+                          ("P61", "pps_rdy_spec", False), ("C60", "cable_limit", False)])
         self.assertEqual([c["key"] for c in t["checks"] if c["weight"] == 0], ["pps_rdy_spec"])   # a note check: no penalty
         self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
@@ -237,7 +237,7 @@ class Tables(unittest.TestCase):
         self.assertEqual((pb.cable_text(1, 0, 0), pb.cable_text(6, 0, 0), pb.cable_text(1, 100, 20), pb.cable_text(2, 60, 20)),
                          ("off (no cable read: cable rules are notes)", "refused (no cable read: cable rules are notes)", "off (5 A, 20 V)", "3 A (3 A, 20 V)"))
         self.assertEqual(t["skips"][0], "-")
-        self.assertEqual(t["skips"][-2:], ["no AVS", "no SCE"])
+        self.assertEqual(t["skips"][-5:], ["no AVS", "no SCE", "max 60W, 3A", "cable not asked", "cable not shown"])
         self.assertEqual(t["verdicts"], ["pending", "pass", "fail", "skip", "unverified"])
         self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"])
         self.assertEqual(t["steps"], {"pps": [20, 100, 500], "avs": [100, 500, 1000]})
@@ -246,7 +246,7 @@ class Tables(unittest.TestCase):
         refs = {c["key"]: c["ref"] for c in t["checks"]}
         self.assertEqual((refs["accept_time"], refs["pdo_order"], refs["pps_stable"], refs["source_reset"], refs["pps_status"]),
                          ("T10", "C10", "P20", "R10", "X10"))
-        self.assertEqual([c["id"] for c in t["checks"]], list(range(72)))
+        self.assertEqual([c["id"] for c in t["checks"]], list(range(73)))
         self.assertEqual((refs["pps_gain"], refs["avs_step"], refs["eavs_range"], refs["pps_rdy_early"]), ("P15", "A35", "E45", "P65"))
         self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
 
@@ -387,7 +387,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(r["score"], self.fw_score - 3)
         self.assertEqual(r["score"], 6)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 64, "unverified": 3})
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 65, "unverified": 3})
         self.assertEqual((r["version"], r["caps_note"], r["full20"]), (3, "PPS without AVS: allowed before PD R3.3", True))
         m = r["meta"]
         self.assertEqual((m["families_text"], m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]),
@@ -554,7 +554,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(g["Fixed levels"]["worst"]["key"], "ps_rdy_early")
         self.assertEqual(g["Resets and detach"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
-        self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 72)
+        self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 73)
         self.assertIn("  Offers and power pass 0  fail 0", pb.render_text(self.r))
 
     def test_caps_families_by_revision(self):
@@ -772,6 +772,16 @@ class RecordV7(unittest.TestCase):
         self.assertEqual((o["pps_ps_rdy"]["verdict"], o["pps_ps_rdy"]["fails"], o["pps_ps_rdy"]["penalty"]), ("fail", 16, 2))   # 3 %: x1
         self.assertEqual(o["pps_rdy_spec"]["verdict"], "pending")
         self.assertEqual(sum(x["penalty"] for x in d["checks"]), sum(x["penalty"] for x in old["checks"]))   # both once: under 4 %
+
+    def test_v7_cable_limit(self):
+        # The golden's charger keeps to the 3 A cable and refuses EPR over it; the same run from before C60 reads it pending.
+        read = lambda name: pb.decode_tool_record(bytes.fromhex((FIXTURES / name).read_text().strip()))
+        c = next(x for x in read("tool_v7_gold.hex")["checks"] if x["key"] == "cable_limit")
+        self.assertEqual((c["verdict"], c["worst"], c["a"], c["b"]), ("pass", 0, 0, 1))
+        self.assertEqual(pb.cell_text("cable_limit", "count", 0, 1), "limit kept, EPR refused: cable not EPR capable")
+        self.assertEqual(pb.cell_text("cable_limit", "count", 3, 100), "5 A over the cable's limit, EPR entered")
+        old = next(x for x in read("tool_v7_gold_pre_c60.hex")["checks"] if x["key"] == "cable_limit")
+        self.assertEqual(old["verdict"], "pending")
 
     def test_v7_reads_past_a_newer_check(self):
         # tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks (its cell and matrix row), then

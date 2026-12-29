@@ -107,6 +107,9 @@ enum class Check : std::uint8_t {
     // tSrcTransReq as CTS TEST.PD.PS.SRC.2 #2 does; this one keeps the spec figure (tPpsSrcTransSmall, PD R3.3 4.5.2.1, SPT 7.1.4.2.1 #11)
     // as a note: no penalty, its fails = the small steps whose PS_RDY came later, its worst = the latest.
     PpsRdySpec,
+    // Appended 2026-12-29 (version 7 record only): the source respects a cable under 5 A (the last stage of a run, engine.hpp "limit"):
+    // kLim* bits, 0 = every SPR offer within the cable's current and EPR entry refused, or not offered.
+    CableLimit,
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -258,6 +261,9 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'T', 70, kColProg, K2_P("apdo_handoff"), K2_P("APDO handoff"), Kind::Max, Unit::Count, 3},
     // value = Accept -> PS_RDY of a PPS step up to vPpsSmallStep, limit tPpsSrcTransSmall + the wire (27 ms); weight 0: a note, no penalty
     {'P', 61, kColRun, K2_P("pps_rdy_spec"), K2_P("PPS rdy 25ms"), Kind::Max, Unit::Us, 0},
+    // value = the kLim* bits, hi = 0. Fail: a = the PDO over the cable's current (0 = none), b = its current in 50 mA. Pass: a = 0,
+    // b = the reason of the EPR refusal (EPR_Mode Enter Failed's data; kLimNoReply = no answer; 0 = no EPR offered, or no reason given)
+    {'C', 60, kColRun, K2_P("cable_limit"), K2_P("3A cable kept"), Kind::Max, Unit::Count, 20},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -492,7 +498,7 @@ constexpr std::int32_t caps_soft(Check c) {
     return m;
 }
 inline constexpr const char* kCapsPass = K2_P("fits PDP");
-constexpr bool caps_check(Check c) { return family(c) == 'C' && c != Check::PdoOrder; }
+constexpr bool caps_check(Check c) { return family(c) == 'C' && c != Check::PdoOrder && c != Check::CableLimit; }
 // The checks that read in words (a finding, not a number) and turn a pass with a note bit set into a note.
 constexpr bool word_check(Check c) { return c == Check::PdoOrder || caps_check(c); }
 // The entry a value names (nullptr = no finding bit set).
@@ -534,6 +540,11 @@ constexpr const char* caps_note_name(CapsNote n) {
         strpack::Of<CapsNote::PpsAvs, "PPS + AVS present">, strpack::Of<CapsNote::AvsOnly, "AVS without PPS">>(n);
 }
 
+// CableLimit's finding bits. An overloaded cable is a safety matter: the weight of a source that drops its output.
+inline constexpr std::int32_t kLimOffer = 1;   // a fixed, PPS or SPR AVS offer above the cable's current
+inline constexpr std::int32_t kLimEpr = 2;     // EPR mode entered over the cable
+inline constexpr std::uint8_t kLimNoReply = 0xFF;
+
 // The entry / handoff probes (T family, run by the programmable family): kEn* fault bits, a clean move is 0.
 inline constexpr std::int32_t kEnReject = 1;   // Reject or Wait instead of Accept
 inline constexpr std::int32_t kEnRdy = 2;      // PS_RDY later than tSrcTransReq (325 ms SPR), or none
@@ -567,8 +578,10 @@ constexpr Check eavs_of(Check c) {
 // Why a check measured nothing.
 enum class Skip : std::uint8_t {
     None, NotOffered, OneLevel, NoPps, NoEpr, NoEprProof, NoCapture, Refused, Stopped, NotReached, SelfPowered, NoData, NotSelected,
-    NoAvs, NoSce
+    NoAvs, NoSce,
+    SmallCharger, NotAsked, NotShown   // CableLimit: at most 60 W and 3 A; the source never asked the cable; the 3 A identity refused
 };
+inline constexpr Skip kSkipLast = Skip::NotShown;   // the records before version 7 end at NoSce
 constexpr const char* skip_name(Skip s) {
     return strpack::names<"?",
         strpack::Of<Skip::None, "-">, strpack::Of<Skip::NotOffered, "not offered">,
@@ -578,7 +591,8 @@ constexpr const char* skip_name(Skip s) {
         strpack::Of<Skip::Stopped, "run stopped">, strpack::Of<Skip::NotReached, "not reached">,
         strpack::Of<Skip::SelfPowered, "self-powered">, strpack::Of<Skip::NoData, "no data">,
         strpack::Of<Skip::NotSelected, "not selected">, strpack::Of<Skip::NoAvs, "no AVS">,
-        strpack::Of<Skip::NoSce, "no SCE">>(s);
+        strpack::Of<Skip::NoSce, "no SCE">, strpack::Of<Skip::SmallCharger, "max 60W, 3A">,
+        strpack::Of<Skip::NotAsked, "cable not asked">, strpack::Of<Skip::NotShown, "cable not shown">>(s);
 }
 
 enum class Verdict : std::uint8_t { Pending, Pass, Fail, Skip, Unverified };

@@ -955,6 +955,19 @@ void caps_rules_masked_sel() {
     check_find(ct.f[0], 8, 3, 12);
     CHECK_EQ(caps_meas(ct, 0, rev(3, 2)).lo >> kCapsNamedShift, 0);
     in.cable_id = 1;
+    // An EPR list read in SPR mode (EPR_Get_Source_Cap) grants nothing: no fail over the 3 A cable, only the "EPR, 3A cable" note. The same
+    // list live (EPR mode entered over it) fails.
+    auto spr_epr = c, live = c;
+    spr_epr.pdos[0].raw |= 1u << 23;
+    live = spr_epr;
+    live.epr = true;
+    live.num_pdos = 8;
+    live.pdos[7] = pd::decode_pdo(wf(28000, 5000));
+    CapsIn epr = in;
+    epr.caps = &spr_epr; epr.epr = &live;
+    CHECK_EQ(caps_rules(epr).f[3].bits & (32 | 64), 32);
+    epr.caps = &live; epr.epr = nullptr;
+    CHECK_EQ(caps_rules(epr).f[3].bits & (32 | 64), 32 | 64);
     // Mask to R2.0 cable-limit bits only: f.a/f.b must name the over-cable PDOs (5 and 7, 100 = 5.0 A), not the masked R3.2 bits.
     in.sel = {32, 32, 64, 64};
     const CapsRules masked = caps_rules(in);

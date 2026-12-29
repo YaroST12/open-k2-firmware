@@ -64,6 +64,9 @@ static void test_reads_every_row() {
     CHECK_EQ(int(s.v[size_t(Id::TestLevel)]), 2);
     CHECK_EQ(int(s.v[size_t(Id::LegacyUnits)]), 0);
     CHECK_EQ(int(s.v[size_t(Id::SweepRes)]), 3);
+    g_stub.prefs.sweep_depth = ctsweep::kDepthCount;                     // a stray stored step reads as the default, 100 mV
+    CHECK_EQ(int(settings::read(ui).v[size_t(Id::SweepRes)]), int(ctsweep::Depth::Step100));
+    g_stub.prefs.sweep_depth = 3;
     CHECK_EQ(int(s.v[size_t(Id::LongBack)]), 4);
     CHECK_EQ(int(s.v[size_t(Id::HomeBox1)]), 5);
     CHECK_EQ(int(s.v[size_t(Id::HomeBox3)]), 9);

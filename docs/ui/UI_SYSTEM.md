@@ -1222,8 +1222,8 @@ Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan setup` row and
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
 the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan setup row.
 
-- One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (200mV / 100mV /
-  20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
+- One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (100mV / 200mV /
+  20mV, default 100mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
 - `Then PD Spec` is gone (user decision 2026-12-19): the two tests run alone. Sweep step now sets the Deep UFCS and SCP sweeps.
   The Phone step is gone too (user decision 2026-12-19; its 20mV windows were PPS only): a stored Phone reads as 100mV, and the
   remote refuses it.
@@ -1232,7 +1232,7 @@ the opener, so BACK returns to the row that opened it. By name (remote) it opens
 - Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.
 
 Renders (`test_ui_mockup`): `settings_ct`, `ctset_level`, `ctset_level_{light,medium,deep}_edit`, `ctset_sweep`,
-`ctset_sweep_{200,100,20}_edit`, `ctset_spec_{deeponly,deeponly_toast,off,on}`, `ctset_units_{off,on}`, `ctset_wake_{off,on}`, `ct_setup` (the Tests list).
+`ctset_sweep_{100,200,20}_edit`, `ctset_spec_{deeponly,deeponly_toast,off,on}`, `ctset_units_{off,on}`, `ctset_wake_{off,on}`, `ct_setup` (the Tests list).
 
 ### 7.11 Diag and PD diagnosis
 

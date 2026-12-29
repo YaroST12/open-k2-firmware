@@ -2597,6 +2597,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -2761,7 +2781,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 25,
+    "pending": 26,
     "skip": 15,
     "unverified": 1
    },
@@ -4268,6 +4288,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -4432,7 +4472,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 25,
+    "pending": 26,
     "skip": 15,
     "unverified": 1
    },
@@ -5935,6 +5975,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -6099,7 +6159,7 @@
    "tally": {
     "fail": 6,
     "pass": 15,
-    "pending": 31,
+    "pending": 32,
     "skip": 15,
     "unverified": 5
    },
@@ -7606,6 +7666,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -7770,7 +7850,7 @@
    "tally": {
     "fail": 8,
     "pass": 24,
-    "pending": 25,
+    "pending": 26,
     "skip": 14,
     "unverified": 1
    },
@@ -9273,6 +9353,26 @@
      "verdict": "unverified",
      "weight": 0,
      "worst": 39000
+    },
+    {
+     "a": 0,
+     "at_text": "the source",
+     "b": 1,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": "the cable's rating, no EPR",
+     "lo": 0,
+     "n": 1,
+     "penalty": 0,
+     "skip": null,
+     "text": "limit kept, EPR refused: cable not EPR capable",
+     "unit": "count",
+     "verdict": "pass",
+     "weight": 20,
+     "worst": 0
     }
    ],
    "claim": {
@@ -9300,7 +9400,7 @@
      "fam": "C",
      "group": "Offers and power",
      "notes": 0,
-     "pass": 2,
+     "pass": 3,
      "penalty": 0,
      "skip": 2,
      "unverified": 1,
@@ -10005,7 +10105,7 @@
    "seq": 7,
    "tally": {
     "fail": 5,
-    "pass": 47,
+    "pass": 48,
     "pending": 0,
     "skip": 17,
     "unverified": 3
@@ -11509,6 +11609,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": null,
@@ -11767,7 +11887,7 @@
    "tally": {
     "fail": 2,
     "pass": 1,
-    "pending": 69,
+    "pending": 70,
     "skip": 0,
     "unverified": 0
    },

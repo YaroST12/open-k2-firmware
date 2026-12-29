@@ -108,15 +108,17 @@ static void test_plan_total_budgets_by_100mv_cells_not_measured_points() {
     CHECK_EQ(sw::plan_total(five_wide, 36000, sw::Kind::Pps, Depth::Step200), 90u * 3u + 90u * 106u / 178u);
 }
 
-// The cycle runs 200, 100, 20 mV and back; Phone (retired 2026-12-19) is never offered, and a stored one reads as 100 mV.
+// The cycle runs 100, 200, 20 mV and back; Phone (retired 2026-12-19) is never offered, and a stored one reads as 100 mV.
 static void test_depth_cycle_visits_every_offered_depth_once_and_returns() {
     using sw::Depth;
-    Depth d = Depth::Step200;
+    Depth d = Depth::Step100;
     unsigned seen = 0;
     for (unsigned i = 0; i < 3; ++i) { seen |= 1u << unsigned(d); d = sw::next_depth(d); }
     CHECK_EQ(seen, 0xFu & ~(1u << unsigned(Depth::Phone)));
-    CHECK_EQ(unsigned(d), unsigned(Depth::Step200));   // the default is the cycle's start
-    CHECK_EQ(unsigned(sw::next_depth(Depth::Phone)), unsigned(Depth::Step20));
+    CHECK_EQ(unsigned(d), unsigned(Depth::Step100));   // the default is the cycle's start
+    CHECK_EQ(unsigned(sw::next_depth(Depth::Step100)), unsigned(Depth::Step200));
+    CHECK_EQ(unsigned(sw::next_depth(Depth::Step200)), unsigned(Depth::Step20));
+    CHECK_EQ(unsigned(sw::next_depth(Depth::Phone)), unsigned(Depth::Step200));   // Phone steps as 100 mV
     CHECK_STR(sw::depth_name(Depth::Step200), "200mV");
     CHECK_EQ(sw::depth_offered(unsigned(Depth::Phone)), false);
     CHECK_EQ(sw::depth_offered(sw::kDepthCount), false);

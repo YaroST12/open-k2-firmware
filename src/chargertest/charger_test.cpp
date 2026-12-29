@@ -2076,9 +2076,12 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     // A Capped row is a ceiling the source accepted the contract up to: the levels after it prove their own things, so the chain
     // goes on like after a pass (and never skips them, below).
     const size_t to_plus = v == Verdict::Pass && unit_ == Unit::Qc3 ? qc3_mode_switch(in, true) : SIZE_MAX;
+    // A passed row may still have ended its session (a QC3 sweep that stopped short: the engine gave up and let the lines go). A retarget
+    // there is refused (Engine::set_target), so the next row goes through the release and opens a session of its own.
+    const bool live = s.group == Group::Pd || in.fc_held || in.fc_state == fc::State::Negotiating || in.fc_state == fc::State::Active;
     if (to_plus != SIZE_MAX) {
         ride_session(to_plus, Unit::Qc3Plus, in);
-    } else if ((v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
+    } else if (live && (v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
         steps_[index_ + 1].verdict == Verdict::Pending) {
         ++index_; request(in);
     } else {
@@ -2117,7 +2120,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
-    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
+    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = sweep_refused_mv_ = 0;
     sweep_refining_ = sweep_refined_ = sweep_floor_ = sweep_scp_floor_ = false;
     sweep_scp_min_ = 0;
     sweep_scan_.clear();
@@ -2181,10 +2184,11 @@ void Runner::sweep_point(const Input& in, const Step&) {
     }
     // User 2026-12-17 (Q2 b): the points under the first one taken held at the adapter's floor (sweep_untaken). The range starts at the
     // level that point read, to 100 mV (Huawei 100W: 3.7 V taken at 3.99 V reads 4.0 V; the points under it are judged, off the grid),
-    // before its cell is written (the row's key, sweep_low, moves with it); the pass carries Reason::ScpFloor. A first point at the listed
-    // min is no floor: the K2 asks from 4.5 V under a higher min (FH22: 4.5-4.9 V held, 5.0 V listed and taken).
+    // before its cell is written (the row's key, sweep_low, moves with it); the pass carries Reason::ScpFloor. With nothing
+    // refused from the listed min up it is no floor: the K2 asks from 4.5 V under a higher min (FH22: 4.5-4.9 V held, 5.0 V listed), and a
+    // 200 mV grid steps over that min.
     if (const int listed = in.fc_caps ? int(in.fc_caps->scp.min_mv) : int(sweep_lo_);
-        is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(mv) > std::max(listed, int(sweep_lo_))) {
+        is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(sweep_refused_mv_) >= std::max(listed, int(sweep_lo_))) {
         const unsigned lo = std::clamp((unsigned(std::max(level, 0)) + ctsweep::kStepMv / 2) / ctsweep::kStepMv * ctsweep::kStepMv, mv, unsigned(sweep_hi_));
         sweep_scp_floor_ = true;
         sweep_scp_min_ = uint16_t(std::max(listed, 0));
@@ -2236,6 +2240,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
 void Runner::sweep_untaken(const Input& in) {
     auto& s = steps_[index_];
     ++sweep_untaken_;
+    sweep_refused_mv_ = uint16_t(sweep_mv_);
     if (sweep_refining_) { sweep_refining_ = false; if (sweep_resume_mv_) { sweep_ask(in, s, sweep_resume_mv_); return; } }
     if (const unsigned next = sweep_plan_.next(sweep_mv_)) { sweep_ask(in, s, next); return; }
     if (sweep_pts_) finish(in, Verdict::Pass, Reason::None);
@@ -2767,7 +2772,7 @@ void Runner::continue_legacy(Unit u, const Input& in) {
 void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
 void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
 // A later attach came up: the charger the last legacy exit took for dark is not.
-void Runner::still_alive() { if (handover_.outcome == HandoverOutcome::Dark) handover_.outcome = HandoverOutcome::FellBack; }
+void Runner::still_alive() { dark_ = false; }
 void Runner::enter_baseline(const Input& in, bool stable) { state_ = State::Baseline; stable_ = stable; phase_ms_ = in.now; }
 void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
@@ -2852,7 +2857,7 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     // A Hard Reset and still no contract: the charger stopped finishing transitions and its output stays dead after the Rd-off
     // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
     // port that cut itself: neither is reported.
-    if (!contract && hr && !gone) handover_.outcome = HandoverOutcome::Dark;
+    if (!contract && hr && !gone) dark_ = true;
     lx_ = false;
     end_detach(in);
 }
@@ -3242,7 +3247,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     }
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
-    handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
+    handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;

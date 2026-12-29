@@ -119,6 +119,7 @@ struct Snapshot {
     std::uint8_t pos = 0;
     std::uint16_t mv = 0;
     bool epr_mode = false;
+    std::uint8_t epr_fail = 0;    // the last EPR_Mode Enter Failed's reason (0 = none since the last Enter)
     std::uint32_t req_us = 0, accept_us = 0, ps_rdy_us = 0;   // the sink's edge stamps, bit 0 set when real
     std::uint32_t accept_at = 0, ps_rdy_at = 0;               // the sink's ms stamps
     std::uint32_t hard_resets = 0, source_hard_resets = 0;    // K2-sent / source-sent
@@ -259,6 +260,10 @@ public:
     // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
     // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).
     K2_ENV_VIRTUAL bool caps_after_skedb() { return false; }
+    // The cable limit's re-attach (Check::CableLimit), called in the detach gap: present the K2's own 3 A / 20 V identity from the Rd's
+    // return on (false = it cannot be shown). limit_asked() = the source read the identity in force (true with none: a real cable).
+    K2_ENV_VIRTUAL bool limit_present() { return false; }
+    K2_ENV_VIRTUAL bool limit_asked() { return true; }
     // The transition capture: arm and trigger now with a post window of post_us (false = no capture: busy or no monitor), frozen yet,
     // the PD edges from its markers, the analysis of the frozen window, and release.
     K2_ENV_VIRTUAL bool capture_start(std::uint32_t post_us) K2_ENV_PURE;
@@ -330,6 +335,7 @@ inline constexpr std::uint32_t kRecoverMs = 10000;       // after a reset: a 5 V
 inline constexpr std::uint32_t kRecoverAskMs = 3000;      // a source back without a contract of ours: ask for 5 V after this
 inline constexpr std::uint32_t kReleaseMs = 12000;       // the 5 V restore must be confirmed by then
 inline constexpr std::uint32_t kDarkFinalMs = 3000;      // a stop on a dark line ends once it has stayed dark this long
+inline constexpr std::uint32_t kLimitEprMs = 3000;       // the EPR entry's answer, and the way out of EPR mode again
 inline constexpr std::uint32_t kStartMs = 10000;         // a contract must exist by then
 inline constexpr std::uint32_t kRevisionMs = 300;        // Get_Revision -> its answer (tSenderResponse; a PD 3.0 source says Not_Supported)
 // Get_Source_Cap_Extended -> its answer: USB PD R3.3 9.2.9.1.1 (PE_SNK_Get_Source_Cap_Ext) starts the SenderResponseTimer, 7.31.2 gives it
@@ -402,6 +408,7 @@ struct EngineState {
         CapsWait,  // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
         Hold,      // a programmable level that looked unsteady: watched live before its level is judged (judge_level)
         Probe,     // a probe level (entry, handoff, zoom, revisit, backlash): asked, then read at poll pace (probe_poll)
+        Limit,     // the last stage's EPR entry over a cable under 5 A (limit_poll)
         GetCaps    // before the START stages and every re-attach window: Env::ask_caps's Get_Source_Cap and its answer (caps_ask_poll)
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family, Probe };
@@ -469,6 +476,9 @@ struct EngineState {
     bool same_ = false;
     // The setup move that cost the contract was Accepted, its PS_RDY never came and VBUS stayed up: a finding once the source is back.
     bool never_pend_ = false;
+    bool deep_ = false;                 // the charger test's Deep stage: no cable limit stage
+    bool lim_shown_ = false, lim_sent_ = false, lim_done_ = false;   // the cable limit stage: identity on, EPR asked for, judged
+    LimitFind lim_{};                   // ... the offer over the cable
     pd::PdoType tgt_type_ = pd::PdoType::Fixed;   // of the level asked for (kept, as lvl_mv_)
     bool lost_pend_ = false, lost_dark_ = false;   // a contract lost with no Hard Reset (lost): counted once VBUS went dark and the source is back
     std::uint8_t loss_a_ = 0, loss_b_ = 0, lost_a_ = 0, lost_b_ = 0;   // source_reset's where (result.hpp kLossPos), counted / pending
@@ -738,6 +748,13 @@ private:
     void live_band(const Snapshot& s, std::uint32_t now);
     void ka_wait(const Snapshot& s, std::uint32_t now);
     void reset_watch(const Snapshot& s, std::uint32_t now);
+    // The last stage (fam_ = Family::Count), Check::CableLimit: the offers and the EPR entry over a cable under 5 A. The cable in force when
+    // it is one; else, after a run of every family on a charger that can give more, one re-attach with the K2's own 3 A identity.
+    void limit_begin(std::uint32_t now);
+    void limit_offers(std::uint32_t now);   // on the settled list: the SPR offers, then the EPR entry when PDO 1 flags EPR
+    void limit_poll(const Snapshot& s, std::uint32_t now);
+    void limit_judge(bool entered, std::uint8_t reason);
+    std::uint32_t limit_ma() const { return lim_shown_ ? 3000 : cable_.max_ma; }
     void detach_begin(std::uint32_t now);
     void detach_gap(const Snapshot& s, std::uint32_t now);
     void recover(const Snapshot& s, std::uint32_t now);

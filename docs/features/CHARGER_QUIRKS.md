@@ -655,6 +655,15 @@ Same FH22 family as the 1C 100W brick above, a different converter: no 19.4 V fo
   3 mV and 12 mV), no fold at 20 V. The fails: no PPS timeout (no Hard Reset 15 s after the last Request; the EPR keep-alive
   timeout works, 912 ms), and a level that moves with nothing asked: PPS 15.18 V by 101 mV, 15.8 V by 127 mV, 16.0 V by
   54 mV (one of two looks each), AVS 21.2 V by 397 mV (both looks).
+  1.4.3-634 the same day: the same fails at the same levels (103, 110, 58 and 403 mV), score 17 again.
+- 2026-12-29, 1.4.3-634, with a real 60 W cable's identity (Lenovo 17EF:A31C, passive, 3 A, 20 V, USB 3.2 Gen2): every SPR
+  offer drops to 3 A and EPR entry is refused ("cable not EPR capable"). The EPR list asked for in SPR mode still shows 28 V 5 A.
+- 2026-12-29, 1.4.3-634, top USB-C port, EPR 50V 5A identity, Huawei/Samsung on, no load: Deep 49 pass, 0 fail, 9 skip, no
+  Hard Reset. SCP follows on this port too with the multi-byte set: 10.0 and 12.0 V, sweep 4.5-12 V (held at 5.0 V below
+  5 V). By hand: 28 V fixed and 28 V AVS both 27.94 V.
+- 2026-12-29, 1.4.3-634, USB-A port, no load: Deep 28 pass, 0 fail, 13 skip. QC2 5/9/12 V, QC3 to 12 V (Class A; sweep
+  3.6-12 V), UFCS 3.4-11 V, FCP 5/9/12 V, AFC 9/12 V, SCP 5/10/12 V. SCP sets of 4.5-4.9 V are acked and held at 5.0 V ("set
+  not taken"); from 5.0 V up VBUS follows within 25 mV. No answer to VOOC, VIVO or QC3+, no PD.
 
 ### Xiaomi 20K power bank (full charger test, 2026-11-07)
 - Source_Capabilities: 5 V 3 A, 9 V 3 A, 12 V 3 A, 15 V 3 A, 20 V 2 A, PPS 5-11 V 3 A (PDO 6), PPS 5-20 V 2 A (PDO 7). SVID 0x2717 is listed and the auth chain finishes; the post-chain list is identical (no 6 A).

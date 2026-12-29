@@ -234,16 +234,12 @@ void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e
         else if (d.type == pd::PdoType::Pps) offer(2, i, d.max_ma);
         else if (is_spr_avs(d)) offer(1, i, std::max(avs_ma15(d.raw), avs_ma20(d.raw)));
     }
-    if (e && e->valid)
+    // An EPR object over the cable fails only on the live EPR list: the source granted EPR mode over it. The list a source answers to an
+    // EPR_Get_Source_Cap in SPR mode is information, nothing in it can be asked for (docs/features/PD_SPEC_RULES.md, cable rules).
+    if (e && e->valid && (c.epr || in.cable_unread))
         for (std::size_t i = 7, n = count_of(*e); i < n; ++i)
             if (e->pdos[i].type == pd::PdoType::Fixed) offer(3, i, e->pdos[i].max_ma);
     if (epr_capable(c, k) && lim <= 3000 && !in.cable_unread) hit(f[3], 32, 0, 0);
-}
-
-// An SPR offer above 3 A: fixed, PPS (above_3a) or an SPR AVS current.
-bool over_3a(const pd::SourceCaps& c, std::size_t k) {
-    const std::size_t i = find_spr_avs(c, k);
-    return above_3a(c) || (i < k && std::max(avs_ma15(c.pdos[i].raw), avs_ma20(c.pdos[i].raw)) > 3000);
 }
 
 const pd::SourceCaps* epr_list(const CapsIn& in) { return in.epr ? in.epr : in.caps && in.caps->epr ? in.caps : nullptr; }
@@ -252,6 +248,24 @@ const pd::SourceCaps* epr_list(const CapsIn& in) { return in.epr ? in.epr : in.c
 bool epr_caps_seen(const CapsIn& in) {
     const pd::SourceCaps* e = epr_list(in);
     return e && e->valid && !e->epr_partial && (e->epr || count_of(*e) > 7);
+}
+
+bool cable_matters(const pd::SourceCaps& c, std::uint8_t sce_w) {
+    const LimitFind f = over_cable(c, 3000);
+    return f.epr || f.pos || max_pdp_mw(c, sce_w) > 60000;
+}
+
+LimitFind over_cable(const pd::SourceCaps& c, std::uint32_t lim_ma) {
+    LimitFind f;
+    const std::size_t k = spr_count(c);
+    f.epr = epr_capable(c, k);
+    for (std::size_t i = 0; i < k; ++i) {
+        const pd::Pdo& d = c.pdos[i];
+        const std::uint32_t ma = is_spr_avs(d) ? std::max(avs_ma15(d.raw), avs_ma20(d.raw))
+                               : d.type == pd::PdoType::Fixed || d.type == pd::PdoType::Pps ? d.max_ma : 0;
+        if (ma > lim_ma && ma > f.ma) { f.pos = static_cast<std::uint8_t>(i + 1); f.ma = static_cast<std::uint16_t>(ma); }
+    }
+    return f;
 }
 
 CapsRules caps_rules(const CapsIn& in) {
@@ -297,8 +311,7 @@ CapsRules caps_rules(const CapsIn& in) {
     }
     // The cable rules need no PDP: with the SCEDB lost they still judge, and a rule with no finding reads "no SCE".
     if (in.cable_id) cable_limit(*c, k, e && (r.sce_lost || !e->epr_partial) ? e : nullptr, in, r.f);
-    // A simple charger (60 W at most, nothing over 3 A, no EPR) has no use for the cable's rating: not asking it is fine.
-    if (in.cable_unasked && (epr_capable(*c, k) || pmax > 60000 || over_3a(*c, k))) hit(r.f[r.f[0].bits & r.f[0].fail ? 3 : 0], kCapsUnasked, 0, 0);
+    if (in.cable_unasked && cable_matters(*c, in.pdp_w)) hit(r.f[r.f[0].bits & r.f[0].fail ? 3 : 0], kCapsUnasked, 0, 0);
     for (CapsFind& f : r.f)
         if (f.bits) f.skip = Skip::None;
     return r;

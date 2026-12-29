@@ -36,7 +36,7 @@ inline constexpr char kCheckShort[][8] = {
     "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP", "EAV mon", "EAV lvl", "EAV bnd", "EAV rdy",
     "EAV ovs", "EAV tr",  "EAV trk", "PPS stb", "AVS stb", "EAV stb", "PPS gn",  "AVS gn",  "EAV gn",  "PPS stp", "AVS stp",
     "EAV stp", "PPS rng", "AVS rng", "EAV rng", "PPS erl", "AVS erl", "EAV erl", "PPS tgl", "AVS tgl", "EAV tgl", "PPS rep",
-    "AVS rep", "EAV rep", "Entry",   "Handoff", "PPS r25",
+    "AVS rep", "EAV rep", "Entry",   "Handoff", "PPS r25", "3A cbl",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");
@@ -47,7 +47,7 @@ inline constexpr const char* label(sc::Check c) { return kCheckShort[static_cast
 // ---- the K2's Results groups (display only: the record and the web keep specsec::kToolOrder and kCheckShort) ----------------------
 // A heading per group (kit overline), the label without the group's prefix (font 12, at most 7 characters).
 inline constexpr const char* kViewGroups[] = {"CAPS", "TIMING", "RESET", "PPS", "AVS", "EPR"};   // k2-plain: the overline draws them raw
-inline constexpr std::uint8_t kViewGroupSize[] = {5, 11, 8, 19, 14, 15};
+inline constexpr std::uint8_t kViewGroupSize[] = {5, 11, 8, 19, 14, 16};
 static_assert(std::size(kViewGroups) == std::size(kViewGroupSize), "one size per group");
 namespace view_detail {
 using C = sc::Check;
@@ -63,6 +63,7 @@ inline constexpr C kOrder[] = {
     C::AvsGain, C::AvsStep, C::AvsRange, C::AvsRdyEarly, C::AvsToggle, C::AvsBacklash,
     C::EprKeepAlive, C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
     C::EAvsStable, C::EAvsGain, C::EAvsStep, C::EAvsRange, C::EAvsRdyEarly, C::EAvsToggle, C::EAvsBacklash,
+    C::CableLimit,
 };
 }  // namespace view_detail
 inline constexpr std::size_t kViewRows = std::size(view_detail::kOrder);
@@ -75,7 +76,7 @@ inline constexpr char kCheckGrid[][8] = {
     "Re-caps", "Track",   "Track",   "Order",   "PD",      "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
     "AVS ovs", "AVS tr",  "AVS trk", "Stable",  "Stable",  "AVS stb", "Gain",    "Gain",    "AVS gn",  "Step",    "Step",
     "AVS stp", "Range",   "Range",   "AVS rng", "Early",   "Early",   "AVS erl", "Toggle",  "Toggle",  "AVS tgl", "Repeat",
-    "Repeat",  "AVS rep", "Entry",   "Handoff", "Rdy25ms",
+    "Repeat",  "AVS rep", "Entry",   "Handoff", "Rdy25ms", "3A cbl",
 };
 // k2-plain-end
 static_assert(std::size(kCheckGrid) == sc::kChecks, "one grid label per check");
@@ -281,6 +282,17 @@ inline void put_loss(StrBufBase& s, const specsec::Cell& c) {
     if (c.a & sc::kLossEnded) s.fmt<", rest not run">();
 }
 
+// The cable limit's finding: "PDO 4: 5A over 3A cable", "EPR entered on 3A cable"; a pass "EPR refused, reason 1", "Offers within 3A".
+constexpr bool limit_check(int k) { return k == static_cast<int>(sc::Check::CableLimit); }
+inline void put_limit_word(StrBufBase& s, std::int32_t value, std::uint8_t a, std::uint8_t b) {
+    if (value & sc::kLimEpr) { s.fmt<"EPR entered on 3A cable">(); return; }
+    if (value & sc::kLimOffer) { s.fmt<"PDO %u: %2A over 3A cable">(a, std::int32_t(b) * 50); return; }
+    if (b == 0) { s.fmt<"Offers within 3A">(); return; }
+    s.fmt<"EPR refused, ">();
+    if (b == sc::kLimNoReply) s.fmt<"no reply">();
+    else s.fmt<"reason %u">(b);
+}
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
@@ -289,7 +301,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
         if (b && !is_caps(k)) s.fmt<", rev %r">(b);
         return true;
     }
-    if (k == static_cast<int>(sc::Check::SourceReset)) { s.fmt<"the source">(); return false; }   // its level: put_loss
+    if (k == static_cast<int>(sc::Check::SourceReset) || limit_check(k)) { s.fmt<"the source">(); return false; }   // its level: put_loss
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (gain_check(k) || range_check(k)) {   // a whole pass: its APDO and step class (b is the offset / the effective bottom)
         s.fmt<"APDO %u c%u">(a & 0x0Fu, (a >> 4) & 3u);
@@ -332,7 +344,7 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     const sc::Verdict v = c.verdict();
     if (v == sc::Verdict::Skip) return kit::Verdict::Skip;
     if (v == sc::Verdict::Pending) return kit::Verdict::Pending;
-    if (is_order(check)) {
+    if (is_order(check) || limit_check(check)) {
         shown = v == sc::Verdict::Pass ? "ok" : v == sc::Verdict::Fail ? "fail" : "note";
         return v == sc::Verdict::Pass ? kit::Verdict::Pass : v == sc::Verdict::Fail ? kit::Verdict::Fail : kit::Verdict::Noted;
     }
@@ -355,6 +367,10 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
         if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b, c.lo);
         else put_word(s, check, c.value, c.b, c.lo);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
+    }
+    if (limit_check(check) && c.detailed()) {
+        put_limit_word(s, c.value, c.a, c.b);
+        return v == sc::Verdict::Fail ? FooterTone::Error : FooterTone::Ok;
     }
     if (check == static_cast<int>(sc::Check::SourceReset) && c.detailed() && c.a) {
         put_loss(s, c);

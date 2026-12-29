@@ -2671,23 +2671,23 @@ static void test_ct_settings_test_level() {
     CHECK_EQ(ui.menu() == Menu::Count, true);
 }
 
-// Sweep step: 200 mV out of the box; a value editor over 200 mV, 100 mV, 20 mV (Phone retired 2026-12-19). The help moves with the
+// Sweep step: 100 mV out of the box; a value editor over 100 mV, 200 mV, 20 mV (Phone retired 2026-12-19). The help moves with the
 // cursor and the value.
 static void test_ct_settings_sweep_step() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
-    CHECK_EQ(ui.charger_test_sweep_depth(), 1);   // default 200 mV
+    CHECK_EQ(ui.charger_test_sweep_depth(), 0);   // default 100 mV
     CtSettingsPage &p = open_ct_settings(ui, kT0);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
     CHECK_EQ(p.selected(), 1);
     CHECK_STR(unpacked(p.help().name).c_str(), "Sweep step");   // the cursor moved: the help follows
-    CHECK_STR(unpacked(p.help().value).c_str(), "200mV");
+    CHECK_STR(unpacked(p.help().value).c_str(), "100mV");
     CHECK_STR(label(ui, Button::Ok), "Set");
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
-    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest
-    static constexpr uint8_t kNext[3] = {0, 3, 3};   // 100 mV, 20 mV, and it stops there
-    static constexpr const char *kWord[3] = {"100mV", "20mV", "20mV"};
+    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 100 mV is the first
+    static constexpr uint8_t kNext[3] = {1, 3, 3};   // 200 mV, 20 mV, and it stops there
+    static constexpr const char *kWord[3] = {"200mV", "20mV", "20mV"};
     static constexpr int kLines[3] = {2, 3, 3};
     for (int i = 0; i < 3; i++) {
         press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40 + i * 10);
