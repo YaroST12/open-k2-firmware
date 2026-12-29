@@ -1,0 +1,3 @@
+#!/bin/sh
+# The firmware link's assembler (Makefile: LDFLAGS -B): see tools/asm_memzero.py.
+exec python3 "$(dirname "$0")/../asm_memzero.py" "$@"

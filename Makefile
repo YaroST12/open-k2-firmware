@@ -374,6 +374,9 @@ LDFLAGS += -flifetime-dse=1
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
+# The link assembles through tools/ltoas/as (tools/asm_memzero.py): `movs r1, #0; bl memset` becomes `bl k2_memzero`. It
+# fails the link when it matches nothing.
+LDFLAGS += -B$(CURDIR)/tools/ltoas/
 
 # Hot acquisition / DSP / power-conversion objects compile at speed levels while UI pages stay at -Os
 # to preserve Flash budget: battery/dpsniff stay at -O2 (-O3 bloats dpsniff +9 KB), small integer hot
@@ -532,7 +535,7 @@ ZW_PLACE = $(K2_HOT_BLOCK)
 # K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
 ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/ltoas/as tools/asm_memzero.py tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	$(if $(wildcard $(PRIV_DIR)/moto_keys_priv.h),,$(warning moto_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Motorola auth keys))
 	@echo "  LD    $@"
