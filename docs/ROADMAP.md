@@ -344,7 +344,7 @@ Rules:
   `build_base`. Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B),
   `gfx_text` with packed arguments (+312 B).
 - **A shorter `make gate`** The two gates were split and cut in k2/gate-diet ([dev/TESTING.md](dev/TESTING.md#the-two-gates)):
-  quick -52 %, full -37 % in instructions from cold. Left alone: the serial LTO link, the second link of a cold build, the slowest
+  quick -54 %, full -34 % in instructions from cold, with the sanitizer pass on the wide sweeps. Left alone: the serial LTO link, the second link of a cold build, the slowest
   browser files. Coverage gap: a seeded-fault run left `pdspec/engine.cpp` (up/down cells, keep-alive phase) and the
   `dpsniff.cpp` start guard with faults no test catches.
 - **SCP rows at the reported current, Huawei 100W (user Q3 b, 2026-12-17)** The 10 V 45W and 11 V 44.6W rows are built

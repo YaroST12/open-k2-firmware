@@ -22,6 +22,7 @@
 #include "card_fixtures.h"
 #include "k2/core/remote_proto.hpp"
 #include "k2/ui/rle565.hpp"
+#include <bitset>
 #include <memory>
 #include <vector>
 #include <cstdio>
@@ -70,9 +71,9 @@ static Shot decode_reports(uint8_t seq, int strip_rows = kScreenStripRows) {
 }
 
 static int distinct(const uint16_t *p, size_t n) {
-    std::vector<uint16_t> v(p, p + n);
-    std::sort(v.begin(), v.end());
-    return static_cast<int>(std::unique(v.begin(), v.end()) - v.begin());
+    std::bitset<65536> seen;
+    for (size_t i = 0; i < n; i++) seen.set(p[i]);
+    return static_cast<int>(seen.count());
 }
 
 static void dump_ppm(const char *path, const uint16_t *px) {
@@ -781,7 +782,7 @@ void test_switch_exact() {
                 for (unsigned b = 0; b < kWalkN; ++b) {
                     if (a == b) continue;
                     // The quick gate takes every pair once, dealt over the rotations and states.
-                    if (!full_gate() && (a * kWalkN + b) % 12 != unsigned(state) * 4 + r) continue;
+                    if (!wide_run() && (a * kWalkN + b) % 12 != unsigned(state) * 4 + r) continue;
                     walk_open(ui, a);
                     if (const int d = walk_switch_diff(ui, b)) {
                         std::printf("  switch %s -> %s differs from a clean paint: state %d rotation %u, %d px\n",
@@ -835,7 +836,7 @@ void test_switch_exact() {
         ui.set_rotation(r, g_walk_t += 10);
         for (unsigned a : from)
             for (unsigned b = 0; b < kWalkN; ++b) {
-                if (a == b || (!full_gate() && (a + b) % 2 != r % 2)) continue;   // quick: each pair in one of the two rotations
+                if (a == b || (!wide_run() && (a + b) % 2 != r % 2)) continue;   // quick: each pair in one of the two rotations
                 for (int overlay = 0; overlay < 3; ++overlay) {
                     if (overlay == 2 && kWalkDests[b].index >= 6) continue;   // a menu refuses to open while the release runs
                     walk_open(ui, a);

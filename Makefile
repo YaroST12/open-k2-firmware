@@ -802,6 +802,11 @@ UBSAN_OBJS    += $(patsubst %, $(OBJ_DIR)/tests/suite_%.o, core pd spec ct) $(SC
 $(UBSAN_OBJS): HOST_CXXFLAGS += $(UBSAN_FLAGS)
 endif
 
+# The fake panel and the text checkers see every pixel of every render test: -O2 there, as for littlefs. Test code only: the
+# firmware's own sources stay -O0.
+HARNESS_OBJS   = $(patsubst %, $(OBJ_DIR)/lib/tests/%.o, fake_lcd overlap_log trunc_log ui_stubs)
+$(HARNESS_OBJS): HOST_CXXFLAGS += -O2
+
 # The descriptor tests include src/drivers/usb_descriptors.cpp, which needs TinyUSB's headers.
 USB_DESC_TESTS = test_usb_desc_hidonly test_usb_desc_net test_usb_desc_nonet test_usb_desc_shell test_usb_desc_webusb test_usb_desc_nowebusb test_usb_pma
 $(patsubst %, $(OBJ_DIR)/tests/%.o, $(USB_DESC_TESTS)): HOST_CXXFLAGS += -isystem $(TUSB_DIR) -DCFG_TUSB_MCU=OPT_MCU_AT32F403A_407
