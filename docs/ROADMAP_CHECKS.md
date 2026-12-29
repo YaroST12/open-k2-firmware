@@ -7,6 +7,17 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - Seen failing: move it to "Current bugs" in ROADMAP.md with the evidence as numbers and log lines.
 - The entries are shortened; `git show 02a6dc5f:docs/ROADMAP.md` has the full text as of 2026-12-29.
 
+## Charger-test speed and image size (2026-12-29)
+
+- **START journal pumped between the UI ticks** (a69eea17; host tests and ARM build only). The START's section files are
+  pumped one per 1 ms loop pass, back to one per 20 ms tick after a pump over 5 ms.
+  **Check:** START on the Baseus 140W: `[CJRN] begin ok` with elapsed close to busy; `debug loop` worst pass and a Request
+  answer time unchanged; a run cut by a reboot resumes.
+- **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
+  into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
+  **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names
+  the switch, `debug lcd` and `debug loop` still answer.
+
 ## Legacy fast-charge charger (QC, FCP, SCP, UFCS, USB-A)
 
 - **Huawei 100W USB-C and USB-A: QC3+ "overvoltage" and 5 V miss, QC3 and SCP deep sweeps failed at the ~4.0 V floor**
