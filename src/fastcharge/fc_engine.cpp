@@ -180,10 +180,15 @@ void Engine::build_script() {
     using Op = Action::Op;
     using Chk = Action::Chk;
     script_n_ = 0;
+    scp_lone_ = false;
     auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint16_t val, std::uint16_t wait) {
         if (script_n_ < script_.size()) script_[script_n_++] = {op, chk, reg, val, wait};
     };
     auto set_v = [&](int mv) {
+        if (scp_short_ == Short::On && mv > accp::kScpMaxMv8 && std::abs(mv - entry_mv_) >= kScpSetTolMv) {   // the one write it was seen to follow
+            scp_lone_ = true;
+            return add(Op::Write16, Chk::Soft, accp::kRegScpVapply, static_cast<std::uint16_t>(mv), 0);
+        }
         add(Op::Write, Chk::None, accp::kRegScpVset, accp::hi8(mv), 0);
         add(Op::Write, Chk::None, accp::kRegScpVset + 1, accp::lo8(mv), 0);
         // FH22 USB-A: the applied set takes only a multi-byte write; adapters that refuse it (NACK) keep the paths below.
@@ -280,6 +285,8 @@ void Engine::run_script() {
             env_.log_write(a.reg, static_cast<std::uint8_t>(a.val), acked);
         }
         if (!acked && a.chk != Chk::Soft) return abort(Fail::NoResponse);
+        if (wide) scp_wide_ = acked;
+        if (wide && !acked && scp_lone_) return scp_full_set();
     }
     due_ms_ = env_.now_ms() + a.wait_ms;
     if (++script_i_ < script_n_) return;
@@ -325,8 +332,16 @@ void Engine::keep_alive() {
 // it is believed (an adapter whose registers lag its ACK).
 void Engine::scp_readback() {
     const bool late = env_.now_ms() - band_ms_ >= kScpRbLateMs, match = std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv;
-    if (match ? scp_moved(env_.vbus_mv()) || (late && rb_match_) : late) rb_seen_ = true;
+    const bool moved = match && scp_moved(env_.vbus_mv());
+    if (late && scp_lone_ && !moved) return scp_full_set();
+    if (match ? moved || (late && rb_match_) : late) rb_seen_ = true;
     rb_match_ = match;
+}
+// The short set was refused or not followed: this level again with every write, and no short set for the rest of the session.
+void Engine::scp_full_set() {
+    scp_short_ = Short::Never;
+    build_script();
+    begin_script();
 }
 // VBUS went toward the target since the level was asked: half the step, 100 mV of a large one.
 bool Engine::scp_moved(int vbus) const {
@@ -910,6 +925,7 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     ufcs_ma_ = ufcs_ma;
     if (p == Proto::Scp) caps_.scp = {};   // validated against the previous session's limits; this session reads them again
     scp_floor_mv_ = scp_refused_mv_ = 0;
+    scp_short_ = Short::Off;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;         // the readback of an earlier session says nothing about this one
     applied_mv_ = prev_mv_ = kConfirmAboveMv;   // until the data lines say otherwise, expect 5 V
@@ -970,6 +986,7 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     scp_iset_ma_ = 0;
     caps_.scp = {};
     scp_floor_mv_ = scp_refused_mv_ = 0;
+    scp_short_ = Short::Off;
     scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;
     target_mv_ = target_mv;
@@ -1101,6 +1118,10 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     const Fail f = validate(proto_, target_mv, confirmed);
     if (f != Fail::None) return f;
     const std::uint32_t now = env_.now_ms();
+    // A level above the 8-bit register's reach that moved VBUS 300 mV or more with the two-byte write acked and its set read back: this
+    // adapter follows that write, the later levels send it alone.
+    if (scp_short_ == Short::Off && state_ == State::Active && scp_wide_ && rb_match_ && target_mv_ > accp::kScpMaxMv8 &&
+        std::abs(env_.vbus_mv() - entry_mv_) >= kScpNoChangeStepMv) scp_short_ = Short::On;
     held_ = false;   // the kept session runs again: its keep-alive is the engine's, as in any SCP session
     keep_fail_ = 0;
     if (proto_ == Proto::Scp) scp_ma_ = new_ma;
@@ -1828,7 +1849,7 @@ void Engine::poll_step() {
     case Phase::ScpKeep:
         if (now < due_ms_) return;
         keep_alive();
-        if (state_ == State::Failed) return;
+        if (state_ == State::Failed || phase_ != Phase::ScpKeep) return;   // over, or the level is being written again (scp_full_set)
         // Below the output's floor: "set not taken" with the session kept, as a clamped set (a sweep counts the point untaken).
         if (state_ == State::Negotiating && (scp_known_floor(vbus, now) || scp_floored(vbus, now))) return abort(Fail::SetIgnored);
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).

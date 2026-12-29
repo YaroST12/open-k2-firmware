@@ -2205,6 +2205,80 @@ static void scp_fh22_sweep_retargets_in_one_kept_session() {
         c.run(e, 300);   // the runner's settle before the next point
     }
 }
+// The short set: once a level above 5.55 V moved VBUS 300 mV with the two-byte 0xB8 write acked and its set read back, later levels send that
+// write alone. Never at 5.55 V or below, never for an adapter that refuses it, and one miss sends the whole list again, for good.
+static void scp_short_set_follows_a_proven_write() {
+    const auto level = [](FakeCharger& c, Engine& e, int mv) {
+        c.writes.clear(); c.mwrites.clear();
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 4000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        c.run(e, 150);
+        return c.now - t0;
+    };
+    const auto open = [](FakeCharger& c, Engine& e) {
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+    };
+    const auto followed = [](FakeCharger& c, Engine& e, int mv) { return e.state() == State::Active && c.vbus_mv() == mv; };
+    {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 5600);   // 600 mV and above the 8-bit register: the proof, sent in full itself
+        CHECK(followed(c, e, 5600) && c.writes.size() == 2 && c.mwrites.size() == 1);
+        for (const int mv : {5700, 5800, 9000, 5600}) {
+            level(c, e, mv);
+            CHECK(followed(c, e, mv) && c.writes.empty() && c.mwrites.size() == 1);
+        }
+        level(c, e, 5500);
+        CHECK(followed(c, e, 5500) && c.writes.size() == 3 && c.mwrites.size() == 1);   // 0xCA too
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.empty());
+        // it stops following the write: the same point falls back to the whole list, and the session stays with it
+        c.multi_deaf = true; c.scp_set8_only = false;
+        CHECK(level(c, e, 6100) < 700);
+        CHECK(followed(c, e, 6100) && c.writes.size() == 2 && c.mwrites.size() == 2);
+        c.multi_deaf = false;
+        level(c, e, 9000);
+        CHECK(followed(c, e, 9000) && c.writes.size() == 2);
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.size() == 2);
+    }
+    {   // a NACK of the lone write
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 9000);
+        c.multi_nack = true; c.scp_set8_only = false;
+        level(c, e, 6000);
+        CHECK(followed(c, e, 6000) && c.writes.size() == 2 && c.mwrites.size() == 2);
+    }
+    {   // an adapter that follows the single-byte pair and refuses the multi-byte write never gets there; nor does a new session
+        FakeCharger c;
+        fh22_usba(c);
+        c.scp_set8_only = false;
+        Engine e(c);
+        open(c, e);
+        for (const int mv : {9000, 6000, 7000}) { level(c, e, mv); CHECK(followed(c, e, mv) && c.writes.size() == 2); }
+    }
+    {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        open(c, e);
+        level(c, e, 9000);
+        e.stop_now();
+        c.run(e, 1000);
+        open(c, e);
+        level(c, e, 5600);
+        CHECK(followed(c, e, 5600) && c.writes.size() == 2);
+    }
+}
 // The Deep sweep's points under a proven floor: the first refused one takes the full 2 s, the next ones ~300-400 ms, each one asked. A
 // VBUS that drifts under one of them gives that point its 2 s back, and a point the adapter takes after all is Active.
 static void scp_points_under_a_proven_floor_end_sooner() {
@@ -3155,7 +3229,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); accp_stop_at_5v_is_a_timeout_exit_not_a_reset(); accp_stop_above_5v_writes_5v_first(); accp_stop_above_5v_with_refused_write_resets(); accp_exit_is_only_for_active_accp_sessions(); accp_exit_then_the_next_session(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
-    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus(); scp_points_under_a_proven_floor_end_sooner();
+    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus(); scp_points_under_a_proven_floor_end_sooner(); scp_short_set_follows_a_proven_write();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();

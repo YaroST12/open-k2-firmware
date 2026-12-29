@@ -412,6 +412,7 @@ private:
     void run_script();
     void keep_alive();
     void scp_readback();
+    void scp_full_set();
     bool scp_moved(int vbus) const;
     bool vooc_inline_blocked();   // VOOC family: any inline reason, but the caller-allowed silent-caps window
     bool scp_unmoved(int vbus) const;
@@ -468,6 +469,8 @@ private:
     std::uint8_t ux_n_ K2_BSS_INIT(0), ux_drop_ K2_BSS_INIT(0);        // bytes held / bytes to drop (both below ufcs::kFrameMax)
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
     bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback since the level's writes is good to judge by (the band waits for it)
+    enum class Short : std::uint8_t { Off, On, Never } scp_short_ K2_BSS_INIT(Short::Off);   // SCP levels sent as the two-byte 0xB8 write alone
+    bool scp_lone_ K2_BSS_INIT(false), scp_wide_ K2_BSS_INIT(false);   // this level was sent that way; the last two-byte write was acked
     bool rb_match_ K2_BSS_INIT(false);  // ... the last one read showed the target
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init

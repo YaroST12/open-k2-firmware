@@ -50,6 +50,7 @@ struct FakeCharger : k2::fc::Env {
     // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
+    bool multi_nack = false, multi_deaf = false;   // it stops taking the multi-byte set: a NACK / an ACK and nothing moves
     std::uint32_t rb_lag_ms = 0, rb_at = 0;   // the set readback shows the old set for this long after the first look at a new one
     int rb_set = 0, rb_old = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened
@@ -306,10 +307,10 @@ struct FakeCharger : k2::fc::Env {
         }
         if (tx.size() == 6 && tx[0] == 0x1B && tx[2] == 2 && tx[5] == accp::crc8(tx.first(5)) && rx.size() == 2) {
             mwrites.push_back({tx[1], accp::be16(tx[3], tx[4])});
-            if (!scp_multi_set) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
+            if (!scp_multi_set || multi_nack) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
             regs[tx[1]] = tx[3];
             regs[tx[1] + 1] = tx[4];
-            if (tx[1] == 0xB8 && scp_on) {
+            if (tx[1] == 0xB8 && scp_on && !multi_deaf) {
                 scp_set_mv = vbus_pending = std::max(scp_floor_mv, accp::be16(tx[3], tx[4]));
                 apply_at = now + 50;
             }
