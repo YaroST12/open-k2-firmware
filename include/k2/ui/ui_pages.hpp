@@ -652,7 +652,7 @@ private:
     std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;
 
     // --- Medium session structs & buffers (all < 2400 B) ---
-    charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
+    charger_test::Options options_;
     charger_test::Summary summary_;
     uint32_t summary_ms_ = 0;   // when the page refreshed it
     StrBuf<32> message_;
@@ -1464,7 +1464,7 @@ private:
     int sel_ K2_BSS_INIT(0);
     bool editing_ K2_BSS_INIT(false);
     uint8_t level_ K2_BSS_INIT(0);        // Test level: the stored default (uiprefs::Prefs::ct_level)
-    uint8_t depth_ = 1;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
+    uint8_t depth_ = 0;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
     uint8_t epoch_ K2_BSS_INIT(0);        // settings::remote_epoch when those were read
     uint32_t help_sig_[kit::kHelpSlots] K2_BSS_ZERO; // the help window's slots on screen (0: paint it)
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }

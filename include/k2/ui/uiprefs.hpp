@@ -13,10 +13,11 @@
 // bits 0..3 (and 4..5) of the byte, so the file reads both ways.
 // Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (as its nine-page index, see kNineOf;
 // 0 Home = the default);
-// bits 6..7 Settings > Sweep step, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, retired 2026-12-19, reads
-// 100 mV; 2 20 mV, 3 100 mV). Written
-// only when either is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
-// firmware wants exactly 8 bytes: a file with a chosen target or depth is a default file to it.
+// bits 6..7 Settings > Sweep step, (ctsweep::Depth - 1) & 3 (0 = 200 mV; 1 Phone, retired 2026-12-19, reads 100 mV; 2 20 mV;
+// 3 100 mV, the default since 2026-12-29). A record without the byte, or with these bits 0, still reads 200 mV: a 200 mV saved then
+// cannot be told from the old default, so both stay. The byte is written only when it is not 0, so the default step is stored and
+// 200 mV with no target keeps the 8-byte file older firmware wrote; a target past the ring reads Home. Older firmware wants exactly
+// 8 bytes: a longer file is a default file to it.
 // Orientation byte (the last byte, written 0 by older firmware and never checked by its decode, so the file reads
 // both ways): bit0..1 manual rotation 0..3 (x 90 deg), bit2 manual (0 = automatic, the default), bit3 rotate
 // buttons (Settings > Rotate buttons, default off), bit4 wake sleeping port (Settings > Wake sleeping port, default
@@ -63,7 +64,7 @@ struct Prefs {
     std::uint8_t ct_level = 0;         // Settings > Test level: the charger test's default level (charger_test::Level; 0 Medium)
     std::uint8_t long_back = 0;        // Settings > Long Back: the ring::Pos long Back jumps to (0 Home)
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
-    std::uint8_t sweep_depth = 1;      // Settings > Sweep step: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
+    std::uint8_t sweep_depth = 0;      // Settings > Sweep step: ctsweep::Depth of the deep sweeps (0 = Step100, the default)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
     bool operator==(const Prefs& o) const { return __builtin_memcmp(this, &o, sizeof o) == 0; }   // one-byte fields: no padding
 };
