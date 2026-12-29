@@ -1530,6 +1530,25 @@ static void qc3_joins_a_live_qc2_session() {
         CHECK(e.state() == State::Active && c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
         CHECK(c.resets == resets);
     }
+    for (const bool holds : {true, false}) {   // Class A: 12 V held under the 20 V code joins, an output that fell away does not
+        FakeCharger a;
+        Engine e(a);
+        CHECK(e.start(Proto::Qc2, 12000, true) == Fail::None);
+        a.run(e, 3000);
+        CHECK(e.set_target(20000, true) == Fail::None);
+        a.vbus = a.vbus_pending = holds ? 12000 : 9000;
+        a.run(e, 1);
+        a.vbus = a.vbus_pending = holds ? 12000 : 9000;
+        CHECK(e.state() == State::Negotiating);
+        const int resets = a.resets;
+        CHECK((e.join_qc3(Proto::Qc3, 5000) == Fail::None) == holds);
+        if (!holds) continue;
+        a.run(e, 700);
+        CHECK(e.state() == State::Active && a.vbus_mv() == 5000 && a.resets == resets);
+        CHECK(e.set_target(9000, true) == Fail::None);
+        a.run(e, 5000);
+        CHECK(e.state() == State::Active && a.vbus_mv() >= 8700 && a.vbus_mv() <= 9150);
+    }
     FakeCharger c;   // a slow unloaded fall is waited out in the session
     c.qc2_delay_ms = 5000;
     Engine e(c);

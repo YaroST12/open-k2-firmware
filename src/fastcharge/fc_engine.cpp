@@ -1010,14 +1010,16 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
 Fail Engine::join_qc3(Proto p, int target_mv) {
     const bool qc3 = proto_ == Proto::Qc3 || proto_ == Proto::Qc3Plus;
     const bool live = state_ == State::Active && phase_ == Phase::Qc3Loop;
-    const bool qc2 = proto_ == Proto::Qc2 && p == Proto::Qc3 && state_ == State::Active;
+    const int vbus = std::max(0, env_.vbus_mv());
+    // A Class A charger asked for 20 V: the output holds its 12 V under the 20 V code, the session is as alive as on the 12 V row
+    const bool top = state_ == State::Negotiating && phase_ == Phase::Qc2Settle && target_mv_ == 20000 && in_band(12000, vbus);
+    const bool qc2 = proto_ == Proto::Qc2 && p == Proto::Qc3 && (state_ == State::Active || top);
     if (busy_ || !(qc2 || (qc3 && (p == Proto::Qc3 || p == Proto::Qc3Plus) && p != proto_ && (live || held_)))) return Fail::Unsupported;
     if (!inline_ok_ && env_.inline_reason() != link::Reason::None) return Fail::Inline;
     const Fail f = validate(p, target_mv, true);
     if (f != Fail::None) return f;
     const std::uint32_t now = env_.now_ms();
-    const int vbus = std::max(0, env_.vbus_mv());
-    prev_mv_ = std::max(guard_mv(), vbus);
+    prev_mv_ = top ? vbus : std::max(guard_mv(), vbus);   // never up to the 20 V it did not follow
     held_ = keep_ = false;
     proto_ = p;
     qc3_pending_mv_ = qc3_cmd_n_ = 0;

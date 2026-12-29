@@ -58,7 +58,7 @@ another. The runner does this:
   Deep cable read as 2.5 s (`kEst...`, from measured runs).
 - Chain level 2 (the `chain_level` knob, default) joins live sessions across units. The SCP unit starts on the FCP unit's
   ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3 unit starts on the QC2 unit's session when
-  QC2's last row passed: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
+  QC2's last row passed, or when its 20 V row ended "Class A" with VBUS still at 12 V: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
   whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
   verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").

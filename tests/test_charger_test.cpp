@@ -388,6 +388,7 @@ struct Fake final : ct::Env {
         if (p == fc::Proto::Qc3 && mv < 5000) qc3_swept = true;
         if (qc3_stop_mv && qc3_swept && p == fc::Proto::Qc3 && mv > qc3_stop_mv) { in.vbus_mv = qc3_stop_mv; in.fc_state = fc::State::Failed; in.fc_fail = qc3_stop_fail; }
         if (qc2_no_20v && p == fc::Proto::Qc2 && mv == 20000) in.vbus_mv = 5100;
+        if (qc2_top_12v && p == fc::Proto::Qc2 && mv == 20000) { in.vbus_mv = 11990; in.fc_state = fc::State::Negotiating; }
         return fc::Fail::None;
     }
     void release(bool pd) override {
@@ -608,6 +609,7 @@ struct Fake final : ct::Env {
     // the list the charger gives that identity (null: the run's list), served from the attach (or hold) that follows.
     std::string cable_log; std::array<ct::CableSkip, 3> cc_ret{ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof};   // default: no reads (older tests' attach counts)
     std::array<const pd::SourceCaps*, 3> cc_caps{}; int cc_pending = -1; pd::SourceCaps cc_base{}; bool cc_base_saved = false;
+    bool qc2_top_12v = false;   // a Class A charger: the QC2 20 V code leaves the output at 12 V, the engine goes on negotiating
     bool read3_is_runs = false;   // the run's identity is the 5 A EPR one (ChargerTestSession::run_identity_on)
     bool run_identity_on() override { return read3_is_runs; }
     ct::CableSkip cable_identity(ct::CableId k) override {
@@ -7519,11 +7521,11 @@ static void test_early_bias_leaves_the_dcp_check_its_window() {
     }
 }
 // QC3 rides the QC2 session (Chain 2): one HVDCP handshake for both units, every verdict as with Chain 1. Only after a QC2 row that
-// passed: a charger stuck under the QC2 Class B 20 V row (Class A) gets a QC3 session of its own.
+// passed, or a 20 V row that ended "Class A" with the output still at 12 V; one that fell back gets a QC3 session of its own.
 static void test_qc3_rides_the_qc2_session() {
     struct Run { std::vector<int> v; int joins, requests, fc_releases; uint32_t ms; };
-    auto run = [](uint32_t chain, uint32_t selected, bool no_20v, bool joinable) {
-        Fake f; ct::Runner r(f);
+    auto run = [](uint32_t chain, uint32_t selected, bool no_20v, bool joinable, bool top = false) {
+        Fake f; ct::Runner r(f); f.qc2_top_12v = top; if (top) f.fc_max_mv = 12000;
         CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), chain), true);
         f.qc2_no_20v = no_20v; f.joinable = joinable;
         const uint32_t t0 = f.in.now;
@@ -7551,6 +7553,15 @@ static void test_qc3_rides_the_qc2_session() {
     CHECK_EQ(a.joins, 0);
     CHECK_EQ(a.v == a1.v, true);
     CHECK_EQ(a.ms, a1.ms);
+    for (const bool ok : {true, false}) {   // Class A, held at 12 V: the same rows, one session (refused: a session of its own)
+        const Run t = run(2, kB, false, ok, true), t1 = run(1, kB, false, true, true);
+        CHECK_EQ(t.joins, 1);
+        CHECK_EQ(t1.joins, 0);
+        CHECK_EQ(t.v == t1.v, true);
+        if (ok) CHECK_EQ(t.ms + 300 < t1.ms, true);
+    }
+    const Run no12 = run(2, ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3), false, true, true);   // no 12 V row passed before it: nothing says the session holds
+    CHECK_EQ(no12.joins, 0);
 }
 // QC3+ rides the QC3 session (Chain 2, user 2026-12-08): the QC3+ rows run after the QC3 unit's Class A rows and before its Class B
 // rows, in the same session (two joins, no release, no unit gap); the Results order and every verdict stay as with Chain 1.

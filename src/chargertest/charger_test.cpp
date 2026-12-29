@@ -2480,7 +2480,8 @@ void Runner::join_scp_unit(size_t i, const Input& in) {
 // row passed, before its Class B rows, which then take the session back (live, or held at "no QC3+"). The run order changes, the
 // Results order does not. The row the switch goes to, or SIZE_MAX.
 // QC2 -> QC3: the handshake is the same, so the QC3 unit takes the session QC2's last row passed on (Engine::join_qc3 orders 5 V first).
-// A row that did not pass (a Class A charger's 20 V row, a cut) leaves by the release and QC3 opens a session of its own.
+// So does a 20 V row that ended "Class A" with VBUS still at the 12 V the row before it passed on: that session is alive. Any other row that
+// did not pass (a cut, an output that fell back) leaves by the release and QC3 opens a session of its own.
 bool Runner::qc3b_waits() const {
     bool b = false;
     for (size_t n = 0; n < count_; ++n) {
@@ -2496,7 +2497,11 @@ size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
     Unit to;
     if (unit_ == Unit::Qc2) {
         const size_t i = pick();
-        return passed && in.fc_state == fc::State::Active && i != SIZE_MAX && steps_[i].group == Group::Qc3 &&
+        const Step& s = steps_[index_];
+        const bool top = index_ && s.reason == Reason::ClassAOnly && s.verdict == Verdict::Skip && in.fc_state == fc::State::Negotiating &&
+                         steps_[index_ - 1].algorithm == Algorithm::Qc2 && steps_[index_ - 1].mv == 12000 && steps_[index_ - 1].verdict == Verdict::Pass &&
+                         in.vbus_mv >= kClassAStuckLoMv && in.vbus_mv <= kClassAStuckHiMv;
+        return ((passed && in.fc_state == fc::State::Active) || top) && i != SIZE_MAX && steps_[i].group == Group::Qc3 &&
                in.pd_quiet_ms >= quiet_ms() && legacy_continues(Unit::Qc3) ? i : SIZE_MAX;
     }
     if (unit_ == Unit::Qc3 && steps_[index_].algorithm == Algorithm::Qc3) {
