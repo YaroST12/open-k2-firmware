@@ -6673,6 +6673,39 @@ static void test_the_first_pd_unit_keeps_starts_attach() {
         CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Fail), 0u);
     }
 }
+// The dark time of a detach: 100 ms, with the Rd off for 200 ms in all, behind a plain attach; 300 ms when the attach saw a contract above
+// 21 V, a Hard Reset, a dip, an FCP or SCP level, or when nobody watched it from its beginning (START's own without Input::start_ms).
+static void test_a_plain_detach_needs_100_ms_of_dark() {
+    enum Case { Plain, FastDrop, UnknownStart, HeldDip, Epr, HardReset, Dip, ScpLevel, Scp5V };
+    for (const Case c : {Plain, FastDrop, UnknownStart, HeldDip, Epr, HardReset, Dip, ScpLevel, Scp5V}) {
+        Fake f; f.step_ms = 5; f.dark_ms = c == FastDrop ? 10 : 600; ct::Runner r(f);
+        f.in.pd.state = pd::SinkState::Ready; f.in.pd.pos = 1; f.in.pd.mv = 5000; f.in.start_ms = c == UnknownStart ? 0 : 900;
+        if (c == Epr) { f.caps.epr = true; f.caps.num_pdos = 8; f.caps.pdos[7] = pd::decode_pdo((560u << 10) | 300); }
+        const bool scp = c == ScpLevel || c == Scp5V;
+        auto o = scp ? with_units(ct::bit(A::Scp), {ct::Unit::Scp}) : with_units(ct::bit(A::Qc2) | ct::bit(c == Epr ? A::Epr : A::Pd3Fixed), {ct::Unit::Qc2, ct::Unit::Pd});
+        if (c == Scp5V) o.level = ct::Level::Light;   // the 5 V row alone
+        // Which detach is judged: START's (1), the QC2 unit's (2) or the PD unit's (3).
+        const int which = c == UnknownStart || c == HeldDip || c == Plain || c == FastDrop ? 1 : scp ? 2 : 3;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        if (c == HeldDip) { r.hold(true); f.tick(r, 50); f.in.vbus_mv = 4600; f.tick(r, 5); f.in.vbus_mv = 5000; f.tick(r, 50); r.hold(false); }
+        uint32_t t0 = 0, took = 0; bool hit = false;
+        for (unsigned n = 0; n < 600000 && !took; n += 5) {
+            f.tick(r, 5);
+            if (!hit && f.detaches == which - 1 && f.attaches_pd && r.state() == ct::State::Baseline) {
+                if (c == HardReset) { hit = true; ++f.in.pd.source_hard_resets; }
+                if (c == Dip) { hit = true; f.in.vbus_mv = 4600; f.tick(r, 5); f.in.vbus_mv = 5000; }
+            }
+            if (f.detaches == which && !t0) t0 = f.detach_times.back();
+            if (t0 && r.state() != ct::State::Detach) took = f.in.now - t0;
+        }
+        const uint32_t dark = c == Plain || c == Scp5V ? ct::kDetachPlainDarkMs : ct::kDetachDarkHoldMs;
+        const uint32_t want = c == FastDrop ? ct::kDetachOffMinMs : f.dark_ms + dark;
+        if (took + 5 < want || took > want + 15) printf("plain detach case %d: %u ms, want %u\n", int(c), unsigned(took), unsigned(want));
+        CHECK_EQ(took + 5 >= want && took <= want + 15, true);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 600000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+    }
+}
 static void test_a_run_that_ends_detached_presents_no_rd() {
     {   // Done after the last unit's detach: the sequence ends with that detach, the Rd stays off, nothing re-attaches
         Fake f; ct::Runner r(f);
@@ -11454,7 +11487,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_the_attach_settle_counts_through_the_ask(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_a_plain_detach_needs_100_ms_of_dark(); test_the_attach_settle_counts_through_the_ask(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();

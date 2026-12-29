@@ -195,7 +195,8 @@ class DarkWait {
 public:
     void reset(bool never_dark = false) { never_dark_ = never_dark; }
     void begin(std::uint32_t now);
-    bool update(std::uint32_t now, std::int32_t vbus_mv, bool quick = false);
+    // hold_ms: how long the line must be dark; only the charger test asks a shorter one.
+    bool update(std::uint32_t now, std::int32_t vbus_mv, bool quick = false, std::uint32_t hold_ms = kDetachDarkHoldMs);
     bool never_dark() const { return never_dark_; }
 
 private:

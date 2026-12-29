@@ -320,6 +320,9 @@ inline constexpr uint32_t kOwnReleaseCapsMs = kLegacyGapMs + kRestartCapsMs, kOw
 // go, a USB-A port, gets kDetachQuickMs from the second unit on, and from the first when no source list was ever heard and VBUS
 // stays at 5 V throughout).
 inline constexpr uint32_t kDetachDarkMs = pd::kDetachDarkMs, kDetachDarkHoldMs = pd::kDetachDarkHoldMs, kDetachQuickMs = pd::kDetachQuickMs;
+// A plain attach (Runner::note_rough saw nothing) needs only kDetachPlainDarkMs dark, with the Rd off for kDetachOffMinMs in all.
+inline constexpr uint32_t kDetachPlainDarkMs = 100, kDetachOffMinMs = 200;
+inline constexpr int kPlainMaxMv = 21000;
 // Pd attach: kAttachContractMs for the 5 V contract after the caps (pd::VbusWait covers VBUS + caps). Nothing back in time: the
 // unit's rows fail with Reason::NoReattach; a PDO 1 contract whose PS_RDY was seen during the wait (latched in poll_attach)
 // with VBUS outside vSafe5V fails with Reason::WrongVoltage instead (pattern shared-bus-split), measured_mv = the highest
@@ -1515,8 +1518,11 @@ private:
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
     // A port with no CC seen at START with the K2's Rd off (port_free_). port_moved_: VBUS fell under vSafe5V in this run (a cut, a restart, a dip;
     // a row under 5 V aside). pd_heard_: a PD frame or list came in any attach of the run.
+    // rough_ = this attach went through something its detach needs the whole dark time behind (note_rough); up5_ = VBUS was at vSafe5V in it.
+    bool rough_ K2_BSS_INIT(false), up5_ K2_BSS_INIT(false); uint32_t rough_hr_ K2_BSS_INIT(0);
     bool port_free_ K2_BSS_INIT(false), first_detach_ K2_BSS_INIT(false), port_moved_ K2_BSS_INIT(false), pd_heard_ K2_BSS_INIT(false);
     bool no_dark_wait(const Input& in) const;
+    void note_rough(const Input& in);
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from
     bool list_valid_ K2_BSS_INIT(false), list_tracking_ K2_BSS_INIT(false);

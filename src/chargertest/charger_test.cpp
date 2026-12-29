@@ -1590,6 +1590,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
     port_free_ = in.no_cc && in.rd_off; first_detach_ = true;
+    rough_ = !in.start_ms; up5_ = false; rough_hr_ = link_resets(in.pd);   // START's attach: only one the page followed from its beginning is known to be plain
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
@@ -1742,7 +1743,7 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
-        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = true;
+        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = rough_ = true;
         const bool join = fc_join_;
         fc_join_ = false;
         auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
@@ -2880,11 +2881,23 @@ bool Runner::no_dark_wait(const Input& in) const {
     if (!ending_) return port_free_ && first_detach_;
     return dark_wait_.never_dark() && !pd_heard_ && pick() == SIZE_MAX && in.lines_free && in.fc_state == fc::State::Idle && !in.fc_exiting;
 }
+// What an attach went through that a source may need the whole dark time behind (rough_): a contract above 21 V, a Hard Reset of either side,
+// an output that fell under vSafe5V once it had been there (a cut, a restart; a row under 5 V aside), an FCP or SCP level (its exit may
+// restart the port).
+void Runner::note_rough(const Input& in) {
+    const bool low_row = index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000;
+    if (safe5(in.vbus_mv)) up5_ = true;
+    if (link_resets(in.pd) != rough_hr_) { rough_hr_ = link_resets(in.pd); rough_ = true; }
+    if ((up5_ && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !low_row) || in.vbus_mv > kPlainMaxMv ||
+        (in.pd.mv > kPlainMaxMv && in.pd.state == pd::SinkState::Ready)) rough_ = true;
+}
 void Runner::poll_detach(const Input& in) {
     if (!safe5(in.vbus_mv)) sagged_ = true;
     // No list ever heard and VBUS never left 5 V: an always-on port (A-to-C cable, Rp present), not a charger that is slow to drop.
     const bool always_on = !sagged_ && !evidence_.num_pdos;
-    if (!dark_wait_.update(in.now, in.vbus_mv, always_on) && !no_dark_wait(in)) return;
+    const bool plain = !rough_ && !rel_rd_ && in.now - att_ms_ >= kDetachOffMinMs;
+    if (!dark_wait_.update(in.now, in.vbus_mv, always_on, plain ? kDetachPlainDarkMs : kDetachDarkHoldMs) && !no_dark_wait(in)) return;
+    rough_ = up5_ = false;   // the next attach starts clean
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -3385,7 +3398,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
-    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = false; keep_ms_ = 0;
+    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = true;   // a resumed run: the attach's past is unknown
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
@@ -3816,7 +3829,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // it is now. The PD engine keeps serving the source meanwhile. Its 500 ms of vSafe5V count here too, from the first good sample on
     // (a dip, a new session or a Hard Reset starts them over). Not on a self-powered run, whose first unit has no detach, and at Deep
     // not before the divider reading, which needs the pair at rest at 5 V.
-    if (keep_ms_ && (attach_key(in, caps) != attach_key_ || !safe5(in.vbus_mv) || in.inline_load)) keep_ms_ = 0;   // START's attach is not what it was
+    if (keep_ms_ && (attach_key(in, caps) != attach_key_ || !safe5(in.vbus_mv) || in.inline_load)) { keep_ms_ = 0; rough_ = true; }   // START's attach is not what it was
     if (held_ && state_ == State::Baseline) {
         (void)stable_tick(!selfpwr_ && safe5(in.vbus_mv) && in.session == session_ && link_resets(in.pd) == resets_ &&
                           !(kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown), in.now, in.now - last_ms_, 0);
@@ -3827,6 +3840,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     track_cut(in);
     track_dip(in);
     if (caps.valid || in.pd_seen_attach) pd_heard_ = true;
+    if (state_ != State::Detach) note_rough(in);
     if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !(index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000)) port_moved_ = true;
     // Restart rules (2026-11-09), rule 1: every new list opens a settle window - no Request until the list in hand has
     // been unchanged for kListSettleMs, and each list arriving inside the window restarts it. Attach/Detach settle the
