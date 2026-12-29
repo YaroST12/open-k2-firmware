@@ -16,6 +16,7 @@
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/change_events.hpp"
+#include "k2/core/held.hpp"
 #if K2_TWIN
 #include "k2/twin/twin_hw.hpp"
 #endif
@@ -27,6 +28,16 @@ std::uint32_t g_gen = 0;
 void bump(std::uint8_t what) {   // a write the library pages show: the generation and the host's change event
     g_gen++;
     events::mark(what);
+}
+
+// Every cable save ends here: the log lines and the change event for a write.
+[[gnu::noinline]] emlib::Result saved(const emlib::Result r) {
+    K2LOG("[STORE] lib-save -> %s #%u%s\n", emlib::err_name(r.err), static_cast<unsigned>(r.seq),
+          r.existed ? K2_P(" (already saved)") : r.updated ? K2_P(" (full read added)") : "");
+    if (r.dropped != 0)
+        K2LOG("[STORE] lib-save: %u of the cable's answers did not fit and were left out\n", static_cast<unsigned>(r.dropped));
+    if (r.err == emlib::Err::Ok && !r.existed) bump(events::kCables);
+    return r;
 }
 
 Result finish(const char* what, store::Err e, unsigned slot = 0) {
@@ -81,7 +92,7 @@ Result save_emarker() {
     case emlib::Err::Invalid: e = kNoEmarker; break;
     default: e = store::Err::FlashProgram; break;
     }
-    return {e, r.seq & 0xFFu};
+    return {e, r.seq & 0xFFu, r.dropped != 0};
 }
 
 Result save_log() {
@@ -107,10 +118,7 @@ Result save_log() {
 }
 
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
-    const emlib::Result r = emlib::Library(fs::instance()).save(rec, quirks);
-    K2LOG("[STORE] lib-save -> %s #%u%s\n", emlib::err_name(r.err), static_cast<unsigned>(r.seq), r.existed ? K2_P(" (already saved)") : "");
-    if (r.err == emlib::Err::Ok && !r.existed) bump(events::kCables);
-    return r;
+    return saved(emlib::Library(fs::instance()).save(rec, quirks));
 }
 
 emlib::Result lib_save_current() {
@@ -120,7 +128,8 @@ emlib::Result lib_save_current() {
         r.err = emlib::Err::Invalid;
         return r;
     }
-    return lib_save(emrec::make({em.raw_vdos.data(), 5}, em.spec_rev));
+    const emlib::Result r = emlib::Library(fs::instance()).save_read(emrec::make({em.raw_vdos.data(), 5}, em.spec_rev), held::cable_full_of(em));
+    return saved(r);
 }
 
 [[gnu::noinline]] std::uint16_t lib_find_current() {
@@ -146,6 +155,10 @@ bool lib_get(std::uint16_t seq, emlib::Entry& out) { return emlib::Library(fs::i
 
 bool lib_get(std::uint16_t seq, emlib::Entry& out, emk_quirk::Quirks& quirks) {
     return emlib::Library(fs::instance()).get(seq, out, quirks);
+}
+
+std::size_t lib_record(std::uint16_t seq, std::size_t off, std::span<std::uint8_t> out, std::size_t& total) {
+    return emlib::Library(fs::instance()).record(seq, off, out, total);
 }
 
 emlib::Err lib_remove(std::uint16_t seq) {

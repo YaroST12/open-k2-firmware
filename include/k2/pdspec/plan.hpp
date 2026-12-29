@@ -323,6 +323,7 @@ struct CapsIn {
     // Cable Off (or a refused spoof) with no cable read on this attach: the source saw a cable the K2 did not read. An offer over 3 A is
     // then the "cable not read" note (caps_unread_bit), never "over cable", and no 3 A cable is assumed where it would fail an offer.
     bool cable_unread = false;
+    bool cable_unasked = false;   // Cable::unasked: the source never asked the presented cable (kCapsUnasked)
     // Per-check selected finding bits (default: all bits). Unselected bits are ignored inside caps_rules() so f.a/f.b never latch
     // from a masked-out lower bit.
     std::array<std::uint16_t, kCapsChecks> sel = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};

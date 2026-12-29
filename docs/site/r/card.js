@@ -64,7 +64,7 @@ var K2Card = (function () {
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
     "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
-  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"];
+  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark"];
   var VERDICT = ["none", "pass", "fail", "skip"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
     "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
@@ -1364,6 +1364,7 @@ var K2Card = (function () {
 
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
+    if (card.handover === "dark") run.push(row("Charger", "went dark. Unplug it from the wall for 3 min"));
     // The source's identity facts (no Notes panel since 2026-12-10): kept in the record view.
     if (card.oppo_svid) run.push(row("OPPO SVID", "listed (0x22D9, discovery only)"));
     if (card.scp_ma) run.push(row("SCP cap", (card.scp_ma / 1000) + " A"));

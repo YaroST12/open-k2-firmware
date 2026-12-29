@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Pure frame logic of k2::emk_spoof: request matching and the SOP' identity reply.
 #include "k2/pd/emk_spoof.hpp"
+#include "k2/pd/emk_full.hpp"
 #include "k2/pd/xiaomi_auth.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/usb.hpp"
@@ -479,6 +480,63 @@ static void test_xiaomi_6a_answers_the_cable_challenge() {
     emk_spoof::set_mi_auth(emk_spoof::kMiAuthDefault);
 }
 
+// A clone saved after a full read answers Discover SVIDs and Discover Modes with the cable's words; a passive clone with no
+// such rows stays silent to them as before; the SOP'' identity it also holds is not answered.
+static void test_full_read_clone_answers_svids_and_modes() {
+    auto fw = [](const std::vector<std::uint8_t>& f, unsigned i) {
+        return std::uint32_t(f[7 + 4 * i]) | std::uint32_t(f[8 + 4 * i]) << 8 | std::uint32_t(f[9 + 4 * i]) << 16 |
+               std::uint32_t(f[10 + 4 * i]) << 24;
+    };
+    inline_mode = false; send_ok = true;
+    sent.clear();
+    cable_full::Full full;
+    full.valid = true;
+    full.p1.svids_ack = true;
+    full.p1.nsvid = 2;
+    full.p1.svid = {0x8087, 0xFF01};
+    full.p1.mode_ack = 3;
+    full.p1.mode = {0x000B0001, 0x00000C0C};
+    full.id2_ack = true;
+    full.id2_n = 4;
+    full.id2 = {0x1C002717, 0, 0x50000001, 0x000A2644};
+    emk_quirk::Quirks q;
+    CHECK_EQ(emk_full::to_quirks(full, q), 0u);
+    const std::uint8_t svids[4] = {0x02, 0xA0, 0x00, 0xFF};           // 0xFF00A002
+    const std::uint8_t tbt[4] = {0x03, 0xA0, 0x87, 0x80};             // 0x8087A003
+    const std::uint8_t dp[4] = {0x03, 0xA0, 0x01, 0xFF};              // 0xFF01A003
+    const std::uint8_t other[4] = {0x03, 0xA0, 0x17, 0x27};           // modes of an SVID the cable did not name
+    const std::uint8_t di[4] = {0x01, 0xA0, 0x00, 0xFF};
+
+    CHECK_EQ(emk_spoof::arm(sample(2), q), emk_spoof::Err::Ok);
+    hook(0x128F, {svids, 4});
+    CHECK_EQ(sent.size(), 1);
+    CHECK_EQ(fw(sent[0], 0), 0xFF00A042u);                            // ACK, the request's version and SVID
+    CHECK_EQ(fw(sent[0], 1), 0x8087FF01u);
+    CHECK_EQ(fw(sent[0], 2), 0u);
+    hook(0x128F, {tbt, 4});
+    CHECK_EQ(fw(sent.back(), 0), 0x8087A043u); CHECK_EQ(fw(sent.back(), 1), 0x000B0001u);
+    hook(0x128F, {dp, 4});
+    CHECK_EQ(fw(sent.back(), 0), 0xFF01A043u); CHECK_EQ(fw(sent.back(), 1), 0x00000C0Cu);
+    const std::size_t before = sent.size();
+    hook(0x128F, {other, 4});
+    CHECK_EQ(sent.size(), before);
+    hook3(2, 0x128F, {di, 4});                                        // SOP'' identity: stored, not answered
+    CHECK_EQ(sent.size(), before);
+    hook(0x108F, {di, 4});                                            // SOP' Discover Identity is the record, not the SOP'' row
+    CHECK_EQ(sent.size(), before + 1);
+    CHECK_EQ(fw(sent.back(), 0), 0xFF00A041u);
+    CHECK_EQ(fw(sent.back(), 1), 0x1C00203Cu);
+    emk_spoof::disarm();
+
+    sent.clear();
+    CHECK_EQ(emk_spoof::arm(sample(2), emk_quirk::Quirks{}), emk_spoof::Err::Ok);
+    hook(0x128F, {svids, 4});
+    hook(0x128F, {tbt, 4});
+    CHECK_EQ(sent.size(), 0);
+    CHECK_EQ(emk_spoof::unmatched(), 2);
+    emk_spoof::disarm();
+}
+
 int main() {
     test_mi_auth_boot_default();   // first: nothing has set the config yet
     test_match();
@@ -488,6 +546,7 @@ int main() {
     test_builtin_replies_carry_the_captured_words();
     test_hook_rows_counter_and_unmatched_log();   // the statics leak between cases: new ones go last
     test_hook_policy_and_msg_id_echo();
+    test_full_read_clone_answers_svids_and_modes();
     test_sop_pp_is_ignored();
     test_run_scoped_arm();
     test_mi_cable_auth_reply();

@@ -49,6 +49,35 @@ void put_raw(emlib::Library& l, std::uint16_t seq, std::span<const std::uint8_t>
     l.db().put(seq, d, w);
 }
 
+cable_full::Full tbt_read() {   // two SVIDs, each with a mode: three answers
+    cable_full::Full f;
+    f.valid = true;
+    f.p1.svids_ack = true;
+    f.p1.nsvid = 2;
+    f.p1.svid = {0x8087, 0xFF01};
+    f.p1.mode_ack = 3;
+    f.p1.mode = {0x000B0001, 0x00000C0C};
+    return f;
+}
+// The identity of the golden vectors (tests/fixtures/gen_cable_full.py).
+emrec::Record golden_cable() {
+    const std::array<std::uint32_t, 5> v = {0xFF00A041, 0x180005AC, 0x00001234, 0x12340101, 0x00024643};
+    return emrec::make(v, 2, "x");
+}
+std::vector<std::uint8_t> hex_file(const char* path) {
+    std::vector<std::uint8_t> out;
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) return out;
+    unsigned b = 0;
+    while (std::fscanf(f, " %2x", &b) == 1) out.push_back(static_cast<std::uint8_t>(b));
+    std::fclose(f);
+    return out;
+}
+unsigned rows_of(emlib::Library& l, std::uint16_t seq) {
+    emk_quirk::Quirks q;
+    return l.get_quirks(seq, q) ? q.count : 99u;
+}
+
 }  // namespace
 
 static void test_name() {
@@ -457,7 +486,7 @@ static void test_power_loss() {
         emlib::Library l(base.f);
         for (unsigned i = 1; i <= 12; i++) l.save(cable(i));
     }
-    for (int scenario = 0; scenario < 3; scenario++) {
+    for (int scenario = 0; scenario < 4; scenario++) {
         int total = 0;
         for (int cut = 0; cut < 400; cut++) {
             k2test::RamDisk d = base.d;
@@ -472,7 +501,11 @@ static void test_power_loss() {
                 d.cut_after(cut);
                 if (scenario == 0) l.save(cable(9000));
                 else if (scenario == 1) l.remove(before[5]);
-                else l.rename(before[5], "renamed");
+                else if (scenario == 2) l.rename(before[5], "renamed");
+                else {
+                    const cable_full::Full full = tbt_read();
+                    l.save_read(cable(6), &full);       // before[5]: the upgrade rewrites it
+                }
             }
             const bool finished = !d.dead();
             d.revive();
@@ -493,6 +526,13 @@ static void test_power_loss() {
                 CHECK_EQ(std::strcmp(e.name.data(), "renamed") == 0 || std::strncmp(e.name.data(), "0x7FF0", 6) == 0, 1);
                 CHECK_EQ(now.size(), before.size());
             }
+            if (scenario == 3) {
+                emlib::Entry e;
+                CHECK_EQ(after.get(before[5], e), 1);
+                const unsigned n = rows_of(after, before[5]);
+                CHECK_EQ(n == 0 || n == 3, 1);
+                CHECK_EQ(now.size(), before.size());
+            }
             CHECK_EQ(now.size() <= before.size() + 1, 1);
             CHECK_EQ(int(after.save(cable(9500)).err), int(emlib::Err::Ok));
             total = cut;
@@ -502,7 +542,158 @@ static void test_power_loss() {
     }
 }
 
+// A cable saved after a full read is a K2E2 record with its answers: the bytes of the golden vector. Without one it stays
+// the 98-byte K2E1 record.
+static void test_save_read_golden() {
+    Vol v;
+    emlib::Library l(v.f);
+    const cable_full::Full full = tbt_read();
+    const emlib::Result r = l.save_read(golden_cable(), &full);
+    CHECK_EQ(int(r.err), int(emlib::Err::Ok));
+    CHECK_EQ(r.existed, 0);
+    CHECK_EQ(r.updated, 0);
+    CHECK_EQ(r.dropped, 0);
+    const std::vector<std::uint8_t> want = hex_file("tests/fixtures/cable_full_record.hex");
+    const std::vector<std::uint8_t> got = raw(l, 1);
+    CHECK_EQ(got.size(), want.size());
+    CHECK_EQ(got == want, 1);
+    // no full read, or one that answered nothing: as small as before
+    Vol w;
+    emlib::Library s(w.f);
+    s.save_read(golden_cable(), nullptr);
+    CHECK_EQ(raw(s, 1).size(), emlib::kFileSize);
+    cable_full::Full silent;
+    silent.valid = true;
+    s.save_read(cable(2), &silent);
+    CHECK_EQ(raw(s, 2).size(), emlib::kFileSize);
+}
+
+// Saved plain, then saved again after a full read: the same entry gets the answers and keeps its number and name.
+static void test_save_read_upgrades_the_entry() {
+    Vol v;
+    emlib::Library l(v.f);
+    CHECK_EQ(l.save_read(cable(1), nullptr).seq, 1);
+    CHECK_EQ(int(l.rename(1, "bench cable")), int(emlib::Err::Ok));
+    CHECK_EQ(l.save_read(cable(2), nullptr).seq, 2);
+    cable_full::Full full = tbt_read();
+    full.p1.mode_ack = 1;                               // the DisplayPort modes did not answer this time
+    emlib::Result r = l.save_read(cable(1), &full);
+    CHECK_EQ(int(r.err), int(emlib::Err::Ok));
+    CHECK_EQ(r.seq, 1);
+    CHECK_EQ(r.existed, 0);
+    CHECK_EQ(r.updated, 1);
+    CHECK_EQ(l.count(), 2);
+    emlib::Entry e;
+    CHECK_EQ(l.get(1, e), 1);
+    CHECK_STR(e.name.data(), "bench cable");
+    CHECK_EQ(e.version, 3);
+    CHECK_EQ(rows_of(l, 1), 2);
+    // a plain save of it now, or the same read again: already saved, nothing written
+    v.d.reset_counters();
+    for (const cable_full::Full* f : {static_cast<const cable_full::Full*>(nullptr), static_cast<const cable_full::Full*>(&full)}) {
+        r = l.save_read(cable(1), f);
+        CHECK_EQ(r.existed, 1);
+        CHECK_EQ(r.updated, 0);
+        CHECK_EQ(r.seq, 1);
+    }
+    CHECK_EQ(v.d.ops_done(), 0);
+    // a fuller read adds to it; the earlier, smaller one then says already saved
+    const cable_full::Full all = tbt_read();
+    r = l.save_read(cable(1), &all);
+    CHECK_EQ(r.updated, 1);
+    CHECK_EQ(r.seq, 1);
+    CHECK_EQ(rows_of(l, 1), 3);
+    CHECK_EQ(l.save_read(cable(1), &full).existed, 1);
+    CHECK_EQ(l.count(), 2);
+    CHECK_EQ(rows_of(l, 2), 0);
+}
+
+// A learned clone with answers of its own is left as it is: the full read becomes a second entry.
+static void test_save_read_leaves_a_learned_clone() {
+    Vol v;
+    emlib::Library l(v.f);
+    CHECK_EQ(l.save(cable(1), oppo_quirks()).seq, 1);
+    const std::vector<std::uint8_t> before = raw(l, 1);
+    const cable_full::Full full = tbt_read();
+    const emlib::Result r = l.save_read(cable(1), &full);
+    CHECK_EQ(int(r.err), int(emlib::Err::Ok));
+    CHECK_EQ(r.seq, 2);
+    CHECK_EQ(r.updated, 0);
+    CHECK_EQ(raw(l, 1) == before, 1);
+    // two reads that disagree are two cables
+    cable_full::Full other = tbt_read();
+    other.p1.mode[1] = 0x00000C45;
+    CHECK_EQ(l.save_read(cable(1), &other).seq, 3);
+}
+
+// More than eight answers: the first eight are stored and the result says how many were left out.
+static void test_save_read_says_what_it_left_out() {
+    Vol v;
+    emlib::Library l(v.f);
+    cable_full::Full f;
+    f.valid = true;
+    for (cable_full::Plug* p : {&f.p1, &f.p2}) {
+        p->svids_ack = true;
+        p->nsvid = 4;
+        p->svid = {0x8087, 0xFF01, 0x2717, 0x22D9};
+        p->mode_ack = 0xF;
+    }
+    f.id2_ack = true;
+    f.id2_n = 4;
+    l.save_read(cable(1), nullptr);
+    const emlib::Result r = l.save_read(cable(1), &f);
+    CHECK_EQ(r.updated, 1);
+    CHECK_EQ(r.dropped, 3);
+    CHECK_EQ(rows_of(l, 1), 8);
+    const emlib::Result again = l.save_read(cable(1), &f);
+    CHECK_EQ(again.existed, 1);
+    CHECK_EQ(again.dropped, 0);
+    CHECK_EQ(l.save_read(cable(2), &f).dropped, 3);
+}
+
+// A volume with no room: the upgrade is refused as Full and the stored record is as it was.
+static void test_save_read_on_a_full_volume() {
+    Vol v;
+    emlib::Library l(v.f);
+    l.save_read(cable(1), nullptr);
+    const std::vector<std::uint8_t> before = raw(l, 1);
+    std::array<std::uint8_t, 2000> junk{};
+    for (unsigned i = 0; i < 200; i++) {
+        char path[16];
+        std::snprintf(path, sizeof path, "/junk%u", i);
+        if (v.f.write_file(path, junk) != fs::Err::Ok) break;
+    }
+    const cable_full::Full full = tbt_read();
+    const emlib::Result r = l.save_read(cable(1), &full);
+    CHECK_EQ(int(r.err), int(emlib::Err::Full));
+    CHECK_EQ(r.updated, 1);
+    CHECK_EQ(raw(l, 1) == before, 1);
+    CHECK_EQ(l.count(), 1);
+}
+
+// The stored record read back in chunks (the USB read): the golden bytes, then nothing past the end.
+static void test_record_chunks() {
+    Vol v;
+    emlib::Library l(v.f);
+    const cable_full::Full full = tbt_read();
+    l.save_read(golden_cable(), &full);
+    const std::vector<std::uint8_t> want = hex_file("tests/fixtures/cable_full_record.hex");
+    std::vector<std::uint8_t> got;
+    std::array<std::uint8_t, 55> chunk{};
+    std::size_t total = 0;
+    for (std::size_t off = 0, n = 1; n != 0; off += n) {
+        n = l.record(1, off, chunk, total);
+        got.insert(got.end(), chunk.begin(), chunk.begin() + n);
+        CHECK_EQ(total, want.size());
+    }
+    CHECK_EQ(got == want, 1);
+    CHECK_EQ(l.record(1, want.size() + 5, chunk, total), 0);
+    CHECK_EQ(l.record(7, 0, chunk, total), 0);
+    CHECK_EQ(total, 0);
+}
+
 int main() {
+    test_record_chunks();
     test_name();
     test_short_name();
     test_short_name_predicate();
@@ -517,6 +708,11 @@ int main() {
     test_quirks_roundtrip();
     test_quirks_dedup_rename_migration();
     test_quirks_corrupt_block();
+    test_save_read_golden();
+    test_save_read_upgrades_the_entry();
+    test_save_read_leaves_a_learned_clone();
+    test_save_read_says_what_it_left_out();
+    test_save_read_on_a_full_volume();
     test_migrate_old_files();
     test_migrate_cost_at_capacity();
     test_power_loss();

@@ -423,6 +423,7 @@ void Engine::aim(std::uint8_t pos, std::int32_t mv, std::int32_t from_mv, Ph ph,
     tgt_pos_ = pos;
     tgt_mv_ = static_cast<std::uint16_t>(mv);
     lvl_mv_ = sat16(level_mv(pos, tgt_mv_));
+    tgt_type_ = pdo(pos).type;
     allowed_mv_ = std::max(from_mv, std::int32_t(lvl_mv_));
     phase_t_ = now;
     sent_ = false;
@@ -458,6 +459,7 @@ bool Engine::send(std::uint32_t now) {
         send_t0_ = now;
         accept0_ = answered_at(s);
         hard0_ = s.hard_resets;
+        wait_mv_ = sat16(s.vbus_mv);
         rej0_ = s.rejects_rx;
         wait0_ = s.waits_rx;
         return true;
@@ -506,19 +508,32 @@ void Engine::refused(std::uint32_t now) {
     restore(now);
 }
 
+// The level asked for was Accepted and its PS_RDY never came. large: over the small step (a setup move is judged by the longest limit).
+void Engine::never_rdy(bool large) {
+    const bool avs = tgt_type_ == pd::PdoType::Avs, epr = epr_pos(tgt_pos_);
+    if (tgt_type_ == pd::PdoType::Fixed) {
+        meas(Check::PsRdyTime, {kNever, 0, 0, std::int32_t((epr || (cur_.flags & kTrEpr) ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) * 1000), tgt_pos_, 0});
+        return;
+    }
+    const std::int32_t ms = !avs && !large ? std::int32_t(pd::spec::kSrcTransReqSprMs) : step_limit_ms(avs, large, epr);
+    meas(avs ? Check::AvsPsRdy : Check::PpsPsRdy,
+         {kNever, 0, 0, (ms + std::int32_t(pd::spec::kPsRdyWireOverheadMs)) * 1000, tgt_pos_, static_cast<std::uint8_t>(tgt_mv_ / 100)});
+}
+
 // The contract went (the K2's own Hard Reset after a missing answer, a detach): wait for a 5 V contract, then the next family.
 void Engine::lost(const Snapshot& s, std::uint32_t now) {
     env_->on_note(K2_P("contract lost"));
-    // The K2 Hard Reset the source after an Accept with no PS_RDY in time (tPSTransition): that is the measurement.
-    if ((ph_ == Ph::Measure || ph_ == Ph::Frozen) && s.hard_resets != hard0_ && s.accept_at && s.accept_at != accept0_) {
-        const bool epr = (cur_.flags & kTrEpr) != 0;
-        if (fam_ == Family::Pps) {   // a programmable step: its own PS_RDY check and window
-            const bool avs = prog().kind == ProgKind::Avs;
-            const bool large = pdspec::large_step(avs, std::abs(tgt_mv_ - from_mv_));
-            const std::int32_t ms = !avs && !large ? std::int32_t(pd::spec::kSrcTransReqSprMs) : step_limit_ms(avs, large, epr_pos(tgt_pos_));
-            meas(avs ? Check::AvsPsRdy : Check::PpsPsRdy, {kNever, 0, 0, ms * 1000, tgt_pos_, static_cast<std::uint8_t>(tgt_mv_ / 100)});
-        } else {
-            meas(Check::PsRdyTime, {kNever, 0, 0, std::int32_t((epr ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) * 1000), tgt_pos_, 0});
+    // The sink gave up on the PS_RDY after an Accept (its tPSTransition timeout; an abort of the K2's own has another result): that is the
+    // measurement of a measured move at once. A setup move (Goto, a probe level) counts only when its output stayed up: one that went off
+    // is a pulled plug or a known pattern (pps-off-at-no-load, latch-off-low-pps). When the K2 sent a Hard Reset it waits for the source to
+    // be back (recover), as a plug pulled on a slow output looks the same until then.
+    if (s.result == pd::SinkResult::Timeout && s.accept_at && s.accept_at != accept0_) {
+        if (ph_ == Ph::Measure || ph_ == Ph::Frozen) {
+            never_rdy(pdspec::large_step(tgt_type_ == pd::PdoType::Avs, std::abs(tgt_mv_ - from_mv_)));
+        } else if ((ph_ == Ph::Goto || (ph_ == Ph::Probe && !pb_->v.acc)) && wait_mv_ >= kNeverUpMv) {
+            cur_ = {};
+            never_pend_ = s.hard_resets != hard0_;
+            if (!never_pend_) never_rdy(tgt_type_ == pd::PdoType::Avs);
         }
     }
     unsilence();
@@ -1725,6 +1740,8 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
             note_loss();
         }
         lost_pend_ = false;
+        if (never_pend_) never_rdy(tgt_type_ == pd::PdoType::Avs);
+        never_pend_ = false;
         hard0_ = s.hard_resets;
         if (fam_ == Family::Detach && rd_back_) {
             reattach_judge(now);
@@ -1768,6 +1785,7 @@ CapsRules Engine::caps_rules_now() {
     in.cable_ma = cable_.max_ma;
     in.cable_epr = cable_.epr();
     in.cable_unread = cable_.unread();
+    in.cable_unasked = cable_.unasked;
     in.rev = claim_rev(env_->source_revision(), header_claim(env_->caps().spec_rev), epr_caps_seen(in));
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
@@ -1967,6 +1985,7 @@ void Engine::poll(std::uint32_t now) {
     if (!guards(s, now)) return;
     track_gap(now);   // the run's longest poll gap: every live-timed value carries it as its uncertainty
     if (s.state != pd::SinkState::Ready) left_ready_ = true;
+    if (s.hard_resets == hard0_ && s.vbus_mv >= 0) wait_mv_ = sat16(s.vbus_mv);
     const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover ||
                              ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_);
     if (!s.attached && !expect_dark) { lost(s, now); return; }

@@ -288,8 +288,8 @@ size_t encode_charger_test(std::span<uint8_t> out, const ChargerTestSnapshot& s,
     if (modern) {
         using E = charger_test::Evidence;
         const E& e = s.evidence;
-        static_assert(unsigned(charger_test::Algorithm::Count) <= 28, "the run's level sits above the algorithm bits");
-        w.u32((e.selected & 0x0FFFFFFFu) | (uint32_t(s.level) & 3u) << 28 | (uint32_t(e.dpdm) & 3u) << 30); w.u32(s.configured);   // bits 30..31: the D+/D- check
+        static_assert(unsigned(charger_test::Algorithm::Count) <= 27, "the dark bit and the run's level sit above the algorithm bits");
+        w.u32((e.selected & 0x07FFFFFFu) | uint32_t(s.dark) << 27 | (uint32_t(s.level) & 3u) << 28 | (uint32_t(e.dpdm) & 3u) << 30); w.u32(s.configured);   // bits 30..31: the D+/D- check
         w.u8((e.wire_rev & 3) | ((s.stage & 15) << 2) | (std::min<unsigned>(s.resumed, 3) << 6));
         w.u8((e.reported.rev_major << 4) | e.reported.rev_minor); w.u8(e.flags);
         w.fields(&e, kPack<K2_F(E, monitor_mv, 2), K2_F(E, cable_mv, 2), K2_F(E, cable_ma, 2)>);
@@ -1161,9 +1161,9 @@ Status validate_svooc_start(std::span<const uint8_t> p, svooc::Params &sp) {
 
 Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
     static_assert(kEmList == 0 && kEmGet == 1 && kEmSave == 2 && kEmDelete == 3 && kEmRename == 4 &&
-                  kEmSpoof == 5 && kEmLearn == 6 && kEmUnmatched == 7);
+                  kEmSpoof == 5 && kEmLearn == 6 && kEmUnmatched == 7 && kEmRecord == 8);
     static constexpr uint8_t kT[] = {
-        8,
+        9,
         1, 2, 0,                           // kEmList
         3, 3, 0,                           // kEmGet
         1, 1, kOpWr,                       // kEmSave
@@ -1172,6 +1172,7 @@ Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
         2, 255, 0,                         // kEmSpoof
         2, 255, 0,                         // kEmLearn
         2, 2, 0,                           // kEmUnmatched
+        5, 5, 0,                           // kEmRecord
     };
     const Status st = validate_ops(p, kT, &needs_write);
     if (st != Status::Ok) return st;

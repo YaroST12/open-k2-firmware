@@ -22,6 +22,7 @@
 #include "k2/core/storage.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/pd/transcap.hpp"
+#include "k2/drivers/mode_ram.hpp"
 #include "k2/chargertest/charger_journal.hpp"
 #include "k2/core/rd_intent.hpp"
 #include "k2/core/rescan.hpp"
@@ -310,6 +311,7 @@ struct StubState {
     std::vector<k2::fc::ScanResult> fc_scan_res;   // fctrig::scan_results
     std::vector<k2::emlib::Entry> lib;    // storage::lib_*: the stub library, numbers 1.. in order
     k2::emlib::Err lib_err = k2::emlib::Err::Ok;   // forced error for lib_save_current / lib_remove
+    std::optional<k2::emlib::Result> lib_current;  // when set, what lib_save_current() answers
     int lib_saves = 0, lib_removes = 0;
     std::uint32_t spoof_requests = 0;
     std::uint32_t spoof_replies = 0;         // emk_spoof::replies(): answers the armed identity sent (provenance: the spoof answered)
@@ -336,6 +338,7 @@ struct StubState {
     // transition capture stub (k2::transcap): the calls the charger test makes, and a stored capture to find
     k2::transcap::State tc_state = k2::transcap::State::Off;
     k2::transcap::ArmResult tc_arm_result = k2::transcap::ArmResult::Ok;
+    k2::mode_ram::Tenant ram_owner = k2::mode_ram::Tenant::None;   // who holds the shared RAM behind a refused arm
     bool tc_freeze_on_arm = false;   // an earlier event (the detach of the cut) freezes the capture before the step's verdict
     bool tc_keep_pending = false;    // keep() was called and the (never written) save has not come: status().keep
     int tc_arms = 0, tc_disarms = 0, tc_triggers = 0, tc_keeps = 0;

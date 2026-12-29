@@ -27,29 +27,11 @@ Rules:
   Thunderbolt 3 dock: opening Link twice did not wake it; Trigger woke it in 0.3 s and Refresh on Link does too. Since
   2026-12-14 `conn::wake_candidate()` leaves a dual-role port out on purpose, so a phone is not made to charge the K2
   (read from the code, not traced). **Left:** Trigger has no such rule; decide whether it should.
-- **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
-  2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
-  the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
-  (pattern `dark-with-rp-no-vbus`). Built: 27e02134, dd8cb31a, a1ce4103, d107dae2 (verified 2026-12-21); b48f57bb
-  (sink answers caps after its own Hard Reset) is host-tested only. Settings > Huawei/Samsung Off (default) avoids it
-  (47 of 47 Medium runs). **Left:** user decision: show a run whose legacy exit ended `no contract (hard reset)` as a
-  charger finding. Also check b48f57bb, and more SCP charger-test exits (one on 2026-12-23 is too few).
 - **PD Spec: OK on a Lists row (before the last) and Review's "Last result" landed on the Charger library list, not on
   the run's card** Fixed in 5abd9ad4 and 5e602809, verified 2026-12-20 and 2026-12-23. The fix changed the Library: it
   now shows one row per list of a charger (`Store::numbers_with_lists`, lead first), not one per charger; a user-named
   multi-list card reads `<name> N<no>`. **Left:** user to confirm that product change (the item asks for it and
   records no answer).
-- **PD Spec stopped on a bank that withdraws PPS after the PPS timeout, and saved nothing** 2026-12-16, Baseus Blade
-  H1 HD 20K bank, USB-C. Fixed in bfc1b4ba (keeps the verdict, records "PPS withdrawn after timeout until re-attach",
-  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. **Left:** decide whether a
-  stopped run should save what it finished (it would replace the card's last full run). **Check:** same bank, Deep
-  with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
-  list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
-  "PPS withdrawn until re-attach".
-- **QC3 deep sweep that stops short read "deep sweep (0 points)"** Fixed in bfc1b4ba (a failed QC3 / UFCS sweep
-  reports its peak); verified 2026-12-23 (1.4.3-254-27daa7c1, UGREEN 65W): 8200 asked, 7903 measured, no point count.
-  **Left:** user call: should a QC3 ceiling below the sweep's top (taken from QC2 Class B 20 V) read as a caution like
-  the floor, instead of a fail?
 - **littlefs second pass: stale-half pre-erase, 12 fetch slots, 2026-12-19** Built in b068ea0d and 4508a934; verified
   2026-12-19 (36 V K2, Baseus 140W) for the pre-erase, PD Spec saves and reboots. **Left:** user question: `kMaxRuns`
   4 and `kMaxSpecCards` 8 mean one START that ends in 5 lists replaces most of the kept runs and sections of other
@@ -58,11 +40,6 @@ Rules:
 - **PD Spec cable arming, self-powered K2** (2026-11-29). Host-powered is done (17cd8f28). A charger-powered K2 keeps
   today's start: no re-attach, cable rules off, a refused Ra mode logged.
   **Left:** decide: leave as is, blink and land on Review, or add a run resume.
-- **PD Spec: decide the warm re-attach whose charger never asks the cable** (2026-12-08; user: keep A for now, decide
-  later). No SOP' request after the re-attach gap and the one Hard Reset. A) run on as Off with toast `Cable not
-  asked. Run as Off` (current); B) refuse START (`Cable not asked. Retry`, charger kept up); C) refuse only when a
-  spoof is picked.
-  **Left:** user decision.
 - **PD Spec: decide the self-powered K2 with a spoof picked** (2026-12-08; user: keep A for now, decide later). A
   re-attach would reboot it. A) run without the cable with toast `Spoof not shown` and status reason bits (current);
   B) refuse START; C) switch the pick to Off and say so (`K2 on charger: cable Off`).
@@ -95,10 +72,6 @@ Rules:
   lists 28 V 5 A in EPR): no 20V 5A fail; `--cable 3a` fails `pdp_epr` "5A over cable limit" at PDO 8. **Left:**
   decide whether the 9 V Prog bar should stay a fail on a Managed port; check the expected `pdp_epr` pass and
   `pdp_pps` 9 V Prog fail on a source whose every offer is 3 A.
-- **Full cable identity read** Built (`k2/cable-full-id`: c443b46f, c3496a89, 4b2fcfb6, b8b9ea95): SVIDs, modes and
-  SOP'' of the cable, RAM only, shown on the Cable tab and `k2_remote emarker`; host-tested with a fake FUSB302 only.
-  Not in the saved record, QR or JSON (format change, left for a decision). **Left:** that decision; check on a TBT3 /
-  USB4 cable and an active cable.
 - **SCP 20 V current while the cable is unread** The K2 caps SCP 20 V at 2.25 A. Idea, undecided: a "charger's own cable, 5 A" cable
   choice. **Left:** user decision.
 
@@ -110,7 +83,8 @@ Rules:
   write NAK`) are built; the back-off is not verified on hardware. The cause of the NAKs is not known: 4 of 7 fell
   within 1 ms of a received Soft_Reset; on builds from cf40b653 2.3/h against 0.11/h before (2 events). I2C speed
   stays (user 2026-12-15). A change touches the CHARGER_QUIRKS conflict rows (Request within 24-30 ms; the SOP'
-  Discover Identity must reach the cable). **Left:** count FUSB `nack=` deltas over the next Deep runs and revisit the
+  Discover Identity must reach the cable). 2026-12-29 (1.4.3-605): 4 Deep runs with
+  the spoof, no `FAILED`, `nack=0`. **Left:** count FUSB `nack=` deltas over the next Deep runs and revisit the
   margin if the rate stays high. **Check:** repeated Baseus 140W Deep runs with the spoof show no `identity reply ...
   FAILED`, every EPR entry ends in EPR caps; OnePlus 120W `pd attach` + Link Reset & re-read x3 and NOVOO 100W +
   e-marked cable `[EMARK]` unchanged.
@@ -118,13 +92,6 @@ Rules:
   fixed and seen 2026-12-04 (5ed052e7, cbaec1eb; 1.3.0-888, Baseus 140W). **Left:** the card, `ct_start.py` /
   `k2_remote` summaries and the web still derived PD3.0 for a run that only heard the EPR list (the card had no
   EPR-list bit; Evidence flags were full).
-- **PD Spec hides a source that accepts a setup move and never sends PS_RDY** Found 2026-12-28 by reading the code,
-  not seen on a charger: VBUS stays up, the K2 sends the Hard Reset, the family can end with every check passing and
-  `source_reset` at 0. **Left:** `pps_ps_rdy` (or the fixed one) should fail with "never" at that level.
-- **The PPS settle row sees fewer settled steps since the faster meter capture** 2026-12-28, 48 V K2 HW Q7.03, Lenovo
-  C135, PD Spec, EPR 50V 5A identity: `pps_settle` 8 of 360 steps over the limit or not seen on 1.4.3-512, 116 on
-  1.4.3-554. The row is unverified and not scored (score 46 on both). Likely, not checked: the mean of 4 samples now
-  spans about 4 ms of a noisier reading, so it leaves the 10 mV band more often. **Left:** check the cause and fix.
 - **`emarker spoof status` unanswered once after a fast-charge scan** Open unexplained event, about 1 in 20,000
   commands: one reply missing within 1 s, the next one answered. Seen 2026-12-24 (soak test 45), 2026-12-25
   (1.4.3-492, a `ping`, K2 idle at 5 V, loop gaps 4 ms, no queue drop), 2026-12-28 (1.4.3-500, 36 V K2, Baseus 140W,
@@ -155,8 +122,8 @@ Rules:
   explained.
 - **FH22 140W PD Spec: EPR entry varies run to run** (2026-12-09, not investigated). The charger enters EPR on some
   runs and not on others, and the verdicts vary (30P/7F vs 32P/5F). Because of it the "same as saved run" dedupe is
-  not hit on hardware.
-  **Left:** investigate why EPR entry varies.
+  not hit on hardware. 2026-12-29 (1.4.3-605, EPR 50V 5A identity): every run entered EPR (3 full PD Spec, 4 Deep runs).
+  **Left:** if it comes back, find out why EPR entry varies.
 - **Standalone e-marker reads fail (`SOP' RETRYFAIL`) on several `Ra`-on-`CC2` cables despite a GPIO/register sequence
   verified on hardware** (2026-12-06). Seen with INJOINIC 240W, Hagibis 240W, White Baseus 240W, Canon USB 3.2 and
   CONVPOWER 240W alone on `action emarker`; the same cable answers when the charger powers VCONN through the
@@ -323,8 +290,8 @@ Rules:
 - **Charger-test Results without notes** (2026-12-10, k2/results-order 7429aada, 30b89e5a; host tests). Built: K2
   Results keep only SOURCE rebalanced and SV cap; a handover reboot shows "Rebooted in the handover" in red on Results,
   card head and web report.
-  **Left:** the web dashboard's live Results summary has no handover outcome in its results reply, so no warning until
-  the card is saved.
+  **Left:** the web dashboard's live Results summary has no handover outcome in its results reply but the dark charger
+  (041d85b3), so no warning for a handover reboot until the card is saved.
   Hardware: a Deep run on an OnePlus or Huawei charger shows no QC/OEM/OPPO/SCP rows on Results or the saved card,
   k2_remote still reports them; a resumed run whose handover took the K2 down past its budget shows the red line.
   "Handover fault" is not reachable (no runner path sets it).

@@ -281,6 +281,7 @@ bool monitoring() { return false; }
 bool armed() { return false; }
 bool streaming() { return false; }
 bool monitor_yield() { return false; }
+void hook_tail_free() {}
 Status status() {
     Status s;
     s.edges = std::uint16_t(std::min<unsigned>(g_res.edges, kCapacity));

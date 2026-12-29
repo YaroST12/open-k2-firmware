@@ -117,7 +117,8 @@
 //                                    Opt-in schema 2: req 2 (metadata), or 2 start run_id revision.
 //                                    rsp the same first 15 bytes, schema=2, then run_selected(4; bits 28..29 = the
 //                                    level the run in hand ran at, as in draft_selected; bits 30..31 = the D+/D- check of
-//                                    the attach, 0 not read / 1 open / 2 short, always 0 on older firmware),
+//                                    the attach, 0 not read / 1 open / 2 short, always 0 on older firmware; bit 27 = the run's charger went
+//                                    dark: its last legacy exit got no contract after a Hard Reset),
 //                                    draft_selected(4; bit 31 = the PPS deep sweep on, bit 30 = the AVS deep sweep
 //                                    on, bits 28..29 = the level, 0 Medium / 1 Light / 2 Deep, bit 27 = the SCP deep
 //                                    sweep on - Options fields, not algorithm bits - they were always 0 before),
@@ -651,7 +652,8 @@
 //                                      wire since the wake, saturates) last_edge_ms(2, when the last one came, ms since
 //                                      the wake) poll_gap_max_ms(2, the longest main-loop gap while the lines were held)
 //                                      rec_edges(2) rec_end(1, edges::End: 0 recording, 1 full, 2 idle, 3 detach,
-//                                      4 timeout, 5 cancel, 6 storm), the run's Black Box edge recording.
+//                                      4 timeout, 5 cancel, 6 storm, 7 released: another tool took the RAM, so the
+//                                      wire's counters and the pair log are gone too), the run's Black Box edge recording.
 //                                      Log reply: kept(2) from(2) n(1) { cmd(1) word(2) t_ms(2) vbus_mv(2) } x n, at
 //                                      most 7 rows per page; kept is the pair count of the latest wake (up to 512);
 //                                      word 0xFFFF = not answered; t_ms = the command's start, ms since that wake;
@@ -964,7 +966,8 @@ static_assert(kSvoocAsksHeader + kSvoocAskBytes * svooc::kAsksMax <= kMaxRspPayl
 // once the request parsed) is StoreInfo, 8 bytes: [err, count, flags, slot, log_len u16, bank,
 // native]; err is k2::store::Err (0 = Ok), count the saved cables, slot the new cable number (low byte).
 constexpr uint8_t kStoreList = 0, kStoreSaveEmarker = 1, kStoreSaveLog = 3;
-constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4;
+// kStoreFlagCut: the cable save-emarker just stored answered more than a clone holds, the rest were left out.
+constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4, kStoreFlagCut = 8;
 // Op 4 (reclaim, freed the run for the old volume grow) is retired with the single 0x080CB000 volume: it answers BadArg.
 // Op 5 scrub (k2/core/fs_maint.hpp scrub(): both stores repacked, dirty free blocks erased; Busy while the ports are busy)
 // rsp [ok, erased u16, merged, dups, tmps, used u16, total u16]: 10 bytes. Op 6 check, read-only (any time):
@@ -999,7 +1002,9 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 // 6 = kEmErrInline, a live sink refuses a spoof). Cables are numbered 1..9999 ("seq", u16 LE).
 //   LIST    req [0, start]          rsp [err, total, n, seq u16 * n]   (n <= kEmListMax, from index start)
 //   GET     req [1, seq u16]        rsp [err, seq u16, name(24, NUL padded), vid u16, pid u16]
-//   SAVE    req [2]                 rsp [err, seq u16, existed]   saves the cable last read (e-marker scan)
+//   SAVE    req [2]                 rsp [err, seq u16, existed, updated, cut]   saves the cable last read (e-marker scan),
+//           with its full read when one was made of this cable: updated 1 = its saved entry took the read, cut = the
+//           cable's answers past the eighth that were left out (older firmware: the first four bytes only)
 //   DELETE  req [3, seq u16, 1]     rsp [err]                     the trailing 1 is the confirmation
 //   (SAVE, DELETE, RENAME and LEARN save are refused with status Busy + [kEmErrBusy] while a charger test or an FC
 //   release owns the link: the flash is shared with the test's own card save)
@@ -1026,7 +1031,10 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 //   UNMATCHED req [7, i]            the messages an armed fake cable received and nothing answered, newest first:
 //           i 255 -> [err, total u16, held]; i 0..3 -> that plus sop (1 SOP', 2 SOP''), n, header u16, words (u32 LE);
 //           an i past the held entries -> [3]
-constexpr uint8_t kEmList = 0, kEmGet = 1, kEmSave = 2, kEmDelete = 3, kEmRename = 4, kEmSpoof = 5, kEmLearn = 6, kEmUnmatched = 7;
+//   RECORD  req [8, seq u16, off u16] rsp [err, total u16, bytes from off]   the stored record (k2/pd/emlib.hpp: K2E1, or
+//           K2E2 with the quirk rows), read a chunk at a time until off reaches total
+constexpr uint8_t kEmList = 0, kEmGet = 1, kEmSave = 2, kEmDelete = 3, kEmRename = 4, kEmSpoof = 5, kEmLearn = 6, kEmUnmatched = 7,
+                  kEmRecord = 8;
 constexpr uint8_t kEmLearnStatus = 0, kEmLearnRun = 1, kEmLearnEntry = 2, kEmLearnSave = 3;
 static_assert(2 + k2::emk_learn::kOptionsMax <= kMaxReqPayload);                          // [op, sub-op, options] is one request frame
 static_assert(2 * ((kMaxRspPayload - 9) / 4) >= 2 * k2::emk_learn::kMaxObjs);              // any entry comes in at most two responses
@@ -1199,12 +1207,14 @@ struct ChargerTestSnapshot {
     charger_test::Level level = charger_test::Level::Medium;   // the run in hand's level (wire: run_selected bits 28..29)
     uint8_t interlude = 0;           // charger_test::Interlude: what the K2 does between two rows (the screen's name, not index())
     ctsweep::Live sweep_live{};      // the sweep row in flight (Runner::sweep_live): the now record's range position and setpoint
+    bool dark = false;               // the run's charger went dark (HandoverOutcome::Dark; wire: run_selected bit 27)
 };
 inline ChargerTestSnapshot charger_test_snapshot(const charger_test::Runner& r,
                                                  uint32_t configured = charger_test::kAllAlgorithms, uint8_t stage = 0, uint8_t cursor = 0) {
     return {r.run_id(), r.revision(), static_cast<uint8_t>(r.state()),
             static_cast<uint8_t>(r.reason()), static_cast<uint8_t>(r.index()), r.steps(), r.evidence(), configured, stage, cursor,
-            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.sweep_live()};
+            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.sweep_live(),
+            r.handover().outcome == charger_test::HandoverOutcome::Dark};
 }
 constexpr uint8_t kChargerTestSchema = 1;
 constexpr size_t kChargerTestHeader = 15, kChargerTestRow = 16, kChargerTestPage = 2;
@@ -3384,7 +3394,7 @@ constexpr bool store_read(Cmd c, std::span<const uint8_t> p) {
     case Cmd::Store: case Cmd::LoopProbe: return true;   // list, check, read log; the loop probe and Host report files
     case Cmd::Battery: return true;                       // every op's status block lists the saved records
     case Cmd::Cards: return op == kCardsList || op == kCardsGet || (op >= kCardsSteps && op <= kCardsIdent);
-    case Cmd::EmLib: return op == kEmList || op == kEmGet;
+    case Cmd::EmLib: return op == kEmList || op == kEmGet || op == kEmRecord;
     case Cmd::Twin: return op == kTwList || op == kTwGet || op == kTwPredict || op == kTwUsb;
     case Cmd::PdSpec: return op == kPdSpecSaved || op == kPdSpecSeen;
     case Cmd::TransCap: return op == kTcSave || op == kTcList || op == kTcStored || op == kTcClear;   // the ring: walked per chunk

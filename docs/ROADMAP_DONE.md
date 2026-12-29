@@ -366,3 +366,7 @@ The full text of an entry is in git: `git show 02a6dc5f:docs/ROADMAP.md` (everyt
 - The QC3 down ramp ran ahead of a slow output and the charger cut VBUS (95f42729; verified 2026-12-29)
 - PD Spec and the charger test save one charger to two cards: cards keyed by VID:PID (8e6d8b1f; verified 2026-12-29)
 - SuperVOOC phone responder and the charger-test ceiling stage (d8c9bfc8; verified 2026-12-29 on 1.4.3-605; follow-ups under Current bugs)
+- The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it (85739bc8; verified 2026-12-29)
+- Link "Reset & re-read" sometimes ended with the SPR list only (k2/reread-epr; verified 2026-12-29, 5 of 5 with the EPR list)
+- `k2_remote pdos` never showed a held EPR list (197810a8; verified 2026-12-29)
+- Deep sweep "folds back" on a range that tracks (f887a478; closed 2026-12-29: the FH22 1C 100W, the charger that folds, is gone; the FH22 140W tracks to 21 V)

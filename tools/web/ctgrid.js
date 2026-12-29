@@ -208,7 +208,8 @@ var CtGrid = (function () {
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
-  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1 };
+  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1,
+    "capped below target": 1 };   // on a pass only: a QC3 sweep that stopped below its top
   var PROG_FLAGS = ["overshoot", "slow rise", "transient", "level off"];
   function isCaution(s) { return s.result === "pass" && CAUTIONS[s.reason] === 1; }
   // The caution's words, as charger_test::caution_text says them on the device.
@@ -224,6 +225,8 @@ var CtGrid = (function () {
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
     if (s.reason === "max current failed") return milli(s.detail * 50) + "A failed, 1A ok";   // detail = the current first asked, 50 mA units
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
+    if (s.reason === "capped below target")   // the level reached; QC3 allows 20 V (Class B) or 12 V, by the sweep's top
+      return "top " + (((s.raw && s.raw.measured_mv) || s.measured_mv || 0) / 1000).toFixed(1) + "V (QC3 allows " + ((s.pdo >>> 16) > 12000 ? 20 : 12) + "V)";
     if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
   }
@@ -889,7 +892,7 @@ var CtGrid = (function () {
 
   return { webMetrics: webMetrics, milli: milli, pdVersion: pdVersion, pdVersionText: pdVersionText, isHunt: isHunt, isSweep: isSweep, isFullCurrent: isFullCurrent, protocolWord: protocolWord, pdoMa: pdoMa,
            ampsMa: ampsMa, params: params, summary: summary, bestLine: bestLine, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
-           ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
+           ufcsLevel: ufcsLevel, skipTag: skipTag, cautionText: cautionText, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,
            oemChip: oemChip, tallyOf: tallyOf, tallyText: tallyText };
 })();

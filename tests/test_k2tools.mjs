@@ -732,6 +732,8 @@ test("charger spec section: the PDO order reads as words, and a record from befo
                     P.pdSpecCapsText("pdp_pps", 32 | 256 | 512, 20, 9 << 10 | 65), P.pdSpecCapsText("pdp_fixed", 8 | 256, 0, 9 << 10 | 65)],
                    ["3.35A over cable", "12V out of spec", "no 20V Prog", "cable not read"]);
   assert.equal(P.pdSpecWordFailBits("pdp_fixed", 256, 0x32), 0);
+  assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 256 | 512, 0, 10 << 10 | 65), P.pdSpecNoteText("pdp_fixed", 512), P.pdSpecWordFailBits("pdp_epr", 512, 0x32)],
+                   ["cable never asked", "the charger did not read the cable, no penalty", 0]);
   assert.deepEqual([P.pdSpecCableText(1, 0, 0), P.pdSpecCableText(1, 100, 20)], ["off (no cable read: cable rules are notes)", "off (5 A, 20 V)"]);
   assert.deepEqual([P.pdSpecCapsText("pdp_fixed", 2, 65), P.pdSpecCapsText("pdp_fixed", 2, 44), P.pdSpecCapsText("pdp_epr", 0, 0)], ["needs 3.25A", "needs 2.2A", P.PDSPEC_CAPS_PASS]);
   assert.deepEqual(old.cells.slice(0, 27), s.cells.slice(0, 27));

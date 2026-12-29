@@ -831,7 +831,7 @@ private:
     uint32_t lad_key_ K2_BSS_INIT(0);
     const char *hs_ K2_BSS_INIT(nullptr);  // Running: the handshake the unit row names (announce), until the window is over
     bool best_none_ K2_BSS_INIT(false);    // no mode passed: best_ is the PD version and "No passing mode", drawn dim
-    bool best_warn_ K2_BSS_INIT(false);    // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
+    bool best_warn_ K2_BSS_INIT(false);    // best_ is a handover warning (charger_test::handover_warning), drawn kError
     bool hero_fine_ K2_BSS_INIT(false);    // Running: ... and is shown to the mV (a sweep row)
     uint8_t bar_key_ K2_BSS_INIT(0);       // the top bar drawn for this stage + 1 (0 = not drawn)
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for

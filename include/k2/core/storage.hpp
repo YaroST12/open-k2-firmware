@@ -20,6 +20,7 @@ namespace k2::storage {
 struct Result {
     store::Err err = store::Err::Ok;
     unsigned slot = 0;       // library number written by save_emarker (low 8 bits)
+    bool cut = false;        // save_emarker: some of the cable's answers did not fit
 };
 
 // Why a save_emarker() found nothing to save.
@@ -41,6 +42,8 @@ bool volume_full();
 unsigned lib_list(std::span<std::uint16_t> out);    // numbers in ascending order
 bool lib_get(std::uint16_t seq, emlib::Entry& out);
 bool lib_get(std::uint16_t seq, emlib::Entry& out, emk_quirk::Quirks& quirks);   // + the quirk table (empty when none)
+// The stored record's bytes from `off` (emlib::Library::record); total 0 when there is no such cable.
+std::size_t lib_record(std::uint16_t seq, std::size_t off, std::span<std::uint8_t> out, std::size_t& total);
 emlib::Err lib_remove(std::uint16_t seq);
 emlib::Err lib_rename(std::uint16_t seq, std::string_view name);   // appends a new version of the entry
 // The device twin library (k2/twin/library.hpp): up to twin::kCapacity devices, numbered 1..kCapacity.

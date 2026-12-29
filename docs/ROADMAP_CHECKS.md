@@ -1,7 +1,7 @@
 # Roadmap: built, waiting for a hardware check
 
 The code of these entries is merged. What is missing is a look on real hardware, by eye or in a browser, as each **Check:** part says.
-Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: [ROADMAP_DONE.md](ROADMAP_DONE.md).
+Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH22 2C1A 140W ("FH22 140W"). Open work: [ROADMAP.md](ROADMAP.md). Finished: [ROADMAP_DONE.md](ROADMAP_DONE.md).
 
 - Seen as expected: reduce the entry to one line in ROADMAP_DONE.md with "verified", the date and the version.
 - Seen failing: move it to "Current bugs" in ROADMAP.md with the evidence as numbers and log lines.
@@ -17,6 +17,14 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
   0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W and Baseus 140W QC3 Deep, Baseus FH22 USB-A SCP
   Deep.
+- **QC3 deep sweep that stops short read "deep sweep (0 points)"** A failed QC3 / UFCS sweep reports its peak
+  (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
+  caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
+  tests and ARM build only). A sweep that never moved, lost the source or could not reach a Class A level stays a fail.
+  UFCS sweeps are unchanged. **Check:** UGREEN 65W and a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
+  Caution, N.N the level the meter read last: "top N.NV, max 12V" (or "max 20V") on the K2, on Steps and on the saved
+  card; "top N.NV (QC3 allows 12V)" (or 20V) in `k2_remote charger-test`, `k2_remote cards show` and the web dashboard.
+  The 9 V and 12 V rows read as before.
 - **SCP above 5.55 V never followed** (2026-12-08). The 16-bit set now uses a multi-byte write `0x1B, 0xB8, 2, hi, lo`
   (b9b3600b, 9882d85c, 5485b928). Verified 2026-12-08 on the FH22 USB-A port: 10 V and 12 V 3/3, Deep run 25 pass / 0
   fail / 13 skip.
@@ -96,19 +104,15 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## EPR charger (Baseus 140W or another 140 W)
 
-- **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** Fixed in
-  85739bc8 and 257e92d3; verified on a Thunderbolt 3 dock (1.4.3-160) and OnePlus 120W (1.4.3-595, 2026-12-29). On the
-  Baseus 140W 20 of 20 attaches passed on 1.4.3-545 after 5d002376 and `pd-reread` x3 was clean. **Check:** Link Reset
-  & re-read on the Baseus 140W, no Hard Reset (CHARGER_QUIRKS conflict table).
-- **Link "Reset & re-read" sometimes ended with the SPR list only (6 offers, no EPR/AVS)** Fixed on k2/reread-epr
-  (2026-12-15): no auto wake while a re-read runs, an empty Refresh keeps the auto read owed, the verdict counts the
-  K2's own contract. Host tests only. **Check:** Baseus 140W, Link Reset & re-read 5 times from the Charger overview:
-  each ends with 8 offers (`EPR caps info: list received`) and `pd verdict=present`.
+- **PD Spec after a SuperVOOC step: every waveform check read "capture busy"** Seen 2026-12-29 (1.4.3-605, 48 V K2,
+  Baseus 140W, twice: 25 pass, 1 fail, 44 skip, 2 unverified): the D+/D- sniffer kept the shared RAM until a reboot.
+  Fixed in f84ccea8: an idle sniffer gives it to the capture, its last recording then reads "released", and a refused capture
+  logs `[PDSPEC] capture refused` with the holder. Host tests only. **Check:** Deep with the SuperVOOC step, then PD Spec
+  without a reboot: no "capture busy" row, no `capture refused` line. Then `k2_remote fc svooc-log` and `lab sniff
+  status` say the recording is gone; a second Deep runs its SuperVOOC step as before.
 - **`pd request 9` on a charger without EPR costs the contract** Fixed in dcc82b62: refused with "bad PDO position",
   nothing is sent. Verified on a non-EPR charger 2026-12-24 (1.4.3-429-464ddb7d). **Check:** on an EPR charger with an
   EPR cable a 28 V request still works.
-- **`k2_remote pdos` never showed a held EPR list** Fixed in 197810a8 (`test_k2_remote_sink`). Host tests only.
-  **Check:** Baseus 140W, after a charger-test run `k2_remote pdos` lists PDO 8 and 9 marked held.
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug
   vbus-glitch` recovery seen on the Baseus 140W and UGREEN 65W (2026-12-23). Soaks up to 2026-12-05 had no lost rows
@@ -118,10 +122,10 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   failed. Port off" after 2 s of Unsafe (d5480d84) is host-tested only and cannot be forced on demand.
 - **Untangle the two tests: Scan protocols and Validate PD Spec run alone** (user 2026-12-19; k2/untangle
   7ed921c6..e9f19186). Steps 1 and 2 verified 2026-12-19 (fw 1226, Baseus 140W, OnePlus 120W); 2026-12-24, 1.4.3-419:
-  charger-sweep on refused, no Walk rows.
+  charger-sweep on refused, no Walk rows. (4) passed
+  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family.
   **Check:** (3) Deep test on the Baseus 140W plans no PPS/AVS sweep or walk row, the SCP sweep still runs on an SCP
-  charger, no PD Spec starts after. (4) START Validate PD Spec right after, VBUS still decaying: it passes its Caps
-  family. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
+  charger, no PD Spec starts after. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
   on it, also on another list: log "[CARD] scan joins card N", one card with both sections, no "changed, was run" line.
   (6) charger-sweep on logs "[TEST] pps/avs sweep refused: PD Spec runs the sweeps".
 - **Web Offer details list the EPR offers; the remote keeps the held EPR list** (2026-12-08; k2/web-offers-epr). On
@@ -161,6 +165,11 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## PPS or AVS charger
 
+- **PD Spec: meter noise no longer restarts the PPS settle** Fixed in 92871e14: `pps_settle` is judged on a mean of 16
+  samples. In a host model the mean of 4 read a third of clean steps late at 6.5 mV of noise on either monitor, the
+  INA237's 16 averages none; the INA237's real noise is not measured. The row stays unverified and not scored.
+  **Check:** 48 V K2 (HW Q7.03), Lenovo C135, PD Spec, cable EPR 50V 5A, as on 2026-12-28: `pps_settle` fails near the 8
+  of 360 of 1.4.3-512, not the 116 of 1.4.3-554, the score unchanged by it. Same charger on the 36 V K2: a like count.
 - **PD Spec matrix shows an unverified check as fail** Fixed in 8e7b0ad3; matrix cells read "unverified" on the K2
   (verified 2026-12-24, 1.4.3-419-30b05689, UGREEN 65W). **Check:** the APDO matrix P70 cells (`i` web, `U` host text)
   on a new share of a PPS charger.
@@ -182,16 +191,25 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## PD charger with special behaviour (offers that change, refusals)
 
+- **PD Spec: caution when the charger never asks the cable** Built in e7b0fe94 (user decision 2026-12-29). No SOP'
+  request after the re-attach gap and the one Hard Reset: the run goes on as Off with the toast; a charger that is EPR
+  capable, over 60 W or offers over 3 A also gets the note `cable never asked`, no penalty. Host tests only. **Check:**
+  host-powered K2, warm START with cable EPR 50V 5A on such a charger (log `[PDSPEC] cable not read` or `cable not
+  asked` after `hr for cable`): Results shows "note" on Fixed per PDP (EPR per PDP when that one fails), OK reads `cable
+  never asked`, `k2_remote pd-spec` prints `CAUTION: The charger did not read the cable`, the card and the web page show
+  the note. A charger of 60 W or less, 3 A at most: the toast only. A charger that asks (Baseus 140W): no note.
 - **A refused question took the asked level with it** Fixed in 754609fe and 0a2cd1dc: a refusal of the K2's own
   question ends the question and the Request goes out. Host tests only. **Check:** a charger that refuses
   EPR_Get_Source_Cap: `pd attach`, then `pd request 2` inside the auto read: 9 V comes and no "rejected".
 - **Our reply to a VDM can overwrite our own queued Request** Fixed in 5ee87abe: every answer has its own slot and
   leaves first, then the Request. No harm seen 2026-12-24 on the UGREEN 65W, which sends no VDM and lost no message,
-  so the fault itself was not met. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd
+  so the fault itself was not met. Baseus FH22 140W clean 2026-12-29 (1.4.3-605):
+  10 attaches, Link reset 5 of 5, `pd-reread` 3 of 3, no Hard Reset. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd
   attach` and Link Reset & re-read x3, no `Hard reset sent`; a 0x2717 charger still ends its chain with the new list.
 - **A Request whose GoodCRC is lost can be sent twice, and the message after a failed send can be dropped** Fixed in
   d3a5b670, 6c4cc427, 08c7f823 and 890cad34. No harm seen 2026-12-24 on the UGREEN 65W, which lost no message, so the
-  fault was not met. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd attach` and Link
+  fault was not met. Baseus FH22 140W clean 2026-12-29 (1.4.3-605):
+  10 attaches, Link reset 5 of 5, `pd-reread` 3 of 3, no Hard Reset. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd attach` and Link
   Reset & re-read x3, no `Hard reset sent`; in a trace with a RETRYFAIL the next new message has the next id.
 - **FUSB302 I2C NACK storm fix + runtime bus recovery / fast->slow fallback** Built 2026-12-02 (`123fcc63`,
   `77453277`). Seen 2026-12-23 (1.4.3-292, 48 V K2, Anker Nano Neo 65W): `nack=0 nackfail=0`, speed fast on a healthy
@@ -291,6 +309,26 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## Another particular charger or bank (named in the entry)
 
+- **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
+  2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
+  the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
+  (pattern `dark-with-rp-no-vbus`). Built: 27e02134, dd8cb31a, a1ce4103, d107dae2 (verified 2026-12-21); b48f57bb
+  (sink answers caps after its own Hard Reset) is host-tested only. Settings > Huawei/Samsung Off (default) avoids it
+  (47 of 47 Medium runs). A run whose legacy exit ends `no contract (hard reset)` now says so (041d85b3; host tests,
+  one card render and ARM build only): "Charger dark: unplug 3min" on Results and the card head, "Charger went dark.
+  Unplug it from the wall for 3 min" in the tools. A `no caps` ending (PD-silent after FCP, Baseus 140W) shows nothing.
+  **Check:** Anker A120M, Huawei/Samsung on, Medium with units qc2 and scp in a loop until a run logs `[CT] legacy
+  exit: no contract in N ms (hard reset)` (about 1 in 15 to 25): the red line stands where the best line was on Results,
+  and on the saved card's head; `k2_remote charger-test` and the web dashboard say it too; the K2 does not reboot. A
+  Baseus 140W run with `no contract in 3000ms (no caps)` shows the usual best line. In the same loop watch b48f57bb:
+  after the K2's Hard Reset the next caps get a Request.
+- **PD Spec stopped on a bank that withdraws PPS after the PPS timeout, and saved nothing** 2026-12-16, Baseus Blade
+  H1 HD 20K bank, USB-C. Fixed in bfc1b4ba (keeps the verdict, records "PPS withdrawn after timeout until re-attach",
+  re-attaches once and goes on; a stopped run logs that it is not saved). Host tests only. Decided 2026-12-29 (user): a
+  stopped run is not saved, the card keeps its last full run. **Check:** same bank, Deep
+  with Then PD Spec: the `[PDSPEC] note PPS withdrawn after timeout until re-attach` line, a detach gap, the 6-PDO
+  list with PPS 3.3-13 V 5 A back, the Hard Reset and Detach items, `finish done`, card saved; the Results toast reads
+  "PPS withdrawn until re-attach".
 - **Firmware size: 45.3 KiB free, was 3.9 KB** Image free went 3,928 to 46,384 B and a boot gate step was added
   (9e1077d4, bf2e7175, 4b6e4812), verified on both K2s 2026-12-22 (1.4.2-1443-a34dc219). On the 36 V K2 with the Anker
   A120M, PD Spec read 36 pass, 4 fail, score 1897 with more `pps_stable` and `pps_toggle` misses; the 48 V K2 before
@@ -372,11 +410,6 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   name the bit they keep; seen on the Baseus 140W 2026-12-12 ("EPR per PDP: 5A over cable"). **Check:** the 67 W
   charger, `pd_spec.py run --cable 3a`: the claim headline reads `Fixed per PDP: 3.35A over cable` on the K2 (Claim
   row OK), in the `pd_spec.py` report and on the web; an old run file still reads `?A over cable`.
-- **Deep sweep "folds back" on a range that tracks** (2026-12-10). The fold rule was fixed (f887a478, d373a765, dip
-  caution 896a4c4a). UGREEN 65W half verified 2026-12-10 (9503d024). Since 2026-12-19 the charger test runs no PD
-  sweep; PD Spec `pps_track` takes the fold and passes on the Baseus 140W and UGREEN 65W (2026-12-23).
-  **Check:** Baseus FH22 regression: PPS 5-21 V must still be reported as "folds back" at 20.0 V (19.4 V), now by PD
-  Spec `pps_track`.
 - **TOPADRE 65W UFCS no longer answers** (2026-11-30, likely setup, not firmware). UFCS passed 5-20 V on the charger's
   own C1 cable into the bottom port in 2026-11; the C2 port gives no handshake, and the worn bottom port now breaks
   the UART frames. Baseus 140W UFCS passed 7/7 on the same build. The note also called `proto_lab.py script ufcs`
@@ -664,6 +697,20 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## Cables, splitter or wiring
 
+- **Full cable identity read, kept with the saved cable** Built: the read (`k2/cable-full-id`: c443b46f, c3496a89,
+  4b2fcfb6, b8b9ea95) and its saving (`k2/cable-record`: 3ad57f11, 82fe4172, a27367af, a5ed9815, 4eb8b538, 08bd156c,
+  1a3ec6b0; the user's decision 2026-12-29: kept as clone answers). Host tests with a fake FUSB302 only. **Check:**
+  (1) A Thunderbolt 3 or USB4 cable in the bottom port, no charger: `k2_remote.py action emarker`, then `emarker` shows
+  its SVIDs and modes; an active cable also shows SOP''. (2) `emarker save`, then `emarker export <id>`: `quirks` and
+  `full_read` hold the same SVIDs and mode words; Long OK on the Cable tab, scanned: the page lists them as response
+  rows. A cable saved by an earlier build, read and saved again: "Cable updated" (`updated <name> ... with the full
+  read`), same number and name. (3) A passive cable without SVIDs: `emarker export <id>` has no `quirks`, saved as
+  before. (4) More than eight answers (an active cable with several SVIDs): "Saved. Answers cut: N". (5) With the Baseus
+  140W, K2 in its top plug: `pd attach --cable <id>` of the Thunderbolt entry: `[SURVEY] auto read` runs and 28 V is
+  listed; `emarker unmatched` has no Discover SVIDs or Modes request (the CHARGER_QUIRKS row on the cable question).
+  With a USB4 host on the spoof: it lists the cable's Thunderbolt mode (no such host tried). (6) The attach sniff now
+  also drops the last full read (CHARGER_QUIRKS, the source's cable read row): NOVOO 100W with an e-marked cable,
+  `pd attach` and Link Reset & re-read x3, an `[EMARK]` line each time and the contract back.
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** Fixed on k2/fcdark-1224: the top
   pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. **Check:** Review
   with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up,
@@ -858,6 +905,12 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## A state not made on purpose yet
 
+- **PD Spec: a missing PS_RDY on a setup move is a finding** Fixed in 66b1bcc8: a level Accepted with no PS_RDY fails
+  `ps_rdy_time`, `pps_ps_rdy`, `avs_ps_rdy` or `eavs_ps_rdy` with "never" on moves that measure nothing too, when VBUS
+  stayed up and the source came back after the K2's Hard Reset. Host tests only; not seen on a charger. **Check:** a
+  source that Accepts a level and sends no PS_RDY with VBUS up: that row reads "never" at the level and `source_reset`
+  stays 0. On a good charger: full PD Spec, no "never" in these rows; stop one run with Back in the PPS timeout item
+  and unplug during another: neither adds one.
 - **Trigger blocks the loop 460 ms after `pd detach`** Fixed in 6aa3fc7e: detached by command, a rescan does nothing;
   else the CC cycle runs in steps from the main loop. The refusal is verified (2026-12-23, 1.4.3-254-27daa7c1).
   **Check:** the stepped CC cycle: `pd detach`, `page trigger`, `debug loop` shows no pass over 20 ms; then a Refresh

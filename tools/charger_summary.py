@@ -35,7 +35,8 @@ DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point 
 QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
 SCP_FLOOR = "floor above SCP min"   # Reason::ScpFloor: the SCP sweep's first point taken lay above the listed min (its raw_pdo lo)
 MAX_REFUSED = "max current failed"   # Reason::MaxRefused: the row passed at 1 A after its maximum (detail * 50 mA) was refused or reset on
-CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR, SCP_FLOOR, MAX_REFUSED)
+CAPPED = "capped below target"   # Reason::Capped on a pass: a QC3 sweep that stopped below its top (a fail keeps its capped words)
+CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR, SCP_FLOOR, MAX_REFUSED, CAPPED)
 WALK_STEP_MV = {"pps": 20, "qc3+": 20}   # charger_test::walk_step_mv: PPS and QC3+ in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
@@ -59,6 +60,9 @@ def _group_key(s):
         return ("xiaomi", 0, True)
     pos = s["pos"] if s["protocol"] in ("pps", "spr-avs", "epr-avs") and s["pos"] else 0
     return (s["protocol"], pos, step_label.is_hunt(s))
+
+
+DARK = "Charger went dark. Unplug it from the wall for 3 min"   # HandoverOutcome::Dark (report_card_json.cpp says the same)
 
 
 def _run_level(r):
@@ -117,6 +121,8 @@ def _caution_words(s):
         return f"{step_label.milli(s['detail'] * 50)}A failed, 1A ok"
     if s["reason"] == QC_FLOOR:   # the sweep's range starts at the floor
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V (QC3 allows 3.6V)"
+    if s["reason"] == CAPPED:   # measured_mv = the level reached; QC3 allows 20 V (Class B) or 12 V, by the sweep's top
+        return f"top {s.get('measured_mv', 0) / 1000:.1f}V (QC3 allows {20 if s.get('raw_pdo', 0) >> 16 > 12000 else 12}V)"
     if s["reason"] == SCP_FLOOR:
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V, min {s.get('target_mv', 0) / 1000:.1f}V"   # target_mv = the listed min
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
@@ -270,6 +276,8 @@ def summarize(r):
            + (f" ({r['reason']})" if r.get("reason") not in (None, "none") else ""),
            "Scope: Light run, nothing asked above 5 V, no load" if _run_level(r) == "light" else
            "Scope: negotiation and measured voltage only, no load", ""]
+    if (r.get("selection") or {}).get("dark"):
+        out.insert(-1, DARK)
 
     prev_of = {id(s): steps[i - 1] if i else None for i, s in enumerate(steps)}
     groups, order = {}, []
@@ -486,7 +494,9 @@ def summarize_card(c):
            + (f" · same result x{c['times']}, last boot {c['last_boots']} uptime {c['last_uptime_s']} s" if c.get("times", 1) > 1 else "")
            + (f" · source rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 card field (report_card_json.cpp puts the same suffix here)
            + (f" · {c['level'].capitalize()} run" if c.get("level") else "")]   # the run's level, Light / Deep only (Medium has no key)
-    if c["handover"] != "not tried":
+    if c["handover"] == "dark":
+        out.append(DARK)
+    elif c["handover"] != "not tried":
         out.append(f"Handover: {c['handover']} after {c['handover_ms'] / 1000:g} s")
     out.append("")
     ranges = []   # the PD ranges stand under the PD line (the display order: USB PD first)

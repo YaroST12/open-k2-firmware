@@ -244,6 +244,75 @@ static void test_cable_place_has_spoof_row() {
     }
 }
 
+// Cable > Save says what the library did: a new entry, one that took the full read, answers that did not fit, no room.
+namespace k2::storage { extern bool k2_stub_volume_full; }
+static void test_save_cable_says_what_happened() {
+    const int save_i = 2 + bench::actions(bench::Place::Cable).n;
+    using E = emlib::Err;
+    using T = k2::FooterTone;
+    struct Want { emlib::Result r; bool volume_full; const char *text; T tone; };
+    const Want want[] = {
+        {{E::Ok, 3, false, false, 0}, false, "Cable saved", T::Ok},
+        {{E::Ok, 3, true, false, 0}, false, "Already saved", T::Info},
+        {{E::Ok, 3, false, true, 0}, false, "Cable updated", T::Ok},
+        {{E::Ok, 3, false, false, 3}, false, "Saved. Answers cut: 3", T::Caution},
+        {{E::Ok, 3, false, true, 1}, false, "Updated. Answers cut: 1", T::Caution},
+        {{E::Full, 3, false, true, 0}, false, "Storage full. Not updated", T::Error},
+        {{E::Full, 4, false, false, 0}, true, "Storage full", T::Error},
+        {{E::Full, 4, false, false, 0}, false, "Library full", T::Error},
+    };
+    for (const Want &w : want) {
+        Ui &ui = fresh_ui();
+        g_stub.em.valid = true;   // a read cable: Save is enabled
+        g_stub.em.num_vdos = 5;
+        g_stub.em.spec_rev = 2;
+        ui.goto_page(kConnTabAlias + 1, 20100);
+        ui.tick(20150);
+        g_stub.lib_current = w.r;
+        storage::k2_stub_volume_full = w.volume_full;
+        ui.on_button(Button::Ok, ButtonEvent::Short, 20160);        // Info: OK opens the actions
+        CHECK_EQ(cp(ui).actions_mode(), true);
+        for (int i = 0; i < save_i; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20200 + 10 * i);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 20500);
+        CHECK_STR(ui.context().toast.view().data(), w.text);
+        CHECK_EQ(int(ui.context().toast.tone), int(w.tone));
+    }
+    storage::k2_stub_volume_full = false;
+    g_stub.lib_current.reset();
+}
+
+// The QR code of the cable on the port carries the answers of its full read, as a saved cable's does.
+static void test_cable_share_carries_the_full_read() {
+    namespace rec = qrshare::records;
+    cable_full::Full read;
+    read.valid = true;
+    read.p1.svids_ack = true;
+    read.p1.nsvid = 1;
+    read.p1.svid[0] = 0x8087;
+    const std::array<uint32_t, 5> vdos = {0xFF00A041, 0x180005AC, 0x00001234, 0x12340101, 0x00024643};
+    for (bool full : {false, true}) {
+        Ui &ui = fresh_ui();
+        g_stub.em.valid = true;
+        g_stub.em.num_vdos = 5;
+        g_stub.em.spec_rev = 2;
+        std::copy(vdos.begin(), vdos.end(), g_stub.em.raw_vdos.begin());
+        g_stub.cable_full = full ? read : cable_full::Full{};
+        ui.goto_page(kConnTabAlias + 1, 20100);
+        ui.tick(20150);
+        ui.on_button(Button::Ok, ButtonEvent::Long, 20200);
+        CHECK(ui.menu() == Menu::Share);
+        static emk_quirk::Quirks q;
+        emk_full::to_quirks(full ? read : cable_full::Full{}, q);
+        std::array<uint8_t, rec::kMaxEmarker> v1{}, v2{};
+        const std::size_t n = rec::emarker(emrec::make(vdos, 2, "Live cable"), "Live cable", &q, v1);
+        const std::size_t n2 = rec::pack_v2(qrshare::Type::Emarker, {v1.data(), n}, v2);
+        const std::span<const uint8_t> got = ui.share().record();
+        CHECK_EQ(got.size(), n2);
+        CHECK(std::equal(got.begin(), got.end(), v2.begin()));
+    }
+    g_stub.cable_full = {};
+}
+
 static void test_tools_spoof_shortcut_opens_the_cable_tab_list() {
     Ui &ui = fresh_ui();
     CHECK(ui.open_connection(conn::Tab::Cable, true, 20000));
@@ -6426,8 +6495,9 @@ static void test_op_message_tones() {
     struct Want { const char *text; k2::FooterTone tone; };
     using T = k2::FooterTone;
     const Want want[] = {
-        {"Cable saved", T::Ok}, {"Device read", T::Ok}, {"Rescanned (rebooted)", T::Ok},
-        {"Flash error", T::Error}, {"Library full", T::Error}, {"Storage full", T::Error}, {"Failed to read", T::Error},
+        {"Cable saved", T::Ok}, {"Cable updated", T::Ok}, {"Device read", T::Ok}, {"Rescanned (rebooted)", T::Ok},
+        {"Flash error", T::Error}, {"Library full", T::Error}, {"Storage full", T::Error},
+        {"Storage full. Not updated", T::Error}, {"Failed to read", T::Error},
         {"Power K2 via USB port", T::Caution}, {"OK again resets the link", T::Caution},
         {"Reboot refused. Read again", T::Caution}, {"Replug charger to read", T::Caution},
         {"Cancelled", T::Info}, {"Already saved", T::Info}, {"Cable save", T::Info}, {"Busy, retry", T::Info}, {"", T::Info},
@@ -6535,6 +6605,8 @@ int main() {
     test_empty_states_are_passive();
     test_place_items_per_tab();
     test_cable_place_has_spoof_row();
+    test_save_cable_says_what_happened();
+    test_cable_share_carries_the_full_read();
     test_tools_spoof_shortcut_opens_the_cable_tab_list();
     test_sink_id_row_marks_a_sniffed_identity();
     test_sink_tab_no_pd_offered_unanswered();

@@ -376,10 +376,12 @@ inline constexpr uint32_t kLegacyExitMs = 3000;
 inline constexpr uint32_t kLegacyExitHrMs = 5000, kLegacyExitGoneMs = 3000, kLegacyExitCapMs = 12000;
 [[gnu::noinline]] constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
-// InContract is no longer produced (stored cards of the old flow still carry it).
-enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract };
+// InContract is no longer produced (stored cards of the old flow still carry it). Dark: the last legacy exit ended "no contract"
+// after a Hard Reset and no later attach came up (poll_legacy_exit); it replaces FellBack.
+enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract, Dark };
 struct HandoverInfo { HandoverOutcome outcome = HandoverOutcome::NotTried; uint32_t ms = 0; };
-// The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover";
+// The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover",
+// "Charger dark: unplug 3min";
 // nullptr for every other outcome (the outcome stays in the record and the shell).
 const char* handover_warning(HandoverOutcome);
 struct Options {
@@ -1226,6 +1228,7 @@ private:
     void begin_detach(const Input&);
     void end_detach(const Input&);
     void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
+    void still_alive();                              // an attach came up: drops a Dark handover outcome
     void enter_baseline(const Input&, bool stable);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
@@ -1378,7 +1381,8 @@ private:
     void sweep_untaken(const Input&);
     bool sweep_to_floor(const Input&);
     void plus_coarse_grade(int step_mv);   // a QC3 sweep whose first point sits below the charger's floor: start it at the floor   // an SCP point held elsewhere ("set not taken"): counted, the next point
-    void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
+    bool qc3_stopped_short(Verdict, Reason, uint8_t detail) const;   // the QC3 sweep row's fail that is a caution (finish_row)
+    void sweep_close(Step&, bool stopped_short);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed

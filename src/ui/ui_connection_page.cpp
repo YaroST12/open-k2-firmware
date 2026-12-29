@@ -525,16 +525,16 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     if (op_until_ == 0) op_until_ = 1;
     const std::string_view sv = op_.view();
     if (view_ != View::Actions && sv == "Device read") return;
-    // The messages with a tone of their own, grouped: 3 Ok, 4 Error, the rest Caution. The same packed strings the callers pass.
-    static constexpr std::array<const char *, 11> kToned{
-        K2_P("Cable saved"), K2_P("Device read"), K2_P("Rescanned (rebooted)"),
-        K2_P("Flash error"), K2_P("Library full"), K2_P("Storage full"), K2_P("Failed to read"),
+    // The messages with a tone of their own, grouped: 4 Ok, 5 Error, the rest Caution. The same packed strings the callers pass.
+    static constexpr std::array<const char *, 13> kToned{
+        K2_P("Cable saved"), K2_P("Cable updated"), K2_P("Device read"), K2_P("Rescanned (rebooted)"),
+        K2_P("Flash error"), K2_P("Library full"), K2_P("Storage full"), K2_P("Storage full. Not updated"), K2_P("Failed to read"),
         K2_P("Power K2 via USB port"), K2_P("OK again resets the link"), K2_P("Reboot refused. Read again"), K2_P("Replug charger to read")};
     FooterTone tone = FooterTone::Info;
     for (std::size_t i = 0; i < kToned.size(); i++) {
         StrBuf<28> t;
         t.put(kToned[i]);
-        if (t.view() == sv) tone = i < 3 ? FooterTone::Ok : i < 7 ? FooterTone::Error : FooterTone::Caution;
+        if (t.view() == sv) tone = i < 4 ? FooterTone::Ok : i < 9 ? FooterTone::Error : FooterTone::Caution;
     }
     ctx_.toast.show(tone, sv, now_ms, ms);
 }
@@ -546,12 +546,19 @@ void ConnectionPage::share_caps(uint32_t now_ms) {
     ctx_.ui->open_share(qrshare::Type::PdCaps, qrshare::kSchemaPdCaps, "Source caps", len, now_ms);   // k2-plain: share title is memcpy'd
 }
 
-// The held cable as a share record (no quirk table: that belongs to a saved clone).
+// The held cable as a share record: its identity and, after a full read, the answers a saved clone of it would hold. The
+// quirk table (420 bytes) is leased from scratch::arena() and released before open_share() paints.
 void ConnectionPage::share_cable(uint32_t now_ms) {
     const pd::Emarker &em = held::cable_em();
     if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2)) { set_op(K2_R("No cable read"), now_ms); return; }
     const emrec::Record rec = emrec::make({em.raw_vdos.data(), 5}, em.spec_rev, K2_P("Live cable"));
-    const std::size_t len = qrshare::records::emarker(rec, K2_P("Live cable"), nullptr, ctx_.ui->share_buffer());
+    std::size_t len = 0;
+    {
+        const scratch::Lease lease(K2_R("conn.share"));
+        auto &quirks = scratch::make<emk_quirk::Quirks>();
+        if (const cable_full::Full *full = held::cable_full_of(em)) emk_full::to_quirks(*full, quirks);
+        len = qrshare::records::emarker(rec, K2_P("Live cable"), &quirks, ctx_.ui->share_buffer());
+    }
     ctx_.ui->open_share(qrshare::Type::Emarker, qrshare::kSchemaEmarker, "Live cable", len, now_ms);   // k2-plain: share title is memcpy'd
 }
 
@@ -822,9 +829,17 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         break;
     case conn::Act::SaveCable: {
         const emlib::Result r = storage::lib_save_current();
-        set_op(r.err == emlib::Err::Ok ? (r.existed ? K2_P("Already saved") : K2_P("Cable saved"))
+        if (r.err == emlib::Err::Ok && r.dropped != 0) {   // a clone holds eight answers: the rest are said to be left out
+            StrBuf<28> s;
+            s.fmt<"%s. Answers cut: %u">(r.updated ? K2_P("Updated") : K2_P("Saved"), static_cast<unsigned>(r.dropped));
+            set_op(s.c_str(), now_ms);
+            ctx_.toast.show(FooterTone::Caution, op_.view(), now_ms, kToastDefaultMs);
+            break;
+        }
+        set_op(r.err == emlib::Err::Ok ? (r.existed ? K2_P("Already saved") : r.updated ? K2_P("Cable updated") : K2_P("Cable saved"))
                : r.err == emlib::Err::Exists ? K2_P("Already saved")
-               : r.err == emlib::Err::Full ? (storage::volume_full() ? K2_P("Storage full") : K2_P("Library full"))
+               : r.err == emlib::Err::Full ? (r.updated ? K2_P("Storage full. Not updated")
+                                              : storage::volume_full() ? K2_P("Storage full") : K2_P("Library full"))
                : r.err == emlib::Err::Invalid ? K2_P("No cable read") : K2_P("Flash error"), now_ms);
         break;
     }

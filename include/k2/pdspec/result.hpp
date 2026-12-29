@@ -437,6 +437,9 @@ inline constexpr std::array kCapsWords{
     // Over 3 A with Cable Off and no cable read on this attach (no e-marker read): the source saw a cable the K2 did not read, so a
     // note at every revision (caps_unread_bit).
     CapsWord{Check::PdpFixed, 256, 0, K2_P("cable not read"), 0x20, true},
+    // The source never asked the presented cable (no SOP' request after the re-attach and the one Hard Reset) though it is EPR capable,
+    // over 60 W or offers over 3 A: a caution at every revision (kCapsUnasked, user 2026-12-29).
+    CapsWord{Check::PdpFixed, 512, 0, K2_P("cable never asked"), 0},
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
@@ -467,6 +470,7 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpEpr, 64, 'A', K2_P("# over cable"), 0x20, false, true},
     CapsWord{Check::PdpEpr, 128, 'V', K2_P("# EPR barred"), 0x31},        // 36 V at a Max PDP up to 140 W, 48 V up to 180 W (R3.1 Table 10-9 note 4)
     CapsWord{Check::PdpEpr, 256, 0, K2_P("cable not read"), 0x20, true},
+    CapsWord{Check::PdpEpr, 512, 0, K2_P("cable never asked"), 0},        // here only when the fixed set's row holds a fail
 };
 // The revision a word's rule comes from (the families of the caps rules, one per revision that introduced them): R2.0 .. R3.3 by rev, a
 // soft word (rev 0) with the R3.2 rules it annotates.
@@ -502,6 +506,8 @@ constexpr const CapsWord* caps_word(Check c, std::int32_t bits) {
 constexpr std::int32_t caps_unread_bit(Check c) {
     return c == Check::PdpFixed ? 256 : c == Check::PdpAvs ? 64 : c == Check::PdpPps ? 512 : c == Check::PdpEpr ? 256 : 0;
 }
+// PdpFixed's and PdpEpr's "cable never asked" bit (CapsIn::cable_unasked).
+inline constexpr std::int32_t kCapsUnasked = 512;
 // caps_meas's lo bits 10..13: the bit the cell names and its a / b belong to, as its index + 1 (caps_rules picks it: a fail at the claim,
 // else the cable-not-read note, else a judged bit, else the rest; the lowest of a rank). 0 = not kept (a run stored before it, or the
 // charger test's Deep stage, whose card forms carry no lo): the cell names its lowest bit, as a / b always did there.
@@ -904,6 +910,7 @@ inline constexpr std::uint8_t kPickDefault = 0, kPickOff = 1, kPick3A = 2, kPick
 struct Cable {
     std::uint8_t id = kCableUnset;
     std::uint16_t max_ma = 3000, max_mv = 20000;
+    bool unasked = false;   // refused because the source never asked it (not on the wire: the caps cells carry the finding)
     constexpr bool a5() const { return max_ma >= 5000; }
     constexpr bool epr() const { return max_mv > 20000 && max_ma >= 5000; }
     // Off or a refused spoof with no cable read on this attach (limits 0 / 0, kept so on the wire): the cable rules are notes.

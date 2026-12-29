@@ -341,7 +341,7 @@ Steps of the wizard:
 6. **Results**: Running's run strip and a grid.
    - Strip: steps done / total, then the pass, caution (amber, only when a step is a caution), fail and skip counts.
    - A summary strip sits above a grid of units: PD first, then QC, UFCS and the vendor modes, the "No reply" and "Skipped" rows last.
-   - If the PD handover failed or rebooted the K2, the summary strip reads "Handover fault" or "Rebooted in the handover" in red.
+   - If the PD handover failed or rebooted the K2, the summary strip reads "Handover fault" or "Rebooted in the handover" in red. A charger that went dark after its legacy tests reads "Charger dark: unplug 3min": unplug it from the wall for 3 minutes.
    - Facts about the charger (QC label, vendor, SCP cap) are not on the screen. The shell and the web report keep them.
    - OK opens the Steps list of the focused unit (on a "Changes" row, the diff against the previous run).
    - OK on a step raises its toast: the reading against the window it was judged in ("7.14V in 6.78-7.50V"), or why it has none ("Not run: no VCONN from source").
@@ -715,7 +715,7 @@ The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge,
 - Details: [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md).
 
 **Reports and Saved results.**
-- Tools > Charger library shows the selected card in full: the results grid as the K2 draws it (a handover fault or reboot in red where the best line stands), groups, ranges, every step with set and measured volts, and the source lists.
+- Tools > Charger library shows the selected card in full: the results grid as the K2 draws it (a handover fault, a reboot or a dark charger in red where the best line stands), groups, ranges, every step with set and measured volts, and the source lists.
 - PD Spec shows each check with what was measured, the pass window, where and why. With newer firmware it also shows the VBUS curve of each fixed transition (and of a PPS/AVS pass's hold) as the run goes.
 - Charger > Offer details decodes every PDO (flags, raw words, caps rules, fingerprint).
 - Everything the dashboard reads is saved in the browser. Tools > **Saved results** lists it by charger and opens it again without a K2. It compares two runs of one charger. It takes a pasted result text or results link (from the phone's **Copy text** on the results page).

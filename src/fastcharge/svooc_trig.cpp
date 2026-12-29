@@ -371,6 +371,7 @@ void poll() {
     const Stage st = run_obj().stage();
     if (st == Stage::Idle || st == Stage::Done) {
         own_vbus(false);   // every exit path ends in Done (or never left Idle): the sink judges VBUS again
+        dpsniff::hook_tail_free();   // the exit watch wrote the wire until here; its log stays until another tool wants the RAM
         return;
     }
     service();
@@ -416,7 +417,10 @@ Snapshot snapshot() {
         s.stage = run_obj().stage();
         s.report = run_obj().report();
     }
-    if (!wire_valid()) return s;
+    if (!wire_valid()) {   // the wire's log went with the RAM (or a later recording took its place)
+        if (g_st.run_inited) s.rec_end = static_cast<std::uint8_t>(edges::End::Released);
+        return s;
+    }
     Critical cs;
     s.phase = wire().responder().phase();
     s.off_run = wire().responder().off_run();

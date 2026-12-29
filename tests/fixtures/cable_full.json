@@ -1,0 +1,65 @@
+{
+  "format": "k2-emarker",
+  "version": 1,
+  "id": 1,
+  "revision": 1,
+  "name": "APPLE 240W",
+  "auto_name": "APPLE 240W",
+  "record": "4150504C452032343057000000000000000000000241A000FFAC050018341200000101341243460200000000000000000000000000000000000000000000000000E8",
+  "cable": {
+    "vid": "0x05AC",
+    "vendor": "APPLE",
+    "pid": "0x1234",
+    "xid": "0x00001234",
+    "type": "passive",
+    "speed": "USB4 Gen3 (40G)",
+    "current_a": 5,
+    "max_v": 50,
+    "max_w": 240,
+    "latency": "10-20 ns (~2 m)",
+    "vconn_required": false,
+    "epr": true,
+    "pd_rev": 2,
+    "vdos": [
+      "0xFF00A041",
+      "0x180005AC",
+      "0x00001234",
+      "0x12340101",
+      "0x00024643"
+    ]
+  },
+  "quirks": "00000301000002028000FFDF80FFFF0000000000000000000000000000000001FF878000000000000000000000000000000000000000000100000103808780DF80FFFF0000000000000000000000000000000001000B00000000000000000000000000000000000000000001000001038001FFDF80FFFF000000000000000000000000000000000C0C00000000000000000000000000000000000000000000",
+  "full_read": {
+    "sop1": {
+      "svids_ack": true,
+      "svids": [
+        {
+          "svid": 32903,
+          "name": "tbt3",
+          "mode_answered": true,
+          "mode_vdo": 720897,
+          "tbt": {
+            "tbt_mode": true,
+            "speed": "10/20G",
+            "rounded": true,
+            "optical": false,
+            "retimer": false,
+            "uni_training": false,
+            "active": false
+          }
+        },
+        {
+          "svid": 65281,
+          "name": "dp",
+          "mode_answered": true,
+          "mode_vdo": 3084,
+          "dp": {
+            "rate": "UHBR20",
+            "cable": "passive",
+            "pins": "CD"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -160,6 +160,22 @@ void test_the_answer_variant_follows_the_read() {
     CHECK_EQ(h.answered().orientation, 2);
 }
 
+// What a save may take: the held full read, only for the identity it was read from.
+void test_the_full_read_is_handed_out_for_its_own_cable_only() {
+    HeldCable h;
+    CHECK_EQ(h.full_for(em_of(0x2717, 7)) == nullptr, true);
+    h.capture(em_of(0x2717, 7), full_of({0xFF01}), {});
+    const cable_full::Full* f = h.full_for(em_of(0x2717, 7));
+    CHECK_EQ(f != nullptr, true);
+    if (f != nullptr) CHECK_EQ(f->p1.svid[0], 0xFF01);
+    CHECK_EQ(h.full_for(em_of(0x2717, 8)) == nullptr, true);   // another cable VDO
+    CHECK_EQ(h.full_for(em_of(0x05AC, 7)) == nullptr, true);
+    CHECK_EQ(h.full_for(kNoEm) == nullptr, true);
+    h.capture(em_of(0x2717, 8), kNoFull, {});                  // the next cable, identity only
+    CHECK_EQ(h.full_for(em_of(0x2717, 8)) == nullptr, true);
+    CHECK_EQ(h.full_for(em_of(0x2717, 7)) == nullptr, true);
+}
+
 void test_a_full_read_needs_a_valid_identity() {
     HeldCable h;
     h.capture(kNoEm, full_of({0xFF01}), {});   // a leftover full with no identity is not kept
@@ -491,6 +507,7 @@ int main() {
     test_a_different_identity_replaces_everything();
     test_a_different_svid_set_replaces_the_held_one();
     test_the_answer_variant_follows_the_read();
+    test_the_full_read_is_handed_out_for_its_own_cable_only();
     test_a_full_read_needs_a_valid_identity();
     test_max_caps_mw_handles_decoded_raw_and_dummy_pdos();
     test_settle_gate_rejects_rapid_10hz_offer_storm();

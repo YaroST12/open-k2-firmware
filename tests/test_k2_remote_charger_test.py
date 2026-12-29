@@ -272,6 +272,15 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual(kr.decode_charger_test(HEADER2[:40])["evidence"]["dpdm"], "unknown")
         self.assertEqual(kr.decode_charger_test(bytes(quiet))["evidence"]["cut_retries"], 0)
 
+    def test_schema2_run_bit_27_is_the_dark_charger(self):
+        quiet = bytearray(HEADER2)
+        self.assertFalse(kr.decode_charger_test(bytes(quiet))["selection"]["dark"])
+        mask = int.from_bytes(quiet[15:19], "little")
+        quiet[15:19] = (mask | 1 << 27).to_bytes(4, "little")
+        r = kr.decode_charger_test(bytes(quiet))
+        self.assertTrue(r["selection"]["dark"])
+        self.assertEqual(r["selection"]["run_mask"], 0x7ffff)
+
     def test_schema2_old_40_byte_header_still_decodes(self):
         # firmware up to v1.0-400 sends a 40-byte schema-2 header: no ps_rdy timing bytes. ct_start.py died on it.
         old = HEADER2[:40]

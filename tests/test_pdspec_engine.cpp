@@ -108,6 +108,9 @@ struct Sim final : Env {
     int pps_status_mode = 0;            // 0 a clean answer, 1 Not_Supported, 2 silence, 3 OMF set, 4 voltage off by 10 %
     std::uint8_t no_psrdy_pos = 0;      // Accept, then no PS_RDY: the sink Hard Resets after tPSTransition
     int no_psrdy_skip = 0;              // ... after this many Accepts at that position with their PS_RDY
+    int no_psrdy_n = 1000;              // ... and for this many Accepts
+    int never_dark_ms = 0;              // > 0: that Accept's output goes off this long after it (pps-off-at-no-load, or a pulled plug)
+    pd::SinkResult never_result = pd::SinkResult::Timeout;   // how the sink ended it: its own timeout, or a K2 abort
     std::uint8_t wait_pos = 0;          // Wait until the sink gives up (WaitExhausted)
     std::uint8_t stuck_pos = 0;         // no answer at all, and no give-up (a stuck sink)
     bool back_old = false;              // after a reset the sink asks for the level it had before
@@ -340,15 +343,24 @@ struct Sim final : Env {
             reached_at = t;
             bool never = want.pos == no_psrdy_pos;
             if (never && no_psrdy_skip > 0) { --no_psrdy_skip; never = false; }
+            if (never && no_psrdy_n-- <= 0) never = false;
             ev = never ? Ev::Never : Ev::PsRdy;
             ev_at = t;
             if (cuts < cut_n && ((cut_mv && p && level(want) <= cut_mv) || (cut_pos && want.pos == cut_pos))) {
                 if (cut_after_ms) cut_at = t + std::uint32_t(cut_after_ms);
                 else cut();
             }
+        } else if (ev == Ev::Never && never_dark_ms && vt && t >= ev_at + std::uint32_t(never_dark_ms)) {
+            vt = 0; ramp_at = t; rate = fall; reached = false;
         } else if (ev == Ev::Never && t >= ev_at + 550) {   // the sink's tPSTransition ran out: its own Hard Reset
-            ++s.hard_resets;
-            start_reset();
+            s.result = never_result;
+            if (self) {   // a K2 on the charger's VBUS puts none on the wire: the attempt ends, the output stays
+                s.state = pd::SinkState::Failed;
+                ev = Ev::None;
+            } else {
+                ++s.hard_resets;
+                start_reset();
+            }
         } else if (ev == Ev::Reject && t >= ev_at) {
             ++s.rejects_rx;
             s.state = pd::SinkState::Ready;
@@ -1418,6 +1430,110 @@ void missing_ps_rdy_is_a_measurement() {
     CHECK_EQ(e.agg(Check::PsRdyTime).worst, kNever);
     CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Pass);   // the K2 reset it, not the source
     CHECK_COND(verdict(e, Check::PpsKeepAlive) == Verdict::Pass);
+}
+
+// A setup move (no capture, nothing measured) Accepted with no PS_RDY, VBUS up: the same finding as a measured one, "never" at that level,
+// in every family that makes such moves (ROADMAP 2026-12-28: the run could end with every check passing).
+void missing_ps_rdy_on_a_setup_move_is_a_finding() {
+    struct Case { const char* what; std::uint8_t fams, pos; int skip; Check c; int mv; };
+    const Case cases[] = {
+        {"back to 5 V after the sweep", bit(Family::Pps), 1, 0, Check::PsRdyTime, 5000},
+        {"pps entry probe", bit(Family::Pps), 5, 0, Check::PpsPsRdy, 0},
+        {"pps timeout", bit(Family::PpsKeepAlive), 5, 0, Check::PpsPsRdy, 5000},
+        {"hard reset level", bit(Family::HardReset), 4, 0, Check::PsRdyTime, 20000},
+        {"detach level", bit(Family::Detach), 4, 0, Check::PsRdyTime, 20000},
+    };
+    for (const Case& k : cases) {
+        const auto run = [&k](auto setup) {
+            Sim m;
+            typical(m);
+            m.no_psrdy_pos = k.pos;
+            m.no_psrdy_skip = k.skip;
+            m.no_psrdy_n = 1;
+            setup(m);
+            Engine e(m);
+            CHECK_COND(e.start(0, k.fams) == StartResult::Ok);
+            drive(m, e);
+            CHECK_EQ(int(e.agg(Check::SourceReset).worst), 0);   // the K2 reset it, not the source
+            return std::pair{e.agg(k.c), e.stop()};
+        };
+        const auto [a, stop] = run([](Sim&) {});
+        std::printf("  no PS_RDY, %s: %u fails, stop %s\n", k.what, unsigned(a.fails), stop_name(stop));
+        CHECK_COND(stop == Stop::Done);
+        CHECK_EQ(int(a.fails), 1);
+        CHECK_EQ(a.worst, kNever);
+        if (k.c == Check::PpsPsRdy) CHECK_EQ(int(a.a & 15), int(k.pos));
+        if (k.c == Check::PpsPsRdy && k.mv) CHECK_EQ(int(a.b), k.mv / 100);
+        if (k.c == Check::PsRdyTime && k.pos != 1) CHECK_EQ(int(a.a), int(k.pos));
+        // The K2's own abort of the attempt (over the cap, a release) sent the Hard Reset: not the charger's.
+        for (const pd::SinkResult r : {pd::SinkResult::OverCap, pd::SinkResult::Aborted, pd::SinkResult::HardReset})
+            CHECK_EQ(int(run([r](Sim& m) { m.never_result = r; }).first.fails), 0);
+        // The output went off after the Accept (pattern pps-off-at-no-load; a pulled plug looks the same): not this finding.
+        CHECK_EQ(int(run([](Sim& m) { m.never_dark_ms = 46; }).first.fails), 0);
+        // A pulled plug: the source never comes back after the K2's Hard Reset.
+        const auto [gone, end] = run([](Sim& m) { m.never_recover = true; });
+        CHECK_COND(end == Stop::NoRecovery);
+        CHECK_EQ(int(gone.fails), 0);
+    }
+    // The EPR levels: the EPR timeout's 28 V and the entry of the EPR AVS window (its own row, eavs_ps_rdy).
+    for (const bool window : {false, true}) {
+        Sim m;
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000)});
+        m.c.pdos[7] = fixed(28000);
+        m.c.pdos[8] = fixed(48000);
+        m.c.pdos[9] = avs(15000, 48000);
+        m.c.num_pdos = 10;
+        m.proof = true;
+        m.no_psrdy_pos = window ? 10 : 8;
+        m.no_psrdy_n = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0, window ? kFamEprAvs : bit(Family::EprKeepAlive)) == StartResult::Ok);
+        drive(m, e);
+        const Agg a = e.agg(window ? Check::EAvsPsRdy : Check::PsRdyTime);
+        std::printf("  no PS_RDY, %s: %u fails at %u, limit %d us, stop %s\n", window ? "epr avs entry" : "epr timeout", unsigned(a.fails), unsigned(a.a),
+                    int(a.hi), stop_name(e.stop()));
+        CHECK_EQ(int(a.fails), 1);
+        CHECK_EQ(a.worst, kNever);
+        CHECK_EQ(a.hi >= 760000, true);
+        CHECK_EQ(int(e.agg(Check::SourceReset).worst), 0);
+    }
+    {   // The user's stop and a list change while the Request is out.
+        for (const bool list : {false, true}) {
+            Sim m;
+            typical(m);
+            m.no_psrdy_pos = 5;
+            Engine e(m);
+            CHECK_COND(e.start(0, bit(Family::PpsKeepAlive)) == StartResult::Ok);
+            drive(m, e, 3600000, [&](std::uint32_t) {
+                if (m.s.state != pd::SinkState::Transition) return;
+                if (!list) e.cancel();
+                else if (m.c.num_pdos == 5) { --m.c.num_pdos; ++m.s.caps_rx; }
+            });
+            CHECK_COND(e.stop() == (list ? Stop::CapsChanged : Stop::Cancelled));
+            CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 0);
+        }
+    }
+    {   // A measured move ended by the K2's own abort is no missing PS_RDY either.
+        Sim m;
+        typical(m);
+        m.no_psrdy_pos = 3;
+        m.never_result = pd::SinkResult::OverCap;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
+    }
+    {   // A K2 on the charger's VBUS sends no Hard Reset: the finding stands at once.
+        Sim m;
+        typical(m);
+        m.self = m.s.self_powered = true;
+        m.no_psrdy_pos = 5;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Pps)) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 1);
+        CHECK_EQ(e.agg(Check::PpsPsRdy).worst, kNever);
+    }
 }
 
 void stuck_request_stops() {
@@ -4358,6 +4474,7 @@ int main() {
     ms_fallback_without_a_ps_rdy_read_time_gives_no_rdy_value();
     wait_exhausted_is_a_refusal();
     missing_ps_rdy_is_a_measurement();
+    missing_ps_rdy_on_a_setup_move_is_a_finding();
     stuck_request_stops();
     jittered_polls_still_score_zero();
     refused_level_is_left_out();

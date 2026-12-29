@@ -1699,7 +1699,7 @@ remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
     i.count = static_cast<uint8_t>(storage::lib_list(std::span<uint16_t>(seqs, emlib::kCapacity)));
     i.flags = static_cast<uint8_t>((in.has_single ? remote::kStoreFlagSingle : 0) |
                                    (in.library_foreign ? remote::kStoreFlagForeign : 0) |
-                                   (in.log_len ? remote::kStoreFlagLog : 0));
+                                   (in.log_len ? remote::kStoreFlagLog : 0) | (r.cut ? remote::kStoreFlagCut : 0));
     i.slot = static_cast<uint8_t>(r.slot);
     i.log_len = static_cast<uint16_t>(in.log_len);
     i.bank = storage::bank();
@@ -2258,6 +2258,17 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     return 31;
 }
 
+// The stored record of a saved cable from `off`, as much as fits the response.
+[[gnu::noinline]] static size_t em_record(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    using remote::detail::rd16;
+    using remote::detail::wr16;
+    size_t total = 0;
+    const size_t n = storage::lib_record(rd16(&p[1]), rd16(&p[3]), out.subspan(3), total);
+    if (total == 0) { out[0] = static_cast<uint8_t>(emlib::Err::NotFound); return 1; }
+    out[0] = 0; wr16(&out[1], static_cast<uint16_t>(total));
+    return 3 + n;
+}
+
 // kEmLearnRun: the parsed Options (the seed array) stay in this frame, not in emlib()'s.
 [[gnu::noinline]] static size_t em_learn_run(bool busy, std::span<const uint8_t> p, std::span<uint8_t> out) {
     emk_learn::Options opt;
@@ -2305,7 +2316,8 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     auto err = [&out](emlib::Err e) { out[0] = static_cast<uint8_t>(e); return size_t{1}; };
     auto save_rsp = [&](const emlib::Result &r) {
         out[0] = static_cast<uint8_t>(r.err); wr16(&out[1], r.seq); out[3] = r.existed ? 1 : 0;
-        return size_t{4};
+        out[4] = r.updated ? 1 : 0; out[5] = r.dropped;
+        return size_t{6};
     };
     switch (p[0]) {
     case remote::kEmList: return em_list(p, out);
@@ -2333,6 +2345,7 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     }
     case remote::kEmUnmatched:
         return emk_quirk::encode_seen(emk_spoof::seen(), p[1], out);
+    case remote::kEmRecord: return em_record(p, out);
     default: {   // kEmSpoof
         uint8_t e = 0;
         if (p[1] == remote::kEmSpoofArm || p[1] == remote::kEmSpoofBuiltin) {

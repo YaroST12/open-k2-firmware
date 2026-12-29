@@ -333,6 +333,13 @@ test("charger-test state words match the firmware names and k2_remote.py", () =>
   const card = P.CARD_STATES.at(-1) === "PD spec" ? P.CARD_STATES.slice(0, -1) : P.CARD_STATES;
   assert.deepEqual(card, firmware.slice(0, card.length));
 });
+test("charger-test run bit 27: the charger went dark", () => {
+  const meta = new Uint8Array(TEST_HEADER2);
+  assert.equal(P.decodeChargerTest(testPage(meta, 0, [])).selection.dark, false);
+  new DataView(meta.buffer).setUint32(15, ((1 << 27) | 0x7FFFF) >>> 0, true);
+  const r = P.decodeChargerTest(testPage(meta, 0, []));
+  assert.equal(r.selection.dark, true); assert.equal(r.selection.run_mask, 0x7FFFF);
+});
 test("charger-test every firmware stage decodes", () => {
   P.TEST_STAGES.forEach((name, stage) => {
     const meta = new Uint8Array(TEST_HEADER2);
@@ -3156,4 +3163,16 @@ test("usbLink: outcomes without a mode, class words, older firmware", async () =
   assert.equal(v.detail.cable_tbt_gbps, 20);
   assert.deepEqual(v.detail.ufp_vdo, { raw: "0x6B80000B", device: ["USB2", "billboard", "USB4"], alt_modes: ["TBT3"], speed_code: 3 });
   assert.deepEqual(v.detail.dfp_vdo, { raw: "0x45800000", host: ["USB2", "USB4"] });
+});
+
+test("emSave says when the entry took the full read and what was left out", async () => {
+  const reply = async (save) => {
+    const get = [0, 2, 0, ...Array.from("APPLE 240W".padEnd(24, "\0"), (c) => c.charCodeAt(0)), 0xAC, 0x05, 0x34, 0x12];
+    const k = new P.K2Remote({ call: async (cmd, p) => ({ payload: u8(...(p[0] === 2 ? save : get)) }) });
+    return k.emSave();
+  };
+  const now = await reply([0, 2, 0, 0, 1, 3]);
+  assert.deepEqual([now.existed, now.updated, now.cut], [false, true, 3]);
+  const old = await reply([0, 2, 0, 1]);   // an older firmware: four bytes
+  assert.deepEqual([old.existed, old.updated, old.cut], [true, false, 0]);
 });

@@ -118,8 +118,10 @@ bool hooked();
 bool hook_storm();
 std::uint32_t line_word();
 // Tail of the sniffer edge buffer reserved for the hook owner while hook_claim() holds, valid until the next
-// arm() / arm_stream() / arm_synth() (which bumps hook_buf_gen()).
+// arm() / arm_stream() / arm_synth() or until another tenant takes the RAM (both bump hook_buf_gen()). The owner may write it after
+// hook_end() too (the exit watch): the RAM is not given up before hook_tail_free().
 std::span<std::uint8_t> hook_tail(std::uint32_t& gen);
+void hook_tail_free();
 std::uint32_t hook_buf_gen();
 
 }  // namespace k2::dpsniff

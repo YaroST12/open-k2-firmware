@@ -149,12 +149,14 @@ region at the same time share RAM; Net claims it at boot for the session. The li
 | `.mode_sniff` | `Tenant::Sniff` | objects marked `K2_MODE_RAM_SNIFF` (`dpsniff` edge buffer, `src/fastcharge/dpsniff.cpp`) |
 | `.mode_trans` | `Tenant::Trans` | the transition-capture recorder (`k2::transcap`, 15.9 KB), claimed only while a capture is armed, recording or being written out |
 
-Rules: every tenant calls `mode_ram::claim(Tenant)` before touching its buffer. The first claim wins for the session,
-and a second tenant is refused with a log line and no memory corruption (Sniff is refused while Net owns the region).
+Rules: every tenant calls `mode_ram::claim(Tenant)` before touching its buffer. Net keeps the region for the session. Sniff and
+Trans register a yield (`mode_ram::set_yield`, one slot, the owner's) and give it to the other when it asks: an idle sniffer (its
+last recording then reads "released"), a finished capture nobody waits to write. A live owner keeps it and the second tenant is
+refused, with no memory corruption (Sniff is refused while Net owns the region); a refused PD Spec capture logs the holder.
 The region lies inside the range `Reset_Handler` zeroes, so the owner starts from zeros. Overlay objects carry no
 initialiser, and the owner constructs them after `claim()`. Only buffers that nothing touches outside their own mode
 belong here (TinyUSB's `ncm_interface` is reset by `tud_init()` in every mode and stays in `.bss`). Host tests:
-`tests/test_mode_ram.cpp`.
+`tests/test_mode_ram.cpp`, `tests/test_dpsniff.cpp`.
 
 `size` double counts the overlay (three sections at one address), so its `bss` figure exceeds the real RAM use. At
 8090d079 it reports 114264 B = `.bss` 71496 + `.noinit` 456 + the four overlay sections summed 40840 (the region itself

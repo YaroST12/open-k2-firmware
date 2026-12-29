@@ -615,6 +615,7 @@ emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks
 bool k2_stub_volume_full = false;   // a test sets it: the volume is down to the journal floor
 bool volume_full() { return k2_stub_volume_full; }
 emlib::Result lib_save_current() {
+    if (g_stub.lib_current) return *g_stub.lib_current;
     const pd::Emarker& em = g_stub.em;
     if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2))
         return {emlib::Err::Invalid, 0, false};
@@ -1032,7 +1033,11 @@ void restart_average() {}
 }  // namespace power
 #endif
 
+#ifndef K2_WORLD_SVOOC   // tests/world_svooc.cpp has its own
+namespace mode_ram { Tenant owner() { return g_stub.ram_owner; } }
+#endif
 namespace transcap {
+const char* name(ArmResult r) { return r == ArmResult::Ok ? "ok" : r == ArmResult::Busy ? "busy" : "no-monitor"; }
 ArmResult arm(std::uint8_t step, std::uint16_t arg) {
     if (g_stub.tc_arm_result != ArmResult::Ok) return g_stub.tc_arm_result;
     g_stub.tc_arms++; g_stub.tc_arm_pos = step; g_stub.tc_arm_mv = arg; g_stub.tc_keep_pending = false;

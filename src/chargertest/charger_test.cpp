@@ -227,7 +227,8 @@ constexpr ReasonText kBrief[] = {
 }  // namespace
 const char* epr_detail_name(uint8_t d) { return epr_text(d, false, nullptr); }
 const char* handover_warning(HandoverOutcome o) {
-    return o == HandoverOutcome::Fault ? K2_P("Handover fault") : o == HandoverOutcome::Reboot ? K2_P("Rebooted in the handover") : nullptr;
+    return o == HandoverOutcome::Fault ? K2_P("Handover fault") : o == HandoverOutcome::Reboot ? K2_P("Rebooted in the handover")
+         : o == HandoverOutcome::Dark ? K2_P("Charger dark: unplug 3min") : nullptr;
 }
 static unsigned over_spec_limit_mv(const Step& s) {
     const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
@@ -308,6 +309,13 @@ size_t caution_text(const Step& s, std::span<char> out) {
         o.u(lo / 1000u); o.ch('.'); o.u(lo / 100u % 10u);
         o.str(K2_P("V, min "));
         o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
+        o.ch('V');
+    } else if (s.reason == Reason::Capped && s.verdict == Verdict::Pass) {   // "top 13.6V, max 20V": a QC3 sweep below its top
+        const unsigned dv = (s.measured_mv + 50u) / 100u;
+        o.str(K2_P("top "));
+        o.u(dv / 10u); o.ch('.'); o.u(dv % 10u);
+        o.str(K2_P("V, max "));
+        o.u((s.pdo >> 16) > 12000u ? 20u : 12u);   // QC3 Class B / Class A
         o.ch('V');
     } else if (s.reason == Reason::MaxRefused) {   // "3A failed, 1A ok": the current first asked is in detail, 50 mA units
         const unsigned ma = s.detail * 50u, frac = ma % 1000u;
@@ -1980,10 +1988,12 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         K2LOG("[CT] cut retry row=%u no reply after %u: skip\n", unsigned(index_), unsigned(cut_tries_));
     }
     const bool sweep_row = is_sweep(s);   // read before detail is overwritten: the marker survives on sweep rows
+    const bool stopped_short = qc3_stopped_short(v, r, detail);
+    if (stopped_short) { v = Verdict::Pass; r = Reason::None; }
     const uint8_t asked = fell_back(s);
     s.verdict = v; s.reason = r; s.detail = detail;
     if (asked && v == Verdict::Pass && r == Reason::None) { s.reason = Reason::MaxRefused; s.detail = asked; }
-    if (sweep_row) { s.detail = kDetailSweep; sweep_close(s); }
+    if (sweep_row) { s.detail = kDetailSweep; sweep_close(s, stopped_short); }
     if (s.algorithm == Algorithm::Qc3Plus && in.fc_plus_coarse_mv > 0) plus_coarse_grade(in.fc_plus_coarse_mv);
     const auto why = static_cast<fc::Fail>(detail);
     const auto family = [](Group g) { return g >= Group::Vooc && g <= Group::SuperVooc65; };
@@ -2032,7 +2042,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
             s.mv = rw->sum.peak_at_mv;
             s.measured_mv = rw->sum.peak_mv;
             if (s.reason == Reason::ScpFloor && sweep_scp_min_) s.mv = sweep_scp_min_;   // the listed min its caution names (the peak: measured)
-        } else if (!sweep_records(s) && sweep_off_.points && v != Verdict::Pass) {   // QC3 / UFCS stopped short: where it got to (a pass keeps its range start, the floor's caution reads it)
+        } else if (!sweep_records(s) && sweep_off_.points && (v != Verdict::Pass || stopped_short)) {   // QC3 / UFCS stopped short: where it got to (a pass keeps its range start, the floor's caution reads it)
             s.mv = sweep_off_.peak_at_mv;
             s.measured_mv = sweep_off_.peak_mv;
         }
@@ -2249,9 +2259,22 @@ bool Runner::sweep_to_floor(const Input& in) {
     sweep_ask(in, s, lo);
     return true;
 }
+// A QC3 sweep whose charger stops below the sweep's top is a caution like the floor, not a fail: the point was not
+// reached after the output had moved, and no 9 / 12 V row of the run failed (those judge the Class A levels). An output that never
+// moved, was lost or reset stays a fail.
+bool Runner::qc3_stopped_short(Verdict v, Reason r, uint8_t detail) const {
+    if (v != Verdict::Fail || !is_qc3_sweep(steps_[index_])) return false;
+    if (r != Reason::Timeout && r != Reason::Capped && !(r == Reason::Request && detail == uint8_t(fc::Fail::NoBand))) return false;
+    if (sweep_off_.points < 2 || sweep_off_.peak_mv < sweep_lo_ + ctsweep::kStepMv) return false;
+    for (size_t n = 0; n < index_; ++n) {
+        const auto& x = steps_[n];
+        if (x.algorithm == Algorithm::Qc3 && x.mv >= 9000 && x.verdict == Verdict::Fail) return false;
+    }
+    return true;
+}
 // The sweep row closed (finish()): summarize its cells into the row table (keyed by algorithm + PDO slot), so the
 // results strip and the card read one summary per APDO. Cells past the kMaxPoints budget were never recorded.
-void Runner::sweep_close(Step& s) {
+void Runner::sweep_close(Step& s, bool stopped_short) {
     const unsigned first = std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints);
     const unsigned n = std::min<unsigned>(sweep_n_, ctsweep::kMaxPoints - first);
     auto sum = ctsweep::summarize({sweep_.err.data() + first, n}, sweep_lo_);
@@ -2288,6 +2311,7 @@ void Runner::sweep_close(Step& s) {
     }
     if (s.verdict != Verdict::Pass || s.reason != Reason::None) return;
     if (sum.fold_mv) fold_caution(s, sum);   // a fold that stands wins over the dips
+    else if (stopped_short) s.reason = Reason::Capped;   // wins over the floor: the floor shows in the row's range
     else if (sweep_floor_) s.reason = Reason::QcFloor;
     else if (sweep_scp_floor_) s.reason = Reason::ScpFloor;
     else if (sum.dip_mv) s.reason = Reason::Dips;
@@ -2742,6 +2766,8 @@ void Runner::continue_legacy(Unit u, const Input& in) {
 // The Rd-off that closes a unit: every other flag the caller sets comes first, a self-powered run goes straight on from here.
 void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
 void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
+// A later attach came up: the charger the last legacy exit took for dark is not.
+void Runner::still_alive() { if (handover_.outcome == HandoverOutcome::Dark) handover_.outcome = HandoverOutcome::FellBack; }
 void Runner::enter_baseline(const Input& in, bool stable) { state_ = State::Baseline; stable_ = stable; phase_ms_ = in.now; }
 void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
@@ -2823,6 +2849,10 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     else if (contract) K2LOG("[CT] legacy exit: 5V contract in %ums, Rd off\n", unsigned(waited));
     else K2LOG("[CT] legacy exit: no contract in %ums (%s), Rd off\n", unsigned(waited),
                gone ? K2_P("source gone") : hr ? K2_P("hard reset") : !caps.valid ? K2_P("no caps") : !safe5(in.vbus_mv) ? K2_P("VBUS off 5 V") : K2_P("not Ready at PDO 1"));
+    // A Hard Reset and still no contract: the charger stopped finishing transitions and its output stays dead after the Rd-off
+    // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
+    // port that cut itself: neither is reported.
+    if (!contract && hr && !gone) handover_.outcome = HandoverOutcome::Dark;
     lx_ = false;
     end_detach(in);
 }
@@ -2843,6 +2873,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
                         in.now, gap, legacy_tune(LegacyKnob::SteadyMs))) {
             if (handover_.outcome == HandoverOutcome::NotTried) handover_ = {HandoverOutcome::FellBack, in.now - unit_ms_};
             attached_ = silent_ = true; mark_link(in); hot_ = false; caps_gone_ms_ = in.now;
+            still_alive();
             ceil_cycled_ = false; own_rel_ = false; reann_ = 0;
             // The first handshake waits 1000 ms after the PD-silent attach (the baseline settle is 500 of it).
             baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), in.now, pre_ms_, stable_ms_);
@@ -2916,6 +2947,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     regrow_plan(caps, in);
     switch_result(Switching::Back);
     attached_ = true; mark_link(in); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
+    still_alive();
     // EPR PDOs only exist after EPR entry: an EPR-capable source on an EPR cable is entered first, then the rows are rebuilt.
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
