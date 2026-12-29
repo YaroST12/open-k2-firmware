@@ -21,8 +21,9 @@ status: `docs/ROADMAP.md`.
    add new entries, do not reorder, rename or reformat existing ones. Keeps parallel branches mergeable.
 5. **Tests first for pure logic.** Decoders, parsers, formatters and state machines get a host test under `tests/` before
    the change (`make test`: C++, Python, node). Hardware-facing code is verified on the device.
-6. **`make gate-quick` per branch, and before a merge, a flash and a push; `make gate` about once per version bump.** Run the
-   tests of what you changed before each commit. A branch is ready when `gate-quick` passes on its last commit. Its 13 steps:
+6. **`make gate-quick` once per batch of finished branches, before it reaches `main`, a K2 or a push; `make gate` about once per
+   version bump.** Run the tests of what you changed before each commit. A branch is ready when those and the ARM build pass; one
+   that touches PD timing, attach, Hard Reset or storage formats gets its own `gate-quick`. Its 13 steps:
    1. build with `-Werror` on our sources;
    2. section layout and four symbols;
    3. stack budget (worst call depth against the PSP/MSP, no interrupt priorities);

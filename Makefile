@@ -1078,7 +1078,7 @@ gate:
 hard-gate:
 	@$(PYTHON) tools/gate.py --hard
 
-# The gate of every branch, and before a merge, a flash and a push: -Werror build, bootloader invariants, stack, map, hot
+# The gate of a batch of branches, before main, a flash or a push: -Werror build, bootloader invariants, stack, map, hot
 # block, boot emulator, command ids, strings, doc links, quirk guards, C++, Python and web tests, size report.
 gate-quick:
 	@$(PYTHON) tools/gate.py --quick

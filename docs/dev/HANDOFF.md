@@ -42,7 +42,8 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    network), or copy them from a populated checkout. `third_party/fonts` is tracked. Without them the build fails.
 2. **Build**: `make docker-build` (needs the `open-k2-builder` image, `make docker-image` once). The host has no
    ARM toolchain.
-3. **Gate**: `make gate-quick` per branch, and before a merge, a flash and a push: build with -Werror, layout invariants, stack,
+3. **Gate**: `make gate-quick` once per batch of finished branches, before a merge into `main`, a flash or a push (a branch alone:
+   its targeted tests and the ARM build): build with -Werror, layout invariants, stack,
    map, boot emulator, command ids, doc links, quirk guards, all tests, size. `make gate` about once per version bump: the same
    with the wide test sweeps, the sanitizers and the variant images ([TESTING.md](TESTING.md#the-two-gates)). Docs-only commits need neither.
 4. **Smoke**: `make smoke` = gate + flash + `tools/hw_smoke.py`, results in `build/smoke/<hash>/`. It needs the K2

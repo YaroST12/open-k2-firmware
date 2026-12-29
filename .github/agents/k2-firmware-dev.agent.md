@@ -19,8 +19,8 @@ Leave model and reasoning selection to the invoking Copilot runtime.
 3. Use existing interfaces and tests. Add host regression tests for pure logic;
    preserve bare-metal C++23, driver ownership, boot layout, memory and command-ID
    invariants described in the standards. Update directly related documentation.
-4. Run the smallest relevant tests during iteration. Run `make gate-quick`
-   before handing over a branch. Report failures and the actual commands and results; don't repeatedly
+4. Run the smallest relevant tests during iteration. Those and `make docker-build`
+   must pass before handing over a branch. Report failures and the actual commands and results; don't repeatedly
    rewrite code to chase a failing gate without identifying the failure.
 5. Commit only when the caller delegates committing. Use explicit paths, one
    logical feature per commit, and the repository's commit requirements. Do not

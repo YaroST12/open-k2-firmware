@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Yaraslau Furman
 """The two gates. Both fail fast with a clear message.
 
-  make gate-quick   per branch, and before every merge, flash and push: everything that protects the device and the wire
+  make gate-quick   once per batch of finished branches, before main, a flash or a push: everything that protects the device
+                    and the wire
   make gate         about once per version bump: the same steps, plus the ones of FULL_ONLY (sanitizers, the selftest and
                     K2_WEBUSB=0 images) and, with K2_TEST_FULL=1 in the tests' environment, the wide sweeps and full render
                     matrices that the quick gate narrows (docs/dev/TESTING.md, "The two gates")

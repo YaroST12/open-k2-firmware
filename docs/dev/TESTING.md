@@ -8,7 +8,9 @@ world replay.
 
 ## The two gates
 
-- `make gate-quick` runs per branch, and before every merge, flash and push. It holds everything that protects the device
+- `make gate-quick` runs once per batch: the finished branches merge into one batch branch, the gate runs on that, and only then
+  does it reach `main`, a K2 or a push. A branch alone needs its targeted tests and the ARM build; one that touches PD timing,
+  attach, Hard Reset or storage formats gets a quick gate of its own. The gate holds everything that protects the device
   and the wire: the `-Werror` build, invariants, stack, map, hot block, boot emulator, command ids, strings, doc links, quirk
   guards, every C++, Python and node test, and the size report.
 - `make gate` runs about once per version bump. It adds:
