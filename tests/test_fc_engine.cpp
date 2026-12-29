@@ -639,8 +639,8 @@ static void qc3plus_without_response_is_no_response() {
     CHECK(c.vbus_mv() <= 5100);
 }
 
-// The dead batches: the first waits the full 500 ms, the later ones 300 ms while VBUS sits within 15 mV of the entry level; every one of the 50
-// pulses goes out in batches of 10. A move of 15 mV gives the 500 ms back, and a charger that starts to slew 200 ms after its pulses is heard.
+// The dead batches: the first waits the full 500 ms, the later ones 300 ms while VBUS sits within 15 mV of the entry level; three batches of
+// 10 pulses decide it. A move of 15 mV gives the 500 ms back, and a charger that starts to slew 200 ms after its pulses is heard.
 static void qc3plus_dead_batches_wait_shorter_after_the_first() {
     for (const int drift : {0, 20}) {
         FakeCharger c; c.plus_step_mv = 0;
@@ -651,7 +651,7 @@ static void qc3plus_dead_batches_wait_shorter_after_the_first() {
             c.run(e, 1);
         }
         CHECK(e.fail() == Fail::NoResponse);
-        CHECK(c.qc3_batches.size() == 5);
+        CHECK(c.qc3_batches.size() == 3);
         for (const auto& b : c.qc3_batches) CHECK(b.n == 10);
         for (std::size_t i = 1; i < c.qc3_batches.size(); ++i) {
             const auto gap = c.qc3_batches[i].t - c.qc3_batches[i - 1].t;

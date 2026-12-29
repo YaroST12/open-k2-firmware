@@ -29,7 +29,9 @@ constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of t
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
 constexpr std::uint32_t kQc3PlusDeadMs = 300;   // ... and this for a QC3+ batch after one that moved nothing, VBUS still at the entry level
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
-constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
+// QC3+ pulses that left VBUS where it was: three probe batches of a session that never moved (every QC3+ charger seen moved on its first),
+// or about 1 V worth once it had.
+constexpr int kQc3NoResponsePulses = 50, kQc3NoAnswerPulses = 30;
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
 // QC2 5 V state (D- low) before the continuous-mode levels. 1000 ms had no recorded reason; settle times are unknown (QC_RESEARCH 2).
 constexpr std::uint32_t kQc3EnterWaitMs = 200, kQc3BaselineMs = 200;
@@ -1695,7 +1697,7 @@ bool Engine::qc3_still() const {
                        qc::in_pass_band(at, target_mv_) && qc::plan_pulses(m, at, target_mv_, qc3_step_mv_)) {
                 env_.log_qc3_rest(at, target_mv_);
             }
-            if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= kQc3NoResponsePulses && vbus - entry_mv_ < 150) {
+            if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= (qc3_learned_ ? kQc3NoResponsePulses : kQc3NoAnswerPulses) && vbus - entry_mv_ < 150) {
                 abort(Fail::NoResponse);
                 return true;
             }
