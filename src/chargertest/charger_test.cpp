@@ -1439,7 +1439,7 @@ bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
     // the entry's list is, word for word, the answer to the EPR_Get_Source_Cap this attach sent right before it
     const bool answered = caps.epr && epr_stage_ == 2 && info_ == 3 && info_ready(in) && in.epr_info->epr && !in.epr_info->epr_partial && caps_sig(*in.epr_info) == sig;
     const bool known = ours && (sig == held || answered) && !preauth;
-    if (!known) held = 0;
+    held = known ? sig : 0;   // the answered list came twice, word for word: it need not be held for kListSettleMs to be known at the next entry
     hand_sig_ = sig; hand_ms_ = in.now; hand_epr_ = caps.epr;
     return known;
 }

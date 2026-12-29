@@ -5083,6 +5083,15 @@ static void test_the_epr_list_heard_before_the_entry_needs_no_settle() {
         CHECK_EQ(run_until(f, r, [&] { return r.index() != row || r.steps()[row].verdict != ct::Verdict::Running; }, 60000), true);
         took[k] = f.in.now - t0;
         CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Pass);
+        if (k != Same) continue;
+        // the second entry, however short the first EPR stage was: the list is known, the 28 V row closes on its own proof as well
+        const auto at28 = [&] { return r.index() < r.steps().size() && r.steps()[r.index()].mv == 28000 && r.steps()[r.index()].verdict == ct::Verdict::Running && f.caps.epr; };
+        CHECK_EQ(run_until(f, r, at28, 60000), true);
+        const size_t row28 = r.index();
+        const uint32_t t28 = f.in.now;
+        CHECK_EQ(run_until(f, r, [&] { return r.steps()[row28].verdict != ct::Verdict::Running; }, 60000), true);
+        CHECK_EQ(r.steps()[row28].verdict, ct::Verdict::Pass);
+        CHECK_EQ(f.in.now - t28 <= took[Same] + 100, true);
     }
     for (int k = Differs; k < Cases; ++k) CHECK_EQ(took[k] >= took[Same] + 300, true);
 }
