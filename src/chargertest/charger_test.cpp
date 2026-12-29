@@ -1141,21 +1141,25 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
         } else {
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
-            // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldMs + 1000;
+            // a D+/D- row: its hold plus kLegacyRowMs of request, rise and the settle back at 5 V (half as much again for a raised one)
+            if (legacy && s.mv != 5000) out.estimate_ms += kLegacyRowMs / 2;
+            if (!is_mi_chain(s)) out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
+                                    : is_ufcs_sweep(s) && !s.pdo ? kEstUfcsPoints
                                     : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth))) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
                 seen |= 1u << u;
-                // Chain 2 joins (SCP on FCP's session after its 5 V baseline, QC3+ on the QC3 session) wait no unit gap
+                // Chain 2 joins (SCP on FCP's session and QC3 on QC2's after a 5 V baseline, QC3+ on the QC3 session) wait no unit gap
                 const bool joins = legacy_tune(LegacyKnob::Chain) >= 2 && ((unit_of(s) == Unit::Scp && (seen & (1u << unsigned(Unit::Fcp)))) ||
+                                                                        (unit_of(s) == Unit::Qc3 && (seen & (1u << unsigned(Unit::Qc2)))) ||
                                                                         (unit_of(s) == Unit::Qc3Plus && (seen & (1u << unsigned(Unit::Qc3)))));
-                if (legacy && chained) out.estimate_ms += joins ? (unit_of(s) == Unit::Scp ? kLegacyBaselineMinMs : 0) : std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
-                else out.estimate_ms += 4000 + (legacy ? legacy_tune(LegacyKnob::FirstWaitMs) : 0);
+                if (legacy && chained) out.estimate_ms += joins ? (unit_of(s) != Unit::Qc3Plus ? kLegacyBaselineMinMs : 0) : std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
+                else out.estimate_ms += legacy ? kEstLegacyUnitMs + legacy_tune(LegacyKnob::FirstWaitMs) : kEstPdUnitMs;
+                if (legacy && !joins) out.estimate_ms += kEstHandshakeMs;
                 chained = legacy && legacy_tune(LegacyKnob::Chain);
             }
         }
@@ -1165,8 +1169,9 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
         // Light asks the PD source nothing but its capabilities: the list in hand (and the EPR levels of an EPR-capable PDO 1, asked
         // once in SPR mode) is one test, riding the Pd unit's attach (the Xiaomi chain row's, which sends nothing).
         ++out.runnable; ++out.total;
-        out.estimate_ms += 5000;
+        if (!(seen & (1u << unsigned(Unit::Pd)))) out.estimate_ms += kEstPdUnitMs;
     }
+    if (kCableCheck && o.level == Level::Deep && (seen & (1u << unsigned(Unit::Pd)))) out.estimate_ms += kCableIds * kEstCableReadMs;
     return out;
 }
 pd::SourceCaps nominal_caps() {

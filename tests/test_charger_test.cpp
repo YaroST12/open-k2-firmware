@@ -2396,9 +2396,9 @@ static void test_one_second_holds() {
         ct::Runner r(f);
         const ct::Options options{.selected = ct::bit(algorithm)};
         const auto preview = ct::Runner::preview(f.caps, options, f.in);
-        if (mode >= 4)   // a D+/D- row: its hold + 400 ms; the unit's attach and its first wait
-            CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldRaisedMs + 400) + 4000 + ct::kLegacyFirstWaitMs);
-        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 2000 + 4000);   // plus one detach and attach for the unit
+        if (mode >= 4)   // a raised D+/D- row: its hold + 600 ms; the unit's attach, its first wait and its handshake
+            CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldRaisedMs + 600) + 1500 + ct::kLegacyFirstWaitMs + 700);
+        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 2000 + 3000);   // plus one detach and attach for the unit
         CHECK_EQ(r.start(f.caps, options, f.in, true), ct::Reason::None);
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[0].verdict == ct::Verdict::Running; }), true);
         // A D+/D- row's hold (kLegacyHoldMs) is over once its band has held: it passes at the first poll of the hold.
@@ -7235,6 +7235,24 @@ static void test_review_estimate_follows_the_legacy_timing() {
     std::printf("[legacy-estimate] %.1f s vs run %.1f to %.1f s\n", double(est) / 1000.0, double(fast) / 1000.0, double(slow) / 1000.0);
     CHECK_EQ(est >= fast && est <= slow, true);
 }
+// The Review estimate of a Xiaomi EPR charger (28 V, two PPS, UFCS, QC) against what the runs took on it, 2026-12-29: Light 9.7 s and
+// Medium 58.8 s measured, Deep about 82 s (90.8 measured less what the sweep, list and cable-check waits lost since). Within 15 %.
+static void test_review_estimate_is_near_the_measured_runs() {
+    struct Case { ct::Level l; uint32_t ms; };
+    for (const Case c : {Case{ct::Level::Light, 9700}, Case{ct::Level::Medium, 58800}, Case{ct::Level::Deep, 82000}}) {
+        Fake f; f.caps = {}; f.caps.valid = true; f.caps.spec_rev = 2; f.caps.active_cc = 1; f.caps.num_pdos = 6;
+        const auto fixed = [](unsigned mv, unsigned ma) { return ((mv / 50) << 10) | (ma / 10); };
+        const uint32_t raw[] = {fixed(5000, 3000) | (1u << 23), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000),
+                                0xC0000000u | (110u << 17) | (50u << 8) | 100, 0xC0000000u | (210u << 17) | (50u << 8) | 100};
+        for (unsigned i = 0; i < 6; ++i) f.caps.pdos[i] = pd::decode_pdo(raw[i]);
+        f.in.cable_mv = 50000; f.in.cable_ma = 5000; f.in.cable_observed = true;
+        f.in.pd.xiaomi_svid = f.in.pd.xiaomi_authed = true; f.in.src_vid = 0x2717;
+        const uint32_t sel = ct::kDefaultAlgorithms & ~(ct::bit(A::Fcp) | ct::bit(A::Scp) | ct::bit(A::Afc));
+        const uint32_t est = ct::Runner::preview(f.caps, ct::with_level({.selected = sel}, c.l), f.in).estimate_ms;
+        std::printf("[estimate] %s %.1f s vs %.1f s\n", ct::name(c.l), double(est) / 1000.0, double(c.ms) / 1000.0);
+        CHECK_EQ(est * 100 >= c.ms * 85 && est * 100 <= c.ms * 115, true);
+    }
+}
 // The early D+ bias: on the attach that opens with an HVDCP unit, from kEarlyBiasMs of steady 5 V up to the first request, whose time
 // it does not move. Any dip, load, PD frame or Hard Reset under it ends it, and a retry attach or another first unit never has one.
 static void test_early_bias_runs_in_the_settle_of_an_hvdcp_unit() {
@@ -11278,7 +11296,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_leaves_the_dcp_check_its_window(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_leaves_the_dcp_check_its_window(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

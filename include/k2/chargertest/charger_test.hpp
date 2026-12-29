@@ -516,6 +516,10 @@ ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv);
 ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d);
 // The preview's time per measured sweep point (Request, PS_RDY, settle, window).
 inline constexpr uint32_t kSweepPointMs = 200;
+// The rest of the Review estimate, from Light / Medium / Deep runs on a Baseus 140W (2026-12-29). A unit that attaches: detach, VBUS,
+// contract (a Legacy one adds its first wait). A Legacy unit that joins no session: its handshake. A Deep cable read: one attach each.
+inline constexpr uint32_t kEstPdUnitMs = 3000, kEstLegacyUnitMs = 1500, kEstHandshakeMs = 700, kEstCableReadMs = 2500;
+inline constexpr unsigned kEstUfcsPoints = 50;   // a UFCS sweep before the charger's limits are read
 // The UFCS mode a step samples, kept in `Step::pdo` (no UFCS row has a PDO): the planner writes it once the charger's
 // Output_Capabilities are read, and the Results chip (the mode's top current), the Detail page (the whole mode) and the journal
 // read it. Four fields in 32 bits, saturating: voltages in 100 mV (9 bits, up to 51.1 V), currents in 50 mA (7 bits, up to 6.35 A).
