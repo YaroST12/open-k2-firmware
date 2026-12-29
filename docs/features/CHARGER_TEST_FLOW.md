@@ -1102,6 +1102,20 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
   QC2 Class B 20 V wait, "Class A") gets the same gap line. Rows skipped without ever starting do not. The run's worst
   window is in the DebugLcd reply (`k2_remote.py --json debug lcd`, key `blocked_ms`, `lcd show`).
 
+## Runner polls between the UI ticks
+
+While a run is active the main loop polls the Runner between the 20 ms UI ticks too (`ChargerTestSession::pass`): every 5 ms
+(INA226, one 16-average conversion is 4.48 ms) or 10 ms (INA228), each with its own VBUS register read, never over a sliced
+paint. A wait then ends on the first reading that ends it instead of up to 20 ms later. Every millisecond constant is
+unchanged, and the page, the display filter and the meters keep the tick.
+
+Such a poll (`Input::between`) only takes a wait forward: the settle of a 5 V state on a 5 V reading, or a row whose level the
+sink or the engine holds. It never judges a fault, a failure or a timeout, never breaks a stability window, and adds no
+sample: the band mean, the plateau, the cut and dip trackers and the evidence windows (a sweep point's settle, a D+/D- row's
+proof, a PD row's flat hold) hold the ticks' samples alone, at the ticks' spacing. An evidence close recognised on such a
+poll holds its own reading against the same band as those samples (`WalkSteady::tail_steady`, `now_mv`). A held START and
+the identity question count on ticks only.
+
 ## Legacy entry when the source never gives up PD
 
 If a Legacy attach still sees caps or Hard Resets after the give-up limit, the runner retries once with a longer wait. If the

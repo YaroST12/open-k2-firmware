@@ -1648,8 +1648,8 @@ bool Runner::band_ok(const Step& s, const Input& in, uint32_t gap) {
     }
     if (gap > 250) band_.clear();   // missing samples cannot be averaged across
     const int level = int(s.mv);
-    if (in.vbus_mv < 0 || std::abs(in.vbus_mv - level) * 100 > level * int(kBandGrossPct)) { band_.clear(); return false; }
-    band_.add(in.vbus_mv, gap);
+    if (in.vbus_mv < 0 || std::abs(in.vbus_mv - level) * 100 > level * int(kBandGrossPct)) { if (!between_) band_.clear(); return false; }
+    if (!between_) band_.add(in.vbus_mv, gap);   // the mean stays one of the ticks' samples
     return in_pass_band(s, band_.mean());
 }
 // pattern output-capped-below-advertised: follow the output of a programmable row whose contract is live (see kPlateauMs).
@@ -1855,7 +1855,7 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
     const uint32_t held = in.now - stable_ms_;
     if (s.mv == 5000 && held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100) return true;
     if (s.mv == 5000 && s.group != Group::Qc3) return false;
-    return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
+    return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv, in.vbus_mv);
 }
 // Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
 // own), so kPdBackMs of steady vSafe5V is enough. A dip after the first 5 V sample, a reset of either side, a list that changed, or no
@@ -1879,6 +1879,7 @@ bool Runner::last_qc_back() const {
 bool Runner::pd_proven(const Step& s, const Input& in) {
     if (s.group != Group::Pd || is_sweep(s) || s.mv < 5000 || !stable_) { flat_.clear(); return false; }
     if (stable_ms_ == in.now) flat_.clear();
+    if (between_) return false;   // its samples and its verdict are the ticks'
     flat_.add(in.now, in.vbus_mv, kPdFlatMv);
     const int mean = flat_.mean();
     if (in.now - flat_.since < kPdFlatMs || std::abs(mean - int(s.mv)) > std::max(40, int(s.mv) * 3 / 1000) || !row_ps_rdy_ ||
@@ -2256,7 +2257,7 @@ bool Runner::qc3_sweep_top(const Input& in, Step& s) {
 bool Runner::sweep_settled(const Input& in) const {
     // The poll a QC3 level is reported at: the samples since the last pulse and the last move already span the settle.
     const bool engine = in.fc_still && is_qc3_sweep(steps_[index_]) && stable_ms_ == in.now && in.now - phase_ms_ >= kSweepSettleMs;
-    return (engine || in.now - stable_ms_ >= kSweepSettleMs) && walk_steady_.tail_steady(in.now, kSweepSettleMs);
+    return (engine || in.now - stable_ms_ >= kSweepSettleMs) && walk_steady_.tail_steady(in.now, kSweepSettleMs, kWalkSteadyMv, in.vbus_mv);
 }
 // One granted sweep point (Accept + PS_RDY at sweep_mv_, VBUS steady): record measured - setpoint (a point off the 100 mV cell grid is
 // only judged), then ask the next point of the depth's plan through the sink's single Request gate. A steady OUT-OF-BAND point is
@@ -3416,7 +3417,25 @@ void Runner::count_unit_time(uint32_t now) {
     time_pending_ = false;
     log_unit_time(unit_time_);
 }
+// A poll between two ticks only takes a wait forward: a 5 V state on a 5 V reading, a row whose level is held. A new attach, a
+// Hard Reset, a dropped identity, a dark reading and the identity question's turns (core/survey.cpp opens the vendor's on its
+// own 20 ms round) are the ticks' to see; a held START counts its 5 V on the ticks too.
+bool Runner::between_evidence(const Input& in) const {
+    if (held_ || probing() || in.session != session_ || link_resets(in.pd) != resets_ || in.one_wire != one_wire_ ||
+        in.loop_lock || in.inline_load || in.fake) return false;
+    if (state_ == State::Baseline) return safe5(in.vbus_mv);
+    if (state_ == State::Releasing) return safe5(in.vbus_mv) && !dark_ms_ && !ceil_low_ms_;
+    return (state_ == State::Requesting || state_ == State::Holding) && in.vbus_mv >= 1000 && row_ready(in, steps_[index_]);
+}
+bool Runner::row_ready(const Input& in, const Step& s) const {
+    return s.group == Group::Pd ? in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&
+                                      in.pd.mv == (is_sweep(s) ? sweep_mv_ : s.mv)
+                                : in.fc_state == fc::State::Active;
+}
+
 void Runner::poll(Input in, const pd::SourceCaps& caps) {
+    between_ = in.between;
+    if (between_ && !between_evidence(in)) return;
     const auto state = state_;
     const auto reason = reason_;
     const auto index = index_;
@@ -3460,7 +3479,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 
 [[gnu::noinline]] bool Runner::stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms) {
-    if (!cond) { stable_ = false; return false; }
+    if (!cond) { if (!between_) stable_ = false; return false; }   // between ticks a window starts and ends, never breaks
     if (!stable_ || gap > 250) { stable_ = true; stable_ms_ = now; }
     return now - stable_ms_ >= hold_ms;
 }
@@ -3765,10 +3784,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         settle_until_ = in.now + kRejectSettleMs;
         return;
     }
-    const bool ready = s.group == Group::Pd ?
-        in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&
-        in.pd.mv == (is_sweep(s) ? sweep_mv_ : s.mv) :
-        in.fc_state == fc::State::Active;
+    const bool ready = row_ready(in, s);
     Step eff = s;
     if (is_sweep(s)) eff.mv = sweep_mv_;
     if (s.group != Group::Pd && in.fc_state == fc::State::Failed && (in.fc_fail == fc::Fail::Detected || in.fc_fail == fc::Fail::NoVoltage)) {
@@ -3804,6 +3820,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         return;
     }
     const bool banded = band_ok(eff, in, gap);
+    if (between_ && !banded && !is_sweep(s)) return;   // a reading outside the band proves nothing
     if (state_ == State::Requesting) {
         if (busy_retry_at_ && in.now >= busy_retry_at_) {
             if (!list_settled(in.now)) busy_retry_at_ = list_ms_ + kListSettleMs;
@@ -3812,7 +3829,9 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                 send_pd_request(in, s, false);
             }
         }
-        if (ready || is_qc3_sweep(s)) walk_steady_.add(in.now, in.vbus_mv);
+        // The window's samples are the ticks' alone, so it has today's spacing and count; a poll between two ticks only holds its
+        // own reading against it (tail_steady).
+        if (!between_ && (ready || is_qc3_sweep(s))) walk_steady_.add(in.now, in.vbus_mv);
         const bool stable = stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u);
         if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
@@ -3823,7 +3842,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             finish(in, Verdict::Pass, Reason::None);
             return;
         }
-        if (ready && is_qc3_sweep(s) && stable_ms_ == in.now) { walk_steady_.clear(); walk_steady_.add(in.now, in.vbus_mv); }
+        if (ready && is_qc3_sweep(s) && stable_ms_ == in.now) { walk_steady_.clear(); if (!between_) walk_steady_.add(in.now, in.vbus_mv); }
+        if (between_) return;   // the plateau, the Class A dwell and the row's timeouts are the ticks'
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {
@@ -3885,12 +3905,16 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         last_ms_ = phase_ms_ = in.now; mark_link(in);
         return;
     }
-    const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;
-    track_cut(in);
-    track_dip(in);
+    // The trackers compare one tick's sample with the one before: they, and the gap they count, are the ticks'.
+    const uint32_t gap = between_ ? 0 : in.now - last_ms_;
+    if (!between_) {
+        last_ms_ = in.now;
+        track_cut(in);
+        track_dip(in);
+        if (state_ != State::Detach) note_rough(in);
+        if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !(index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000)) port_moved_ = true;
+    }
     if (caps.valid || in.pd_seen_attach) pd_heard_ = true;
-    if (state_ != State::Detach) note_rough(in);
-    if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !(index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000)) port_moved_ = true;
     // Restart rules (2026-11-09), rule 1: every new list opens a settle window - no Request until the list in hand has
     // been unchanged for kListSettleMs, and each list arriving inside the window restarts it. Attach/Detach settle the
     // list on their own (poll_attach waits for caps + contract), so the window is tracked only in the run states; the
@@ -3982,13 +4006,14 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     }
     const bool pd_active = mode_ == Mode::Legacy &&
         (silent_ ? in.pd_quiet_ms < quiet_ms() : (caps.valid && caps.active_cc) || in.pd_traffic);
+    if (between_ && (offers_changed || pd_active)) return;
     if (state_ == State::Releasing) {
         poll_releasing(in, caps, gap, offers_changed, legacy_pending, pd_active, tail_wait);
         return;
     }
     const bool baseline = state_ == State::Baseline;
     if (!baseline && (state_ == State::Requesting || state_ == State::Holding) && index_ < count_ && steps_[index_].group == Group::Pd)
-        latch_row(in);
+        if (!between_) latch_row(in);
     const bool legacy_row = !baseline && steps_[index_].group != Group::Pd && !pd_owned_;
     const int level_mv = legacy_row && steps_[index_].mv ? int(steps_[index_].mv) : 5000;
     if (legacy_row && in.session != session_ && in.vbus_mv >= level_mv * 85 / 100) { session_ = in.session; sag_cut_ = true; }
@@ -4019,6 +4044,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         !baseline && steps_[index_].group != Group::Pd && steps_[index_].group != Group::Ufcs &&
             pd_active ? Reason::PdActive : offers_changed ? Reason::CapsChanged : Reason::None;
     if (fault != Reason::None) {
+        if (between_) return;   // every fault is judged on a tick's reading
         if (fault == Reason::Lost && baseline && mode_ == Mode::Legacy && !selfpwr_ && in.vbus_mv >= 0 && in.vbus_mv < 1000 &&
             !unit_row_ran() && (own_cut_ || !legacy_row_ran())) {
             if (legacy_row_ran()) skip_unit(Reason::Lost); else skip_legacy_units(Reason::PdOnly);

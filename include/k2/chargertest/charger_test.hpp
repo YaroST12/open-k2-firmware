@@ -563,6 +563,9 @@ struct Input {
     // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
     // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
     bool pd_seen_attach = false;
+    // A poll between two UI ticks, with its own VBUS reading (ChargerTestSession::pass): it may start or end a wait whose
+    // evidence this reading holds. It judges nothing else and adds no sample (Runner::between_evidence).
+    bool between = false;
     // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
     // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
     bool one_wire = false;
@@ -1066,12 +1069,13 @@ public:
     unsigned count() const { return n_; }
     // The sweep point's early test: the samples of the last span_ms alone (the output after its ramp, not the ramp still in the
     // window): at least kWalkSteadySamples of them, all within kWalkSteadyMv. Too few (a slow poll cadence) reads not steady.
-    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv) const {
-        unsigned k = 0; int lo = 0, hi = 0;
+    // now_mv >= 0: the reading in hand must lie in the same band (a poll between two ticks holds one the window lacks).
+    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv, int now_mv = -1) const {
+        unsigned k = 0; int lo = now_mv, hi = now_mv;
         for (unsigned i = 0; i < n_; ++i) {
             if (now_ms - t_[i] > span_ms) continue;
-            if (!k || v_[i] < lo) lo = v_[i];
-            if (!k || v_[i] > hi) hi = v_[i];
+            if (lo < 0 || v_[i] < lo) lo = v_[i];
+            if (hi < 0 || v_[i] > hi) hi = v_[i];
             ++k;
         }
         return k >= kWalkSteadySamples && hi - lo <= flat_mv;
@@ -1309,6 +1313,8 @@ private:
     void retry_pd_row(const Input& in, bool lost = false);
     // Shared compact helpers for poll_impl and its phase handlers.
     [[gnu::noinline]] bool stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms);
+    bool between_evidence(const Input&) const;
+    bool row_ready(const Input&, const Step&) const;   // the sink (the engine) holds the row's level
     [[gnu::noinline]] void stop_run(State st, Reason r = Reason::None, bool skip = false);
     [[gnu::noinline]] void record_skip(Step& s, Reason r, int detail = -1);
     [[gnu::noinline]] void send_pd_request(const Input& in, const Step& s, bool restart);
@@ -1355,6 +1361,7 @@ private:
     bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
     bool selfpwr_ K2_BSS_INIT(false);        // latched from Input::self_powered at start()/resume(): fusb302::self_powered() flips with a detach
     bool flight_restart_ K2_BSS_INIT(false); // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles
+    bool between_ K2_BSS_INIT(false);        // this poll is one between two ticks (Input::between)
     bool cut_wait_ K2_BSS_INIT(false), race_wait_ K2_BSS_INIT(false), restart_wait_ K2_BSS_INIT(false), own_rel_ K2_BSS_INIT(false);   // the waits of a release, see their clocks below
     bool sag_cut_ K2_BSS_INIT(false), sag_open_ K2_BSS_INIT(false), dip_open_ K2_BSS_INIT(false);                                    // ... and of a source that cut its output
     // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract

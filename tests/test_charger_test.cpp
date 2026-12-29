@@ -2572,6 +2572,113 @@ static void test_one_second_holds() {
         CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Pass);
     }
 }
+// A poll between two UI ticks (Input::between): it ends a wait on the reading that ends it, judges nothing and adds no sample.
+static void between(Fake& f, ct::Runner& r, unsigned ms, int vbus = -2) {
+    f.in.now += ms;
+    ct::Input in = f.in; in.between = true;
+    if (vbus != -2) in.vbus_mv = vbus;
+    r.poll(in, f.caps);
+}
+static void test_a_poll_between_ticks_ends_a_hold_and_fails_nothing() {
+    Fake f; f.step_ms = 20; ct::Runner r(f);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), ct::kLegacyHoldMs + 100), true);   // a PD row holds, it does not close on its evidence
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    CHECK_EQ(r.state(), ct::State::Baseline);
+    between(f, r, 5, 9000); between(f, r, 5, 0);   // off 5 V between ticks: no verdict
+    CHECK_EQ(r.state(), ct::State::Baseline);
+    for (unsigned n = 0; n < 20000 && r.state() != ct::State::Holding; n += 20) f.tick(r, 20);
+    CHECK_EQ(r.state(), ct::State::Holding);
+    const size_t row = r.index();
+    const int level = f.in.vbus_mv;
+    // Gone, over the limit, out of band, not ready: none of it fails the row between ticks.
+    between(f, r, 1, 0); between(f, r, 1, 60000); between(f, r, 1, 4000);
+    const auto pd = f.in.pd; f.in.pd.state = pd::SinkState::Transition; between(f, r, 1); f.in.pd = pd;
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Running); CHECK_EQ(r.state(), ct::State::Holding);
+    between(f, r, r.hold_left_ms(f.in.now) - 1);
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Running);
+    between(f, r, 1);   // the hold is over on this very millisecond
+    CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Pass);
+    CHECK_EQ(int(r.steps()[row].measured_mv), level);
+    ct::legacy_tune_reset();
+}
+// A PD row closed on its evidence (pd_proven) counts and closes on the ticks alone: no reading between them enters or breaks its window.
+static void test_a_proven_pd_row_ignores_the_polls_between_ticks() {
+    uint32_t closed[2] = {};
+    for (const bool mid : {false, true}) {
+        Fake f; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+        const auto row = [&] { return r.index() < r.steps().size() && r.steps()[r.index()].mv == 9000 && r.state() == ct::State::Requesting; };
+        for (unsigned n = 0; n < 60000 && !row(); n += 20) f.tick(r, 20);
+        const size_t at = r.index();
+        const uint32_t t0 = f.in.now;
+        for (unsigned n = 0; n < 200 && r.steps()[at].verdict == ct::Verdict::Running; ++n) {
+            if (mid) { between(f, r, 10, 9000 + ct::kPdFlatMv + 5); f.step_ms = 10; f.tick(r, 10); } else f.tick(r, 20);
+        }
+        CHECK_EQ(r.steps()[at].verdict, ct::Verdict::Pass); CHECK_EQ(int(r.steps()[at].measured_mv), 9000);
+        closed[mid] = f.in.now - t0;
+    }
+    CHECK_EQ(closed[1] <= closed[0], true);
+}
+// The evidence closes (legacy_proven, sweep_settled) take their window from the ticks' samples alone; a poll between two ticks
+// recognises it, holding its own reading against the same band.
+static void test_a_raised_row_is_proven_between_ticks_only_on_a_flat_reading() {
+    uint32_t held = 0;   // the tick on which ticks alone prove it (the first one kLegacyHoldRaisedMs into the window)
+    for (const int bump : {-1, 0, ct::kLegacyFlatMv + 10}) {
+        Fake f; f.caps = {}; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Qc2)}, f.in, true), ct::Reason::None);
+        const auto proven = [&] { return r.index() == 1 && r.state() == ct::State::Holding; };
+        for (unsigned n = 0; n < 60000 && !proven() && !(bump >= 0 && f.in.now + 20 == held); n += 20) f.tick(r, 20);
+        if (bump < 0) { CHECK_EQ(proven(), true); held = f.in.now; continue; }
+        CHECK_EQ(r.state(), ct::State::Requesting);
+        between(f, r, 10, 9000 + bump);   // 250 ms in, half a tick early
+        CHECK_EQ(proven(), bump == 0);
+    }
+}
+static ct::Options with_units(uint32_t selected, std::initializer_list<ct::Unit> l);
+static void test_a_sweep_point_closes_between_ticks_on_the_ticks_samples() {
+    if (!ct::kQc3Sweep) return;
+    for (const int bump : {0, 40}) {
+        Fake f; f.caps = {}; f.step_ms = 20; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return r.index() < r.steps().size() && ct::is_sweep(r.steps()[r.index()]) && f.fc_mvs.size() > 3; }, 120000), true);
+        size_t n = f.fc_mvs.size();
+        for (unsigned k = 0; k < 100 && f.fc_mvs.size() == n; ++k) f.tick(r, 20);
+        n = f.fc_mvs.size();                       // the next point is asked
+        f.tick(r, 100);                            // five ticks on it: the window's samples (the first starts it)
+        CHECK_EQ(f.fc_mvs.size(), n);
+        const int level = f.in.vbus_mv;
+        between(f, r, 19);
+        CHECK_EQ(f.fc_mvs.size(), n);              // 99 ms: not yet
+        between(f, r, 1, level + bump);
+        CHECK_EQ(f.fc_mvs.size(), n + (bump ? 0 : 1));
+    }
+}
+static void test_the_reading_in_hand_must_lie_in_the_window_band() {
+    ct::WalkSteady w;
+    for (uint32_t t = 1000; t <= 1040; t += 20) w.add(t, 5000);
+    CHECK_EQ(w.tail_steady(1055, 100, ct::kWalkSteadyMv, 5000 + ct::kWalkSteadyMv), true);
+    CHECK_EQ(w.tail_steady(1055, 100, ct::kWalkSteadyMv, 5000 + ct::kWalkSteadyMv + 1), false);
+    CHECK_EQ(w.tail_steady(1055, 100), true);
+    CHECK_EQ(w.count(), 3u);
+}
+// A held START and the identity question count on ticks alone: core/survey.cpp opens the vendor's turn on its own round.
+static void test_a_held_start_and_the_identity_question_wait_for_ticks() {
+    { Fake f; f.step_ms = 20; ct::Runner r(f);
+      CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+      r.hold(true);
+      for (unsigned n = 0; n < 200; ++n) between(f, r, 5);
+      r.hold(false); f.tick(r, 20);
+      CHECK_EQ(r.state(), ct::State::Baseline); }
+    Fake f; f.in.pd.state = pd::SinkState::Ready; f.probe_mode = 1; f.probe_answer_ms = 60000; f.step_ms = 20; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+    for (unsigned n = 0; n < 20000 && !f.probe_starts; n += 20) f.tick(r, 20);
+    CHECK_EQ(f.probe_starts, 1);
+    f.in.probe_done = true; f.in.vendor_busy = true;
+    between(f, r, 5);
+    CHECK_EQ(r.vendor_window(), false);
+    f.tick(r, 0); f.in.probe_done = true; r.poll(f.in, f.caps);
+    CHECK_EQ(r.vendor_window(), true);
+}
 static void test_qc2_settles_within_two_percent() {
     Fake f; f.caps = {};
     ct::Runner r(f);
@@ -11710,6 +11817,12 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
     }
 }
 int main() {
+    test_a_poll_between_ticks_ends_a_hold_and_fails_nothing();
+    test_a_proven_pd_row_ignores_the_polls_between_ticks();
+    test_a_raised_row_is_proven_between_ticks_only_on_a_flat_reading();
+    test_a_sweep_point_closes_between_ticks_on_the_ticks_samples();
+    test_the_reading_in_hand_must_lie_in_the_window_band();
+    test_a_held_start_and_the_identity_question_wait_for_ticks();
     test_divider_signature_is_deep_only();
     test_switching_is_a_deep_check();
     test_switching_tail_is_not_repeated_after_a_reboot();
