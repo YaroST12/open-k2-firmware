@@ -6721,6 +6721,26 @@ static void test_custom_unit_list_runs_in_order() {
 // A run that ends (Done or Stopped) after a unit detach ends passive: no attach, so no Rd pulse into a charger still draining VBUS
 // (Anker A120M 2026-12-20: Rd on 380 ms after the detach, off again 9 ms later, the charger went dark). Rule: never present the Rd
 // for less than a CC debounce only to remove it.
+// ... and the list START's kept attach read counts from START's contract: the first EPR exit of the run finds it held for 1500 ms. A START
+// contract that was younger, and an attach of the run's own, keep the settle.
+static void test_the_kept_attach_brings_its_list_time() {
+    enum Case { Held, Young, OwnAttach };
+    for (const Case c : {Held, Young, OwnAttach}) {
+        Fake f = epr_capable_fake(); f.step_ms = 20;
+        f.epr_caps = f.info_list;
+        f.in.pd.state = pd::SinkState::Ready; f.in.pd.pos = 1; f.in.pd.mv = 5000;
+        ct::Runner r(f); f.runner = &r;
+        f.in.start_ms = c == Held ? 1200 : c == Young ? 20 : 0;
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Epr)}, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.in.pd.epr_mode; }, 60000), true);
+        CHECK_EQ(f.keeps, c == OwnAttach ? 0 : 1);
+        CHECK_EQ(run_until(f, r, [&] { return !f.caps.epr; }, 60000), true);
+        const uint32_t back = f.in.now; const size_t asked = f.req_times.size();
+        CHECK_EQ(run_until(f, r, [&] { return f.req_times.size() > asked; }, 60000), true);
+        const uint32_t took = f.req_times[asked] - back;
+        CHECK_EQ(c == Held ? took >= 400 && took <= 700 : took >= ct::kListSettleMs, true);
+    }
+}
 // The run's first Pd unit goes on in START's own attach (Input::start_ms) instead of a detach and an attach. A dip, a Hard Reset, a new
 // session or another list since, a self-powered K2, a one-wire cable, a D+/D- unit first or the Deep cable check keep the detach.
 static void test_the_first_pd_unit_keeps_starts_attach() {
@@ -11632,7 +11652,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_a_plain_detach_needs_100_ms_of_dark(); test_the_attach_settle_counts_through_the_ask(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_the_first_pd_unit_keeps_starts_attach(); test_the_kept_attach_brings_its_list_time(); test_a_plain_detach_needs_100_ms_of_dark(); test_the_attach_settle_counts_through_the_ask(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();

@@ -2849,6 +2849,7 @@ void Runner::begin_unit(Unit u, const Input& in) {
     keep_unit_ = keep_ms_ && !detached_ && mode_ == Mode::Pd && !cable_due() && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1;
     if (detached_ || keep_unit_) begin_attach(in); else begin_detach(in);
     kept_ = keep_unit_;
+    if (keep_unit_) hand_ms_ = keep_ms_;   // the list was in hand since START's contract, not since the runner's first poll (known_return)
     keep_ms_ = 0; keep_unit_ = false;
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
