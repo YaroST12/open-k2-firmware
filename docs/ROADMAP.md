@@ -337,12 +337,13 @@ Rules:
   sent by the K2); (3) then ask for the temperatures ourselves, never inline. Without a charger that answers, "likely" at most. Needs: a certified QC4+ / QC5 charger, a Snapdragon phone.
 - **Charger profiler** (HV) Step through every advertised PDO, record settling time, steady-state voltage error and ripple (PA1
   capture), return to 5 V, show a pass / warn / fail card per PDO. The charger test and PD Spec cover most of this.
-- **Flash levers not taken yet** (estimates of 2026-12-23): four decimal and two hex digit loops (32 to 52 B each); `Recorder`,
-  `Fuse` and `Frozen` constructors copied into callers (about 200 B); the remaining clears in `EngineState` (70 B); the `begin`
-  calls of the Fact rows in `result_layout` (40 B); an assembly outliner over the cold objects (about 11 KB, a new build step).
-  Unmeasured: `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each`, `Ui::build_menu` /
-  `build_base`. Measured and dropped: `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B),
-  `gfx_text` with packed arguments (+312 B).
+- **Flash levers not taken yet**: an assembly outliner over the cold objects (about 11 KB, a new build step). Taken
+  2026-12-29 (-224 B): the digit loops share `dec_digits` / `hex4` (-176 B), `Recorder`'s constructor is one copy (-48 B).
+  Nothing to take in `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each` and
+  `Ui::build_menu` / `build_base`: each inlined piece is there once. `Fuse` and `Frozen` are cleared or copied in one
+  place each. Measured and dropped: a helper for the Fact rows' `begin` calls in `result_layout` (-16 B),
+  `sra-max-scalarization-size-Osize` 32 / 128 on the cold objects (+316 / +188 B), `gfx_text` with packed arguments
+  (+312 B). The clears left in `EngineState` are one `memset` call each.
 - **A shorter `make gate`** The two gates were split and cut in k2/gate-diet ([dev/TESTING.md](dev/TESTING.md#the-two-gates)):
   quick -54 %, full -34 % in instructions from cold, with the sanitizer pass on the wide sweeps. Left alone: the serial LTO link, the second link of a cold build, the slowest
   browser files. Coverage gap: a seeded-fault run left `pdspec/engine.cpp` (up/down cells, keep-alive phase) and the

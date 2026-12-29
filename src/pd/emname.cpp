@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/strpack.hpp"
+#include "k2/core/dec_digits.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/emname.hpp"
 
@@ -51,26 +52,23 @@ std::array<char, kMaxLen + 1> make(const emrec::Record& rec, unsigned ordinal) {
     const bool known = !brand.empty();
     char mfg[16] = "Cable";   // k2-plain: char array. A placeholder VID names no maker: never "0x0000"
     if (!known && pd::real_vid(vid)) {   // unlisted: hex VID, and the speed in the name so two unknown makers still differ
-        const char hex[] = "0123456789ABCDEF";   // k2-plain: indexed digits
         mfg[0] = '0'; mfg[1] = 'x';
-        for (int k = 0; k < 4; k++) mfg[2 + k] = hex[(vid >> (12 - 4 * k)) & 0xF];
+        hex4(mfg + 2, vid);
         mfg[6] = 0;
     }
     const std::string_view vendor = known ? brand.view() : std::string_view(mfg);
     char watts[8], suffix[8];
     {
-        unsigned w = em.max_power_w, k = 0;
-        char d[6];
-        do { d[k++] = static_cast<char>('0' + w % 10); w /= 10; } while (w);
+        char d[kDecDigits];
+        unsigned k = dec_digits(d, em.max_power_w);
         std::size_t n = 0;
         while (k) watts[n++] = d[--k];
         watts[n++] = 'W';
         watts[n] = 0;
         suffix[0] = 0;
         if (ordinal >= 2) {
-            unsigned o = ordinal, j = 0;
-            char e[6];
-            do { e[j++] = static_cast<char>('0' + o % 10); o /= 10; } while (o);
+            char e[kDecDigits];
+            unsigned j = dec_digits(e, ordinal);
             std::size_t s = 0;
             suffix[s++] = '-';
             while (j) suffix[s++] = e[--j];
@@ -118,9 +116,8 @@ Short83 short_name(std::string_view name, TakenFn taken, const void* ctx) {
             char tail[8];
             std::size_t t = 0;
             tail[t++] = '~';
-            char d[6];
-            unsigned v = k == 0 ? 1 : k, j = 0;
-            do { d[j++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+            char d[kDecDigits];
+            unsigned j = dec_digits(d, k == 0 ? 1 : k);
             while (j) tail[t++] = d[--j];
             const std::size_t keep = std::min<std::size_t>(n, 8 - t);
             for (; o < keep; o++) out[o] = base[o];

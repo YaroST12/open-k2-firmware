@@ -15,4 +15,9 @@ inline constexpr unsigned kDecDigits = 10;   // of a 32-bit number
     return n;
 }
 
+// Four upper-case hex digits of v at t.
+[[gnu::noinline]] constexpr void hex4(char* t, std::uint16_t v) {
+    for (int k = 0; k < 4; k++) t[k] = "0123456789ABCDEF"[(v >> (12 - 4 * k)) & 0xF];   // k2-plain: indexed digits
+}
+
 }  // namespace k2

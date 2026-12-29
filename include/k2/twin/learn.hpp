@@ -12,6 +12,7 @@
 #include <span>
 
 #include "k2/core/math_opt.hpp"
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_engine.hpp"
 #include "k2/pd/pd_identify.hpp"
@@ -43,14 +44,13 @@ inline std::array<char, kNameMax + 1> auto_name(std::uint16_t vid, std::uint32_t
         put(vendor.c_str(), kAutoVendorMax);
     } else {
         put("VID ", kAutoVendorMax);
-        for (int sh = 12; sh >= 0; sh -= 4) out[n++] = "0123456789ABCDEF"[(vid >> sh) & 0xF]; // k2-plain: indexed digit table
+        hex4(&out[n], vid);
+        n += 4;
     }
     while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
     if (want_w != 0) {
-        char t[8];
-        int k = 0;
-        std::uint32_t v = want_w > 999 ? 999 : want_w;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v != 0);
+        char t[kDecDigits];
+        unsigned k = dec_digits(t, want_w > 999 ? 999 : want_w);
         out[n++] = ' ';
         while (k != 0) out[n++] = t[--k];
         out[n++] = 'W';
