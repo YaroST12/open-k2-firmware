@@ -3094,7 +3094,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
     if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
-        att_ = Att::Ask; ask_.begin(in.now, att5_ms_ ? in.now - att5_ms_ : 0); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
+        att_ = Att::Ask; ask_.begin(in.now, att5_ms_ ? in.now - att5_ms_ : 0); ask_early_ = ask_again_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
@@ -3118,7 +3118,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
 // Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
 bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
-                            .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_};
+                            .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_ && !ask_again_};
     if (ask_.due()) {
         if (!ask_.ripe(a)) return false;
         ask_early_ = a.chain_done;
@@ -3131,11 +3131,13 @@ bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const E e = ask_.end();
     if (e == E::Skipped) return true;
     // An ask right behind the vendor chain that went wrong, or that brought the same list from a source still under the 5 A its cable
-    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps.
-    if (ask_early_ && (e != E::Fresh || link_resets(in.pd) != ask_hr_ ||
-                       (caps_sig(caps) == ask_sig_ && in.spoof_ma >= 5000 && caps_top_ma(caps) < 5000))) {
+    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps. (spoof_ma is the run's identity: under the cable check's 3 A one the
+    // same list is what a sound early ask brings, so it says nothing about the next attach.)
+    const bool wrong = e != E::Fresh || link_resets(in.pd) != ask_hr_;
+    if (ask_early_ && (wrong || (caps_sig(caps) == ask_sig_ && in.spoof_ma >= 5000 && caps_top_ma(caps) < 5000))) {
         K2LOG("[CT] Get_Source_Cap after the chain: asked again after the full settle\n");
-        ask_long_ = true; ask_early_ = false; ask_.begin(in.now);
+        ask_again_ = true; ask_early_ = false; ask_.begin(in.now);
+        if (wrong || !cc_active_ || CableId(cc_next_) != CableId::Cable3A) ask_long_ = true;
         return false;
     }
     if (e != E::Fresh && evidence_.caps_ask_miss < 255) ++evidence_.caps_ask_miss;
@@ -3424,7 +3426,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     port_cut_ = cut_ours_ = accp_level_ = false; accp_rel_ms_ = 0;
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
-    rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;
+    rp_restart_ = contract_wrong_ = one_wire_ = ask_again_ = ask_long_ = false; attach_max_mv_ = 0;
     forget_lists();
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;

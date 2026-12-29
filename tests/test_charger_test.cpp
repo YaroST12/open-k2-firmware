@@ -11388,6 +11388,38 @@ static void test_the_ask_behind_a_finished_chain() {
         CHECK_EQ(f.caps_asks, ma >= 5000 ? 3 : 2);
     }
 }
+// The Deep cable check's 3 A read brings the same list again, as it must: that read asks twice, and the 5 A read and the attaches after it
+// still ask right behind the chain. The same under the 5 A read is the suspect case, and the whole run asks late from there.
+static void test_the_3a_cable_read_does_not_slow_the_later_asks() {
+    if constexpr (!ct::kCableCheck) return;
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, true);
+    enum { Follows, Capped, Reset3A };   // the list follows the cable, stays at 3 A, a Hard Reset answers the 3 A read's ask
+    uint32_t waited[3] = {};
+    for (const int k : {Follows, Capped, Reset3A}) {
+        Fake f; f.caps = f.first_list = l3; f.ask_mode = 1;
+        f.read3_is_runs = true; f.in.chain_done = true; f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = 5000;
+        const pd::SourceCaps* last = k == Capped ? &l3 : &l5;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, last};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        std::vector<uint32_t> at[4];
+        size_t seen = 0;
+        CHECK_EQ(run_until(f, r, [&] {
+            const size_t read = f.cable_log.size();   // 1 = no e-marker, 2 = the 3 A cable, 3 = the 5 A one
+            f.in.cable_read = read >= 2;
+            f.gated_list = f.first_list = read >= 3 ? *last : l3;
+            f.ask_mode = k == Reset3A && read == 2 && at[2].empty() ? 4 : 1;
+            for (; seen < f.ask_times.size(); ++seen) at[std::min<size_t>(read, 3)].push_back(f.ask_times[seen]);
+            return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(at[2].size(), 2u);
+        if (at[2].size() == 2) CHECK_EQ(at[2][1] - at[2][0] >= pd::kCapsAskSettleMs, true);
+        CHECK_EQ(at[3].size() >= 1, true);
+        CHECK_EQ(at[3].size(), k == Capped ? 2u : 1u);
+        if (!at[2].empty() && !at[3].empty()) waited[k] = at[3][0] - at[2].back();
+    }
+    CHECK_EQ(waited[Reset3A] - waited[Follows] >= 700u, true);   // that one went wrong for real: every later ask waits
+}
 static void test_cable_gated_list_is_asked_at_every_pd_attach() {
     Fake f; gated_fake(f, 1, true); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
@@ -11549,7 +11581,7 @@ int main() {
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
-    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();

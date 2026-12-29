@@ -1560,7 +1560,8 @@ private:
     pd::CapsAsk ask_{};
 #endif
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
-    bool ask_early_ K2_BSS_INIT(false), ask_long_ K2_BSS_INIT(false);   // the ask went out behind the chain; such an ask went wrong in this run
+    // The ask went out behind the chain; this attach asks again after the full settle; every attach of the run does (such an ask went wrong).
+    bool ask_early_ K2_BSS_INIT(false), ask_again_ K2_BSS_INIT(false), ask_long_ K2_BSS_INIT(false);
     uint32_t ask_sig_ K2_BSS_INIT(0), ask_hr_ K2_BSS_INIT(0);           // the list and the reset count when the attach's ask began
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)
