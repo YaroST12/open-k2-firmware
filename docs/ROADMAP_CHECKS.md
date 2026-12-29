@@ -32,8 +32,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **SCP above 5.55 V never followed** (2026-12-08). The 16-bit set now uses a multi-byte write `0x1B, 0xB8, 2, hi, lo`
   (b9b3600b, 9882d85c, 5485b928). Verified 2026-12-08 on the FH22 USB-A port: 10 V and 12 V 3/3, Deep run 25 pass / 0
   fail / 13 skip.
-  **Check:** the FH22 USB-C ports, and the adapters on the 8-bit path (TOPADRE, CUKTECH, Anker) with the extra
-  multi-byte write.
+  The FH22 140W top USB-C port passes too: 5, 10 and 12 V and the 4.5-12 V sweep, 2026-12-29 (1.4.3-634).
+  **Check:** the adapters on the 8-bit path (TOPADRE, CUKTECH, Anker) with the extra multi-byte write.
 - **The QC3 line reads the measured maximum** (2026-12-28; 7dffc29f; host tests, renders and ARM build only). When every
   QC3 level passed, the QC3 line is one word, "max 11.9V", from the QC3 Class B 20 V row (never the 12 V row); also in
   cards with step records, web, share pages and qc3_max_mv.
@@ -100,9 +100,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## EPR charger (Baseus 140W or another 140 W)
 
-- **`pd request 9` on a charger without EPR costs the contract** Fixed in dcc82b62: refused with "bad PDO position",
-  nothing is sent. Verified on a non-EPR charger 2026-12-24 (1.4.3-429-464ddb7d). **Check:** on an EPR charger with an
-  EPR cable a 28 V request still works.
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug
   vbus-glitch` recovery seen on the Baseus 140W and UGREEN 65W (2026-12-23). Soaks up to 2026-12-05 had no lost rows
@@ -113,16 +110,17 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Untangle the two tests: Scan protocols and Validate PD Spec run alone** (user 2026-12-19; k2/untangle
   7ed921c6..e9f19186). Steps 1 and 2 verified 2026-12-19 (fw 1226, Baseus 140W, OnePlus 120W); 2026-12-24, 1.4.3-419:
   charger-sweep on refused, no Walk rows. (4) passed
-  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family.
-  **Check:** (3) Deep test on the Baseus 140W plans no PPS/AVS sweep or walk row, the SCP sweep still runs on an SCP
-  charger, no PD Spec starts after. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
+  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family. (3) passed
+  2026-12-29 (1.4.3-634, same charger, USB-C): no PPS or AVS sweep in the Deep run, the SCP sweep ran, no PD Spec after it.
+  **Check:** (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
   on it, also on another list: log "[CARD] scan joins card N", one card with both sections, no "changed, was run" line.
   (6) charger-sweep on logs "[TEST] pps/avs sweep refused: PD Spec runs the sweeps".
 - **Web Offer details list the EPR offers; the remote keeps the held EPR list** (2026-12-08; k2/web-offers-epr). On
   2026-12-23 (Baseus 140W) the held EPR list was lost after a PD and SCP run; both faults are recorded as fixed under
   Current bugs.
-  **Check:** the pdos fix on a K2: after a Deep run, the K2 Offers page, the dashboard ("EPR held") and k2_remote pdos
-  (held: true) show the same EPR offers. Web page at about 960 px after a Light run: details PDOs 1-9 with 7 grey, "8
+  After a Light and a Deep run on the Baseus FH22 140W, k2_remote pdos kept both EPR offers (held: true), 2026-12-29
+  (1.4.3-634).
+  **Check:** after a Deep run, the K2 Offers page and the dashboard ("EPR held") show the same EPR offers. Web page at about 960 px after a Light run: details PDOs 1-9 with 7 grey, "8
   PDOs, EPR listed only", 28V and 15-28V (5A) rows, no overlap; --json pdos epr_list.pdos 8 and 9.
 - **A Light run's EPR list kept, marked "listed only"** (user 2026-12-08; k2/light-epr-list 72740072, 48d49eb2,
   d7338ee1). Verified part 2026-12-23, 1.4.3-254-27daa7c1, Baseus 140W: Light run keeps 9 PDOs, 140 W, listed true.

@@ -658,6 +658,9 @@ Same FH22 family as the 1C 100W brick above, a different converter: no 19.4 V fo
   1.4.3-634 the same day: the same fails at the same levels (103, 110, 58 and 403 mV), score 17 again.
 - 2026-12-29, 1.4.3-634, with a real 60 W cable's identity (Lenovo 17EF:A31C, passive, 3 A, 20 V, USB 3.2 Gen2): every SPR
   offer drops to 3 A and EPR entry is refused ("cable not EPR capable"). The EPR list asked for in SPR mode still shows 28 V 5 A.
+- 2026-12-29, 1.4.3-634, top USB-C port, EPR 50V 5A identity, Huawei/Samsung on, no load: Deep 49 pass, 0 fail, 9 skip, no
+  Hard Reset. SCP follows on this port too with the multi-byte set: 10.0 and 12.0 V, sweep 4.5-12 V (held at 5.0 V below
+  5 V). By hand: 28 V fixed and 28 V AVS both 27.94 V.
 - 2026-12-29, 1.4.3-634, USB-A port, no load: Deep 28 pass, 0 fail, 13 skip. QC2 5/9/12 V, QC3 to 12 V (Class A; sweep
   3.6-12 V), UFCS 3.4-11 V, FCP 5/9/12 V, AFC 9/12 V, SCP 5/10/12 V. SCP sets of 4.5-4.9 V are acked and held at 5.0 V ("set
   not taken"); from 5.0 V up VBUS follows within 25 mV. No answer to VOOC, VIVO or QC3+, no PD.
