@@ -109,7 +109,9 @@ public:
     remote::Status debug_mcu_temp(std::int16_t deci_c);
     remote::Status debug_pd_msg(uint8_t sop, uint16_t header, std::span<const uint8_t> payload);
     remote::Status debug_cc_matrix(uint8_t v, uint16_t modes);
+#if K2_DIAG_CMDS
     remote::Status debug_cc_probe(const ccprobe::Args &a, ccprobe::Result &out);   // passive only, blocks a.ms; Busy for any other state
+#endif
     remote::Status ra_probe(const raprobe::Args &a, raprobe::Result &out);   // the silent-cable-chip probe (~330 ms); passive only, Busy + out.refusal otherwise
 #if K2_EEPROM_READ
     eeprom::Err eeprom_probe(uint8_t bus, eeprom::Probe &out);   // lab-only, read-only 24Cxx probe (k2/drivers/eeprom.hpp); Busy while a charger test runs
@@ -124,7 +126,9 @@ public:
     remote::VconnSnapshot debug_vconn(uint8_t op);   // 0 status, 1 send VCONN_Swap, 2 VCONN off
     remote::EprInfoSnapshot debug_epr_info(uint8_t op);   // 0 status, 1 ask (gated on the EPR bit), 2 ask regardless
     remote::LcdSnapshot debug_lcd();
+#if K2_DIAG_CMDS
     remote::FlashSnapshot debug_flash(uint8_t op, uint8_t flags);   // DebugLcd op 3: flash stats reset, bench (k2::fs::flash_bench)
+#endif
     remote::LoopSnapshot debug_loop(uint8_t page, bool reset);   // the main-loop stall counters (k2/core/loop_stats.hpp)
     remote::StageSnapshot debug_stages(bool reset);              // which stage stalled (k2/core/stage_meter.hpp)
     remote::AdcRawSnapshot adc_raw();

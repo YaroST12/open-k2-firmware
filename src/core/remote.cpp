@@ -1393,6 +1393,13 @@ static std::int32_t cc_probe_vbus_mv() {
     return m ? m->vbus_mv : -1;
 }
 
+#if K2_DIAG_CMDS
+// The dispatcher drops a command its backend lacks, so a changed signature would read as UnknownCmd: hold them here.
+static_assert(requires(Remote &r, const ccprobe::Args &a, ccprobe::Result &out) {
+    { r.debug_cc_probe(a, out) } -> std::same_as<remote::Status>;
+    { r.debug_flash(uint8_t{}, uint8_t{}) } -> std::same_as<remote::FlashSnapshot>;
+});
+
 remote::Status Remote::debug_cc_probe(const ccprobe::Args &a, ccprobe::Result &out) {
     if (debug_busy_refuse()) return remote::Status::Busy;
     K2LOG("[CCPROBE] start sw0=%02X pc=%u ms=%u modes=%X\n", a.sw0, a.pc, a.ms, a.modes);
@@ -1411,6 +1418,7 @@ remote::Status Remote::debug_cc_probe(const ccprobe::Args &a, ccprobe::Result &o
     }
     return remote::Status::Ok;
 }
+#endif   // K2_DIAG_CMDS
 
 // The silent-cable-chip probe (docs/hardware/PORTS.md, k2/pd/ra_probe.hpp). Raw samples only; the verdict is the classifier's.
 remote::Status Remote::ra_probe(const raprobe::Args &a, raprobe::Result &out) {
@@ -1541,6 +1549,7 @@ remote::LcdSnapshot Remote::debug_lcd() {
 
 // The read happens inside a remote poll, between two passes: the pass that runs it is still open, so its own length lands in
 // the counters at its end (after a reset too, the reset keeps the gap references).
+#if K2_DIAG_CMDS
 remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
     remote::FlashSnapshot s;
     s.op = op;
@@ -1564,6 +1573,7 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
     K2LOG("[RMT] debug flash op=%u err=%u irq_wait=%u\n", unsigned(op), unsigned(s.err), unsigned(s.irq_wait));
     return s;
 }
+#endif
 
 remote::LoopSnapshot Remote::debug_loop(uint8_t page, bool reset) {
     static_assert(remote::kLoopBuckets == loopstat::kBuckets);

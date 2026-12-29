@@ -331,6 +331,8 @@ selects a 5 V source or ground.
 
 ## The CC front end: what the code states and what the numbers imply (2026-11-11)
 
+`debug cc-probe` below is in a `K2_DIAG_CMDS=1` build only since 2026-12-29 (the shipping image answers UnknownCmd).
+
 Written before the silent-cable-chip probe (`include/k2/pd/ra_probe.hpp`). Each line is tagged **[code]** (stated by the
 source, file:line given), **[measured]** (a hardware number from the 2026-11-11 cable runs, bottom port, no charger) or **[inferred]**.
 

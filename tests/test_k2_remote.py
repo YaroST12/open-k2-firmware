@@ -401,6 +401,9 @@ class Decoders(unittest.TestCase):
         # Refusals say why: no confirm, or a test / stepped write running.
         self.assertIn("add --confirm", str(kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_DEBUG_LCD)))
         self.assertIn("flash bench refused", str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_DEBUG_LCD)))
+        # The shipping image has neither experiment (K2_DIAG_CMDS=0): the answer names the build that does.
+        for cmd in (kr.CMD_DEBUG_LCD, kr.CMD_DEBUG_CC_PROBE):
+            self.assertIn("K2_DIAG_CMDS=1", str(kr.RemoteError(kr.STATUS_UNKNOWN_CMD, cmd)))
 
     def test_debug_loop(self):
         # DebugLcd op 1 [1, page, flags]: elapsed u32, pass gap max u16 + 8 buckets, PD service gap max u16 + 8 buckets,

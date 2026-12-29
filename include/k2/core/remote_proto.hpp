@@ -742,8 +742,8 @@ enum class Cmd : uint8_t {
     DebugCcMatrix = 0x26, // debug: set the CC switch matrix PC13/14/15 (bit0 PC13, bit1 PC14, bit2 PC15)
     DebugVconn = 0x27,    // debug: [op] 0 status, 1 send VCONN_Swap (K2 takes the VCONN role), 2 VCONN off -> VconnSnapshot
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
-    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot; [3, op, flags] -> FlashSnapshot (flash stats reset, bench; kFlashOp*)
-    DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
+    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot; [3, op, flags] -> FlashSnapshot (flash stats reset, bench; kFlashOp*; K2_DIAG_CMDS=1, else UnknownCmd)
+    DebugCcProbe = 0x2A,  // debug (K2_DIAG_CMDS=1, else UnknownCmd): [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
     Events = 0x10,        // change events: [op] 0 status, 1 arm / keepalive, 2 off -> [on, seq, was_on, bits]; pushes A8 4B change reports (k2/core/change_events.hpp)
     CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
     DebugEeprom = 0x2B,   // lab-only 24Cxx dump (K2_EEPROM_READ): [0, bus] probe -> [bus, ack_mask, dev7, 4 x 4 sample bytes]; [1, bus, abytes, sel, off u16, len <= 32] read -> [err, off u16, n, n bytes]; (K2_EEPROM_CAL_CLEAR) [2, 12 expected bytes] compare-and-swap clear of the calibration trims -> [err, flags, before[12], after[12]]; (K2_EEPROM_WRITE) [3, off u16, expected[16], next[16]] compare-and-swap of one aligned page -> [err, flags, before[16], after[16]] (k2/drivers/eeprom_calc.hpp)
@@ -2144,7 +2144,6 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.debug_epr_info(u8) } -> std::same_as<EprInfoSnapshot>;
     { b.debug_lcd() } -> std::same_as<LcdSnapshot>;
     { b.debug_loop(u8, on) } -> std::same_as<LoopSnapshot>;   // page whose longest pass to report, reset after the read
-    { b.debug_cc_probe(std::declval<const ccprobe::Args &>(), std::declval<ccprobe::Result &>()) } -> std::same_as<Status>;
     { b.ra_probe(std::declval<const raprobe::Args &>(), std::declval<raprobe::Result &>()) } -> std::same_as<Status>;
 #if K2_EEPROM_READ
     { b.eeprom_probe(u8, std::declval<eeprom::Probe &>()) } -> std::same_as<eeprom::Err>;   // lab-only: address-only probes of 0x50..0x57 + sample reads, read-only
@@ -2866,14 +2865,15 @@ template <Backend B>
         if constexpr (requires { backend.debug_stages(true); }) {
             if (p[0] == 2 && p[1] == 0 && !(p[2] & ~1u)) return static_cast<int32_t>(encode_stages(q.span(), backend.debug_stages((p[2] & 1) != 0)));
         }
-        if constexpr (requires { backend.debug_flash(uint8_t{}, uint8_t{}); }) {
-            if (p[0] == 3) {
+        if (p[0] == 3) {   // K2_DIAG_CMDS: a backend without it answers as for any command this image does not have
+            if constexpr (requires { backend.debug_flash(uint8_t{}, uint8_t{}); }) {
                 if (!flash_op_known(p[1]) || !flash_flags_ok(p[1], p[2])) return kErrBadArg;
                 if (flash_op_writes(p[1]) && !(p[2] & 1)) return kErrConfirm;
                 const FlashSnapshot s = backend.debug_flash(p[1], p[2]);
                 if (s.err == 2) return kErrBusy;
                 return static_cast<int32_t>(encode_flash(q.span(), s));
             }
+            return kErrUnknown;
         }
         if (p[0] != 1 || (p[2] & ~1u)) return kErrBadArg;
         return static_cast<int32_t>(encode_loop(q.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));
@@ -2885,14 +2885,17 @@ template <Backend B>
         return static_cast<int32_t>(backend.cdc_stream(p, q.span()));
     }
     case Cmd::DebugCcProbe: {
-        ccprobe::Args a;
-        a.sw0 = p[0]; a.pc = p[1]; a.ms = rd16(&p[2]);
-        if (p.size() == 6) a.modes = rd16(&p[4]);
-        if (ccprobe::check_args(a) != ccprobe::ArgError::None) return kErrBadArg;
-        ccprobe::Result res;
-        const Status st = backend.debug_cc_probe(a, res);
-        if (st != Status::Ok) return rsp_err(st);
-        return static_cast<int32_t>(encode_cc_probe(q.span(), res));
+        if constexpr (requires(const ccprobe::Args &args, ccprobe::Result &res) { backend.debug_cc_probe(args, res); }) {
+            ccprobe::Args a;
+            a.sw0 = p[0]; a.pc = p[1]; a.ms = rd16(&p[2]);
+            if (p.size() == 6) a.modes = rd16(&p[4]);
+            if (ccprobe::check_args(a) != ccprobe::ArgError::None) return kErrBadArg;
+            ccprobe::Result res;
+            const Status st = backend.debug_cc_probe(a, res);
+            if (st != Status::Ok) return rsp_err(st);
+            return static_cast<int32_t>(encode_cc_probe(q.span(), res));
+        }
+        return kErrUnknown;
     }
     case Cmd::DebugEeprom: {
 #if K2_EEPROM_WRITE
@@ -3342,7 +3345,9 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
     case Cmd::FlashDump: case Cmd::DebugFault: return 0x20;          // 5
     case Cmd::PdAttach: return 0xF4;                                 // 2, 4, 5, 6 (the cable byte) or 8 (a saved cable)
     case Cmd::PdRequest: return 0x40;                                // 6
+#if K2_DIAG_CMDS
     case Cmd::DebugCcProbe: return 0x50;                             // 4 or 6
+#endif
     case Cmd::DebugPdMsg: return 0xF8;                               // 3 and up
     case Cmd::MiCableAuth: case Cmd::PdLimit: case Cmd::Lease: case Cmd::CdcStream: case Cmd::Store: case Cmd::Lab:
     case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc: case Cmd::Guard:

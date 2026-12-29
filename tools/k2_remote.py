@@ -422,6 +422,10 @@ class RemoteError(RuntimeError):
             text += " (flash bench refused: a protocol scan, port owner, FC scan, UFCS probe, sniff, stepped write or scratch lease is running; nothing was written)"
         if cmd == CMD_DEBUG_LCD and status == STATUS_NEED_CONFIRM:
             text += " (the flash bench programs and erases one debug-ring sector: add --confirm)"
+        if cmd == CMD_DEBUG_LCD and status == STATUS_UNKNOWN_CMD:
+            text += " (not in this build: `debug flash` is compiled in only with K2_DIAG_CMDS=1)"
+        if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_UNKNOWN_CMD:
+            text += " (not in this build: the CC probe is compiled in only with K2_DIAG_CMDS=1)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BUSY:
             text += " (the K2 is not passive: a protocol scan, a contract, Rd, VBUS at 1 V or more; the [CCPROBE] log line names the reason)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BAD_ARG:
@@ -8424,7 +8428,7 @@ def build_parser():
     scm.add_argument("v", type=int, choices=range(8), metavar="0-7")
     scm.add_argument("--modes", type=lambda x: int(x, 16), default=None, metavar="HEX",
                      help="CRH mode nibbles for PC13/14/15 (bits 0-3/4-7/8-11), e.g. 888 = all InPull")
-    scp = sds.add_parser("cc-probe", help="debug: hold a raw FUSB302 SWITCHES0 value on a charger that waits for a sink "
+    scp = sds.add_parser("cc-probe", help="debug (K2_DIAG_CMDS=1 builds): hold a raw FUSB302 SWITCHES0 value on a charger that waits for a sink "
                                           "(no Rd, VBUS 0) and sample both CC lines, then restore (refused unless passive)")
     scp.add_argument("--sw0", type=lambda x: int(x, 16), required=True, metavar="HEX",
                      help="SWITCHES0: bit0 PDWN1, bit1 PDWN2, bit2 MEAS_CC1, bit3 MEAS_CC2, bit4 VCONN_CC1, bit5 VCONN_CC2; "
@@ -8470,7 +8474,7 @@ def build_parser():
                                           "force = ask any source; needs an active sink, never starts an EPR contract)")
     sde.add_argument("op", choices=["status", "ask", "force"])
     sds.add_parser("lcd", help="debug: LCD DMA state (ok / stalled / disabled) and transfer count, paint totals, flash store totals")
-    sdf = sds.add_parser("flash", help="debug: flash store totals reset, or the flash bench on one blank debug-ring sector "
+    sdf = sds.add_parser("flash", help="debug (K2_DIAG_CMDS=1 builds): flash store totals reset, or the flash bench on one blank debug-ring sector "
                                        "(program 256 half-words or 128 32-bit words, then erase it back; timed on the cycle "
                                        "counter and the erase also on the ms clock). Refused during a test")
     sdf.add_argument("op", choices=["reset", "irq", "bench-half", "bench-word"])

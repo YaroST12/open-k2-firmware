@@ -369,8 +369,8 @@ Rules:
   1e9fd8fb, d984a035, ae6f5c38, a83942a4, f32a6617). Built: erase/program timing in debug lcd, debug flash bench-half /
   bench-word / irq (off at boot), CRC tables in zero-wait. Partly verified 2026-12-24, 1.4.3-419-30b05689: debug lcd
   erases 18, erase_ms 561, prog_ms 53, lost_ms 530.
-  **Left:** run the M1, M3, M4, M5 measurements of docs/research/io-speedups.md section 9 (record with k2_stream first;
-  bench-word last, once; M4 only if tools/isr_bank2_scan.py prints no hits). They decide whether to take word
+  **Left:** run the M1, M3, M4, M5 measurements of docs/research/io-speedups.md section 9 (needs a K2_DIAG_CMDS=1 build
+  since 2026-12-29: `debug flash` is not in the shipping image; record with k2_stream first; bench-word last, once; M4 only if tools/isr_bank2_scan.py prints no hits). They decide whether to take word
   programming and interrupts during erase.
 - **Backlight strobe alarm** Listed as not built: PA8 is the test load and the backlight is the PB7 PWM. **Left:**
   decide whether to build it on the PB7 PWM or drop the row.

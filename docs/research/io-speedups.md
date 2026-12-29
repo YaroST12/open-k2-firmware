@@ -326,7 +326,7 @@ The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `a
   - `millis()` itself is unchanged (a corrected clock could fire PD timers that the stalled loop never got to answer).
   - `debug lcd` gains `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait bank lost_ms` (appended; older
     tools ignore them). `fs_ms` runs on the cycle counter too.
-- **Bench** (M3/M4): `k2_remote.py debug flash bench-half --confirm` programs 256 half-words into the first blank
+- **Bench** (M3/M4; `debug flash` needs a K2_DIAG_CMDS=1 build, the shipping image does not have it): `k2_remote.py debug flash bench-half --confirm` programs 256 half-words into the first blank
   debug-ring sector, then erases it back through the ring; `bench-word --confirm` does the same with 128 32-bit words.
   The reply gives `prog_us`, `erase_us` (cycles), `lost_ms` (what SysTick missed in the erase) and `bad` (words that
   read back wrong). Never the littlefs volume or the kept page (`flash::bench_sector`, host-tested at its edges). Busy
