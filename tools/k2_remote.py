@@ -2803,7 +2803,8 @@ def charger_svooc_cap(link, mode=None):
     oppo = None
     if len(p) >= 14:
         oppo = {"cable": bool(p[11]), "auth": int.from_bytes(p[12:14], "little"), "no_pd": p[11] == 2}   # 2: no PD link (2026-12-17)
-        oppo["text"] = oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word, oppo["no_pd"])
+        oppo["text"] = (oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word, oppo["no_pd"]) if oppo["cable"]
+                        else "no cable presented")   # always since 1.4.3-604: the VOOC units wear no identity
     ceiling = {"word": word, "ma": word * SVOOC_MA_PER_COUNT, "text": svooc_claim(word)} if word else None
     return {"mode": name(SVOOC_CAP_MODES, p[0]), "end": end, "why": why, "asks": p[3], "ceiling": ceiling,
             "vmax_mv": vmax_mv, "stop_ms": stop_ms, "text": svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word),
