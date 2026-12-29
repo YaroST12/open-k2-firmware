@@ -393,6 +393,7 @@ struct Fake final : ct::Env {
         if (!release_ok || latched) return;
         in.vbus_mv = 5000;
         if (pd && in.pd.epr_mode && spr_caps.valid) caps = spr_caps;
+        if (pd && release_ps_rdy && in.pd.held) { in.pd.ps_rdy_at = in.now; in.pd.ps_rdy_inferred = ps_rdy_inferred_fake; }   // once: a repeated release sends nothing
         if (pd) { in.pd.held = in.pd.epr_mode = false; in.pd.state = pd::SinkState::Ready; in.pd.mv = 5000; }
         if (pd && release_auto_hold) { in.pd.held = in.pd.auto_hold = true; in.pd.pos = 1; }
         else in.fc_state = fc::State::Idle;
@@ -456,6 +457,7 @@ struct Fake final : ct::Env {
     const ct::Runner* rn = nullptr;
     std::vector<std::pair<ct::Phase, size_t>> phases;
     std::vector<std::pair<size_t, uint8_t>> attempts;   // journaled loss counters (step index, count)
+    bool release_ps_rdy = false;   // the source answers the release's 5 V Request with a PS_RDY of its own
     std::vector<uint32_t> posts;   // the capture's post window of every PD hold
     void hold_begin(const ct::Step&, uint32_t post_ms) override { posts.push_back(post_ms); }
     void phase(ct::Phase p, size_t i) override { if (!alive()) return; phases.push_back({p, i}); if (jr && rn) jr->phase(p, rn->steps(), i); }
@@ -2394,6 +2396,32 @@ static void test_a_flat_pd_row_holds_700_ms() {
         CHECK_EQ(took >= ct::progcheck::kStableMs + f.posts.back(), true);   // the capture is frozen before the row ends
     }
 }
+// Between two PD rows VBUS settles at 5 V for kPdBackMs once the 5 V contract's PS_RDY came (Runner::back_at_5v); everything else keeps 500 ms.
+static void test_the_way_back_to_5v_between_pd_rows() {
+    enum Case { Ready, NoPsRdy, Inferred, Dip, NewList, Reset };
+    for (const Case c : {Ready, NoPsRdy, Inferred, Dip, NewList, Reset}) {
+        Fake f; f.step_ms = 20; f.release_ps_rdy = true; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        // the release behind the 9 V row, with the 12 V row still to come
+        const auto nine = [&] { return r.state() == ct::State::Releasing && r.steps()[r.index()].mv == 9000 && r.steps()[r.index()].verdict == ct::Verdict::Pass; };
+        for (unsigned n = 0; n < 200000 && !nine(); n += 20) f.tick(r, 20);
+        CHECK_EQ(nine(), true);
+        const uint32_t t0 = f.in.now;
+        if (c == NoPsRdy) f.in.pd.ps_rdy_at = t0 - 900;
+        if (c == Inferred) f.in.pd.ps_rdy_inferred = true;
+        if (c == NewList) f.caps.pdos[4] = pd::decode_pdo(((20000u / 50) << 10) | 300);
+        if (c == Reset) ++f.in.pd.source_hard_resets;
+        f.tick(r, 60);
+        if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 20); f.in.vbus_mv = 5000; }
+        for (unsigned n = 0; n < 10000 && r.state() == ct::State::Releasing; n += 20) f.tick(r, 20);
+        const uint32_t took = f.in.now - t0;
+        if (c == Ready) CHECK_EQ(took >= ct::kPdBackMs && took <= ct::kPdBackMs + 60, true);
+        else CHECK_EQ(took >= 480, true);
+        f.tick(r, 200000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        if (c != Reset && c != NewList) CHECK_EQ(only_pass_or_skip(r), true);
+    }
+}
 // A PD row's hold: kHoldMs behind an output that still moves (noise_mv), 700 ms behind one that was flat for its last 200 ms (Runner::pd_flat).
 static void test_one_second_holds() {
     for (unsigned mode = 0; mode < 6; ++mode) for (const bool flat : {false, true}) {
@@ -2417,7 +2445,7 @@ static void test_one_second_holds() {
         const auto preview = ct::Runner::preview(f.caps, options, f.in);
         if (mode >= 4)   // a D+/D- row: its hold + 400 ms; the unit's attach and its first wait
             CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldRaisedMs + 400) + 4000 + ct::kLegacyFirstWaitMs);
-        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 1700 + 4000);   // plus one detach and attach for the unit
+        else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 1350 + 4000);   // plus one detach and attach for the unit
         CHECK_EQ(r.start(f.caps, options, f.in, true), ct::Reason::None);
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[0].verdict == ct::Verdict::Running; }), true);
         // A D+/D- row's hold (kLegacyHoldMs) is over once its band has held: it passes at the first poll of the hold.
@@ -11106,7 +11134,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_flat_pd_row_holds_700_ms(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_flat_pd_row_holds_700_ms(); test_the_way_back_to_5v_between_pd_rows(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

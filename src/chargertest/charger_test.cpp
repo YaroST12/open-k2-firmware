@@ -1102,7 +1102,7 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
-constexpr uint32_t kLegacyRowMs = 400;
+constexpr uint32_t kLegacyRowMs = 400, kPdRowMs = 650;   // beside the hold: request, rise and the way back to 5 V
 bool never_offered(const Step& s) {
     if (s.verdict != Verdict::Skip) return false;
     if (s.reason == Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
@@ -1144,7 +1144,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldFlatMs + 1000;
+            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldFlatMs + kPdRowMs;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
@@ -1814,6 +1814,13 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
+// Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for, so kPdBackMs of steady vSafe5V is enough. A dip
+// after the first 5 V sample, a reset of either side, a list that changed, or no PS_RDY keeps the 500 ms; the EPR exit has its own waits.
+bool Runner::back_at_5v(const Input& in) const {
+    return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
+           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
+           in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - release_ms_) >= 0;
+}
 // A PD row whose band has been stable for kStableMs holds only kHoldFlatMs when nothing is open about it: its PS_RDY arrived, the last
 // 200 ms are flat, the list in hand is settled and the row was not asked again; a level under 5 V, where a source may
 // latch off up to a second in, is never one. 12,506 rows passed the old hold, 1 changed in it (its
@@ -1870,7 +1877,7 @@ void Runner::release(const Input& in, bool stop) {
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
-    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets; dark_ms_ = 0;
+    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets; dark_ms_ = 0; rel_dip_ = false;
 }
 void Runner::reissue_release(const Input& in) {
     if (pd_owned_ || sink_up(in)) env_.release(true);
@@ -3452,20 +3459,22 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if ((restart_wait_ || own_rel_ || race_wait_) && !stopping_) { stable_ = false; return; }
     // The next row is a PD row and the source has not announced its list again (it just came back from a cut or a Hard Reset):
     // a request now is refused ("no source caps") and would fail the row. Wait; offers_changed ends it after kCapsReturnMs.
-    bool wait_caps = false;
+    bool wait_caps = false, pd_next = false;
     if (!stopping_ && mode_ == Mode::Pd) {
         const size_t i = pick();
-        const bool pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
+        pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
         wait_caps = !caps.valid && pd_next;
         if (pd_next && is_epr(steps_[i].algorithm) &&
             !in.pd.epr_mode && in.now < settle_until_) wait_caps = true;
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
+        pd_next = pd_next && !is_epr(steps_[i].algorithm);
     }
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
-    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : (hot_ || pd_owned_) ? 500u : 0u;
+    if (stable_ && !safe5(in.vbus_mv)) rel_dip_ = true;
+    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs : (hot_ || pd_owned_) ? 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);

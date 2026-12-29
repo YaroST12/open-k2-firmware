@@ -283,6 +283,7 @@ inline constexpr uint32_t kLegacyHoldMs = 500;
 // The row's evidence may close it sooner (Runner::legacy_proven).
 inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
 inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 40;
+inline constexpr uint32_t kPdBackMs = 150;   // vSafe5V between two PD rows once the 5 V contract's PS_RDY came (Runner::back_at_5v), else 500
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
 inline constexpr uint32_t kLegacyBaselineMinMs = 300;
@@ -1270,6 +1271,8 @@ private:
     [[gnu::noinline]] void poll_impl(Input&, const pd::SourceCaps&);
     void count_unit_time(uint32_t now);
     uint32_t hold_ms() const;
+    bool rel_dip_ K2_BSS_INIT(false);         // VBUS left vSafe5V again after the release had brought it there
+    bool back_at_5v(const Input& in) const;
     bool pd_flat_ K2_BSS_INIT(false);         // the PD row in its hold was flat when it began
     bool pd_flat(const Input& in) const;
     bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
