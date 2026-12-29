@@ -6197,6 +6197,36 @@ static void test_a_retried_first_ufcs_row_replans_like_an_unretried_one() {
     CHECK_EQ(rr.evidence().cut_retries, 1);
     expect_same_plan(all_rows(rc), all_rows(rr));
 }
+// The restart a charger's port makes at the end of an FCP / SCP session that set a level (kAccpRestartMs) does not lengthen the rows after it.
+// A later fall, a second one, or one after a session that only shook hands at 5 V is a port that cuts by itself: the whole hold.
+static void test_an_exit_restart_keeps_the_short_legacy_hold() {
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 3000)});
+    enum Case { Own, Late, Twice, HandshakeOnly };
+    for (const Case c : {Own, Late, Twice, HandshakeOnly}) {
+        Fake f; f.caps = {}; f.step_ms = 20; f.restart_dark_ms = 900; f.serve_caps = &caps; ct::Runner r(f);
+        auto o = with_units(ct::bit(A::Fcp) | ct::bit(A::Ufcs), {ct::Unit::Fcp, ct::Unit::Ufcs});
+        if (c == HandshakeOnly) o.level = ct::Level::Light;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return count_unit_verdict(r, ct::Unit::Fcp, ct::Verdict::Pending) == 0 && f.fc_releases > 0 &&
+                                               f.protocols.back() == fc::Proto::Fcp; }, 120000), true);
+        f.restart_at = f.fc_released_at + (c == Late ? ct::kAccpRestartMs + 100 : 800);
+        if (c == Twice) {
+            CHECK_EQ(run_until(f, r, [&] { return !f.restart_at; }, 5000), true);
+            f.restart_at = f.in.now + 100;
+        }
+        size_t row = 0;
+        while (r.steps()[row].group != ct::Group::Ufcs) ++row;
+        uint32_t t0 = 0;
+        for (unsigned n = 0; n < 60000 && r.steps()[row].verdict != ct::Verdict::Pass; n += 20) {
+            if (r.steps()[row].verdict != ct::Verdict::Running) t0 = 0; else if (!t0) t0 = f.in.now;
+            f.tick(r, 20);
+        }
+        CHECK_EQ(int(r.steps()[row].verdict), int(ct::Verdict::Pass));
+        CHECK_EQ(int(r.steps()[row].mv), 5000);
+        CHECK_EQ(f.port_back_at != 0, true);
+        if (c == Own) CHECK_EQ(f.in.now - t0 <= ct::kLegacyHold5vMs + 80, true); else CHECK_EQ(f.in.now - t0 >= ct::kLegacyHoldMs, true);
+    }
+}
 // pattern output-reset-after-huawei-release (UGREEN X865, 2026-12-10 soak test 30): in a PD-silent Legacy attach the source
 // cuts its output for ~1 s (VBUS 0.18 V) after an FCP/SCP session, restarts and announces its list again. Its D+/D- block comes back later
 // than VBUS: the cut retry that went ~0.2 s after the comeback found D+ high and got no handshake, and the UFCS rows were skipped. A
@@ -11178,7 +11208,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_a_port_without_cc_waits_for_no_dark(); test_an_exit_restart_keeps_the_short_legacy_hold(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_release_that_leaves_vbus_under_5v_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();

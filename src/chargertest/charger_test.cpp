@@ -1719,6 +1719,7 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
+        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = true;
         const bool join = fc_join_;
         fc_join_ = false;
         auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
@@ -1808,9 +1809,10 @@ uint32_t Runner::hold_ms() const {
 }
 // A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
 // once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
-// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold.
+// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold
+// (port_cut_: the restart an SCP / FCP session's own exit brings is not such a cut).
 bool Runner::legacy_proven(const Step& s, const Input& in) const {
-    if (s.group == Group::Pd || is_sweep(s) || !stable_ || n_cut_onsets_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
+    if (s.group == Group::Pd || is_sweep(s) || !stable_ || port_cut_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
     const uint32_t held = in.now - stable_ms_;
     if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
@@ -1874,7 +1876,10 @@ void Runner::release(const Input& in, bool stop) {
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
     own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
-    if (fc_owned_) fc_rel_ms_ = in.now ? in.now : 1;
+    if (fc_owned_) {
+        fc_rel_ms_ = in.now ? in.now : 1;
+        accp_rel_ms_ = accp_level_ ? fc_rel_ms_ : 0; accp_level_ = false;
+    }
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
@@ -1935,7 +1940,11 @@ void Runner::track_cut(const Input& in) {
     const int v = in.vbus_mv;
     if (state_ == State::Requesting || state_ == State::Holding) row_hi_ = std::max(row_hi_, v);
     if (v < kCutMv) {
-        if (!cut_dark_ && cut_last_mv_ >= 0 && cut_last_mv_ <= kCutNoAboveMv) { cut_dark_ = true; cut_dark_ms_ = in.now ? in.now : 1; }
+        if (!cut_dark_ && cut_last_mv_ >= 0 && cut_last_mv_ <= kCutNoAboveMv) {
+            cut_dark_ = true; cut_dark_ms_ = in.now ? in.now : 1;
+            cut_ours_ = accp_rel_ms_ && in.now - accp_rel_ms_ <= kAccpRestartMs && (state_ == State::Releasing || state_ == State::Baseline);
+            accp_rel_ms_ = 0;   // one restart per exit
+        }
     } else if (cut_dark_ && safe5(v)) {
         cut_dark_ = false;
         cut_start_ms_ = cut_dark_ms_; cut_back_ms_ = in.now ? in.now : 1;
@@ -1943,6 +1952,7 @@ void Runner::track_cut(const Input& in) {
         if (dip >= kCutMinMs && dip <= kCutWindowMs) {
             if (n_cut_onsets_ == kCutOnsets) { std::copy(cut_onsets_.begin() + 1, cut_onsets_.end(), cut_onsets_.begin()); --n_cut_onsets_; }
             cut_onsets_[n_cut_onsets_++] = cut_start_ms_;
+            port_cut_ |= !cut_ours_;
             // The period: the median gap between the onsets kept (the port does not cut a raised output, so a gap may be longer than
             // the period and a cut hidden in a handshake leaves none; the middle gap is the period the port keeps at 5 V).
             if (n_cut_onsets_ >= 2) {
@@ -3301,6 +3311,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
     pd_retry_ = cut_index_ = SIZE_MAX;
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
+    port_cut_ = cut_ours_ = accp_level_ = false; accp_rel_ms_ = 0;
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;

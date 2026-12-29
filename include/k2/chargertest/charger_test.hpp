@@ -330,6 +330,9 @@ inline constexpr uint32_t kPortOffMs = 2000;   // Unsafe after a failed release:
 // kCutNoAboveMv: only a row that never went above 5 V can be a casualty (the port does not cut a raised output).
 inline constexpr int kCutMv = 3000, kCutNoAboveMv = 5500;
 inline constexpr uint32_t kCutMinMs = 200, kCutWindowMs = 2000;
+// A charger may restart its port at the end of an SCP / FCP session that set a level (Anker A120M: 162 of 162 exits, VBUS falling within
+// 1-2 s of it; Baseus 140 W). A fall that starts this soon after the K2's own release of such a session is that restart, not a port that cuts by itself.
+inline constexpr uint32_t kAccpRestartMs = 2000;
 // A row lost to a cut is asked again up to kCutRetries times, each from the first steady 5 V after a clean comeback (user decision
 // 2026-11-15, the port cuts every ~7 s and a row can meet several); only when the last retry is cut too does it read PortCuts (a skip).
 // A row that fails with no cut at all, or a protocol that stays wrong or silent after a clean comeback, still fails at once.
@@ -1433,6 +1436,9 @@ private:
     // cut_dark_ / cut_dark_ms_ / cut_last_mv_ = a fall under kCutMv in progress, its first sample, the sample before it.
     uint32_t cut_start_ms_ K2_BSS_INIT(0), cut_back_ms_ K2_BSS_INIT(0), cut_dark_ms_ K2_BSS_INIT(0); int row_hi_ K2_BSS_INIT(0), cut_last_mv_ K2_BSS_INIT(-1); bool cut_dark_ K2_BSS_INIT(false);
     std::array<uint32_t, kCutOnsets> cut_onsets_ K2_BSS_ZERO; uint8_t n_cut_onsets_ K2_BSS_INIT(0);
+    // port_cut_ = a cut that was not ours: cut_ours_ = the fall in progress began within kAccpRestartMs of accp_rel_ms_ (the release of a
+    // session accp_level_ saw set a level; 0 = none, or its one restart is used up).
+    bool port_cut_ K2_BSS_INIT(false), cut_ours_ K2_BSS_INIT(false), accp_level_ K2_BSS_INIT(false); uint32_t accp_rel_ms_ K2_BSS_INIT(0);
     size_t cut_retry_idx_ K2_BSS_INIT(SIZE_MAX); uint8_t cut_tries_ K2_BSS_INIT(0);   // the row asked again, and how many times (kCutRetries at most)
     // kDipMinMv: dip_open_ = VBUS has been in the dip range since dip_ms_; dip_back_ = it came back to vSafe5V at dip_back_ms_ (its tail
     // session is adopted for kDipTailMs); dips_ = the dips that came back since the last row ran (kCutRetries are waited for).
