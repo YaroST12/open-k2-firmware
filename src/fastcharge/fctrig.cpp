@@ -854,8 +854,9 @@ void poll() {
     g_scanner.poll();
     const auto res = g_scanner.results();
     for (; g_st.logged_results < res.size(); g_st.logged_results++) {
-        K2LOG("[FC] scan %s %s %dmV\n", fc::name(res[g_st.logged_results].proto),
-                     fc::name(res[g_st.logged_results].outcome), res[g_st.logged_results].mv);
+        const fc::ScanResult &r = res[g_st.logged_results];
+        K2LOG("[FC] scan %s %s %dmV\n", fc::name(r.proto),
+                     r.reason == fc::Fail::Detected ? fc::log_name(State::Failed, r.reason) : fc::name(r.outcome), r.mv);
     }
     // The session the PD exit started is over (the scan done, the trigger stopped or failed, the lines released): its Rd goes.
     if (g_st.owned && !g_st.exit.active() && !g_scanner.running() && g_engine.state() != State::Negotiating &&

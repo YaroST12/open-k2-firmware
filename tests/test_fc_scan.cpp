@@ -258,7 +258,35 @@ static void source_gone_ends_the_scan() {
     CHECK(e.state() == State::Idle);
 }
 
+// A VOOC-family adapter that answers the wake proves itself and nothing more (Fail::Detected, the K2 answers nothing): the scan
+// records it accepted at the VBUS it read, not rejected. No answer stays rejected.
+static void vooc_detected_is_accepted() {
+    FakeCharger c;
+    c.vooc_cmds = {0xA8};
+    Engine e(c);
+    Scanner s(e, c);
+    CHECK(s.start(true) == Fail::None);
+    run(c, e, s, 400000);
+    CHECK(s.done());
+    const ScanResult* v = find(s, Proto::Vooc);
+    CHECK(v && v->outcome == Outcome::Accepted && v->reason == Fail::Detected);
+    CHECK(v && v->mv >= 4900 && v->mv <= 5100);
+    CHECK(find(s, Proto::Qc3Plus) != nullptr);   // the scan goes on
+}
+
+static void vooc_no_answer_is_rejected() {
+    FakeCharger c;
+    Engine e(c);
+    Scanner s(e, c);
+    CHECK(s.start(true) == Fail::None);
+    run(c, e, s, 400000);
+    const ScanResult* v = find(s, Proto::Vooc);
+    CHECK(v && v->outcome == Outcome::Rejected && v->reason != Fail::Detected && v->mv == 0);
+}
+
 int main() {
+    vooc_detected_is_accepted();
+    vooc_no_answer_is_rejected();
     hv_lock_guard();
     source_cut_waits_and_goes_on();
     a_step_that_cuts_twice_is_rejected();

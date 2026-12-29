@@ -1514,6 +1514,11 @@ test("fc decode: state, protocol, scan results", () => {
   assert.throws(() => P.decodeFc(u8(...FC_PAYLOAD.slice(0, 12))), P.FrameError);
 });
 
+test("fc decode: an accepted VOOC result reads detected (no voltage was asked of it)", () => {
+  const f = P.decodeFc(u8(0, 0, 0, 2, 7, 0, 0, 0x88, 0x13, 2, 6, 1, 0x88, 0x13, 3, 1, 0x32, 0x23));
+  assert.deepEqual(f.scan.results, [{ proto: "VOOC", outcome: "detected", mv: 5000 }, { proto: "AFC", outcome: "accepted", mv: 9010 }]);
+});
+
 // vooc-monitor (fc op 4, passive): page 0 is 57 bytes, pages 1/2 are n { cmd, count(2), last(2) }
 function voocSummary() {
   const p = new Array(57).fill(0);

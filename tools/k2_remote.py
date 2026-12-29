@@ -4716,6 +4716,9 @@ def decode_fc(p):
     name = lambda table, i: table[i] if i < len(table) else str(i)
     results = [{"proto": name(FC_PROTOS, p[10 + 4 * i]).upper(), "outcome": name(FC_OUTCOMES, p[11 + 4 * i]),
                 "mv": u16(12 + 4 * i)} for i in range(n)]
+    for x in results:   # the K2 only detects the VOOC family (no voltage is asked of it): its "accepted" mv is the VBUS reading
+        if x["proto"] == "VOOC" and x["outcome"] == "accepted":
+            x["outcome"] = "detected"
     return {"state": name(FC_STATES, p[0]), "proto": name(FC_PROTOS, p[1]).upper(), "fail": name(FC_FAILS, p[2]),
             "target_mv": u16(5), "vbus_mv": u16(7),
             "scan": {"running": bool(p[3] & 1), "done": bool(p[3] & 2), "step": p[4], "results": results}}
@@ -7737,7 +7740,8 @@ def _render(name, r):
                  + (f" ({r['fail']})" if r["fail"] != "none" else "")]
         if s["running"]:
             lines.append(f"scan running, step {s['step'] + 1}")
-        lines += [f"  {x['proto']} {x['outcome']}" + (f" {x['mv']} mV" if x["mv"] else "") for x in s["results"]]
+        lines += [f"  {x['proto']} {x['outcome']}" + (f" {x['mv']} mV" if x["mv"] and x["outcome"] != "detected" else "")
+                  for x in s["results"]]
         return "\n".join(lines)
     if name == "pd-limit":     # PD limiter
         return render_pd_limit(r)

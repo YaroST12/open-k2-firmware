@@ -76,6 +76,13 @@ void Scanner::finish_step(Outcome o, int mv, Fail reason) {
     t_ms_ = env_.now_ms();
 }
 
+// A session that ends Detected proved the protocol without asking for a voltage (VOOC family, a detect-only SCP): accepted, at
+// the VBUS it read.
+void Scanner::finish_failed(int vbus) {
+    if (eng_.fail() == Fail::Detected) finish_step(Outcome::Accepted, vbus, Fail::Detected);
+    else finish_step(Outcome::Rejected, 0);
+}
+
 // VBUS went away under the scan (a charger's own output reset): release the lines and wait. The step that did it is asked once
 // more; the second time that is its result.
 void Scanner::source_cut(std::uint32_t now) {
@@ -130,7 +137,7 @@ void Scanner::poll() {
     switch (phase_) {
     case Phase::Running:
         if (eng_.state() == State::Failed) {
-            finish_step(Outcome::Rejected, 0);
+            finish_failed(vbus);
         } else if (eng_.state() == State::Active) {
             phase_ = Phase::Hold;
             t_ms_ = now;
@@ -140,7 +147,7 @@ void Scanner::poll() {
         break;
     case Phase::Hold:
         if (eng_.state() == State::Failed) {
-            finish_step(Outcome::Rejected, 0);
+            finish_failed(vbus);
         } else if (eng_.state() != State::Active) {
             phase_ = Phase::Running;
         } else if (now - t_ms_ >= kHoldMs) {

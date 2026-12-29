@@ -236,6 +236,15 @@ static void test_widgets() {
     fc::ScanResult r[] = {{fc::Proto::Qc2, fc::Outcome::Accepted, 9020},
                          {fc::Proto::Qc3, fc::Outcome::Accepted, 5960}};
     CHECK_EQ(scan_accepted(r, 2), 2); CHECK_EQ(scan_max_mv(r, 2), 9000);
+    {   // a detected family (VOOC) counts as accepted, reads "detected", and its VBUS reading is no voltage it reached
+        fc::ScanResult v[] = {{fc::Proto::Vooc, fc::Outcome::Accepted, 9100, fc::Fail::Detected}, {fc::Proto::Qc2, fc::Outcome::Accepted, 9020}};
+        CHECK_EQ(scan_accepted(v, 2), 2); CHECK_EQ(scan_max_mv(v, 2), 9000); CHECK_EQ(scan_max_mv(v, 1), 0);
+        StrBuf<24> s;
+        scan_row_text(v[0], s); CHECK_STR(s.c_str(), "VOOC detected");
+        s.clear(); scan_row_text(v[1], s); CHECK_STR(s.c_str(), "QC2 OK 9.0V");
+        s.clear(); scan_summary_text(1, 0, s); CHECK_STR(s.c_str(), "1 OF 7 ANSWERED");
+        s.clear(); scan_summary_text(2, 9000, s); CHECK_STR(s.c_str(), "2 OF 7  MAX 9.0V");
+    }
     CHECK_STR(fail_long(fc::Fail::Inline), "Refused: load or PD active");
     CHECK_STR(fail_long(fc::Fail::NoVbus), "No VBUS");
     CHECK_STR(fail_short(fc::Fail::NoVbus), "no VBUS");

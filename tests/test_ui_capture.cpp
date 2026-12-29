@@ -1642,6 +1642,12 @@ int main() {
         CHECK_EQ(count_colours(kOx, 190, 224, 212, {k2::kPartFill}), 0);
         CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}), 0);   // no reply: not offered, never red
         CHECK_EQ(count_colours(kOx + 8, 68, kOx + 20, 90, {k2::kOkT}) > 0, true);
+        g_stub.fc_scan_res = {{k2::fc::Proto::Fcp, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Scp, k2::fc::Outcome::Rejected, 0},
+                              {k2::fc::Proto::Afc, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Qc2, k2::fc::Outcome::Rejected, 0},
+                              {k2::fc::Proto::Qc3, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Vooc, k2::fc::Outcome::Accepted, 5000, k2::fc::Fail::Detected},
+                              {k2::fc::Proto::Qc3Plus, k2::fc::Outcome::Rejected, 0}};
+        test_screen(ui, "fc_scan_vooc", t += 100);     // only a detection: a pass with no voltage to name
+        CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}), 0);
         g_stub.fc_scan_res.resize(2);                  // the charger left after two steps: orange, not a green result
         g_stub.fc_scan_res[1] = {k2::fc::Proto::Scp, k2::fc::Outcome::Accepted, 5160};
         test_screen(ui, "fc_scan_cut", t += 100);

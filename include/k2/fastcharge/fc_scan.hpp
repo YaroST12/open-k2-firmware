@@ -20,7 +20,7 @@ const char* name(Outcome o);
 struct ScanResult {
     Proto proto;
     Outcome outcome;
-    int mv;           // VBUS reached while the protocol was active (0 when not accepted)
+    int mv;           // VBUS reached while the protocol was active (0 when not accepted); reason Detected: the VBUS read, no level asked
     Fail reason K2_BSS_INIT(Fail::None); // refusal/failure, not evidence that a protocol is unsupported
 };
 
@@ -60,6 +60,7 @@ private:
     void source_cut(std::uint32_t now);
     void begin_step();
     void finish_step(Outcome o, int mv, Fail reason = Fail::None);
+    void finish_failed(int vbus);
 
     Engine& eng_;
     EnvT& env_;

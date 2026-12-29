@@ -346,11 +346,16 @@ inline void meter_text(int vbus_mv, int current_ma, StrBuf<24> &s) {
     s.fmt<"%2V %a2A">(vbus_mv, current_ma);
 }
 
+// Accepted with nothing asked (fc::Scanner: VOOC family, detect-only SCP): its mv is the VBUS read, not a level the charger gave.
+inline bool scan_detected(const fc::ScanResult &r) { return r.outcome == fc::Outcome::Accepted && r.reason == fc::Fail::Detected; }
+
 inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
     s.fmt<"%s ">(fc::name(r.proto));
     switch (r.outcome) {
-    case fc::Outcome::Accepted: s.fmt<"OK %1V">(
-        static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
+    case fc::Outcome::Accepted:
+        if (scan_detected(r)) s.fmt<"detected">();
+        else s.fmt<"OK %1V">(static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u)));
+        break;
     case fc::Outcome::Rejected: s.fmt<"no">(); break;
     case fc::Outcome::Skipped:  s.fmt<"skipped">(); break;
     default:                    s.fmt<"-">(); break;
@@ -394,11 +399,17 @@ inline int scan_accepted(const fc::ScanResult *r, std::size_t n) {
 inline int scan_max_mv(const fc::ScanResult *r, std::size_t n) {
     int m = 0;
     for (std::size_t i = 0; i < n; i++) {
-        if (r[i].outcome != fc::Outcome::Accepted) continue;
+        if (r[i].outcome != fc::Outcome::Accepted || scan_detected(r[i])) continue;
         const int mv = static_cast<int>(round::snap_u32(static_cast<uint32_t>(r[i].mv), 100u));
         if (mv > m) m = mv;
     }
     return m;
+}
+
+// The finished scan's verdict cell: "2 OF 7  MAX 9.0V"; with only detections there is no voltage to name.
+inline void scan_summary_text(int accepted, int max_mv, StrBuf<24> &s) {
+    if (max_mv > 0) s.fmt<"%u OF %u  MAX %1V">(static_cast<uint32_t>(accepted), fc::kScanSteps, max_mv);
+    else s.fmt<"%u OF %u ANSWERED">(static_cast<uint32_t>(accepted), fc::kScanSteps);
 }
 
 }  // namespace k2::trig

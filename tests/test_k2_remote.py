@@ -1270,6 +1270,17 @@ class FcCommands(unittest.TestCase):
         self.assertEqual(result["scan"]["results"][-1], {"proto": "QC3+", "outcome": "accepted", "mv": 6000})
         self.assertIn("QC3+ accepted 6000 mV", kr.render("fc", result))
 
+    def test_a_vooc_result_reads_detected_not_a_reached_voltage(self):
+        # the wire says accepted: VOOC is only ever detected (the K2 asks it for no voltage), its mv is the VBUS reading
+        payload = bytes([0, 0, 0, 2, 7, 0, 0, 0x88, 0x13, 2, 6, 1, 0x88, 0x13, 3, 1, 0x32, 0x23])
+        result = kr.decode_fc(payload)
+        self.assertEqual(result["scan"]["results"], [{"proto": "VOOC", "outcome": "detected", "mv": 5000},
+                                                     {"proto": "AFC", "outcome": "accepted", "mv": 9010}])
+        text = kr.render("fc", result)
+        self.assertIn("VOOC detected", text)
+        self.assertNotIn("VOOC detected 5000", text)
+        self.assertIn("AFC accepted 9010 mV", text)
+
     def link(self, sent):
         class Link:
             def call(self_, cmd, payload=b""):

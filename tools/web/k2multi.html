@@ -1494,6 +1494,8 @@ var K2Proto = (function () {
     for (var i = 0; i < n; i++)
       results.push({ proto: name(FC_PROTOS, p[10 + 4 * i]).toUpperCase(), outcome: name(FC_OUTCOMES, p[11 + 4 * i]),
                      mv: v.getUint16(12 + 4 * i, true) });
+    // The K2 only detects the VOOC family (no voltage is asked of it): its "accepted" mv is the VBUS reading.
+    results.forEach(function (x) { if (x.proto === "VOOC" && x.outcome === "accepted") x.outcome = "detected"; });
     return { state: name(FC_STATES, p[0]), proto: name(FC_PROTOS, p[1]).toUpperCase(), fail: name(FC_FAILS, p[2]),
              target_mv: v.getUint16(5, true), vbus_mv: v.getUint16(7, true),
              scan: { running: !!(p[3] & 1), done: !!(p[3] & 2), step: p[4], results: results } };

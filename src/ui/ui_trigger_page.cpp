@@ -841,6 +841,7 @@ void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
     switch (o) {
     case fc::Outcome::Accepted:
         v = kit::Verdict::Pass;
+        if (trig::scan_detected(p->res_[k])) { p->scan_tail_.fmt<"detected">(); break; }   // a word, dim like the others
         p->scan_tail_.fmt<"%uV">(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv)));
         out.tail_color = kVolt;
         break;
@@ -884,7 +885,7 @@ void TriggerPage::paint_scan() {
             label.fmt<"STOPPED, %u OF %u RUN">(static_cast<uint32_t>(res_n_), fc::kScanSteps);
         } else if (acc > 0) {
             sv = kit::Verdict::Pass;
-            label.fmt<"%u OF %u  MAX %1V">(static_cast<uint32_t>(acc), fc::kScanSteps, maxmv);
+            trig::scan_summary_text(acc, maxmv, label);
         } else {
             label.fmt<"NONE ANSWERED">();
         }
