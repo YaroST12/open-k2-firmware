@@ -1558,6 +1558,7 @@ void test_warm_wait_cable_not_read_is_refused() {
     s.cancel();
     finish(ui);
     CHECK_EQ(blob_cable(s), sc::kCableRefused);
+    CHECK_EQ(s.engine()->cable().unasked, false);   // it attached with no Ra in sight: its silence says nothing about the charger
     CHECK_EQ(g_stub.ra_run, false);
 }
 

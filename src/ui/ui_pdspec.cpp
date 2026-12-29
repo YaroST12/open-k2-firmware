@@ -734,7 +734,8 @@ void PdSpecSession::wait_restart(std::uint32_t now) {
 }
 
 // The cable could not be shown: the run goes on with the cable rules off and says why (id "refused"), as a refused Ra does at the START.
-// unasked: the one Hard Reset went out and the source still sent no SOP' request (the caps rules' caution; a refused rearm proves nothing).
+// unasked: the source attached with the Ra on, the one Hard Reset went out and it still sent no SOP' request (the caps rules' caution; a
+// refused rearm and an attach with no Ra prove nothing).
 void PdSpecSession::cable_refused(bool unasked) {
     drop_cable();
     cable_unasked_ = unasked;
@@ -799,7 +800,7 @@ bool PdSpecSession::cable_read_poll(std::uint32_t now) {
         K2LOG("[PDSPEC] cable read ok\n");
     } else if (static_cast<std::int32_t>(now - wait_pause_until_) >= 0) {
         K2LOG("[PDSPEC] cable not read\n");
-        cable_refused(true);
+        cable_refused(!wait_woken_);   // after the plain wake the source attached with no Ra in sight: its silence proves nothing
     } else {
         return false;
     }
