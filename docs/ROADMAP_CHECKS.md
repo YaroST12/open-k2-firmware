@@ -394,6 +394,10 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     Huawei/Samsung on logs "[FC] early D+ bias -> 1" about 0.4 s after "[CT] port restart" and "[AFC] settle ... waited=0ms" right behind
     "start AFC", AFC 9 V active about 1.2 s sooner, AFC and QC rows as before. Also UGREEN X865, Anker IQ4 and A120M (the port that restarts
     at every SCP exit), 5 runs each: the same rows, and no "early D+ bias" line without a restart or an attach in front of it.
+  - An SCP set that stops above its target ends 800 ms after the stop ("perf(fastcharge): end an untaken SCP set 0.8 s after VBUS stops"):
+    Baseus 140W and UGREEN 65W Medium with Huawei/Samsung on, the 4.5 V row behind 12 V logs "SCP floor" about 1 s after "write 0xCA"
+    (2.06 s before), still "set not taken", and the 5 V row behind it passes. Huawei 100W, Anker IQ4 and OnePlus 120W: every 4.5 V row that
+    passed before still passes.
   - UFCS inside the first wait ("perf(chargertest): try UFCS inside the first wait"): Baseus 140W Light and Medium start UFCS right
     behind "Verify 5V" and pass the same rows. Anker Nano Neo 65W, 20 runs: "[CT] early UFCS: no reply" is followed by a normal UFCS
     unit, VBUS stays up in between, and UFCS is missed less often than before (32 of 142 starts). A charger without UFCS (OnePlus

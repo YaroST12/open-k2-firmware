@@ -1415,6 +1415,62 @@ static void scp_down_set_below_an_output_floor_is_not_taken() {
     c.run(e, 1500);
     CHECK(e.state() == State::Active && c.vbus_mv() == 4000);
 }
+static void set_scp_limits(FakeCharger& c, std::uint8_t vmin, std::uint8_t vmax, std::uint8_t imax);
+static FakeCharger* fh22_usba(FakeCharger& c);
+// A 4.5 V set the adapter clamps to its 5 V floor (readback 5000). From 12 V or less it ends 800 ms after VBUS stopped, from 20 V, or with the
+// set echoed, after the 2 s; the verdict, the named floor and the held session are the same.
+static void scp_stop_above_the_target_ends_sooner_from_12v() {
+    struct Case { int from, slew; bool echo; } const cases[] = {{12000, 0, false}, {12000, 14000, false}, {10000, 5000, false}, {20000, 0, false}, {20000, 14000, false}, {12000, 0, true}};
+    for (const auto& k : cases) {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        if (k.from > 12000) set_scp_limits(c, 0xB2, 0xD4, 0x9E);   // 5-20 V
+        if (k.echo) { c.scp_floor_mv = 0; c.scp_set8_only = false; c.scp_multi_set = false; c.scp_out_floor_mv = 5000; }
+        c.hold_vbus = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.set_target(k.from, true, -1, 2000) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == k.from);
+        c.down_slew_mv_per_s = k.slew;
+        const std::uint32_t t0 = c.now;
+        CHECK(e.set_target(4500, true, -1, 3000) == Fail::None);
+        std::uint32_t stop = 0;
+        for (int n = 0; n < 6000 && e.state() == State::Negotiating; ++n) { c.run(e, 1); if (!stop && c.vbus_mv() == 5000) stop = c.now; }
+        CHECK(e.state() == State::Failed && e.fail() == Fail::SetIgnored && e.held());
+        const std::uint32_t after = c.now - stop;
+        if (k.from > 12000 || k.echo) CHECK(c.now - t0 >= kScpNoChangeMs);
+        else CHECK(after >= kScpStoppedMs && after <= kScpStoppedMs + 250);
+        CHECK(c.vbus_mv() == 5000);
+    }
+}
+// A ramp that pauses 500 ms on its way down, its readback at the pause's level: it goes on and the level passes.
+static void scp_ramp_that_pauses_is_still_taken() {
+    for (const int from : {12000, 9000}) for (const int pause_mv : {7000, 5000}) for (const int late : {0, 30, 60, 90}) {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        c.hold_vbus = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        CHECK(e.set_target(from, true, -1, 2000) == Fail::None);
+        c.run(e, 3000 + late);
+        CHECK(e.state() == State::Active && c.vbus_mv() == from);
+        c.down_slew_mv_per_s = 14000;
+        c.scp_floor_mv = pause_mv;
+        CHECK(e.set_target(4500, true, -1, 3000) == Fail::None);
+        for (int n = 0; n < 3000 && c.vbus_mv() != pause_mv; ++n) c.run(e, 1);
+        c.run(e, 500);
+        CHECK(e.state() == State::Negotiating);
+        c.scp_floor_mv = 0;
+        c.scp_set_mv = c.vbus_pending = 4500;
+        c.run(e, 1500);
+        CHECK(e.state() == State::Active && c.vbus_mv() == 4500);
+    }
+}
 // A slow no-load descent is a ramp, not a floor: at 120 mV/s the output never holds within 50 mV for 1 s, so no "set not taken";
 // at 700 mV/s it reaches the band and the level passes.
 static void scp_slow_descent_is_not_a_floor() {
@@ -3347,6 +3403,8 @@ int main() {
     scp_join_keeps_the_readback_judging();
     scp_down_set_below_an_output_floor_is_not_taken();
     scp_slow_descent_is_not_a_floor();
+    scp_stop_above_the_target_ends_sooner_from_12v();
+    scp_ramp_that_pauses_is_still_taken();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();
     scp_detect_needs_a_valid_ack();

@@ -274,6 +274,9 @@ with no voltage, and it does not enter the scan's maximum.
   A charger that starts later keeps the old path (the 12 s band wait). The unit's other pending raise rows (above 5 V) are then skipped
   as `request failed` with the same detail, and the 4.5 V and 5 V rows still run. Host tests: `test_fc_engine`
   (`scp_acked_write_with_flat_vbus_ends_early`), `test_charger_test` (`test_scp_ack_without_voltage_ends_early_and_skips_the_raises`).
+- **SCP, output stops above the set:** a down set whose VBUS moved and then stopped above the target ends "set not taken". From 12 V or less
+  that is `fc::kScpStoppedMs` (800 ms) within 20 mV after the stop, when the set readback is not the target. From above 12 V, or with the
+  target read back, it is 2 s after the last write.
   FCP and AFC need no such rule: FCP's Band phase times out in 3 s, and AFC's phases already tolerate a late rise.
 - **A skipped sibling's words:** a unit's skipped rows carry `Reason::Request` and the first row's `Fail` in the detail (the VOOC
   family: "no answer"). Readers say the detail's words, never the bare "request failed" (device detail line, run summary,

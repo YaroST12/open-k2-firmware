@@ -52,6 +52,11 @@ inline constexpr int kScpClampTolMv = 150;
 // A readback this far off the target, with VBUS nearer it than the target, is no band for a Negotiating level (a 100 mV sweep step).
 inline constexpr int kScpRbOffMv = 100;
 inline constexpr std::uint32_t kScpClampMs = 1000;
+// A down set from kScpStoppedFromMv or less (12 V + 5 %) whose VBUS fell and then stopped above the target: refused after this long within
+// kScpFlatMv, the readback off the target (Engine::scp_floored). Recorded sets that were taken: at the level 250 ms after the last write
+// (Huawei 100W from 11 V: 611 ms). From above 12 V it is kScpNoChangeMs.
+inline constexpr std::uint32_t kScpStoppedMs = 800;
+inline constexpr int kScpFlatMv = 20, kScpStoppedFromMv = 12600;
 inline constexpr std::uint32_t kQc3StableQuietMs = 100;   // QC3: no pulse and no movement for this long before "stable" counts
 // A set under a floor proved in this session: refused this long after its writes with VBUS still on it (Engine::scp_known_floor).
 inline constexpr std::uint32_t kScpKnownFloorMs = 300;
@@ -542,6 +547,7 @@ private:
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
     int scp_refused_mv_ K2_BSS_INIT(0), scp_rest_mv_ K2_BSS_INIT(0);   // where a down set was refused (0 = none); VBUS at the writes (< 0: it moved)
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
+    int scp_flat_mv_ K2_BSS_INIT(0); std::uint32_t scp_flat_ms_ K2_BSS_INIT(0);   // the same within kScpFlatMv (valid while scp_still_ms_ is)
     std::uint32_t pre_ms_ K2_BSS_INIT(0);                   // early_bias(): when it was asked for last
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }

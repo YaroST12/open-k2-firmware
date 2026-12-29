@@ -1773,8 +1773,13 @@ bool Engine::scp_clamped(int vbus, std::uint32_t now) {
 // SCP output floor (Huawei 100W, no load, 2026-12-17): the deep sweep's 3.4 V set was acked, VBUS came down from 4.59 V and held
 // at 3.99 V for 12 s, and the row ended on the runner's timeout with nothing measured. A down set whose VBUS moved toward it, or sits
 // at a floor this session already found, and has held within 50 mV above its band for kScpClampMs is not taken: the floor is named.
+// From 12 V or less it ends sooner: VBUS came down, has been flat since it stopped, and the readback is not the target (kScpStoppedMs).
 bool Engine::scp_floored(int vbus, std::uint32_t now) {
     if (target_mv_ >= entry_mv_ || vbus <= target_mv_ || in_band(target_mv_, vbus)) { scp_still_ms_ = 0; return false; }
+    if (!scp_still_ms_ || std::abs(vbus - scp_flat_mv_) > kScpFlatMv) {
+        scp_flat_mv_ = vbus;
+        scp_flat_ms_ = now;
+    }
     if (!scp_still_ms_ || std::abs(vbus - scp_still_mv_) > kScpSetTolMv) {   // 50 mV a second: a ramp that slow misses 12 s anyway
         scp_still_mv_ = vbus;
         scp_still_ms_ = now ? now : 1;
@@ -1782,7 +1787,9 @@ bool Engine::scp_floored(int vbus, std::uint32_t now) {
     }
     const bool moved = entry_mv_ - vbus >= kScpNoChangeMv;
     const bool at_floor = scp_floor_mv_ && std::abs(vbus - scp_floor_mv_) <= kScpClampTolMv;
-    if (!(moved || at_floor) || now - scp_still_ms_ < kScpClampMs || now - band_ms_ < kScpNoChangeMs) return false;
+    const bool stopped = moved && entry_mv_ <= kScpStoppedFromMv && now - scp_flat_ms_ >= kScpStoppedMs && rb_seen_ && adapter_mv_ > 0 &&
+                         std::abs(adapter_mv_ - target_mv_) > kScpSetTolMv;
+    if (!stopped && (!(moved || at_floor) || now - scp_still_ms_ < kScpClampMs || now - band_ms_ < kScpNoChangeMs)) return false;
     scp_floor_mv_ = vbus;
     env_.log_scp_floor(vbus, target_mv_);
     return true;
