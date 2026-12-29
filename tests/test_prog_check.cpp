@@ -60,13 +60,14 @@ void clean_step_is_measured_and_quiet() {
     CHECK_EQ(o.creep_mv, 0);
 }
 
-// The capture of a flat row ends kPostFlatMs after the hold began, not kPostMs: every judged number is the same (the creep needs the long one).
-void a_short_window_behind_a_flat_row_reads_the_same() {
+// The capture of a row closed on its evidence ends 300 ms into the stable level (Runner::pd_proven), not kStableMs + kPostMs: every judged
+// number is the same (the creep needs the long one).
+void a_capture_of_a_row_closed_early_reads_the_same() {
     const auto shapes = {+[](int ms) { return ms >= 80 && ms < 83 ? 9600 : ramp(5000, 9000, 100)(ms); }, +[](int ms) { return ramp(5000, 9000, 10)(ms); },
                          +[](int ms) { return ms >= 150 && ms < 350 ? 7000 : ramp(5000, 9000, 100)(ms); }, +[](int ms) { return ramp(5000, 9460, 100)(ms); }};
     for (const auto shape : shapes) {
-        const int stable = 450;   // the last of these shapes is in its final band by then; the hold begins kStableMs later
-        Trace whole(shape, 100, true, stable + int(kStableMs + kPostMs)), quick(shape, 100, true, stable + int(kStableMs + kPostFlatMs));
+        const int stable = 450;   // the last of these shapes is in its final band by then; the full way's hold begins kStableMs later
+        Trace whole(shape, 100, true, stable + int(kStableMs + kPostMs)), quick(shape, 100, true, stable + 300 + int(kPostProvenMs));
         const Out a = measure(whole.view(), pps(5000, 9000)), b = measure(quick.view(), pps(5000, 9000));
         CHECK_COND(a.measured && b.measured);
         CHECK_EQ(unsigned(a.flags), unsigned(b.flags));
@@ -206,7 +207,7 @@ void flags_name_themselves() {
 
 int main() {
     clean_step_is_measured_and_quiet();
-    a_short_window_behind_a_flat_row_reads_the_same();
+    a_capture_of_a_row_closed_early_reads_the_same();
     overshoot_counts_past_the_valid_margin();
     undershoot_on_a_down_step_counts_the_same_way();
     avs_margin_is_500_mv();

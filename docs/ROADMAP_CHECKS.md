@@ -327,6 +327,18 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## Another particular charger or bank (named in the entry)
 
+- **Faster charger test: the runner's own waits** (2026-12-29, k2/speed-runner; not verified past 803c1b67, whose run on
+  a K2 kept every result row and took Light from 15.1 to 9.7 s). Each wait now ends on evidence, the long one stays for
+  what lacks it (docs/features/CHARGER_TEST_FLOW.md). **Check:** the same rows, verdicts and levels as before on each:
+  - PD rows close 300 ms into a flat level (921b429f, 271bc9e7, 73d772d5): TOPADRE 20 V, Baseus FH22 15 -> 19 V and a UGREEN
+    PPS row still take the whole hold; the web shows a complete curve per row.
+  - The run keeps START's attach, reads its answers and counts its 5 V (da438bf8, 863eeb21, a269a9bf, b67e315f): OnePlus 120W,
+    Anker A120M, a Xiaomi brick and a charger without a vendor chain; the card names the same charger and PDP.
+  - The list ask right behind the vendor chain (d001f5d4, 3bd3949a): A120M 24 STARTs without a Hard Reset, Baseus 140W,
+    Lenovo C135, OnePlus 120W, X865.
+  - D+/D- rows and the SCP exit restart (803c1b67, fdcebd3d): CUKTECH, OnePlus and Huawei 100W USB-A, Xiaomi bank, Baseus
+    140W Medium with the SCP rows on.
+  - No dark wait on a port without CC (f369d835, 4c31c018): any USB-A port, 3 s shorter per run.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
   2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
   the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
