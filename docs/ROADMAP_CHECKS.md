@@ -394,6 +394,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     120W, NOVOO RG100): the usual "no handshake" skip at the usual time, QC and FCP as before.
   - QC2 20 V on a Class A charger ends after 0.8 s ("perf(chargertest): end the QC2 20 V row sooner on a flat 12 V"): Baseus 140W
     Medium, "Class A: no 20V" as before. JT-P18 USB-A and the Blade H1 bank still pass QC2 20 V.
+  - The 150 ms behind a 5 V PPS row too ("perf(chargertest): 150 ms at 5 V behind a 5 V PPS row"): Baseus 140W Medium, about 150 ms
+    from its 5 V PS_RDY to the next Trigger; the row behind it passes.
   - A deaf source's legacy exit ends after 1 s (00a42aa7): Baseus 140W Light with SCP on logs "no contract in 1000ms"; A120M 75
     or more exits, Light (SCP at 5 V alone) and Medium, without a dark port.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**

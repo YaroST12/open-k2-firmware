@@ -70,7 +70,7 @@ another. The runner does this:
 - Behind the run's last QC session VBUS settles at 5 V for 200 ms (`Runner::last_qc_back`), not 500: no unit follows. An attach that set an FCP or
   SCP level, a cut or a dip keeps the 500 ms.
 - Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`, the sink's `back_at` stamp). After a dip, a reset,
-  a list change, a 5 V row or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
+  a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V

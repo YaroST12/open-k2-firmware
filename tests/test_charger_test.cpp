@@ -2499,11 +2499,11 @@ static void test_the_way_back_with_the_real_sink() {
     f.tick(r, 200000);
     CHECK_EQ(r.state(), ct::State::Done);
     CHECK_EQ(only_pass_or_skip(r), true);
-    unsigned raised = 0, flat = 0;   // the gaps behind a raised row, and behind a 5 V row (kept at 500 ms)
+    unsigned raised = 0, flat = 0;   // the gaps behind a raised row, and behind a 5 V PPS row
     for (size_t i = 1; i < f.req_times.size(); ++i) for (const uint32_t b : f.back_times) {
         if (b <= f.req_times[i - 1] || b >= f.req_times[i]) continue;
         const uint32_t gap = f.req_times[i] - b;
-        if (f.choices[i - 1].mv == 5000) { if (f.choices[i - 1].pos > 1 && b - f.req_times[i - 1] > 300) { ++flat; CHECK_EQ(gap >= 500, true); } continue; }
+        if (f.choices[i - 1].mv == 5000) { if (f.choices[i - 1].pos > 1 && b - f.req_times[i - 1] > 300) { ++flat; CHECK_EQ(gap >= ct::kPdBackMs && gap <= ct::kPdBackMs + 40, true); } continue; }
         ++raised;
         CHECK_EQ(gap >= ct::kPdBackMs && gap <= ct::kPdBackMs + 40, true);
     }

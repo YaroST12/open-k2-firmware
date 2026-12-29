@@ -1859,11 +1859,11 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
 }
 // Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
 // own), so kPdBackMs of steady vSafe5V is enough. A dip after the first 5 V sample, a reset of either side, a list that changed, or no
-// PS_RDY keeps the 500 ms. So do a 5 V row, whose way back moves nothing, and a release that left EPR mode: the SPR list came back in it
-// (hand_ms_) and a second 5 V contract follows.
+// PS_RDY keeps the 500 ms. So does a release that left EPR mode: the SPR list came back in it (hand_ms_) and a second
+// 5 V contract follows. A 5 V PPS row is no exception: the stamp is PDO 1's contract and VBUS never moved.
 bool Runner::back_at_5v(const Input& in) const {
     return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
-           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && steps_[index_].mv != 5000 &&
+           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 &&
            in.pd.back_at && int32_t(in.pd.back_at - phase_ms_) >= 0 && int32_t(hand_ms_ - phase_ms_) < 0;   // not release_ms_: that one moves when the release is asked again
 }
 // The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
