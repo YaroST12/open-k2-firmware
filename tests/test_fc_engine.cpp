@@ -737,6 +737,61 @@ static void qc3_lossy_down_pulses_reach_3v6_without_a_floor() {
         CHECK(c.vbus_mv() >= 3300 && c.vbus_mv() <= 3900);
     }
 }
+// pattern qc3-slow-fall-cut (OnePlus 120W USB-A, 2026-12-29, no load): the output falls ~4.3 V/s, the 12 -> 5 V row's down batches
+// ran 4 V ahead of it and the charger cut VBUS. The pulses wait for VBUS: never more than 2 V unarrived, so nothing is cut.
+static int down_ms(FakeCharger& c, Engine& e, int from_mv, int to_mv) {   // ms from the retarget to the end of Negotiating
+    CHECK(e.start(Proto::Qc3, from_mv, true) == Fail::None);
+    c.run(e, 8000);
+    CHECK(e.state() == State::Active);
+    c.qc3_batches.clear();
+    CHECK(e.set_target(to_mv, true) == Fail::None);
+    int t = 0;
+    for (; t < 15000 && e.state() == State::Negotiating; t++) c.run(e, 1);
+    return t;
+}
+static int worst_lead_mv(const FakeCharger& c) {   // the unarrived part after each down batch, as the engine counts it
+    int worst = 0;
+    for (const auto& b : c.qc3_batches)
+        if (b.n < 0) worst = std::max(worst, -(b.pending + b.n * b.step));
+    return worst;
+}
+static void qc3_slow_fall_is_not_outrun() {
+    for (const int from : {9000, 12000}) {
+        FakeCharger c; c.qc3_step_mv = 200; c.fall_mv_per_s = 4300; c.cut_lead_mv = 2500;
+        Engine e(c);
+        const int t = down_ms(c, e, from, 5000);
+        if (c.own_cuts) std::printf("  slow fall from %d: cut after %d ms, lead %d mV\n", from, t, worst_lead_mv(c));
+        CHECK(c.own_cuts == 0);
+        CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
+        CHECK(c.vbus_mv() >= 4700 && c.vbus_mv() <= 5300);
+        CHECK(worst_lead_mv(c) <= 2000);
+        CHECK(t < 3000);   // 7 V at 4.3 V/s is 1.6 s
+    }
+}
+// The same output with half of the down pulses lost (Huawei 100W): the pending that never arrives is cleared by the still wait
+// and the ramp goes on down to 3.6 V, inside the transition window, with no floor named.
+static void qc3_slow_fall_with_lossy_pulses_reaches_3v6() {
+    for (const int drop : {2, 3}) {
+        FakeCharger c; c.qc3_step_mv = 213; c.down_drop_every = drop; c.fall_mv_per_s = 4300; c.cut_lead_mv = 2500;
+        Engine e(c);
+        const int t = down_ms(c, e, 9000, 3600);
+        CHECK(c.own_cuts == 0);
+        CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
+        CHECK(c.vbus_mv() >= 3300 && c.vbus_mv() <= 3900);
+        CHECK(t < 12000);
+    }
+}
+// An output that keeps up is paced by nothing: the same pulses, the same time.
+static void qc3_fast_fall_is_not_paced() {
+    for (const int fall : {0, 14000}) {   // the fake's own instant output, and an active discharge as on that brick's USB-C port
+        FakeCharger c; c.qc3_step_mv = 200; c.fall_mv_per_s = fall; c.cut_lead_mv = fall ? 2500 : 0;
+        Engine e(c);
+        const int t = down_ms(c, e, 12000, 5000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.pulses_down == 35);   // both figures are those of the unpaced loop
+        CHECK(t == (fall ? 790 : 630));
+    }
+}
 // QC3+ keeps its own rule (user 2026-12-15, Q2 a): no floor is named in a QC3+ session.
 static void qc3plus_names_no_floor() {
     FakeCharger c;
@@ -2704,6 +2759,7 @@ int main() {
     qc3_without_floor_reaches_3v6();
     qc3_climbs_off_a_soft_floor();
     qc3_lossy_down_pulses_reach_3v6_without_a_floor();
+    qc3_slow_fall_is_not_outrun(); qc3_slow_fall_with_lossy_pulses_reaches_3v6(); qc3_fast_fall_is_not_paced();
     qc3plus_names_no_floor();
     hv_lock_guard();
     state_log_words();

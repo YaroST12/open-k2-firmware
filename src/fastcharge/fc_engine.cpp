@@ -29,6 +29,7 @@ constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) tha
 // QC2 5 V state (D- low) before the continuous-mode levels. 1000 ms had no recorded reason; settle times are unknown (QC_RESEARCH 2).
 constexpr std::uint32_t kQc3EnterWaitMs = 200, kQc3BaselineMs = 200;
 constexpr int kQc3BatchPulses = 4;       // 4 x 4.5 ms: a blocking list stays under 20 ms
+constexpr int kQc3MaxDownLeadMv = 2000;  // most unarrived QC3 down: a slow unloaded output 4 V behind got VBUS cut (OnePlus 120W USB-A)
 constexpr int kQc3PlusBatchPulses = 50;
 constexpr int kPlusCoarseMoveMv = 150;   // a QC3+ up batch moving this much at 2.5 x the nominal per pulse is QC3-sized
 constexpr int kQc3CoarseMinPulses = 5;   // up pulses a batch needs before its per-pulse step can call the charger QC3-like
@@ -1609,6 +1610,10 @@ void Engine::qc3_name_floor(int vbus) {
     }
     if (total != 0 && qc3_cmd_n_ != 0 && (mag_total <= cap || (total < 0) != (qc3_cmd_n_ < 0))) total = 0;
     if (total < 0 && m == qc::Mode::Qc3Plus) total = qc3plus_down(at, total);
+    // QC3 down waits for VBUS (pattern qc3-slow-fall-cut). Held, not ended: VBUS falling frees room, VBUS still clears the pending.
+    if (total < 0 && m == qc::Mode::Qc3 && qc3_pending_mv_ < 0 &&
+        std::min(-total, cap) * qc3_step_mv_ - qc3_pending_mv_ > kQc3MaxDownLeadMv)
+        total = 0;
     if (total != 0) {
         qc3_send_pulses(m, total, cap, at);
         return true;

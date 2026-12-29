@@ -87,6 +87,11 @@ struct FakeCharger : k2::fc::Env {
     // QC3+ model knobs: mV per 40/50 us pulse, delay before the output starts moving, slew (mV/s, 0 = jump)
     int plus_step_mv = 20, qc3_step_mv = 200, qc3_delay_ms = 20, slew_mv_per_s = 0;
     std::uint32_t slew_t = 0;
+    // An unloaded output with no active discharge (OnePlus 120W USB-A, 2026-12-29): it falls towards the setpoint at
+    // fall_mv_per_s whatever pulses keep arriving, and the charger cuts VBUS for 1.1 s (own_cuts) once it has stood more than
+    // cut_lead_mv above the setpoint for cut_lead_ms. 0 = off (fall_mv_per_s), no cut (cut_lead_mv).
+    int fall_mv_per_s = 0, cut_lead_mv = 0, own_cuts = 0;
+    std::uint32_t cut_lead_ms = 800, fall_t = 0, lead_since = 0;
     // A QC3+ answer in QC3-sized output steps (Huawei 100W USB-C, hardware 2026-12-17; the Xiaomi 20K bank looks the same): a burst
     // of 40 us pulses (one play()) moves the output by whole plus_quantum_mv steps, one for a short burst and about one per
     // plus_burst_us of a longer one, whatever the pulse count. plus_seed != 0 adds a seeded +-1 step jitter on bursts of 2+ steps.
@@ -119,7 +124,21 @@ struct FakeCharger : k2::fc::Env {
     int vbus_mv() override {
         if (!vbus_known) return -1;
         if (now < cut_until) return 0;
-        if (now >= apply_at) {
+        if (fall_mv_per_s && continuous && vbus > vbus_pending) {
+            const int d = static_cast<int>((now - fall_t) * fall_mv_per_s / 1000);
+            if (d > 0) { fall_t = now; vbus -= std::min(d, vbus - vbus_pending); }
+            if (cut_lead_mv && vbus - vbus_pending > cut_lead_mv) {
+                if (!lead_since) lead_since = now;
+                else if (now - lead_since >= cut_lead_ms) {
+                    ++own_cuts;
+                    cut_until = now + 1100;
+                    vbus = vbus_pending = 5000;
+                    continuous = open = false;
+                    lead_since = 0;
+                    return 0;
+                }
+            } else lead_since = 0;
+        } else if ((fall_t = now, lead_since = 0), now >= apply_at) {
             const int rate = down_slew_mv_per_s > 0 && vbus > vbus_pending ? down_slew_mv_per_s : slew_mv_per_s;
             if (rate > 0 && (continuous || scp_on)) {
                 const std::uint32_t t0 = slew_t > apply_at ? slew_t : apply_at;
