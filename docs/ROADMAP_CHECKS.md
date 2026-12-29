@@ -17,6 +17,19 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
   0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W QC3 Deep. The Baseus FH22 140W USB-A rerun passed
   2026-12-29 (1.4.3-634, 48 V K2): QC3 sweep 3.6-12 V, SCP sweep 4.5-12 V at 100 mV.
+- **Shorter waits in the D+/D- units** (2026-12-29; host tests only). One run per charger at Light, Medium and Deep against a run of
+  the build before: same verdicts, reasons and levels, and the SCP and QC3 sweep graphs point by point.
+  - 70711d49, QC3 joins the QC2 session. **Check:** Baseus 140W USB-A, CUKTECH 120W USB-A, FH22, OnePlus 120W USB-A, Huawei 100W: `QC3 rides
+    the QC2 session`, QC3 5 V passes; a `QC3 join: not taken` line is followed by a full handshake and a normal verdict.
+  - 04bba71e, D+ 0.6 V in the attach settle. **Check:** CUKTECH 120W USB-A stays at 5 V under it, Baseus 140W on both ports, and a bank
+    that rises on D+ 0.6 V with D- at 0 V (Xiaomi 20K): `early D+ bias -> 1`, then a first handshake that passes.
+  - 26ad71de, VOOC listen 800 ms on still lines. **Check:** OnePlus 120W USB-C and USB-A name their ident 10 of 10; a silent USB-A port
+    ends the family about 1.6 s sooner (an edge of its D+ divider keeps the 1600 ms).
+  - d9797cf9, bb4f36f8, cb7d2d10, SCP readback, points under a floor, two-byte set. **Check:** Deep on the FH22 USB-A, Baseus 140W and Huawei
+    100W (USB-C, ~4.0 V floor): same untaken points and floor caution, no `set not taken` on a point the build before measured.
+  - f20ec6d9, QC3 sweep settle. **Check:** Baseus 140W and Huawei 100W, Deep: each point within 10 mV of the build before.
+  - 29844a3e, dead QC3+ batches. **Check:** a charger without QC3+ still reads "no QC3+ response"; Xiaomi 20K and Huawei 100W still
+    pass QC3+.
 - **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d; host tests only). The Baseus
   FH22 140W USB-A lists SCP 5-12 V; the sweep asked 4.9 V (held at 5 V), then 5.1 V, and read "floor 5.1V, min 5.0V".
   **Check:** the same port, Deep run with Sweep step 200mV: SCP "sweep 4.5-12V", no caution. A Huawei 100W still shows
