@@ -3267,6 +3267,21 @@ void test_full_scan_of_a_passive_cable_keeps_the_identity_only() {
     CHECK_EQ(usb_has("E-Marker detected"), true);
 }
 
+// A later sniffed identity has no full read: the last scan's SVIDs and modes belong to the cable it scanned.
+void test_a_sniffed_identity_does_not_take_the_last_full_read() {
+    reset_world();
+    tbt_cable();
+    CHECK_EQ(fusb302::cable_scan_full(false), true);
+    CHECK_EQ(fusb302::cable_extra().p1.svids_ack, true);
+    fusb302::arm_attach_sniff();
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::cable_extra().valid, false);
+    CHECK_EQ(int(fusb302::cable_extra().p1.nsvid), 0);
+}
+
 void test_full_scan_of_a_tbt3_cable_asks_each_svid_for_its_modes() {
     reset_world();
     tbt_cable();
@@ -10705,6 +10720,7 @@ int main() {
     test_cable_session_is_refused_like_the_scan();
     test_svdm1_cable_session_follow_ups_carry_their_variant();
     test_full_scan_of_a_passive_cable_keeps_the_identity_only();
+    test_a_sniffed_identity_does_not_take_the_last_full_read();
     test_full_scan_of_a_tbt3_cable_asks_each_svid_for_its_modes();
     test_full_scan_of_an_active_cable_also_asks_sop_double_prime();
     test_full_scan_keeps_the_identity_when_svids_are_refused_or_silent();

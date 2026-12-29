@@ -1015,6 +1015,7 @@ void arm_attach_sniff() {
     g_st.attach_at_ms = systick::millis();
     g_st.caps_acked = false;
     g_st.engine.cable = {};
+    g_st.cable_full = {};   // it goes with the identity: the next one sniffed may be another cable's
     g_st.engine.usb.on_cable_reset();
     g_st.crc_on = false;
     g_st.crc.reset();

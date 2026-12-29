@@ -236,6 +236,10 @@ public:
     }
     const Emarker &em() const { return em_; }
     const cable_full::Full &full() const { return full_; }
+    // The full read, when it belongs to the cable now read (the same identity words); else null.
+    const cable_full::Full *full_for(const Emarker &now) const {
+        return full_.valid && now.valid && cable_same(em_, now) ? &full_ : nullptr;
+    }
     emk_variant::Answered answered() const { return answered_; }
     CableSource source() const { return source_; }
     void mark_probed() { if (em_.valid) source_ = CableSource::Probed; }
