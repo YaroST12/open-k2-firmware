@@ -15,8 +15,12 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   5 V pass on both ports (USB-A: small down batches, VBUS never under ~4.5 V on the way to 5 V), no `QC3+ failed ...
   overvoltage`, [QC3] step stays >= 20, QC3+ rows past 5 V Caution "steps 2x0mV, not 20mV" with a `[QC3+] steps` line,
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
-  0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W and Baseus 140W QC3 Deep, Baseus FH22 USB-A SCP
-  Deep.
+  0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W QC3 Deep. The Baseus FH22 140W USB-A rerun passed
+  2026-12-29 (1.4.3-634, 48 V K2): QC3 sweep 3.6-12 V, SCP sweep 4.5-12 V at 100 mV.
+- **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d; host tests only). The Baseus
+  FH22 140W USB-A lists SCP 5-12 V; the sweep asked 4.9 V (held at 5 V), then 5.1 V, and read "floor 5.1V, min 5.0V".
+  **Check:** the same port, Deep run with Sweep step 200mV: SCP "sweep 4.5-12V", no caution. A Huawei 100W still shows
+  its ~4.0 V floor.
 - **QC3 deep sweep that stops short read "deep sweep (0 points)"** A failed QC3 / UFCS sweep reports its peak
   (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
   caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
@@ -30,23 +34,16 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   fail / 13 skip.
   **Check:** the FH22 USB-C ports, and the adapters on the 8-bit path (TOPADRE, CUKTECH, Anker) with the extra
   multi-byte write.
-- **CPU clock: 120 MHz by default, 240 MHz where it counts** (`k2/perf-clock`). Verified 2026-12-23 and the watts
-  2026-12-28 (15 mA less than at 240 MHz). UFCS, SCP, QC and SuperVOOC always run at 240 MHz. 60 MHz is a lab value
-  only.
-  **Check:** a QC3, a UFCS and an SCP charger scan as before with `--hclk auto`; `power` during the run reads `240 MHz
-  held by fc`.
 - **The QC3 line reads the measured maximum** (2026-12-28; 7dffc29f; host tests, renders and ARM build only). When every
   QC3 level passed, the QC3 line is one word, "max 11.9V", from the QC3 Class B 20 V row (never the 12 V row); also in
   cards with step records, web, share pages and qc3_max_mv.
   **Check:** Class A charger, Medium run: QC3 reads "max" and matches the Class B 20 V step on Steps; the Baseus Blade
   H1 (or another charger that stops above 12 V): the value above 12 V; a Class B charger: about 20 V; save the card and
   open its share link: same value.
-- **`make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392** Fixed on k2/perf-1224 (hot list and local
-  fill); perf-check verified and baseline taken again 2026-12-24, 1.4.3-402-b120034d, 48 V K2, UGREEN 65W.
-  **Check:** a QC and an AFC trigger still answer (systick::delay_us and dpdm::init left the zero-wait tail).
 - **No black cells in the charger test's Results** (user 2026-12-23; k2/bugs-1223). Levels not run are now listed in
   each unit's Skipped line. Light run seen 2026-12-23, 1.4.3-316-e5f5e6ce, 48 V K2, UGREEN 65W (PD, PPS, AVS); Medium
-  and Deep on 1.4.3-332-01457371 had no black cell.
+  and Deep on 1.4.3-332-01457371 had no black cell. Light run on the Baseus FH22 140W USB-A 2026-12-29 (1.4.3-634): 5 pass,
+  0 fail, 30 skip, 5 V only; the shell text lists every level not run as skipped. The screen was not looked at.
   **Check:** Light run on a charger with QC3, SCP or UFCS and VIVO: no black cell with a left bar, green 5V and
   "detected", "Skipped QC3 9V 12V" and the other units' levels in Skipped lines, the head's "-" count equals them; OK on
   the SCP line and on a skipped level toasts the claimed watts; saved card and k2.html read the same. One Medium or Deep
@@ -56,7 +53,7 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   on a UGREEN 65W and an Anker Nano Neo 65W.
   **Check:** a charger that really does QC3+ (QC3+ pulses after QC3 pulses in one session) or a QC3 Class B one (pass
   take-back); an always-on USB-A port: Pd unit skipped "no PD" (an always-on port that announces PD only after a real
-  VBUS cycle could fool it).
+  VBUS cycle could fool it). The Pd skip was seen 2026-12-29 on the Baseus FH22 140W USB-A (1.4.3-634).
 - **Module state structs, second set: 8 modules** (2026-12-05, k2/state-structs2; 8 modules moved to one constinit g_st,
   not run on a K2 at the time).
   **Check:** perf-check on a selftest image (systick micros/ticks now inline sample()), a PD soak, a UFCS or QC trigger.
@@ -65,7 +62,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** a UFCS trigger; idle dim and off by eye.
 - **Shell words on the host, CDC parser behind K2_LAB** (2026-12-04, k2/shell-host 36ad5c42..58ee3f5b, eebb4c22,
   e443ed81). Seen 2026-12-23, 1.4.3-214-2c32dc0e: sh words, lab refusal, log stream, pd_trace stream.
-  **Check:** sh fc trigger qc2 9000 (above 5 V) arms the lease over HID and k2sh keeps it.
+  `k2_remote fc trigger qc2 --volts 9` armed the 30 s lease and the port was back at 5 V after it, 2026-12-29 (1.4.3-634).
+  **Check:** the same from k2sh, which keeps the lease.
 - **Compat size pass + gate image-free floor** (2026-12-04, k2/compat-trim a88d5db6..c559a936, 20826dc8). Compat Setup,
   Pick and Result seen 2026-12-23, 1.4.3-214-2c32dc0e.
   **Check:** Compat with a charger that has no PD list.
@@ -99,8 +97,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   chargers with the D+/D- identities and see the widget name them.
 - **QC 2.0 / 3.0 / 3+ trigger** Done (`qc`, `fctrig`): QC 2.0, QC 3.0 continuous and Class B verified; QC 3+ at 5 V
   only. **Check:** QC 3+ above 5 V.
-- **One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+)** Done (`fc_scan`, `fc_engine`), guard rechecked through
-  reset phases, up to 9 V, not verified. **Check:** run it on legacy chargers and compare the detections.
 
 ## EPR charger (Baseus 140W or another 140 W)
 

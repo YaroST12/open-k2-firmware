@@ -370,3 +370,6 @@ The full text of an entry is in git: `git show 02a6dc5f:docs/ROADMAP.md` (everyt
 - Link "Reset & re-read" sometimes ended with the SPR list only (k2/reread-epr; verified 2026-12-29, 5 of 5 with the EPR list)
 - `k2_remote pdos` never showed a held EPR list (197810a8; verified 2026-12-29)
 - Deep sweep "folds back" on a range that tracks (f887a478; closed 2026-12-29: the FH22 1C 100W, the charger that folds, is gone; the FH22 140W tracks to 21 V)
+- CPU clock: 120 MHz by default, 240 MHz during QC, UFCS and SCP (k2/perf-clock; verified 2026-12-29)
+- `make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392; QC and AFC triggers still answer (k2/perf-1224; verified 2026-12-29)
+- One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+): the same answers as the charger test on the Baseus FH22 140W USB-A (verified 2026-12-29)
