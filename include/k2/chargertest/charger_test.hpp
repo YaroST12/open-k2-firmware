@@ -1383,6 +1383,7 @@ private:
     // caller's Input copies: 1048 B of frame against FRAME_MAX 1024.
     [[gnu::noinline]] void poll_impl(Input&, const pd::SourceCaps&);
     void count_unit_time(uint32_t now);
+    [[gnu::noinline]] void plan_moved_on();   // the rows changed: a new revision, and the page is told
     uint32_t hold_ms() const;
     bool rel_dip_ K2_BSS_INIT(false);         // VBUS left vSafe5V again after the release had brought it there
     bool back_at_5v(const Input& in) const;

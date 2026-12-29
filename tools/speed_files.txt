@@ -1,7 +1,6 @@
 # Files compiled for speed: every other firmware C++ file gets the cold size flags (Makefile COLD_SIZE_FLAGS: -Oz and the
 # -fno-* set). Not a placement list: where code sits is tools/zw_hot.txt only. One path per line; a new file that
 # runs on a hot path is added here. '#' starts a comment.
-src/chargertest/sweep.cpp
 src/core/fmt.cpp
 src/core/fs.cpp
 src/core/logfmt.cpp

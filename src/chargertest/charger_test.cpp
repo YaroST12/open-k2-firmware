@@ -1336,7 +1336,7 @@ void Runner::replan_pd(const pd::SourceCaps& caps, const Input& now, bool refres
     late_pd_ = false; plan_sig_ = caps_sig(caps);
     const size_t first = pick();
     index_ = first == SIZE_MAX ? count_ : first;   // the rows moved: the cursor follows
-    if (layout_sig({steps_.data(), count_}) != before) { ++revision_; env_.plan_changed(); }
+    if (layout_sig({steps_.data(), count_}) != before) plan_moved_on();
     record_pd_skips();
 }
 // The SCP / UFCS rows after the unit's first row (its 5 V handshake, which read the adapter's limits / the source's modes) follow
@@ -1383,7 +1383,7 @@ void Runner::replan_fc(const Input& in) {
     size_t first = 0;
     const size_t nf = replan_fc_rows(in, first);
     if (nf == 0) return;
-    ++revision_; env_.plan_changed();
+    plan_moved_on();
     for (size_t n = 1; n < nf; ++n) if (steps_[first + n].verdict == Verdict::Skip) env_.record(steps_[first + n]);
 }
 // A source can list more PDOs within the attach (UGREEN X865: the SPR AVS APDO comes with the list re-sent after our
@@ -1780,7 +1780,7 @@ void Runner::drop_row(size_t i) {
     if (i >= count_) return;
     for (size_t n = i + 1; n < count_; ++n) steps_[n - 1] = steps_[n];
     steps_[--count_] = {};
-    ++revision_; env_.plan_changed();
+    plan_moved_on();
 }
 // Room for one more row at `at`: the rows from there move down one place (the inverse of drop_row).
 bool Runner::insert_row(size_t at, const Step& s) {
@@ -1788,7 +1788,7 @@ bool Runner::insert_row(size_t at, const Step& s) {
     if (count_ >= kMaxSteps) { dropped(s); return false; }
     for (size_t n = count_; n > at; --n) steps_[n] = steps_[n - 1];
     steps_[at] = s; ++count_;
-    ++revision_; env_.plan_changed();
+    plan_moved_on();
     return true;
 }
 // The Xiaomi chain row's turn (request()): how the chain ended, and the modes it unlocked, each as a row right behind this one. The
@@ -2935,6 +2935,7 @@ void Runner::continue_legacy(Unit u, const Input& in) {
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 // The Rd-off that closes a unit: every other flag the caller sets comes first, a self-powered run goes straight on from here.
 void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
+void Runner::plan_moved_on() { ++revision_; env_.plan_changed(); }
 void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
 // A later attach came up: the charger the last legacy exit took for dark is not.
 void Runner::still_alive() { dark_ = false; }
@@ -3602,7 +3603,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 
 [[gnu::noinline]] void Runner::note_replan(unsigned follow, unsigned withdrawn, unsigned back) {
-    ++revision_; env_.plan_changed();
+    plan_moved_on();
     if (evidence_.rebalanced < 255) ++evidence_.rebalanced;
     env_.replan(follow, withdrawn, back);
 }
