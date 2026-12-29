@@ -67,7 +67,11 @@ another. The runner does this:
   PD-silent attach settled.
 - A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob). PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
-  (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
+  (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
+  5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
+  at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
+  handshake after the wait. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge

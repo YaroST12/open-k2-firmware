@@ -1552,6 +1552,88 @@ static void qc3_join_that_moves_nothing_gets_the_full_handshake() {
         CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
     }
 }
+// The early D+ bias: the charger's 1.25 s runs before start(), D- goes to 0 V at the drop (never 0.6 / 0.6 V), start() goes on there.
+static void early_bias_runs_the_hvdcp_timer_before_the_start() {
+    for (const Proto p : {Proto::Fcp, Proto::Qc2, Proto::Qc3}) for (const int ahead : {300, 1100, 1600}) {
+        FakeCharger c;
+        c.accp_charger = p == Proto::Fcp;
+        c.regs[accp::kRegFcpCaps] = 1;
+        c.dpdm_rise_mv = 0;
+        Engine e(c);
+        CHECK(!e.early_bias(false));
+        CHECK(e.early_bias(true));
+        for (int i = 0; i < ahead; i += 50) {
+            CHECK(e.early_bias(false));
+            c.run(e, 50);
+            CHECK(e.state() == State::Idle);
+            CHECK(!(c.dp == Drive::V0p6 && c.dm == Drive::V0p6));
+            CHECK(!(c.open && c.dm == Drive::HiZ));
+        }
+        CHECK(c.open == (ahead == 1600));
+        CHECK(c.vbus_mv() == 5000);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.start(p, 5000, true) == Fail::None);
+        CHECK(!e.biased());
+        for (int i = 0; i < 4000 && e.state() == State::Negotiating; i++) c.run(e, 1);
+        CHECK(e.state() == State::Active);
+        CHECK(c.now - t0 <= 1500u - std::min(ahead, 1400) + 700u);
+        CHECK(c.resets == 0);
+    }
+}
+static void early_bias_lets_go() {
+    const auto biased = [](FakeCharger& c, Engine& e, int ms) {
+        CHECK(e.early_bias(true));
+        for (int i = 0; i < ms; i += 50) { e.early_bias(false); c.run(e, 50); }
+    };
+    {   // nobody asks any more
+        FakeCharger c; Engine e(c);
+        biased(c, e, 600);
+        CHECK(e.biased());
+        c.run(e, 400);
+        CHECK(!e.biased() && c.resets == 1);
+        CHECK(!e.early_bias(true));   // inside the re-detection hold
+    }
+    {   // a dip and a rise
+        for (const int mv : {4600, 5600}) {
+            FakeCharger c; Engine e(c);
+            biased(c, e, 600);
+            c.vbus = c.vbus_pending = mv;
+            c.run(e, 5);
+            CHECK(!e.biased() && c.resets == 1);
+        }
+    }
+    {   // a line that is no charger's short: D- does not follow D+
+        FakeCharger c; c.dm_fixed_mv = 0; Engine e(c);
+        biased(c, e, 600);
+        CHECK(!e.biased() && c.resets == 1);
+    }
+    {   // another protocol: the lines are released and the start waits for the hold
+        FakeCharger c; Engine e(c);
+        biased(c, e, 600);
+        CHECK(e.start(Proto::Vooc, 5000, true) == Fail::None);
+        CHECK(!e.biased() && c.resets == 1);
+        CHECK(e.vooc_tries() == 0);
+        c.run(e, 600);
+        CHECK(e.vooc_tries() == 1);
+    }
+    {   // a charger that never drops D-: the 2 s limit counts from the start
+        FakeCharger c; c.hvdcp = false; Engine e(c);
+        biased(c, e, 1500);
+        CHECK(e.biased());
+        CHECK(e.start(Proto::Qc2, 5000, true) == Fail::None);
+        c.run(e, 1950);
+        CHECK(e.state() == State::Negotiating);
+        c.run(e, 600);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+    }
+    {   // never beside a session, nor inline
+        FakeCharger c; Engine e(c);
+        e.start(Proto::Qc2, 5000, true);
+        CHECK(!e.early_bias(true));
+        FakeCharger d; d.inline_now = k2::link::Reason::PdContract; Engine g(d);
+        CHECK(!g.early_bias(true));
+    }
+}
 // Only a live FCP session is joined.
 static void scp_join_needs_a_live_fcp_session() {
     FakeCharger c;
@@ -2917,6 +2999,8 @@ int main() {
     qc3plus_no_response_holds_for_qc3b();
     qc3_join_needs_a_qc3_session();
     qc3_joins_a_live_qc2_session();
+    early_bias_runs_the_hvdcp_timer_before_the_start();
+    early_bias_lets_go();
     qc3_join_that_moves_nothing_gets_the_full_handshake();
     scp_join_keeps_the_readback_judging();
     scp_down_set_below_an_output_floor_is_not_taken();

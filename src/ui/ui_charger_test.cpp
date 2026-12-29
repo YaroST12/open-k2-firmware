@@ -419,6 +419,7 @@ fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
     return fctrig::join_scp(mv, ma);
 }
 void ChargerTestSession::fc_keep(bool on) { fctrig::keep(on); }
+bool ChargerTestSession::fc_bias(bool begin) { return fctrig::early_bias(begin); }
 void ChargerTestSession::legacy_only(bool on) { fusb302::legacy_only(on); }
 void ChargerTestSession::pd_rescan() { fusb302::rescan(); }
 // One unit's ends (docs/features/CHARGER_TEST_FLOW.md): detach = Rd off, the 5 V default, VBUS dark; attach = Rd on as a fresh attach, the

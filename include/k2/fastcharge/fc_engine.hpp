@@ -273,6 +273,13 @@ public:
     // The refusals start() gives before it looks at the line (a running session, the target, the confirm): the PD exit
     // (k2/fastcharge/pd_exit.hpp) asks first, so a request refused anyway never detaches the charger.
     Fail precheck(Proto p, int target_mv, bool confirmed) const;
+    // The charger test's first D+/D- unit after an attach: D+ goes to 0.6 V during the attach's settle, so the charger's ~1.25 s HVDCP
+    // timer runs under it (pattern idle-0.6V-enters-hvdcp: only while the run asks). begin starts the handshake steps at 5 V with
+    // nothing else on the line; every later poll asks again (begin false), within 300 ms, or the lines are released. True = biased. D- goes
+    // to 0 V at the charger's drop, never 0.6 / 0.6 V. The state stays Idle; start() of FCP / QC2 / QC3 / QC3+ goes on from there, any
+    // other start, a dip, a rise, an inline reason or a D- that does not follow D+ releases the lines.
+    bool early_bias(bool begin);
+    bool biased() const { return pre_ != Pre::Off; }
     // Change the target of a running trigger (QC2 level, QC3 voltage, a new UFCS Request at `ufcs_ma`).
     // `scp_ma` >= 0 sets the SCP current limit of the new level (an SCP session the first row left detect-only gets its init then).
     Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
@@ -378,6 +385,7 @@ private:
         UfcsExit,                                                 // Exit_UFCS_Mode sent, the UART kept until its ACK
         AccpDown, AccpExit,                                       // ACCP timeout exit: the 5 V write, then the silence window
     };
+    enum class Pre : std::uint8_t { Off, Wait, Open };   // early_bias(): the handshake steps up to the drop / the drop came
     // UFCS message exchange (reverse-engineered): every message that is not an ACK / NCK waits for its ACK.
     enum class UKind : std::uint8_t { Main, Keep, Refuse, Soft };   // Main: Ping opener, Get_Output_Capabilities, Request
     enum class UPend : std::uint8_t { None, Ping, Caps, Request };       // a main message queued until tMsgTransDelay has passed
@@ -391,6 +399,8 @@ private:
     };
     void poll_step();        // poll() inside its re-entrancy guard
     Fail hs_step(std::uint32_t now);   // one HVDCP handshake step (HsDischarge .. HsWaitDrop), shared by poll() and service_hs()
+    void hs_opened();
+    void early_poll(std::uint32_t now);
     void begin_protocol();   // the AFC / VOOC / UFCS / vivo openings, after the re-detection hold
     void build_script();
     void run_script();
@@ -474,6 +484,7 @@ private:
     bool qc3_learned_ K2_BSS_INIT(false);
     bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
     bool reset_seen_ K2_BSS_INIT(false);
+    Pre pre_ K2_BSS_INIT(Pre::Off);
     std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
     int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     std::size_t script_n_ K2_BSS_INIT(0), script_i_ K2_BSS_INIT(0);
@@ -511,6 +522,7 @@ private:
     int qc3_level(int vbus) const { return qc3_swing_ == 2 ? (qc3_still_mv_ + qc3_prev_mv_) / 2 : vbus; }
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
+    std::uint32_t pre_ms_ K2_BSS_INIT(0);                   // early_bias(): when it was asked for last
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandAboveMv; }   // held at the QC3 floor

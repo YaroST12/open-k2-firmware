@@ -16,6 +16,8 @@ namespace {
 constexpr std::uint32_t kDischargeMs = 100, kFloatDpMs = 100, kBiasMs = 50;   // HVDCP handshake, method A
 constexpr std::uint32_t kRedetectHoldMs = 500;   // a new D+/D- detection after a session: both lines 0 V for this long (inferred)
 constexpr std::uint32_t kDropTimeoutMs = 2000, kDropPollMs = 10;
+constexpr std::uint32_t kPreHoldMs = 300;        // an early bias nobody asks for again within this is released
+constexpr int kPreMinMv = 4750, kPreMaxMv = 5500;   // vSafe5V: a dip or a rise under an early bias releases the lines
 constexpr std::uint32_t kBandTimeoutMs = 3000, kLostMs = 1000, kPrevHoldMs = 1000;
 constexpr std::uint32_t kScpJoinSettleMs = 2000;   // FCP 12 V -> 5 V on a join; past it the join falls back to a fresh SCP start
 constexpr std::uint32_t kScpJoinBaselineMs = 300;  // then this long at vSafe5V before the first SCP read (the units' Baseline floor)
@@ -875,7 +877,8 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     if ((!allow_inline || vooc_family(p)) && (vooc_family(p) ? vooc_inline_blocked() : env_.inline_reason() != link::Reason::None))
         return Fail::Inline;
     finish_exit();   // an Exit_UFCS_Mode wait still holding the lines ends now (its reset counts for the re-detection hold below)
-    if (held_) release_bus();   // a kept SCP session ends here: the re-detection hold below counts from this release
+    const bool biased = pre_ != Pre::Off && (p == Proto::Fcp || p == Proto::Qc2 || p == Proto::Qc3 || p == Proto::Qc3Plus);
+    if (held_ || (pre_ != Pre::Off && !biased)) release_bus();   // the re-detection hold below counts from this release
     const std::uint32_t now = env_.now_ms();
     keep_ = accp_quiet_ = false;
     scp_read_ = scp_on_ = joined_ = false;
@@ -898,6 +901,12 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     sends_ = ok_sends_ = afc_n_ = 0;
     afc_retried_ = false;
     acked_ = vheard_ = false;
+    if (biased) {   // the early bias is this session's handshake: go on where it stands, the no-drop limit counts from here
+        const bool open = pre_ == Pre::Open;
+        pre_ = Pre::Off;
+        if (open) hs_opened();
+        return Fail::None;
+    }
     // Re-detection right after a session: the lines stay at 0 V until the 500 ms hold since that release is over (pattern
     // qc-redetect-after-reset). Every protocol waits for it, not only the HVDCP ones: fctrig::start cancels the reset's own hold,
     // so a first move made inside it (the AFC settle, the VOOC wake, the UFCS / vivo UART claim) ran against a charger still
@@ -1191,6 +1200,7 @@ void Engine::stop_now() {
 // The UART (if it holds the lines) let go, both lines to 0 V, the release stamped for the next session's re-detection hold.
 void Engine::release_bus() {
     held_ = accp_quiet_ = false;
+    pre_ = Pre::Off;
     if (uopen_) { uopen_ = false; env_.ufcs_open_cancel(); }
     if (uart_up_) { uart_up_ = false; env_.ufcs_close(); }
     env_.reset_bus();
@@ -1305,19 +1315,9 @@ Fail Engine::hs_step(std::uint32_t now) {
         if (now < due_ms_) break;
         const int dm = env_.dm_mv();
         if (qc::handshake_dropped(dm0_mv_, dm)) {
-            band_ms_ = now;
             env_.set_dm(Drive::V0);
-            if (proto_ == Proto::Fcp) {
-                applied_mv_ = target_mv_;
-                build_script();
-                begin_script();
-            } else if (proto_ == Proto::Qc2) {
-                apply_target_levels();
-                go(Phase::Qc2Settle, 0);
-            } else {
-                applied_mv_ = target_mv_;
-                go(Phase::Qc3Enter, kQc3EnterWaitMs);   // D- low before the baseline
-            }
+            if (pre_ == Pre::Off) hs_opened();
+            else pre_ = Pre::Open;   // D+ 0.6 V / D- 0 V is QC2's 5 V code: held until start()
             break;
         }
         if (now - phase_ms_ >= kDropTimeoutMs - kDropPollMs && now - change_ms_ >= kDropTimeoutMs + 400) return Fail::NoHandshake;
@@ -1329,8 +1329,44 @@ Fail Engine::hs_step(std::uint32_t now) {
     return Fail::None;
 }
 
+// The charger opened its D+/D- short: the protocol goes on from D+ 0.6 V / D- 0 V.
+void Engine::hs_opened() {
+    band_ms_ = env_.now_ms();
+    if (proto_ == Proto::Fcp) {
+        applied_mv_ = target_mv_;
+        build_script();
+        begin_script();
+    } else if (proto_ == Proto::Qc2) {
+        apply_target_levels();
+        go(Phase::Qc2Settle, 0);
+    } else {
+        applied_mv_ = target_mv_;
+        go(Phase::Qc3Enter, kQc3EnterWaitMs);   // D- low before the baseline
+    }
+}
+
+bool Engine::early_bias(bool begin) {
+    const std::uint32_t now = env_.now_ms();
+    if (begin) {
+        if (busy_ || state_ != State::Idle || held_ || exiting() || env_.inline_reason() != link::Reason::None ||
+            (reset_seen_ && now - reset_ms_ < kRedetectHoldMs)) return false;
+        pre_ = Pre::Wait;
+        env_.set_dp(Drive::V0);
+        env_.set_dm(Drive::V0);
+        go(Phase::HsDischarge, kDischargeMs);
+    }
+    pre_ms_ = now;
+    return pre_ != Pre::Off;
+}
+void Engine::early_poll(std::uint32_t now) {
+    const int vbus = env_.vbus_mv();
+    change_ms_ = now;   // no limit on the wait here: start() counts it
+    if (now - pre_ms_ > kPreHoldMs || vbus < kPreMinMv || vbus > kPreMaxMv || env_.inline_reason() != link::Reason::None ||
+        (pre_ == Pre::Wait && hs_step(now) != Fail::None)) release_bus();
+}
+
 void Engine::service_hs() {
-    if (busy_ || state_ != State::Negotiating || proto_ == Proto::Fcp) return;
+    if (busy_ || (pre_ != Pre::Wait && (state_ != State::Negotiating || proto_ == Proto::Fcp))) return;
     if (phase_ < Phase::HsDischarge || phase_ > Phase::HsWaitDrop) return;
     busy_ = true;
     (void)hs_step(env_.now_ms());
@@ -1356,6 +1392,7 @@ void Engine::poll() {
     if (phase_ == Phase::UfcsExit) ufcs_exit_poll(env_.now_ms());   // Idle already: the abort guards of poll_step() do not apply
     else if (phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) accp_exit_poll(env_.now_ms());
     else if (held_) hold_poll(env_.now_ms());
+    else if (pre_ != Pre::Off) early_poll(env_.now_ms());
     else poll_step();
     busy_ = false;
 }

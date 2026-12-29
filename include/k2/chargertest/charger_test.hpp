@@ -277,6 +277,9 @@ inline constexpr uint32_t kRestartCapsMs = 1000, kRestartSettleMs = 10000;
 // kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge). AFC has no wait of its own: the engine's AFC settle
 // already waits for the BC1.2 short.
 inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
+// The attach's first unit is FCP or QC: D+ goes to 0.6 V after this much steady 5 V without a PD frame or a Hard Reset, so the charger's
+// HVDCP timer (~1.25 s) runs inside the settle above. Not shorter: a charger that opens early would sit at QC2's 5 V code for longer.
+inline constexpr uint32_t kEarlyBiasMs = 400;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
@@ -859,6 +862,8 @@ struct Env {
     // The SCP unit's first row on the FCP unit's live session (Chain level 2, fc::Engine::join_scp). Anything but None: not joinable,
     // the Runner opens the row's own session with request_fc as before.
     K2_CT_ENV_VIRTUAL fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
+    // D+ at 0.6 V during the settle of a Legacy attach (Engine::early_bias): begin once, then every poll. False = not biased.
+    K2_CT_ENV_VIRTUAL bool fc_bias(bool /*begin*/) { return false; }
     K2_CT_ENV_VIRTUAL void release(bool pd) K2_CT_ENV_PURE;
     // The last resort of a 5 V release that failed: open the CC (`pd detach`) so the source drops VBUS. False = refused (a sink
     // inline, a K2 powered by the measured port, a pinned Rd): the Unsafe alert then stays.
@@ -1229,6 +1234,7 @@ private:
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
     void end_detach(const Input&);
+    void early_bias(const Input&);
     void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
     void still_alive();                              // an attach came up: the charger is not dark, the earlier handover outcome stands
     void enter_baseline(const Input&, bool stable);
@@ -1315,6 +1321,7 @@ private:
     // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
     uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    uint32_t early_ms_ K2_BSS_INIT(0);       // steady 5 V since (0 = VBUS not up yet in this attach)
     size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     Options opts_{};
     svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
@@ -1436,6 +1443,7 @@ private:
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
     bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
+    enum class Early : uint8_t { Off, Armed, On } early_ K2_BSS_INIT(Early::Off);   // the early D+ bias of this attach (early_bias)
     bool qc3_joined_ K2_BSS_INIT(false);   // the QC3 unit rides the QC2 unit's session (ride_session)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)

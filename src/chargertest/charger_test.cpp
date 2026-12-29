@@ -1692,7 +1692,7 @@ void Runner::request(const Input& in) {
         return;
     }
     if (jwait_ms_) { env_.journal_waited(in.now - jwait_ms_); jwait_ms_ = 0; }
-    hot_ = false; busy_retry_at_ = 0;
+    hot_ = false; busy_retry_at_ = 0; early_ = Early::Off;
     s.verdict = Verdict::Running;
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
@@ -2810,10 +2810,28 @@ void Runner::poll_detach(const Input& in) {
     if (ending_) { ending_ = false; next(in); }
     else begin_attach(in);
 }
+// D+ at 0.6 V while the attach settles (kEarlyBiasMs). Only before the attach's first request, one try. A port whose DCP check is
+// still due (it went dark, no PD, no verdict yet) keeps its lines free for it. A dip, a load, a PD frame or a Hard Reset under the bias
+// ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it.
+void Runner::early_bias(const Input& in) {
+    const bool up = safe5(in.vbus_mv), heard = link_resets(in.pd) != hr_count_ || in.pd_quiet_ms < in.now - early_ms_;
+    if (lx_ || in.inline_load || (!up && early_ms_)) { early_ = Early::Off; return; }
+    if (!up) return;
+    if (early_ == Early::On) {
+        if (heard || !env_.fc_bias(false)) early_ = Early::Off;
+        return;
+    }
+    if (!early_ms_ || heard) early_ms_ = in.now;
+    const bool dcp_due = sagged_ && in.lines == Lines::Unknown && !in.pd_seen_attach && !evidence_.num_pdos;
+    if (dcp_due || in.now - early_ms_ < kEarlyBiasMs) return;
+    early_ = env_.fc_bias(true) ? Early::On : Early::Off;
+}
 void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
+    const bool hvdcp = unit_ == Unit::Fcp || unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus;
+    early_ = hvdcp && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
@@ -3664,11 +3682,12 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     if (in.pd.xiaomi_svid) xiaomi_seen_ = true;
     if (in.lines != Lines::Unknown) evidence_.dpdm = in.lines;   // the check lands on its own, often after the first D+/D- unit
     // The divider signature (Deep only): the first reading with nothing on the lines (no trigger, lines released) at vSafe5V.
-    if (kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown && in.divider != Divider::Unknown &&
+    if (kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown && in.divider != Divider::Unknown && early_ != Early::On &&
         in.fc_state == fc::State::Idle && in.lines_free && in.vbus_mv >= pd::kVSafe5MinMv && in.vbus_mv <= pd::kVSafe5MaxMv)
         evidence_.deep.divider = in.divider;
     if (in.pd.oppo_svid) evidence_.seen |= SeenOppoSvid;   // latched: a Hard Reset in the run clears the sink's own flag
     if (in.pd.qc_svid) evidence_.seen |= SeenQcSvid;
+    if (early_ != Early::Off && (state_ == State::Attach || state_ == State::Baseline)) early_bias(in);
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one
     if (link_resets(in.pd) == resets_) { x_svid_ = in.pd.xiaomi_svid; x_authed_ = in.pd.xiaomi_authed; }

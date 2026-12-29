@@ -737,6 +737,17 @@ Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma
 
 void keep(bool on) { g_engine.keep(on); }
 
+bool early_bias(bool begin) {
+    if (begin && (g_scanner.running() || g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running())) return false;
+    const bool on = g_engine.early_bias(begin);
+    if (begin) {
+        if (on && dpdm::reset_busy()) dpdm::cancel_reset();
+        K2LOG("[FC] early D+ bias -> %d\n", on ? 1 : 0);
+    }
+    return on;
+}
+bool biased() { return g_engine.biased(); }
+
 Fail join_scp(int target_mv, int scp_ma) {
     const Fail f = g_engine.join_scp(target_mv, scp_ma);
     K2LOG("[FC] join SCP %dmV ma=%d -> %s\n", target_mv, scp_ma, fc::name(f));

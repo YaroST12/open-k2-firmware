@@ -51,6 +51,13 @@ struct Fake final : ct::Env {
         if (!joinable) return fc::Fail::Unsupported;
         return request_fc(p, mv, false, ma);   // the session goes on: no release, no new attach (counted as a request, not a retarget)
     }
+    // The early D+ bias: when it began (0 = never), how many polls held it; bias_ok = the engine takes it.
+    uint32_t bias_at = 0, bias_last = 0; int biases = 0; bool bias_ok = true;
+    bool fc_bias(bool begin) override {
+        if (begin) { ++biases; bias_at = in.now; }
+        bias_last = in.now;
+        return bias_ok;
+    }
     // A bank that browns out: the n-th fc request drops VBUS to 4.45 V with a new attach session until low_until.
     int drop_at = 0, glitch_at = 0, pd_drop_at = 0, pd_drop_times = 1; uint32_t low_until = 0; bool gone = false;
     // pattern usb-a-cuts-on-low-dpdm: an A-to-C cable's Rp is fed from VBUS, so CC comes back (a new attach session) only some ms
@@ -7094,6 +7101,62 @@ static void test_review_estimate_follows_the_legacy_timing() {
     std::printf("[legacy-estimate] %.1f s vs run %.1f s\n", double(est) / 1000.0, double(run) / 1000.0);
     CHECK_EQ(est * 100 >= run * 85 && est * 100 <= run * 115, true);
 }
+// The early D+ bias: on the attach that opens with an HVDCP unit, from kEarlyBiasMs of steady 5 V up to the first request, whose time
+// it does not move. Any dip, load, PD frame or Hard Reset under it ends it, and a retry attach or another first unit never has one.
+static void test_early_bias_runs_in_the_settle_of_an_hvdcp_unit() {
+    const auto start = [](Fake& f, ct::Runner& r, uint32_t sel, ct::Unit u) {
+        CHECK_EQ(r.start(f.caps, with_units(sel, {u}), f.in, true), ct::Reason::None);
+    };
+    uint32_t plain = 0;
+    for (const bool ok : {false, true}) for (const auto& [sel, u] : {std::pair{ct::bit(A::Fcp), ct::Unit::Fcp}, std::pair{ct::bit(A::Qc2), ct::Unit::Qc2},
+                                                                    std::pair{ct::bit(A::Qc3), ct::Unit::Qc3}}) {
+        Fake f; ct::Runner r(f); f.bias_ok = ok;
+        start(f, r, sel, u);
+        CHECK_EQ(run_until(f, r, [&] { return f.in.fc_state != fc::State::Idle; }, 60000), true);
+        CHECK_EQ(f.biases, 1);
+        const uint32_t req = f.fc_times.at(0);
+        CHECK_EQ(req - f.bias_at >= 900 && req - f.bias_at <= 1300, true);
+        CHECK_EQ(ok ? req - f.bias_last <= 100 : f.bias_last == f.bias_at, true);   // asked again at every poll, or never
+        if (u == ct::Unit::Fcp) { if (!ok) plain = req; else CHECK_EQ(req, plain); }
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 400000), true);
+        CHECK_EQ(f.biases, 1);   // the first unit of the attach only
+    }
+    for (const auto& [sel, u] : {std::pair{ct::bit(A::Vooc), ct::Unit::Vooc}, std::pair{ct::bit(A::Scp), ct::Unit::Scp}, std::pair{ct::bit(A::Afc), ct::Unit::Afc},
+                                 std::pair{ct::bit(A::Ufcs), ct::Unit::Ufcs}, std::pair{ct::bit(A::Pd3Fixed), ct::Unit::Pd}}) {
+        Fake f; ct::Runner r(f);
+        start(f, r, sel, u);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 400000), true);
+        CHECK_EQ(f.biases, 0);
+    }
+    for (const int upset : {0, 1, 2, 3}) {   // a PD frame, a Hard Reset, a load, a dip
+        Fake f; ct::Runner r(f);
+        start(f, r, ct::bit(A::Fcp), ct::Unit::Fcp);
+        CHECK_EQ(run_until(f, r, [&] { return f.biases == 1; }, 60000), true);
+        f.tick(r, 100);
+        CHECK_EQ(f.bias_last > f.bias_at, true);
+        const uint32_t quiet = f.in.pd_quiet_ms;
+        if (upset == 0) f.in.pd_quiet_ms = 0;
+        if (upset == 1) ++f.in.pd.source_hard_resets;
+        if (upset == 2) f.in.inline_load = true;
+        if (upset == 3) f.in.vbus_mv = 4500;
+        r.poll(f.in, f.caps);
+        const uint32_t last = f.bias_last;
+        f.in.pd_quiet_ms = quiet; f.in.inline_load = false; f.in.vbus_mv = 5000;
+        run_until(f, r, [&] { return f.fc_requests > 0; }, 5000);
+        CHECK_EQ(f.biases, 1);
+        CHECK_EQ(f.bias_last, last);
+    }
+}
+// A port that went dark, spoke no PD and has no DCP verdict yet keeps its lines free for that check.
+static void test_early_bias_leaves_the_dcp_check_its_window() {
+    for (const bool judged : {false, true}) {
+        Fake f; f.caps = {}; ct::Runner r(f);
+        if (judged) f.in.lines = ct::Lines::Short;
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Fcp), {ct::Unit::Fcp}), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.fc_requests > 0; }, 60000), true);
+        CHECK_EQ(f.biases, judged ? 1 : 0);
+    }
+}
 // QC3 rides the QC2 session (Chain 2): one HVDCP handshake for both units, every verdict as with Chain 1. Only after a QC2 row that
 // passed: a charger stuck under the QC2 Class B 20 V row (Class A) gets a QC3 session of its own.
 static void test_qc3_rides_the_qc2_session() {
@@ -11015,7 +11078,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_leaves_the_dcp_check_its_window(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

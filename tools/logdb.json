@@ -1163,6 +1163,7 @@
   "1166": "[PDSPEC] cable limit: 3 A / 20 V identity presented\n",
   "1167": "[PDSPEC] end: the armed identity did not come back\n",
   "1168": "[CT] %s rides the %s session\n",
-  "1169": "[FC] QC3 join: not taken at %d mV, full handshake\n"
+  "1169": "[FC] QC3 join: not taken at %d mV, full handshake\n",
+  "1170": "[FC] early D+ bias -> %d\n"
  }
 }
