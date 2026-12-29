@@ -203,6 +203,10 @@ inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
 inline constexpr uint32_t kSweepSettleMs = 100;
 static_assert(kSweepSettleMs == fc::kQc3StableQuietMs, "a QC3 sweep point takes the engine's quiet time as its settle");
 inline constexpr uint32_t kSweepHoldMs = 500;
+// The experiment behind LegacyKnob::SweepEarly (struct SweepEarly): kEarlySamples conversions over kEarlySpanMs, all within kWalkSteadyMv.
+// Two reads kEarlyFreshMs apart cannot return the same conversion of an INA226 (4.93 ms at most) or an INA237 (4.8 ms).
+inline constexpr uint32_t kEarlyFreshMs = 6, kEarlySpanMs = 60;
+inline constexpr unsigned kEarlySamples = 10;
 // A run that was resumed this many times is not offered again (a step that dies before it can leave a marker would loop forever).
 inline constexpr unsigned kMaxResumes = 16;
 // A unit (protocol) may take the K2 down this many times inside one run: losses 1 .. kRebootBudget-1 resume the same row, the
@@ -301,7 +305,8 @@ inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
 // (no D+/D- release between them), 2 = also the SCP unit joins the FCP unit's live session (no release, no second handshake).
 // AccpExit: 1 = FCP / SCP sessions leave by the timeout exit (default), 0 = the 0 V bus reset (fc::accp_exit_set).
-enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, AccpExit, Count };
+// SweepEarly: 1 = a UFCS / SCP / PD sweep point may close on its own conversions before kSweepSettleMs (SweepEarly), 0 = never (default).
+enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, AccpExit, SweepEarly, Count };
 uint32_t legacy_tune(LegacyKnob k);
 bool legacy_tune_set(uint8_t knob, uint32_t value);   // false: unknown knob or out of range
 void legacy_tune_reset();
@@ -563,6 +568,9 @@ struct Input {
     // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
     // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
     bool pd_seen_attach = false;
+    // A poll between two UI ticks, with its own VBUS reading (ChargerTestSession::pass): it may start or end a wait whose
+    // evidence this reading holds. It judges nothing else and adds no sample (Runner::between_evidence).
+    bool between = false;
     // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
     // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
     bool one_wire = false;
@@ -1067,12 +1075,13 @@ public:
     unsigned count() const { return n_; }
     // The sweep point's early test: the samples of the last span_ms alone (the output after its ramp, not the ramp still in the
     // window): at least kWalkSteadySamples of them, all within kWalkSteadyMv. Too few (a slow poll cadence) reads not steady.
-    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv) const {
-        unsigned k = 0; int lo = 0, hi = 0;
+    // now_mv >= 0: the reading in hand must lie in the same band (a poll between two ticks holds one the window lacks).
+    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv, int now_mv = -1) const {
+        unsigned k = 0; int lo = now_mv, hi = now_mv;
         for (unsigned i = 0; i < n_; ++i) {
             if (now_ms - t_[i] > span_ms) continue;
-            if (!k || v_[i] < lo) lo = v_[i];
-            if (!k || v_[i] > hi) hi = v_[i];
+            if (lo < 0 || v_[i] < lo) lo = v_[i];
+            if (hi < 0 || v_[i] > hi) hi = v_[i];
             ++k;
         }
         return k >= kWalkSteadySamples && hi - lo <= flat_mv;
@@ -1082,6 +1091,12 @@ public:
         for (unsigned i = 0; i < n_; ++i)
             if (now_ms - t_[i] <= span_ms) { sum += v_[i]; ++k; }
         return k ? (sum + k / 2) / k : fallback;
+    }
+    // What a point is closed on, for its log line: the samples of the last span_ms, and how far back they reach.
+    unsigned tail_count(uint32_t now_ms, uint32_t span_ms, uint32_t& reach_ms) const {
+        unsigned k = 0; reach_ms = 0;
+        for (unsigned i = 0; i < n_; ++i) if (now_ms - t_[i] <= span_ms) { ++k; reach_ms = std::max(reach_ms, now_ms - t_[i]); }
+        return k;
     }
     // The level the window stands for: the mean of its samples (a ripple around a held level averages out, one sample reads the
     // ripple). `fallback` (the latest sample) when the window is empty.
@@ -1098,6 +1113,38 @@ private:
     unsigned n_ K2_BSS_INIT(0);
 };
 
+
+// One sweep point's early close: the fresh conversions since its level was granted. Closes on kEarlySamples of them over kEarlySpanMs, all
+// within kWalkSteadyMv, the means of the first and second half at most 1 mV apart (no drift), once VBUS moved at least half the step that was
+// asked (a source that grants a level before its output moves is flat at the old one). A sample outside starts over from itself.
+struct SweepEarly {
+    void ask(int from_mv, int step_mv) { from = from_mv; need = step_mv / 2; n = 0; }
+    bool add(uint32_t now, int mv) {   // true: a fresh sample, taken
+        if (n && now - last < kEarlyFreshMs) return false;
+        int lo = mv, hi = mv;
+        for (unsigned i = 0; i < n; ++i) { lo = std::min(lo, base + d[i]); hi = std::max(hi, base + d[i]); }
+        if (n == d.size() || hi - lo > kWalkSteadyMv) n = 0;
+        if (!n) { base = mv; since = now; }
+        d[n++] = int8_t(mv - base);
+        last = now;
+        return true;
+    }
+    bool holds(int mv) const {   // a tick's own sample, which is not counted: it must not contradict the window
+        for (unsigned i = 0; i < n; ++i) if (std::abs(base + d[i] - mv) > kWalkSteadyMv) return false;
+        return true;
+    }
+    int sum(unsigned a, unsigned b) const { int s = 0; for (unsigned i = a; i < b; ++i) s += d[i]; return s; }
+    int mean() const { return base + (sum(0, n) + (sum(0, n) < 0 ? -int(n / 2) : int(n / 2))) / int(n); }
+    bool done() const {
+        if (n < kEarlySamples || last - since < kEarlySpanMs) return false;
+        const int h = n / 2, k = int(n) - h;
+        return std::abs(sum(0, unsigned(h)) * k - sum(unsigned(h), n) * h) <= h * k && std::abs(mean() - from) >= need;
+    }
+    uint32_t since K2_BSS_INIT(0), last K2_BSS_INIT(0);
+    int base K2_BSS_INIT(0), from K2_BSS_INIT(0), need K2_BSS_INIT(0);
+    std::array<int8_t, 16> d K2_BSS_ZERO;
+    uint8_t n K2_BSS_INIT(0);
+};
 
 class Runner {
 public:
@@ -1310,6 +1357,8 @@ private:
     void retry_pd_row(const Input& in, bool lost = false);
     // Shared compact helpers for poll_impl and its phase handlers.
     [[gnu::noinline]] bool stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms);
+    bool between_evidence(const Input&) const;
+    bool row_ready(const Input&, const Step&) const;   // the sink (the engine) holds the row's level
     [[gnu::noinline]] void stop_run(State st, Reason r = Reason::None, bool skip = false);
     [[gnu::noinline]] void record_skip(Step& s, Reason r, int detail = -1);
     [[gnu::noinline]] void send_pd_request(const Input& in, const Step& s, bool restart);
@@ -1356,6 +1405,7 @@ private:
     bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
     bool selfpwr_ K2_BSS_INIT(false);        // latched from Input::self_powered at start()/resume(): fusb302::self_powered() flips with a detach
     bool flight_restart_ K2_BSS_INIT(false); // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles
+    bool between_ K2_BSS_INIT(false);        // this poll is one between two ticks (Input::between)
     bool cut_wait_ K2_BSS_INIT(false), race_wait_ K2_BSS_INIT(false), restart_wait_ K2_BSS_INIT(false), own_rel_ K2_BSS_INIT(false);   // the waits of a release, see their clocks below
     bool sag_cut_ K2_BSS_INIT(false), sag_open_ K2_BSS_INIT(false), dip_open_ K2_BSS_INIT(false);                                    // ... and of a source that cut its output
     // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
@@ -1462,6 +1512,7 @@ private:
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
+    bool sweep_early(const Input&, bool ready);   // the earlier one of LegacyKnob::SweepEarly
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
     void sweep_untaken(const Input&);
     bool sweep_to_floor(const Input&);
@@ -1600,6 +1651,7 @@ private:
     pd::DarkWait dark_wait_;   // Detach: the shared detach rule (pd_ccmode.hpp), it also remembers a source that never lets go
     // A sweep point's VBUS samples (sweep_settled): kept the walk's name, the step walk left 2026-12-19 (PD Spec's).
     WalkSteady walk_steady_;
+    SweepEarly sw_early_;   // the sweep point's early close (LegacyKnob::SweepEarly; empty while it is off)
     FlatLevel flat_;
     // The big arrays last: see the member order note above.
 #ifdef __arm__

@@ -378,7 +378,7 @@ public:
     bool paints_opaque(bool entering) const { return entering ? !resume_pending_ : stage_ == Stage::Algorithms; }
     void leave();                  // the page is left: a run that is not a resume's Rd is stopped (= cancel())
     void poll(uint32_t);
-    void pass(uint32_t now);       // between the UI ticks: the START's journal, a pump a pass
+    void pass(uint32_t now);       // between the UI ticks: the START's journal, a pump a pass, and the Runner
     // Load an interrupted run from the journal; true = open the page in Resume. `cancel` = BACK was held at power-up: the
     // run is dropped. A run that was started on a charger-powered K2 resumes by itself once VBUS is steady (poll()).
     bool boot_restore(bool cancel = false);
@@ -484,7 +484,8 @@ private:
     void wait_abort();                // BACK / OK / leaving the page: Rd released, back to Review
     // One Runner tick (runner_.poll with the Input it reads). Kept out of poll(): inlined there with its Input copy, the Runner's
     // own frame pushed poll() to 1056 B in the K2_PDSTRESS=1 build (over FRAME_MAX).
-    [[gnu::noinline]] void runner_tick(uint32_t now);
+    [[gnu::noinline]] void runner_tick(uint32_t now, int32_t fast_mv = -1);
+    [[gnu::noinline]] void after_runner(uint32_t now, charger_test::State before);
     [[gnu::noinline]] void take_epr_list();   // the run entered EPR or heard its list: list_ becomes the whole EPR list (report_card::take_epr)
     bool request_pending() const;     // the sink engine is still settling the start's own Request
     void ok_event();               // a short OK on the current stage (split from on_event: its frame sits under share_card on the stack's worst path)
@@ -625,6 +626,7 @@ private:
     uint32_t wait_t0_ K2_BSS_INIT(0);                // when the press began the wait (the elapsed time on screen and in the log)
     uint32_t confirm_until_ K2_BSS_INIT(0);
     uint32_t arm_t0_ K2_BSS_INIT(0);
+    uint32_t run_ms_ K2_BSS_INIT(0);                 // the last Runner poll, on a tick or between two
     uint32_t jr_wait_ms_ K2_BSS_INIT(0);             // when the pending records began to wait for a quiet link (0 = nothing waiting)
     uint32_t preset_key_ K2_BSS_INIT(0);
     size_t delta_n_ K2_BSS_INIT(0);

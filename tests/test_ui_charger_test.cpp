@@ -5503,6 +5503,21 @@ static void test_a_pass_keeps_the_write_gate_and_leaves_the_drain_to_the_ticks()
     CHECK_EQ(g_stub.prep_steps, 0);
     CHECK_EQ(g_stub.journal_arms, 0);
 }
+// The Runner between the ticks: with no further tick, passes alone take the run from one row's request to the next (the hold of a
+// PD row, the settle of the 5 V states), and each reads VBUS from the register.
+static void test_passes_alone_move_a_running_test_on() {
+    fixture(); two_pdo_charger(); g_stub.vbus_ceiling_mv = 36000;   // the source gives what is asked
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t now = 1400;
+    for (unsigned n = 0; n < 400 && !g_stub.requests; ++n) ui.tick(now += 20);
+    CHECK_EQ(g_stub.requests > 0, true);
+    const int asked = g_stub.requests;
+    for (unsigned n = 0; n < 12; ++n) ui.tick(now += 20);   // the row's level and band come from tick samples
+    settle(ui, now);   // no pass polls over a paint in flight
+    for (unsigned n = 0; n < 4000 && g_stub.requests == asked; ++n) { fusb302::service(); ui.charger_test_pass(++now); }
+    CHECK_EQ(g_stub.requests > asked, true);
+}
 // The source lists one more PDO right after the plan went to flash (inside the Baseline: the list re-sent after our
 // Sink_Capabilities_Extended): the rows are planned again. The new plan goes in as a polled job too (one file per tick, only the
 // rows that changed), and it is complete before the phase marker of the first request that relies on it.
@@ -9401,6 +9416,7 @@ int main() {
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();
     test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever();
     test_the_arm_is_pumped_between_the_ticks(); test_a_slow_pump_goes_back_to_one_a_tick(); test_a_pass_keeps_the_write_gate_and_leaves_the_drain_to_the_ticks();
+    test_passes_alone_move_a_running_test_on();
     test_a_cancel_during_the_plan_leaves_no_run();
     test_start_saves_the_last_run_first(); test_a_failed_save_of_the_last_run_is_said(); test_a_stop_during_the_save_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
     test_a_row_in_an_engine_window_paints_nothing(); test_the_unit_row_shows_the_step_under_test(); test_a_light_run_bar_starts_empty_and_only_fills();

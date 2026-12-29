@@ -1104,6 +1104,34 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
   QC2 Class B 20 V wait, "Class A") gets the same gap line. Rows skipped without ever starting do not. The run's worst
   window is in the DebugLcd reply (`k2_remote.py --json debug lcd`, key `blocked_ms`, `lcd show`).
 
+## Runner polls between the UI ticks
+
+While a run is active the main loop polls the Runner between the 20 ms UI ticks too (`ChargerTestSession::pass`): every 5 ms
+(INA226, one 16-average conversion is 4.48 ms) or 10 ms (INA228), each with its own VBUS register read, never over a sliced
+paint. A wait then ends on the first reading that ends it instead of up to 20 ms later. Every millisecond constant is
+unchanged, and the page, the display filter and the meters keep the tick.
+
+Such a poll (`Input::between`) only takes a wait forward: the settle of a 5 V state on a 5 V reading, or a row whose level the
+sink or the engine holds. It never judges a fault, a failure or a timeout, never breaks a stability window, and adds no
+sample: the band mean, the plateau, the cut and dip trackers and the evidence windows (a sweep point's settle, a D+/D- row's
+proof, a PD row's flat hold) hold the ticks' samples alone, at the ticks' spacing. An evidence close recognised on such a
+poll holds its own reading against the same band as those samples (`WalkSteady::tail_steady`, `now_mv`). A held START and
+the identity question count on ticks only.
+
+### Early sweep points (experiment, off by default)
+
+`k2_remote.py charger-legacy-tune sweep_early 1` (RAM only, 0 again at boot) lets a UFCS, SCP or PD sweep point close before its
+100 ms (`SweepEarly`): at least 10 conversions over at least 60 ms, all within 3 mV, the means of the first and second half at
+most 1 mV apart, and VBUS moved at least half the step that was asked (a source may grant a level before its output moves). The
+level is the mean of that window. Anything else takes the 100 ms path. The samples are the polls between the ticks, 6 ms apart
+with the knob on, so that no conversion of an INA226 or INA237 counts twice; an INA228 (10 ms polls) seldom has ten in time. A
+row's first point and QC3 points never close early (a QC3 point already takes the engine's own quiet time as its settle).
+
+Every sweep point logs one line, with the knob on or off:
+`[CT] point <asked> mV: <level> mV, window <ms> ms, <n> samples, early <0|1>, <ms> ms after the ask`.
+Host tests: `test_the_early_window_counts_fresh_flat_moved_samples`,
+`test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other`.
+
 ## Legacy entry when the source never gives up PD
 
 If a Legacy attach still sees caps or Hard Resets after the give-up limit, the runner retries once with a longer wait. If the
