@@ -2756,7 +2756,7 @@ void Runner::cable_next(const Input& in) {
     env_.identity(true);
     env_.attach(mode_);
 }
-void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip st) {
+void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip st, bool keep) {
     CableRead& r = evidence_.deep.cable[cc_next_];
     r.st = st;
     if (st == CableSkip::Ran) {
@@ -2767,6 +2767,7 @@ void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip
     K2LOG("[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n", unsigned(cc_next_), unsigned(st), unsigned(r.top_50ma) * 50u,
           unsigned(r.epr), unsigned(r.fp));
     ++cc_next_; cc_active_ = false;
+    if (keep) { K2LOG("[CT] cable check: the run's own cable, the unit goes on in this attach\n"); return; }
     forget_lists();   // another cable identity comes
     ending_ = false;
     begin_detach(in);   // the next read (or the unit's own attach) comes after a detach
@@ -3007,7 +3008,11 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
-    if (cc_active_) { cable_record(in, caps, CableSkip::Ran); return; }   // a cable read: the list is all it wanted
+    if (cc_active_) {   // a cable read: the list is all it wanted. The last one under the run's own identity is already the unit's attach.
+        const bool keep = cc_next_ + 1u == kCableIds && !selfpwr_ && !resumed_ && !in.one_wire && env_.run_identity_on();
+        cable_record(in, caps, CableSkip::Ran, keep);
+        if (!keep) return;
+    }
     regrow_plan(caps, in);
     switch_result(Switching::Back);
     attached_ = true; mark_link(in); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;

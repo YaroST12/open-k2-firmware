@@ -602,6 +602,8 @@ struct Fake final : ct::Env {
     // the list the charger gives that identity (null: the run's list), served from the attach (or hold) that follows.
     std::string cable_log; std::array<ct::CableSkip, 3> cc_ret{ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof};   // default: no reads (older tests' attach counts)
     std::array<const pd::SourceCaps*, 3> cc_caps{}; int cc_pending = -1; pd::SourceCaps cc_base{}; bool cc_base_saved = false;
+    bool read3_is_runs = false;   // the run's identity is the 5 A EPR one (ChargerTestSession::run_identity_on)
+    bool run_identity_on() override { return read3_is_runs; }
     ct::CableSkip cable_identity(ct::CableId k) override {
         cable_log.push_back(char('0' + int(k)));
         const auto r = cc_ret[size_t(k)];
@@ -2728,6 +2730,34 @@ static void test_cable_check_reads_three_identities() {
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_STR(f.cable_log.c_str(), "");
     }
+}
+// The run's identity is the 5 A EPR one: the Pd unit goes on in the last read's attach, with the same record, plan and rows. Another
+// identity, a one-wire cable and a self-powered K2 give the unit an attach of its own as before.
+static void test_the_last_cable_read_is_the_units_attach_under_the_same_identity() {
+    if constexpr (!ct::kCableCheck) return;
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, true);
+    enum { Other, Same, OneWire, SelfPowered };
+    std::string seq[4], rows[4]; uint16_t fp[4]{};
+    for (const int k : {Other, Same, OneWire, SelfPowered}) {
+        Fake f; f.caps = l5;
+        f.read3_is_runs = k != Other;
+        f.in.one_wire = k == OneWire; f.in.self_powered = k == SelfPowered;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, &l5};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        seq[k] = std::string(f.seq.begin(), f.seq.end());
+        for (const auto& s : r.steps()) rows[k] += std::to_string(s.mv) + ":" + std::to_string(int(s.verdict)) + ":" + std::to_string(s.measured_mv) + " ";
+        fp[k] = r.evidence().deep.cable[2].fp;
+        if (k != SelfPowered) CHECK_STR(f.cable_log.c_str(), "012");
+        if (k <= Same) CHECK_EQ(int(r.evidence().deep.cable[2].st), int(ct::CableSkip::Ran));
+    }
+    CHECK_EQ(seq[Other].rfind("DPDPDPDP", 0), 0u);
+    CHECK_STR(seq[Same].c_str(), seq[Other].substr(2).c_str());   // one detach and attach fewer
+    CHECK_STR(rows[Same].c_str(), rows[Other].c_str());
+    CHECK_EQ(fp[Same], fp[Other]);
+    CHECK_STR(seq[OneWire].c_str(), seq[Other].c_str());
 }
 // A reboot inside the cable check: the resumed run reads no more; what it had not read says Resumed, what it read stays.
 static void test_cable_check_is_not_read_again_after_a_reboot() {
@@ -11136,7 +11166,7 @@ int main() {
     test_qc3_sweep_is_a_deep_check();
     test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle();
     test_qc3_sweep_tops_at_the_qc2_pass();
-    test_cable_check_reads_three_identities();
+    test_cable_check_reads_three_identities(); test_the_last_cable_read_is_the_units_attach_under_the_same_identity();
     test_cable_check_flags_and_skips();
     test_cable_check_is_not_read_again_after_a_reboot();
     test_a_resumed_old_pd_sweep_or_walk_row_skips();

@@ -4295,6 +4295,34 @@ static void test_a_run_holds_the_list_its_own_identity_heard() {
         CHECK_EQ(held::shown_caps().pdos[1].max_ma, 3000);
     }
 }
+// The Deep cable check's last read wears the EPR 5 A cable. A run started with that identity goes on in the read's attach, under the
+// identity as the run's own; with the cable Off or another built-in the unit has an attach of its own.
+static void test_the_cable_checks_last_attach_serves_a_run_with_the_same_identity() {
+    if constexpr (!ct::kCableCheck) return;
+    static constexpr uint8_t kPd[] = {uint8_t(ct::Unit::Pd)};
+    unsigned attaches[2]{};
+    for (const bool same : {false, true}) {
+        rd_fixture(); stub_cards_reset();
+        Ui ui; open(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        CHECK_EQ(ui.charger_test_set_units(kPd), true);
+        review_with(ui, same ? kBuiltinRow : kOffRow);
+        start_press(ui, 1400);
+        confirm_press_nowait(ui, 1400);
+        finish_wait(ui, 1400);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        uint32_t now = g_wait_end + 100;
+        for (; now <= 900000 && ui.charger_test_busy() && g_stub.requests < 1; now += 100) ui.tick(now);
+        CHECK_EQ(g_stub.requests, 1);
+        attaches[same] = g_stub.unit_attaches;
+        CHECK_EQ(g_stub.spoof_on, same); CHECK_EQ(g_stub.ra_on, same);
+        if (same) CHECK_EQ(g_stub.ra_run, true);   // the Ra belongs to the run
+        for (; now <= 900000 && ui.charger_test_busy(); now += 100) ui.tick(now);
+        CHECK_EQ(ui.charger_test_busy(), false);
+        CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.ra_on, false);
+    }
+    CHECK_EQ(attaches[true] + 1, attaches[false]);
+}
 // pattern ra-on-the-cable-cc (Xiaomi 120W USB-A port, A-to-C cable, 2026-12-17 runs 3 and 5; user 2026-12-17 Q1/Q2): the run's identity
 // puts its Ra on a one-wire cable. Before: every Pd unit ended "no PD after re-attach" and the VOOC unit wore the OnePlus identity on the
 // dead wire. Now the first time the driver names the cable the identity goes for the run (Ra, forced line, spoof), the run's Rd stays,
@@ -9353,7 +9381,7 @@ int main() {
     test_cable_list_rows_and_default();
     test_cable_dialog_off_is_todays_start();
     test_cable_dialog_builtin_run_owns_ra_and_spoof(); test_cable_identity_is_dropped_for_a_legacy_unit_and_back_for_the_pd_unit();
-    test_a_run_holds_the_list_its_own_identity_heard();
+    test_a_run_holds_the_list_its_own_identity_heard(); test_the_cable_checks_last_attach_serves_a_run_with_the_same_identity();
     test_a_one_wire_cable_drops_the_identity_for_the_run(); test_a_one_wire_cable_on_a_pinned_k2_only_warns();
     test_run_identity_is_released_when_the_run_ends(); test_run_identity_survives_no_run_in_a_session();
     test_abandoned_resume_releases_the_runs_identity();

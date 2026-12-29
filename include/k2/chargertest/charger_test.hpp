@@ -909,6 +909,8 @@ struct Env {
     // no e-marker (Ra off, no spoof), else the 3 A 20 V or the 5 A 50 V EPR cable on SOP' with the Ra mode. Ran = armed; anything
     // else says why the K2 cannot present it (that read is skipped). The run's own identity comes back with identity(true).
     K2_CT_ENV_VIRTUAL CableSkip cable_identity(CableId) { return CableSkip::NoSpoof; }
+    // The identity armed now is the run's own, armed as identity(true) arms it (cable_identity() does so for a read that wants the same one).
+    K2_CT_ENV_VIRTUAL bool run_identity_on() { return false; }
     // Ask the source for its EPR source list while the sink stays in SPR mode (no EPR entry): Ok = asked (the answer arrives as
     // Input::pd.epr_info and Input::epr_info), Busy = the line is occupied (the runner retries briefly), anything else = no answer
     // to wait for.
@@ -1238,7 +1240,7 @@ private:
     void switch_result(Switching);
     bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
     void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach
-    void cable_record(const Input&, const pd::SourceCaps&, CableSkip);   // a read's attach is over: keep it, on to the next
+    void cable_record(const Input&, const pd::SourceCaps&, CableSkip, bool keep = false);   // a read is over: note it, on to the next (keep: the unit goes on in this attach)
     void unsafe(Reason, bool raised = true);   // raised: the voltage is the run's own, so Env::port_off() may drop it
     void open_port(const Input&);
     void begin_unit(Unit, const Input&);

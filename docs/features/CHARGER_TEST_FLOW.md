@@ -836,6 +836,10 @@ modes the 0x2717 chain unlocked run at their offered level (the cable cannot be 
 (`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
 and logs a warning. A resume after a reboot arms the journaled identity again and finds the cable again.
 
+The Deep cable check reads the list under three identities, each on an attach of its own (none, 3 A 20 V, EPR 50 V 5 A). When the run's
+identity is the built-in EPR 50 V 5 A cable, the last read arms it as the run's (`run_identity_on`) and the PD unit goes on in that
+attach. Another identity, a one-wire cable, a self-powered K2 and a resumed run keep the unit's own attach.
+
 ## Re-announced source list
 
 A source may announce its capabilities again after the cable discovery (SOP' query), with different currents or extra
