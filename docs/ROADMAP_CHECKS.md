@@ -17,6 +17,14 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   no `FAIL ?` line; QC3 sweep `[QC3] floor ~4010 mV` then a pass with the floor caution, up batches at the floor about
   0.5 s apart. Rerun: Xiaomi 20K bank QC3+ (Medium), OnePlus 120W and Baseus 140W QC3 Deep, Baseus FH22 USB-A SCP
   Deep.
+- **QC3 deep sweep that stops short read "deep sweep (0 points)"** A failed QC3 / UFCS sweep reports its peak
+  (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
+  caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
+  tests and ARM build only). A sweep that never moved, lost the source or could not reach a Class A level stays a fail.
+  UFCS sweeps are unchanged. **Check:** UGREEN 65W and a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
+  Caution, N.N the level the meter read last: "top N.NV, max 12V" (or "max 20V") on the K2, on Steps and on the saved
+  card; "top N.NV (QC3 allows 12V)" (or 20V) in `k2_remote charger-test`, `k2_remote cards show` and the web dashboard.
+  The 9 V and 12 V rows read as before.
 - **SCP above 5.55 V never followed** (2026-12-08). The 16-bit set now uses a multi-byte write `0x1B, 0xB8, 2, hi, lo`
   (b9b3600b, 9882d85c, 5485b928). Verified 2026-12-08 on the FH22 USB-A port: 10 V and 12 V 3/3, Deep run 25 pass / 0
   fail / 13 skip.
@@ -291,6 +299,19 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## Another particular charger or bank (named in the entry)
 
+- **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
+  2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
+  the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
+  (pattern `dark-with-rp-no-vbus`). Built: 27e02134, dd8cb31a, a1ce4103, d107dae2 (verified 2026-12-21); b48f57bb
+  (sink answers caps after its own Hard Reset) is host-tested only. Settings > Huawei/Samsung Off (default) avoids it
+  (47 of 47 Medium runs). A run whose legacy exit ends `no contract (hard reset)` now says so (041d85b3; host tests,
+  one card render and ARM build only): "Charger dark: unplug 3min" on Results and the card head, "Charger went dark.
+  Unplug it from the wall for 3 min" in the tools. A `no caps` ending (PD-silent after FCP, Baseus 140W) shows nothing.
+  **Check:** Anker A120M, Huawei/Samsung on, Medium with units qc2 and scp in a loop until a run logs `[CT] legacy
+  exit: no contract in N ms (hard reset)` (about 1 in 15 to 25): the red line stands where the best line was on Results,
+  and on the saved card's head; `k2_remote charger-test` and the web dashboard say it too; the K2 does not reboot. A
+  Baseus 140W run with `no contract in 3000ms (no caps)` shows the usual best line. In the same loop watch b48f57bb:
+  after the K2's Hard Reset the next caps get a Request.
 - **Firmware size: 45.3 KiB free, was 3.9 KB** Image free went 3,928 to 46,384 B and a boot gate step was added
   (9e1077d4, bf2e7175, 4b6e4812), verified on both K2s 2026-12-22 (1.4.2-1443-a34dc219). On the 36 V K2 with the Anker
   A120M, PD Spec read 36 pass, 4 fail, score 1897 with more `pps_stable` and `pps_toggle` misses; the 48 V K2 before
