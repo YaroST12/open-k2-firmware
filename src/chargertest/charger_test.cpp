@@ -1946,8 +1946,31 @@ void Runner::reissue_release(const Input& in) {
     if (pd_owned_ || sink_up(in)) env_.release(true);
     if (fc_owned_) env_.release(false);
 }
+// UFCS opens the attach: its handshake is sent once inside the first wait, on a steady and quiet 5 V. An answer (a frame) makes it the unit's
+// session, about 1 s sooner. Without one the lines are let go early enough for the engine's 500 ms at 0 V, and the row is asked at the time and
+// with the tries it has without this. Only on a port that spoke PD or has the DCP short: elsewhere the DCP check may still need the lines.
+void Runner::early_ufcs(const Input& in) {
+    const size_t i = pick();
+    const bool port = in.lines == Lines::Short || evidence_.num_pdos || in.pd_seen_attach;
+    if (int32_t(first_due_ms_ - in.now) < int32_t(kUfcsEarlyMs + kUfcsRedetectMs) || !port || link_resets(in.pd) != resets_ ||
+        i == SIZE_MAX || steps_[i].group != Group::Ufcs || steps_[i].mv != 5000) { ufcs_ = Early::Off; return; }
+    if (in.pd_fresh_ms < kEarlyBiasMs || in.inline_load) return;
+    ufcs_ = Early::On; index_ = i;
+    request(in);
+}
+// The early try's row ends unanswered (On -> Wait): nothing is recorded.
+bool Runner::ufcs_again(const Input& in) {
+    if (ufcs_ != Early::On) return false;
+    ufcs_ = Early::Wait;
+    K2LOG("[CT] early UFCS: no reply, asked again in %dms\n", int(first_due_ms_ - in.now));
+    steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
+    race_reset();
+    release(in, false);
+    own_rel_ = false;   // the usual handshake keeps its time
+    return true;
+}
 void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
-    if (cut_hold(in, v, r, detail) || race_hold(in, v, r, detail)) return;
+    if (cut_hold(in, v, r, detail) || (r == Reason::Request && ufcs_again(in)) || race_hold(in, v, r, detail)) return;
     finish_row(in, v, r, detail);
 }
 // A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
@@ -2969,6 +2992,7 @@ void Runner::begin_attach(const Input& in) {
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     early_ = hvdcp_unit(unit_) && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
+    ufcs_ = unit_ == Unit::Ufcs && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off;
     att5_ms_ = keep_unit_ ? keep_ms_ : 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
@@ -3059,6 +3083,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             // The first handshake waits 1000 ms after the PD-silent attach (the baseline settle is 500 of it).
             baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), in.now, pre_ms_, stable_ms_);
             enter_baseline(in, true);
+            first_due_ms_ = in.now + legacy_tune(LegacyKnob::FirstWaitMs);
             return;
         }
         // Rp on the line and still no VBUS: the retry's Rd cycle now, not after the give-up wait.
@@ -3617,7 +3642,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             legacy_pending && pd_active && !restart_wait_ && !own_rel_ && !race_wait_ && !(restart_dark_ && reann_ == 2) ? Reason::PdActive : Reason::None;
         if (unit_stop != Reason::None) skip_unit(unit_stop);
     }
-    if ((restart_wait_ || own_rel_ || race_wait_) && !stopping_) { stable_ = false; return; }
+    const bool early = ufcs_ == Early::Wait && int32_t(first_due_ms_ - in.now) > 0;
+    if ((restart_wait_ || own_rel_ || race_wait_ || early) && !stopping_) { stable_ = false; return; }
     // The next row is a PD row and the source has not announced its list again (it just came back from a cut or a Hard Reset):
     // a request now is refused ("no source caps") and would fail the row. Wait; offers_changed ends it after kCapsReturnMs.
     bool wait_caps = false, pd_next = false;
@@ -3684,6 +3710,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if (dip_wait(in)) { stable_ = false; return; }
     if (!safe5(in.vbus_mv)) { unsafe(Reason::Release); return; }
     if (mode_ == Mode::Pd && epr_stage_ == 0) regrow_plan(caps, in);
+    if (ufcs_ == Early::Armed) { early_ufcs(in); if (state_ != State::Baseline) return; }
     if (!stable_tick(true, in.now, gap, 500 + pre_ms_)) return;
     pre_ms_ = 0;
     if (probe_ == Probe::Closing) {
@@ -3746,6 +3773,10 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 
 [[gnu::noinline]] void Runner::poll_active(Input& in, uint32_t gap) {
     const auto& s = steps_[index_];
+    if (ufcs_ == Early::On) {
+        if (in.fc_heard || in.fc_state == fc::State::Active) ufcs_ = Early::Off;   // answered: the unit's session
+        else if (link_resets(in.pd) != resets_ || int32_t(first_due_ms_ - in.now) <= int32_t(kUfcsRedetectMs)) { ufcs_again(in); return; }
+    }
     if (link_resets(in.pd) != resets_) {
         if (s.group == Group::Pd && can_retry(s)) { retry_pd_row(in); return; }
         // A VOOC-family session that has heard no ident is no answer to a reset: the source reset its own PD (Blade H1 bank, 2026-12-16:
@@ -3796,7 +3827,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         const Verdict v = no_answer || set_ignored ? Verdict::Skip : Verdict::Fail;
         const size_t row = index_;
         finish(in, v, Reason::Request, group == Group::Pd ? static_cast<uint8_t>(in.pd.result) : static_cast<uint8_t>(in.fc_fail));
-        if (cut_wait_ || race_wait_) return;
+        if (cut_wait_ || race_wait_ || steps_[row].verdict == Verdict::Pending) return;   // held or asked again
         const Reason why = steps_[row].reason == Reason::CutNoReply ? Reason::CutNoReply : Reason::Request;   // the unit's rows take the row's cause
         const bool dead_unit = unanswered && !(heard && in.fc_fail == fc::Fail::NoHandshake);
         const int scp_above = group == Group::Scp ? scp_rows_ruled_out(s, v, static_cast<uint8_t>(in.fc_fail)) : -1;

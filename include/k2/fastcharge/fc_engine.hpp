@@ -363,6 +363,7 @@ public:
     int vooc_tries() const { return vooc_tries_; }   // VOOC/SVOOC wakes sent (1..3); 0 for other protocols
     // The opener the VOOC-family adapter clocked (vooc::is_detect_opener) when the session ended Detected; 0 otherwise. One ident proves the family, never the variant.
     std::uint8_t vooc_ident() const { return vooc_ident_; }
+    bool ufcs_heard() const { return uheard_; }   // UFCS: a frame for the sink arrived in this session
     int target_mv() const { return target_mv_; }
     int reached_mv() const { return reached_mv_; }   // VBUS at the last poll while running
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)

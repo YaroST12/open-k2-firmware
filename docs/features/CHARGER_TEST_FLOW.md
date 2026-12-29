@@ -81,6 +81,10 @@ another. The runner does this:
   the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
+- When the attach opens with UFCS, its handshake is sent once as soon as the attach has settled and no new PD frame came for 400 ms
+  (`Runner::early_ufcs`). A frame of the source makes it the unit's session, about 1 s sooner. Without one the lines go to 0 V at least
+  500 ms before the usual handshake, which keeps its time, its tries and its verdict; nothing of the early try is recorded. Only on a
+  source that spoke PD or a port with the DCP short, not on a retry attach or a self-powered K2, and never with less than 850 ms left.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
   wait, so this does not depend on the runner's gap.
