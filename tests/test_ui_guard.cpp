@@ -11,6 +11,7 @@
 #include "k2/guard/guard_hw.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_guard.hpp"
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -231,7 +232,7 @@ void test_fuse_word_render() {   // K2_DUMP only: the armed word beside the amps
 }
 
 void test_outside_settings() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         world();
         Ui& ui = fresh_ui(rot);
         const GuardPage* p = open(ui, Menu::ChargeLimit);
@@ -336,7 +337,7 @@ void walk(Ui& ui, const char* name, int rot) {
 // A fixed level's line names the fuse as the amps limit, whole at the widest volts.
 void test_supply_fixed_line() {
     for (const std::uint16_t mv : {std::uint16_t(5000), std::uint16_t(28000), std::uint16_t(48000)})
-        for (int rot = 0; rot < 4; rot++) {
+        for (int rot = 0; rot < rotations(); rot++) {
             world();
             static pd::SourceCaps caps;
             caps = {};
@@ -363,7 +364,7 @@ void test_supply_fixed_line() {
 }
 
 void test_frames() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         world();
         Ui& ui = fresh_ui(rot);
         CHECK_EQ(int(sv().supply_set(20000, 3000, true)), int(gd::Res::Ok));

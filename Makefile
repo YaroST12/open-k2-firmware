@@ -902,22 +902,26 @@ TEST_ALL_BINS  = $(TEST_BINS) $(TEST_CXX_BINS)
 # Hang guard per test binary: a test that runs longer is killed and named (exit 124). The slowest one, test_emlib under the
 # sanitizers with three gates sharing the CPU, took about 6 min on 2026-11-18.
 K2_TEST_TIMEOUT ?= 1200
-TEST_STAMPS    = $(patsubst $(HOST_DIR)/%, $(HOST_DIR)/run/%.ok, $(TEST_ALL_BINS))
-$(HOST_DIR)/run/%.ok: $(HOST_DIR)/%
+# K2_TEST_FULL=1 (make gate sets it): the wide sweeps and render matrices that a test narrows by default (tests/test_tier.hpp),
+# with stamps of their own.
+RUN_DIR        = $(HOST_DIR)/run$(if $(K2_TEST_FULL),-full)
+TEST_STAMPS    = $(patsubst $(HOST_DIR)/%, $(RUN_DIR)/%.ok, $(TEST_ALL_BINS))
+$(RUN_DIR)/%.ok: $(HOST_DIR)/%
 	@mkdir -p $(dir $@)
 	@K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
 # The littlefs suites run again on an unmapped RAM disk (K2_LFS_UNMAPPED=1): the read-callback path of the K2 littlefs patch
 # (third_party/littlefs/K2_PATCHES.md); the plain run is the mapped path, as on the K2.
 LFS_UNMAPPED_TESTS = test_fs test_fs_put test_fs_maint test_packstore test_charger_journal test_run_writes test_volume_budget test_report_card_store
 LFS_UNMAPPED_SUITES = $(foreach s,$(SUITES),$(if $(filter $(LFS_UNMAPPED_TESTS),$(SUITE_$(s))),suite_$(s)))
-TEST_STAMPS   += $(patsubst %, $(HOST_DIR)/run/%.unmapped.ok, $(LFS_UNMAPPED_SUITES))
-$(HOST_DIR)/run/%.unmapped.ok: $(HOST_DIR)/%
+TEST_STAMPS   += $(patsubst %, $(RUN_DIR)/%.unmapped.ok, $(LFS_UNMAPPED_SUITES))
+$(RUN_DIR)/%.unmapped.ok: $(HOST_DIR)/%
 	@mkdir -p $(dir $@)
 	@K2_LFS_UNMAPPED=1 K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< $(filter $(LFS_UNMAPPED_TESTS),$(SUITE_$(*:suite_%=%))) && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< (unmapped) hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
 test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
-# they get up to 3 tries; locally one.
+# they get up to 3 tries; locally one. They share one process and one Chrome (tests/support/chrome.mjs): starting Chrome costs
+# more work than most of them do with it.
 NODE_TESTS = tests/test_k2guard.mjs tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs
 NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs tests/test_k2guardpage.mjs
 # The modules whose tests are top-level functions: tools/py_tests.py (unittest) sees none of them, pytest runs them.
@@ -941,7 +945,7 @@ node-tests:
 	@if command -v node >/dev/null 2>&1; then \
 	  node --test --test-timeout=600000 $(NODE_TESTS) || exit 1; \
 	  tries=1; [ -n "$$CI" ] && tries=3; n=1; \
-	  until node --test --test-timeout=600000 $(NODE_BROWSER_TESTS); do \
+	  until node --test --test-isolation=none --test-timeout=600000 $(NODE_BROWSER_TESTS); do \
 	    [ $$n -ge $$tries ] && exit 1; n=$$((n + 1)); echo "browser tests failed: try $$n of $$tries (CI)"; \
 	  done; \
 	else echo "node not found: skipping node tests"; fi
@@ -1050,7 +1054,8 @@ docker-test-moto:
 docker-flash:
 	docker run --rm --init --privileged -v $(CURDIR):/workspace -v /dev:/dev $(DOCKER_IMG) make flash
 
-# Pre-commit gate: -Werror build, invariants, map check, command ids, tests, clang sanitizers, size report.
+# The full gate, about once per version bump: gate-quick's steps with the wide test sweeps, the clang sanitizers, the
+# K2_SELFTEST=1 and K2_WEBUSB=0 images (tools/gate.py FULL_ONLY).
 gate:
 	@$(PYTHON) tools/gate.py
 
@@ -1058,7 +1063,8 @@ gate:
 hard-gate:
 	@$(PYTHON) tools/gate.py --hard
 
-# Prototyping only: the gate without the sanitizers. Never a substitute for make gate.
+# The gate of every branch, and before a merge, a flash and a push: -Werror build, bootloader invariants, stack, map, hot
+# block, boot emulator, command ids, strings, doc links, quirk guards, C++, Python and web tests, size report.
 gate-quick:
 	@$(PYTHON) tools/gate.py --quick
 

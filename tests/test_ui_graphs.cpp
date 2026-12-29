@@ -4,6 +4,7 @@
 // exactly the pixels of a full repaint (Ui::resync) in all four rotations, a flat line must cost nothing on a scroll, and the
 // steady tick stays under the idle budget. Also the history it reads: the limit follows a renegotiation and a PPS ramp.
 // K2_DUMP=<dir> writes the scenario renders (laptop with derate, PPS ramp, unplugged, idle at boot) per rotation.
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -99,7 +100,7 @@ static unsigned diff_vs_full(Ui &ui, uint32_t t) {
 // A laptop drawing ~64 W at 20 V that derates: 15 V 3 A after a renegotiation, then a slow wobble. Every pass on the way is
 // a budget-sliced incremental one; at each checkpoint the screen must equal a full repaint, in every rotation.
 static void test_diff_equals_full_repaint() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture();
         Ui &ui = fresh_ui();
         ui.init(0);
@@ -193,7 +194,7 @@ static void test_paint_cost() {
 static void render_scenarios() {
     static const char *const kRot[4] = {"r0", "r1", "r2", "r3"};
     const pd::diag::Report healthy = diag_fixture::report("tests/fixtures/bbdiag/legion_inline.raw");   // "Link healthy"
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         char name[48];
         {   // idle at boot: no source, nothing recorded
             fixture();
@@ -253,7 +254,7 @@ static void render_scenarios() {
 static void test_info_row_fc_badge() {
     const pd::diag::Report healthy = diag_fixture::report("tests/fixtures/bbdiag/legion_inline.raw");   // "Fine": a short word
     for (int c = 0; c < 2; c++)
-        for (uint8_t rot = 0; rot < 4; rot++) {
+        for (uint8_t rot = 0; rot < rotations(); rot++) {
             fixture();
             g_stub.contract = {};   // caps heard, no contract: the D+/D- verdict names the row; a short diagnosis word leaves it room
             set_pm(9000, 2000);
@@ -284,7 +285,7 @@ static void test_info_row_fc_badge() {
 // Unplugged: the stale screen reads dim like the opposite rail (kDim), never the near-white kStale: no value, line, word or
 // time may keep a colour that reads live (QA 2026-12-05: Trends 5.003V bright while the rail read a dim 5.00V).
 static void test_stale_is_dim() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture();
         Ui &ui = fresh_ui();
         ui.init(0);

@@ -6,6 +6,7 @@
 // box width and the call site, and the label set here ("conn-sink rot 1 epr11") says which screen it was on.
 // External data (saved names, vendor strings, PDO lists read off the device) uses fit_data and is only counted.
 // A truncation is fixed by rewording the copy (docs/ui/UI_DESIGN.md section 6), not by hiding it here.
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
 #include "card_fixtures.h"
@@ -731,6 +732,14 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
     }
 }
 
+// The full gate walks every scenario in every rotation. The quick one: the widest list (epr11) upright and scaled, each other
+// scenario in one of the four rotations.
+bool walked(std::size_t scenario, int rot) {
+    static constexpr uint8_t kQuick[] = {1u << 3, 1u << 2, 1u << 0 | 1u << 1, 1u << 2};
+    static_assert(std::size(kQuick) == std::size(kScenarios));
+    return full_gate() || (kQuick[scenario] >> rot & 1u);
+}
+
 void test_walk() {
     for (const Scenario &sc : kScenarios) {
         apply(sc);
@@ -741,6 +750,7 @@ void test_walk() {
             enter("rotation change", rot, sc.name);
             ui.set_rotation(static_cast<uint8_t>(rot), g_t);
             g_t += 200;
+            if (!walked(std::size_t(&sc - kScenarios), rot)) continue;
             walk_pages(ui, rot, sc);
             walk_survey(ui, rot, sc);
             walk_wizard(ui, rot, sc);
@@ -770,7 +780,7 @@ void test_long_cable_names() {
     static Ui ui;
     g_t += 1000;
     ui.init(g_t);
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         auto press = [&](Button b) { g_t += 150; ui.on_button(b, ButtonEvent::Short, g_t); ui.tick(g_t + 50); g_t += 50; };
         const int hits = trunc::data_hits();
@@ -825,7 +835,7 @@ void test_card_spec_screens() {
     s.num_pdos = 4;
     CHECK_EQ(int(rc::hw::put_spec(s, w)), int(rc::Err::Ok));
     static Ui ui;
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         g_t += 1000;
         ui.init(g_t);
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
@@ -880,7 +890,7 @@ void test_spec_lists_screens() {
     CHECK_EQ(int(s.start_waiting(1u << int(pdspec::Family::Pps), g_t, pdspec::kOptUnlocks)), int(pdspec::StartResult::Ok));
     for (int i = 0; i < 2000 && (s.active() || s.unlock_pass() < 2 || s.running()); ++i) run_ms(100);
     CHECK_EQ(s.run_rows(), 3);
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         g_t += 1000;
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
@@ -928,7 +938,7 @@ void test_spec_last_result_screens() {
         rc::Card seed = c;
         CHECK_EQ(int(rc::hw::put_spec(seed, w)), int(rc::Err::Ok));
         static Ui ui;
-        for (int rot = 0; rot < 4; ++rot) {
+        for (int rot = 0; rot < rotations(); ++rot) {
             g_t += 1000;
             ui.init(g_t);
             ui.set_rotation(static_cast<uint8_t>(rot), g_t);
@@ -987,7 +997,7 @@ void test_card_screens() {
     CHECK_EQ(int(rc::hw::put(d)), int(rc::Err::Ok));
     static Ui ui;
     const int data_before = trunc::data_hits();
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < (full_gate() ? 4 : 2); ++rot) {   // upright, scaled; 2 and 3 are the same layouts turned
         g_t += 1000;
         ui.init(g_t);
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
@@ -1211,6 +1221,7 @@ void test_detail_reason_words() {
             for (unsigned det = 0; det < 256; ++det)
                 for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
                     for (const bool avs : {false, true}) {
+                        if (!full_gate() && avs != (pos != 0)) continue;   // an AVS step has a position
                         ct::Step s;
                         s.reason = static_cast<ct::Reason>(r);
                         s.algorithm = static_cast<ct::Algorithm>(a);
@@ -1253,8 +1264,8 @@ void test_reach_words() {
     for (const auto a : kRanges) {
         const size_t label = static_cast<size_t>(k2::strpack::cells_rt(result_layout::display_name(a)));   // packed: the decoded name
         for (const uint16_t lo : kLos)
-            for (unsigned adv = 6000; adv <= 48000; adv += 1000)
-                for (unsigned hi = lo; hi <= adv; hi += 100)
+            for (unsigned adv = 6000; adv <= 48000; adv += full_gate() ? 1000 : 6000)
+                for (unsigned hi = lo; hi <= adv; hi += full_gate() ? 100 : 700)
                     for (const auto tone : kTones)
                         for (const bool capped : {false, true})
                         for (const bool needs_load : {false, true})
@@ -1319,7 +1330,7 @@ void test_whos_attached() {
     g_t += 1000;
     ui.init(g_t);
     const int cuts_before = trunc::failures();
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
         for (int row = 0; row < 8; ++row) {   // every Tools row has been the focused one: the long name is drawn selected too
@@ -1349,7 +1360,7 @@ void test_emarker_reboot_alert() {
     g_stub.pd_seen_attach = true;
     g_stub.em = {}; g_stub.scan_result = false; g_stub.emk_cycle_ok = false;
     const int cuts_before = trunc::failures();
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         for (int i = 0; i < 4; ++i) ui.tick(g_t += 100);
         for (bool go : {false, true}) {
@@ -1377,7 +1388,7 @@ void test_emarker_reboot_alert() {
 void test_home_no_meter() {
     apply(kScenarios[0]);
     g_stub.pm_online = false;
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         static Ui ui;
         uint32_t t = 100;
         ui.init(t);

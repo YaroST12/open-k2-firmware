@@ -8,6 +8,7 @@
 #include <cstring>
 #include "k2/pd/pdtrace.hpp"
 #include <string>
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "k2/core/held.hpp"
 #include "k2/core/scratch.hpp"
@@ -514,7 +515,7 @@ static void test_long_identity_rendering() {
     constexpr int kRoom = kTwinContentW - ListView::kBarW - kit::kTextX;
     const int vis = kSavedRow - ui.list_state().offset;
     check_row_text(vis, "ABCDEFGHIJKLMNOPQRSTUVWX", kText, kFocusFill, kSavedRow, kRoom);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300); settle(ui, 1300);
         const Rect box = compute_layout(orientation_for(r).edge, kSlotCenters, kSlotLens, kPanelThickness).twin_content;
         const int x = box.x + kit::kTextX * box.w / kTwinContentW;
@@ -732,7 +733,7 @@ static void test_full_help_text() {
     fixture(); Ui ui; open(ui); ui.tick(1200);
     static constexpr const char* kPresetNote[] = {"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
                                                   "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo"};
-    for (int r = 0; r < 4; ++r) {
+    for (int r = 0; r < rotations(); ++r) {
         top(ui, 1210); move(ui, kAllRow + r, 1210); ui.tick(1210 + r); settle(ui, 1210 + r);
         check_row_note(kAllRow + r, kPresetNote[r]);
     }
@@ -1113,7 +1114,7 @@ static void results_incremental_repaint_matches_forced(uint8_t rot) {
     }
 }
 static void test_results_incremental_repaint_matches_forced() {
-    for (uint8_t rot = 0; rot < 4; ++rot) results_incremental_repaint_matches_forced(rot);
+    for (uint8_t rot = 0; rot < rotations(); ++rot) results_incremental_repaint_matches_forced(rot);
 }
 // Abort a run with BACK at several points and watch the Results page while the runner winds down: every tick that
 // changes a result line must leave the panel equal to a forced repaint.
@@ -1181,7 +1182,7 @@ static std::vector<uint16_t> panel_copy() { return {g_panel, g_panel + LCD_WIDTH
 // Review's note lies over the Tests row (hardware 2026-12-24: the row's lowest pixels showed under it): it covers the row's words
 // whole, and what goes on the wire when it lapses is its own band.
 static void test_review_pill_covers_its_row() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         fixture();
         g_stub.caps.num_pdos = 2;
         g_stub.caps.pdos[1] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 60);
@@ -1198,7 +1199,7 @@ static void test_review_pill_covers_its_row() {
 }
 // The pass that takes a Review pill off renders the pill's rows, not the page (hardware 2026-12-24: 36,990 px, 2.5 s after START armed).
 static void test_review_pill_close_renders_its_rows() {
-    for (uint8_t rot = 0; rot < 4; ++rot)
+    for (uint8_t rot = 0; rot < rotations(); ++rot)
         for (const bool armed : {true, false}) {
             fixture();
             g_stub.caps.num_pdos = 2;
@@ -1283,7 +1284,7 @@ static void test_review_names_the_sweep_step() {
         char name[40]; std::snprintf(name, sizeof name, "sweep_review_%s_rot0", c.level == ct::Level::Deep ? c.text + 5 : "none");
         for (char* p = name; *p; ++p) if (*p == ' ') *p = '_';
         dump_screen(name);   // K2_DUMP: the Depth value, the walk of the other three rotations below
-        for (uint8_t rot = 1; rot < 4; ++rot) {
+        for (uint8_t rot = 1; rot < rotations(); ++rot) {
             ui.set_rotation(rot, 1300); settle(ui, 1300);
             name[std::strlen(name) - 1] = char('0' + rot);
             dump_screen(name);
@@ -1433,7 +1434,7 @@ static void test_review_status_never_covers_the_focused_row() {
         {"VBUS 8.5 V on a 5V contract", 8470, true, FooterTone::Caution},   // a blocker
     };
     for (const Case& cs : cases) {
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             fixture();
             Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
             start_press(ui, 1300); press(ui, Button::Ok, 1400);
@@ -1672,7 +1673,7 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
         ct::Input in; in.cap_mv = ui.context().cap_mv;
         const auto o = ct::with_level({}, l);
         unsigned pd_n = 0;
-        for (int r = 0; r < 4; ++r) {
+        for (int r = 0; r < rotations(); ++r) {
             ct::Options p = o; p.selected = masks[r];
             const unsigned want = ct::planned_tests(with_caps ? g_stub.caps : pd::SourceCaps{}, p, in);
             char t[8]; std::snprintf(t, sizeof t, "%u", want);
@@ -1719,7 +1720,7 @@ static void test_preset_counts_follow_the_depth() {
     check_preset_tails(nui, false);
     // The screens at each depth, in all four rotations (a settled frame each: the no-truncation walk runs on it).
     static constexpr const char* kDepthName[] = {"light", "medium", "deep"};
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         const uint32_t t = 1300 + 10 * rot;
         CHECK_EQ(nui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
         nui.set_rotation(uint8_t(rot), t); top(nui, t); nui.tick(t + 1); settle(nui, t + 1);
@@ -2172,6 +2173,8 @@ static void test_every_step_note_is_shown_whole() {
             for (unsigned det = 0; det < 256; ++det)
                 for (const uint8_t pos : {uint8_t(0), uint8_t(3), uint8_t(9)})
                     for (const auto v : {ct::Verdict::Pass, ct::Verdict::Fail, ct::Verdict::Skip}) {
+                        // The quick gate: every code on a failed step, the other verdicts ("Skip: " goes before the note) at the low codes.
+                        if (!full_gate() && (pos == 3 || (v != ct::Verdict::Fail && (pos || det > 24)))) continue;
                         ct::Step s;
                         s.reason = ct::Reason(r);
                         s.algorithm = A(a);
@@ -2210,9 +2213,10 @@ static void test_every_step_note_is_shown_whole() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     static std::set<std::string> drawn;   // every text a frame drew, as it was drawn
     std::set<std::string> done;
-    unsigned missing = 0;
+    unsigned missing = 0, nth = 0;
     for (const auto& [note, shape] : shapes) {
         if (shape.reason == ct::Reason::ClassAOnly) continue;   // a QC Class B row's, never a PD row's
+        if (!full_gate() && nth++ % 8 != 0 && note.size() < 26) continue;   // quick: the two-line notes and every eighth other
         std::set<std::string> want;   // a level and a range word the same reason apart
         for (const auto& s : r.steps()) {
             if (s.group != ct::Group::Pd) continue;
@@ -2233,6 +2237,7 @@ static void test_every_step_note_is_shown_whole() {
         top(ui, t); calm();
         trunc::set_text_hook([](const Font*, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { drawn.emplace(s); });
         for (const uint8_t rot : {1, 2, 3, 0}) {
+            if (!full_gate() && rot > 1) continue;
             drawn.clear();
             ui.set_rotation(rot, t); calm();
             if (std::any_of(want.begin(), want.end(), [](const std::string& s) { return drawn.count(s) != 0; })) continue;
@@ -2241,7 +2246,7 @@ static void test_every_step_note_is_shown_whole() {
         trunc::set_text_hook(nullptr);
     }
     CHECK_EQ(missing, 0u);
-    CHECK_EQ(done.size() > 100, true);
+    CHECK_EQ(done.size() > (full_gate() ? 100u : 20u), true);
 }
 // The Running header's counter beside the bar: executed rows done of executed rows (result_layout::run_progress), the numbers the
 // bar draws. A plan-time skip (a level the K2's own ceiling cannot reach) is no work: it is in neither number.
@@ -2360,7 +2365,7 @@ static void light_legacy_run(Ui& ui, uint8_t rot, uint32_t& t) {
 static void test_full_runs_list_what_the_head_counts() {
     struct Lv { const char* name; ct::Level level; };
     for (const Lv lv : {Lv{"light", ct::Level::Light}, Lv{"medium", ct::Level::Medium}, Lv{"deep", ct::Level::Deep}})
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             fixture();
             g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 12000, .min_ma = 1000, .max_ma = 2250, .valid = true};
             g_stub.fc_start_hook = [](int proto) { g_stub.fc_status_fail = proto == int(fc::Proto::Vivo) ? int(fc::Fail::Detected) : 0; };
@@ -2402,7 +2407,7 @@ static void test_full_runs_list_what_the_head_counts() {
         }
 }
 static void test_light_run_unrun_levels() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui ui; uint32_t t = 0;
         light_legacy_run(ui, rot, t);
         char name[32];
@@ -2619,7 +2624,7 @@ static int family_list_top() {
 // never a bare "AVS"; a skipped EPR AVS range reads "EAVS" on the PD "Skipped" line. All four rotations, nothing cut (every UI test fails
 // on a cut). K2_DUMP: epr_avs_none_rot<r>, epr_avs_steps_rot<r>, epr_avs_skipped_rot<r>.
 static void test_what_did_not_run_names_epr_avs() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         fixture();
         constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x00064145, 0xE004B145};
         g_stub.caps.num_pdos = 5;
@@ -2711,7 +2716,7 @@ static void test_family_steps_scenes() {
             if (layout.tokens[i].chip && std::strchr(layout.tokens[i].text, ' ')) return int(kit::kResultRowHCur);
         return int(kit::kResultRowH);
     };
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(rot, t); calm();
         top(ui, t); calm();
         {
@@ -2804,7 +2809,7 @@ static void test_a_long_family_list_scrolls_under_its_header() {
     }
     CHECK_EQ(best_count > 6, true);   // a header of one grid line leaves the list room for six rows
     if (best < 0) return;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         ui.set_rotation(rot, t); calm();
         top(ui, t); move(ui, unsigned(best), t); calm();
         press(ui, Button::Ok, t); calm();
@@ -3051,7 +3056,7 @@ static void test_steps_rows_show_whole_labels() {
     CHECK_EQ(ramps > 0, true);           // and the long "from→to" kind
     CHECK_EQ(failed_rows > 0, true);     // and failed rows (one-cell verdict) among them
     // The content surface is at least the 224 x 224 the rows are laid out on at every rotation: the 19 label cells never get less.
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         const Rect box = compute_layout(orientation_for(r).edge, kSlotCenters, kSlotLens, kPanelThickness).content;
         CHECK_EQ(box.w >= 224, true);
         CHECK_EQ(box.h >= 224, true);
@@ -3069,7 +3074,7 @@ static void dump_panel(const char* name) {
 }
 static void test_step_label_gallery() {
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4};
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         fixture();
         g_stub.caps.num_pdos = 8; g_stub.caps.epr = true;
         for (unsigned i = 0; i < 8; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
@@ -3279,7 +3284,7 @@ static void test_grid_one_line_per_kind_renders() {
         {"pps3", {0x0001912C, 0x0002D12C, 0x0004B12C, 0x00064145, 0xC0DC2164, 0xC140215F, 0xC1A4215F}, false, 3, 0},
         {"avs", {0x0001912C, 0x0002D12C, 0x0004B12C, 0x0006412C, 0xE004B12C}, false, 0, 1},
     };
-    for (const Scene& sc : scenes) for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (const Scene& sc : scenes) for (uint8_t rot = 0; rot < rotations(); ++rot) {
         fixture();
         g_stub.caps.spec_rev = 2; g_stub.caps.epr = sc.epr;
         g_stub.vbus_ceiling_mv = 36000;
@@ -3376,7 +3381,7 @@ static void test_a_pd_line_opens_its_own_steps() {
     const uint32_t offer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     // 0: an EPR source on an EPR cable (every PD step has a chip), 1: SPR (the EPR / EPR AVS placeholders), 2: the EPR source on a
     // 20 V cable (the EPR levels skipped for the cable)
-    for (const int mode : {0, 1, 2}) for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (const int mode : {0, 1, 2}) for (uint8_t rot = 0; rot < rotations(); ++rot) {
         const bool epr = mode != 1;
         const char* tag = mode == 0 ? "epr" : mode == 1 ? "spr" : "cable";
         fixture();
@@ -4329,7 +4334,7 @@ static void test_a_one_wire_cable_drops_the_identity_for_the_run() {
         CHECK_EQ(ui.charger_test_cable_info().run == kBuiltin, true);   // the pick stays named; the card says why it went
         if (line != 1) continue;
         uint32_t t = 700000;   // K2_DUMP: the Results grid's "SPOOF off: one-wire cable" row, in all four rotations (a cut fails the run)
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             ui.set_rotation(rot, t += 100); settle(ui, t);
             for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
             for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }
@@ -4426,6 +4431,7 @@ static void run_identity_is_released_when_the_run_ends() {
         }
         for (unsigned how = 0; how < 3; ++how) {   // cancelled at any point: BACK, OK, leaving the page
             for (const unsigned offset : {0u, 3u, 21u, 320u}) {
+                if (!full_gate() && (set + how + offset + g_vbus_up) % 3) continue;   // quick: a third, every way and offset over the sets
                 identity_fixture(); Ui ui; uint32_t now;
                 begin_identity_run(ui, kIdentityUnitSets[set], now);
                 for (unsigned i = 0; i < offset && ui.charger_test_busy(); ++i, now += 100) ui.tick(now);
@@ -4599,8 +4605,9 @@ static void test_cable_dialog_scrolls_with_many_clones() {
 // The Lenovo row with its note open, on the Cable step and on Tools -> Spoof, in all four rotations (a cut fails the run).
 // K2_DUMP: cable_step_lenovo_rot<r>, spoof_lenovo_rot<r>.
 static void test_the_lenovo_row_fits_every_rotation() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         for (unsigned lid : {emrec::kLenovoId, emrec::kLenovo140Id, emrec::kLenovo150Id, emrec::kLenovo170Id}) {
+            if (!full_gate() && lid % 4 != rot) continue;   // quick: each row in one rotation
             const int row = ctcable::dialog_row(lid) + kBuiltinRow;
             char name[40];
             {
@@ -4621,7 +4628,7 @@ static void test_the_lenovo_row_fits_every_rotation() {
 // A run with the Lenovo cable on a C135's list asks its 20 V 6.75 A offer at 6.75 A; the Results and that row's Steps fit
 // every rotation. K2_DUMP: lenovo_results_rot<r>, lenovo_steps_rot<r>.
 static void test_the_lenovo_cable_asks_6750_on_the_c135_list() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         rd_fixture();
         g_stub.caps.num_pdos = 2; g_stub.caps.pdos[1] = pd::decode_pdo(0x000642A3);   // 20 V 6.75 A, as the C135 sends it
         g_stub.vbus_ceiling_mv = 20000;
@@ -4777,7 +4784,7 @@ static void test_an_old_journal_resumes_without_the_default_sweep() {
 // checks each for cut and overlapping text.
 static void dump_screen(const char* name);
 static void test_resume_stage_renders() {
-    for (const bool self : {true, false}) for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (const bool self : {true, false}) for (uint8_t rot = 0; rot < rotations(); ++rot) {
         interrupted_run(self);
         g_stub.self_powered = self; g_stub.pm.vbus_mv = 0;
         Ui ui; ui.init(0); ui.set_rotation(rot, 0); ui.tick(1000);
@@ -5753,7 +5760,7 @@ static void count_words_at_start(int proto) {
 }
 // The VOOC family is detection only (no voltage asked): its Step row names the unit alone, never a "5V" level (user 2026-12-08).
 static void test_the_vooc_chip_names_the_unit() {
-  for (int rot = 0; rot < 4; ++rot) {
+  for (int rot = 0; rot < rotations(); ++rot) {
     Ui ui; start_all_run(ui); ui.set_rotation(uint8_t(rot), 1450);
     unsigned seen = 0, bad = 0;
     bool dumped = false;
@@ -6377,7 +6384,9 @@ static void test_running_states_checks() {
 static void test_running_states_in_four_rotations() {
     if (!std::getenv("K2_DUMP")) return;
     g_hs_dumped = 0;
-    for (uint8_t rot = 0; rot < 4; ++rot) { running_states_in(rot, false); running_states_in(rot, true); }
+    for (uint8_t rot = 0; rot < rotations(); ++rot)
+        for (const bool no_reply : {false, true})
+            if (full_gate() || rot == no_reply) running_states_in(rot, no_reply);   // quick: upright, and scaled without a reply
 }
 // Running has nothing to scroll: + and - change nothing on screen (the strip shows them blank).
 static void test_plus_and_minus_leave_running_as_it_is() {
@@ -6732,7 +6741,7 @@ static void test_spoof_on_a_pulsing_port_warns() {
         check_row_text(0, "Start anyway", kCaution, kBg, -1, 150, kRefuseY, kit::text_x(false));
         check_row_text(1, "Start, skip spoof", kText, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
         dump_screen("pulse_spoof_refuse_rot0");   // K2_DUMP: the warning for the design review, all four rotations
-        for (uint8_t rot = 1; rot < 4; ++rot) {
+        for (uint8_t rot = 1; rot < rotations(); ++rot) {
             char name[32]; std::snprintf(name, sizeof name, "pulse_spoof_refuse_rot%u", unsigned(rot));
             ui.set_rotation(rot, 4500); settle(ui, 4500); dump_screen(name);
         }
@@ -7675,7 +7684,7 @@ static void test_start_ends_a_running_survey_instead_of_a_busy_refusal() {
 // The cable-gated list (OnePlus 120W, 2026-12-12): every Pd unit attach whose source read the presented cable asks Get_Source_Cap once;
 // the stub source never answers (or the line stays Busy), so each ask is a note: the Results grid's "SOURCE list ask failed Nx" row.
 static void test_a_unit_attach_that_read_the_cable_asks_for_the_list() {
-    for (const bool busy : {false, true}) for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (const bool busy : {false, true}) for (uint8_t rot = 0; rot < rotations(); ++rot) {
         fixture(); g_stub.model_ra = true; g_stub.vbus_ceiling_mv = 36000; g_stub.unit_asks = true;
         if (busy) g_stub.refresh_err = pd::Err::Busy;
         Ui ui; boot_home(ui); ui.set_rotation(rot, 1100);
@@ -7867,7 +7876,7 @@ static void vooc_watts_run(Ui& ui, uint32_t& t, ct::Level level, uint8_t rot, ui
 // The VOOC family asks for no voltage: its Running window line names the range alone (absolute bounds, no set), no error, and
 // the bar shows the band with no tick. K2_DUMP: running_vooc_rot<r>.
 static void test_vooc_running_window_is_the_range() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         if (rot && !std::getenv("K2_DUMP")) break;
         Ui ui;
         six_pdo_fixture();
@@ -7905,7 +7914,7 @@ static void test_vooc_running_window_is_the_range() {
 // A charger that never clocked after either wake: the family rows are skips ("no answer"), not fails; the grid folds them into
 // "No reply" and the Detail footer reads the phrase. The renders cover all four rotations.
 static void test_vooc_family_silent_reads_no_answer() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui ui; uint32_t t;
         vooc_watts_run(ui, t, ct::Level::Medium, rot, 0, 0, true);
         const auto& r = ui.charger_test_results();
@@ -7935,7 +7944,7 @@ static void test_vooc_family_silent_reads_no_answer() {
 // grid folds it into "No reply" and the Detail footer reads the engine's words. The renders cover all four rotations.
 static void vivo_silent(int proto) { g_stub.fc_status_fail = proto == int(k2::fc::Proto::Vivo) ? int(k2::fc::Fail::NoResponse) : 0; g_stub.fc_status_ident = 0; }
 static void test_silent_vivo_reads_no_reply_not_a_fail() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui ui;
         six_pdo_fixture();
         constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Vivo), uint8_t(ct::Unit::Pd)};
@@ -7992,7 +8001,7 @@ static void qc_silent(int proto) {
     g_stub.fc_status_ident = 0;
 }
 static void test_silent_qc_reads_no_reply_not_a_fail() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui ui;
         six_pdo_fixture();
         constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Qc2), uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Ufcs), uint8_t(ct::Unit::Pd)};
@@ -8060,7 +8069,7 @@ static void open_lines_run(Ui& ui, uint32_t& t, uint8_t rot, bool pd_source, int
     settle(ui, t);
 }
 static void test_open_dpdm_lines_read_one_cause() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui ui; uint32_t t;
         open_lines_run(ui, t, rot, false, 1);
         unsigned open_rows = 0, other = 0;
@@ -8102,7 +8111,7 @@ static void test_vooc_family_results_read_watts_levels() {
     constexpr Scene kScenes[] = {{"medium", ct::Level::Medium, 0, 0}, {"deep", ct::Level::Deep, 0x06D, 11020},
                                  {"deep69", ct::Level::Deep, 0x03F, 11000}};
     for (const Scene& sc : kScenes)
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             const ct::Level level = sc.level;
             Ui ui; uint32_t t;
             vooc_watts_run(ui, t, level, rot, sc.ceiling, sc.vmax_mv);
@@ -8175,7 +8184,7 @@ static void test_vooc_results_by_level() {
     struct Scene { const char* name; ct::Level level; };
     constexpr Scene kScenes[] = {{"deep", ct::Level::Deep}, {"medium", ct::Level::Medium}, {"light", ct::Level::Light}};
     for (const Scene& sc : kScenes)
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             if (rot && !std::getenv("K2_DUMP")) break;
             Ui ui; uint32_t t;
             vooc_watts_run(ui, t, sc.level, rot);
@@ -8414,7 +8423,7 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     CHECK_EQ(algos(ui), masks[0]);   // the draft starts without them
     ct::Input in; in.cap_mv = ui.context().cap_mv;
     top(ui); ui.tick(1210); settle(ui, 1210);
-    for (int r = 0; r < 4; ++r) {   // the counters are the plans of the stripped presets
+    for (int r = 0; r < rotations(); ++r) {   // the counters are the plans of the stripped presets
         ct::Options p = ct::with_level({}, ct::Level::Medium); p.selected = masks[r];
         char t[8]; std::snprintf(t, sizeof t, "%u", ct::planned_tests(g_stub.caps, p, in));
         check_text_at(kSmall, wizard_text_y(kAllRow + r, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
@@ -8426,7 +8435,7 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     check_row_note(kAllRow + 3, "Huawei, Samsung, OPPO, vivo");
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed(); ui.tick(2200); settle(ui, 2200);
     check_row_note(kAllRow + 3, "OPPO, OnePlus, vivo");
-    for (int r = 0; r < 4; ++r) {   // a pick selects the stripped set
+    for (int r = 0; r < rotations(); ++r) {   // a pick selects the stripped set
         top(ui); move(ui, kAllRow + r); press(ui, Button::Ok); settle(ui);
         CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(algos(ui), masks[r]);
         press(ui, Button::Back); settle(ui);
@@ -8742,7 +8751,7 @@ static void test_start_warns_when_the_list_changed() {
     check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));   // under the hint line
     check_row_text(1, "Cancel", kText, kBg, -1, 150, k2::runlay::kListWarnRowsY, kit::text_x(false));
     dump_screen("list_warn");
-    for (int rot = 1; rot < 4; rot++) {   // the other three rotations (K2_DUMP renders)
+    for (int rot = 1; rot < rotations(); rot++) {   // the other three rotations (K2_DUMP renders)
         ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);
         char nm[16]; std::snprintf(nm, sizeof nm, "list_warn_rot%d", rot);
         dump_screen(nm);
@@ -8862,7 +8871,7 @@ static void test_start_warning_worst_text() {
     CHECK_EQ(ui.charger_test_stage(), kListWarnStage);
     ui.tick(t + 100); settle(ui, t + 100);
     dump_screen("list_warn_apdo");
-    for (int rot = 1; rot < 4; rot++) {
+    for (int rot = 1; rot < rotations(); rot++) {
         ui.set_rotation(uint8_t(rot), t + 110); settle(ui, t + 110);
         char nm[24]; std::snprintf(nm, sizeof nm, "list_warn_apdo_rot%d", rot);
         dump_screen(nm);
@@ -9075,7 +9084,7 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
     return opened;
 }
 static void test_every_results_row_opens_only_its_own_steps() {
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < (full_gate() ? 4 : 2); ++rot) {   // upright, scaled
         Ui ui; uint32_t t = 0;
         per_row_run(ui, t, rot);
         char tag[32]; std::snprintf(tag, sizeof tag, "perrow_rot%u", unsigned(rot));
@@ -9285,7 +9294,7 @@ int main() {
     test_the_window_line_on_real_rows();
     test_vooc_running_window_is_the_range(); test_the_running_dot_follows_the_qc2_level();
     test_interludes_name_their_own_activity();
-    if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < 4; ++rot) interludes_in_rotation(rot);
+    if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < rotations(); ++rot) interludes_in_rotation(rot);
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
     test_running_states_checks();

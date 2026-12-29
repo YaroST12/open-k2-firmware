@@ -3,6 +3,7 @@
 // Charger-test step labels (k2/chargertest/step_label.hpp): one wording for the Running / Steps rows, the Detail heading, the Results chips
 // and summary, and the report card text. The golden vectors in tests/fixtures/step_labels.txt are shared with the Python mirror
 // (tools/step_label.py, tests/test_step_label.py).
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "k2/chargertest/step_label.hpp"
 #include "k2/pd/pd.hpp"
@@ -205,9 +206,14 @@ static constexpr int kRoomCells = (kit::kTailX - kit::kTailGap - kTailCells * in
 static_assert(kRoomCells == 16, "the Steps row's text room on 208 px canvas");
 
 // Every label a plan can produce fits the row, swept over every algorithm, flag, current and voltage a step can carry (10 mV
-// steps cover every digit pattern the label prints) and over every ramp pair of the programmable offers.
+// steps cover every digit pattern the label prints) and over every ramp pair of the programmable offers. The quick gate takes
+// each count of digits once.
 static void test_the_longest_labels_fit_the_row() {
     CHECK_EQ(int(stl::kRowCells) >= kRoomCells, true);   // step_label kRowCells covers the row room
+    std::vector<unsigned> levels;
+    if (full_gate()) for (unsigned mv = 0; mv <= 50000; mv += 10) levels.push_back(mv);
+    else levels = {0, 3300, 5000, 5900, 9000, 9950, 11110, 12000, 20000, 20050, 21000, 28880, 48000, 49990};
+    const unsigned ramp = full_gate() ? 70 : 1010;
     unsigned longest = 0;
     std::string worst;
     const auto note = [&](const stl::Text& t) {
@@ -220,7 +226,7 @@ static void test_the_longest_labels_fit_the_row() {
             for (const bool avs : {false, true})
                 for (const unsigned ma : {0u, 1000u, 2250u, 3000u, 5000u, 6000u})
                     for (const uint32_t pdo : {0u, 0x0001912Cu, 0xC1A42164u, 0xD230968Cu})
-                        for (unsigned mv = 0; mv <= 50000; mv += 10) {
+                        for (const unsigned mv : levels) {
                             ct::Step s;
                             s.algorithm = A(a); s.group = ct::group(A(a)); s.hunt = hunt; s.avs = avs;
                             s.ma = uint16_t(ma); s.pdo = pdo; s.mv = uint16_t(mv);
@@ -229,8 +235,8 @@ static void test_the_longest_labels_fit_the_row() {
     for (const A a : {A::Pps, A::SprAvs, A::EprAvs, A::Epr}) {
         ct::Step prev; prev.algorithm = a; prev.avs = a == A::Epr; prev.pos = 1; prev.pdo = 0xC1A42164u;
         ct::Step s = prev; s.continuous = true;
-        for (unsigned from = 3000; from <= 48000; from += 70)
-            for (unsigned to = 3000; to <= 48000; to += 70) { prev.mv = uint16_t(from); s.mv = uint16_t(to); note(stl::label(s, &prev)); }
+        for (unsigned from = 3000; from <= 48000; from += ramp)
+            for (unsigned to = 3000; to <= 48000; to += ramp) { prev.mv = uint16_t(from); s.mv = uint16_t(to); note(stl::label(s, &prev)); }
     }
     for (const auto& v : vectors()) note(stl::label(v.step, v.has_prev ? &v.prev : nullptr));
     if (longest > unsigned(kRoomCells)) printf("longest step label, %u cells: %s\n", longest, worst.c_str());

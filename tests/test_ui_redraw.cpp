@@ -16,6 +16,7 @@
 #include <memory>
 
 #include "fake_lcd.h"
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "ui_nav.h"
 #include "ui_stubs.h"
@@ -670,7 +671,7 @@ int main() {
     for (const Scene &sc : kScenes) {
         if (only && std::strncmp(sc.name, only, std::strlen(only)) != 0) continue;
         uint32_t worst[3] = {0, 0, 0};
-        for (g_rot = 0; g_rot < 4; ++g_rot) {
+        for (g_rot = 0; g_rot < rotations(); ++g_rot) {
             base_fixture();
             if (sc.alone) { g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0; g_stub.ol_facts = {}; }
             g_now += 100000;   // nothing the last scene left behind is still "recent"

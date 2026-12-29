@@ -16,6 +16,7 @@
 #include "k2/ui/ui_battery.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_tools.hpp"
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -523,7 +524,7 @@ static void walk_page(Ui &ui, const BatteryPage *p, std::uint32_t &t, const char
 // Every row of the main, Saved runs and stored views focused, in all four rotations, with long values and with the real runs.
 // Nothing may be cut (test_report fails on a cut).
 static void walk_set(const bt::Record *runs, int n, const bt::Record &live, const char *set) {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         ui.set_rotation(std::uint8_t(rot), g_stub.ms);
         std::uint32_t t = 1000;

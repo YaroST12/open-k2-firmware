@@ -14,6 +14,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/mcu_heat.hpp"
 #include "k2/drivers/pill_hold.hpp"
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/spec_row.hpp"
@@ -719,6 +720,8 @@ static void test_toasts_never_overflow() {
                 for (unsigned detail = 0; detail < 256; ++detail)
                     for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)})
                         for (const uint16_t fail_mv : {uint16_t(0), uint16_t(9000), uint16_t(48000)}) {
+                            // The quick gate takes every detail code at the widest levels, and every level at two codes.
+                            if (!full_gate() && detail > 1 && !(max_mv && fail_mv == 48000)) continue;
                             rc::Card c = cardfx::fh22_full();
                             c.group[g] = {verdict, max_mv, uint8_t(detail), uint8_t(why), fail_mv};
                             cards_group_toast(c, g, s);
@@ -835,7 +838,7 @@ static void test_qc3b_class_a_card() {
     CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 90000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(rot, t += 50);
         ui.tick(t += 200);
@@ -888,7 +891,7 @@ static void test_qc3_max_cards() {
         bool had = false;
         CHECK_EQ(int(rc::hw::put(c, prev, had, {}, k.steps ? std::span<const ct::Step>(steps) : std::span<const ct::Step>())), int(rc::Err::Ok));
         uint32_t t = 90000;
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             Ui &ui = open_cards(t += 1000);
             ui.set_rotation(rot, t += 50);
             ui.tick(t += 200);
@@ -980,7 +983,7 @@ static void test_full_deep_card_reads_pd_first() {
     CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 95000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(rot, t += 50);
         ui.tick(t += 200);
@@ -1027,7 +1030,7 @@ static void test_light_run_card() {
     CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 97000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(rot, t += 50);
         ui.tick(t += 200);
@@ -1070,7 +1073,7 @@ static void test_scp_sweep_card() {
     CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 95000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(rot, t += 50);
         ui.tick(t += 200);
@@ -1097,7 +1100,7 @@ static void test_spec_seen_line() {
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 120000;
     for (int kept = 1; kept >= 0; --kept) {
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             g_stub = StubState();
             stub_cards_reset();
             rc::Card a = make_card(0x11111111, "Both");   // a run file is kept only for a card with a charger test
@@ -1139,7 +1142,7 @@ static void test_storage_off() {
     k2_stub_rings_off = true;
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 80000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         for (Menu m : {Menu::Cards}) {
             Ui &ui = open_cards(t += 1000);
             ui.set_rotation(rot, t += 50);
@@ -1182,7 +1185,7 @@ static void test_dump_tails(const char *prefix) {
     CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
     CHECK_EQ(int(rc::hw::put_spec(a, spec_wire(30, 2, 5))), int(rc::Err::Ok));
     uint32_t t = 60000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         for (int pick = 0; pick < 2; ++pick) {
             Ui &ui = open_cards(t += 1000);
             ui.set_rotation(rot, t += 50);
@@ -1224,7 +1227,7 @@ static void test_dump_lists(const char *prefix) {
         CHECK_EQ(rc::hw::numbers(nn), 1u);   // one row for the three lists
     }
     uint32_t t = 100000;
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(rot, t += 50);
         const auto press = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 150); ui.tick(t += 50); };
@@ -1249,7 +1252,7 @@ static void test_dump_lists(const char *prefix) {
 static void test_dump_delete() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    for (int rot = 0; rot < 4; ++rot) {
+    for (int rot = 0; rot < rotations(); ++rot) {
         g_stub = StubState();
         stub_cards_reset();
         rc::Card fh = cardfx::fh22_full();
@@ -1351,7 +1354,7 @@ static void test_card_toasts_page() {
 static void test_provenance_page() {
     namespace pv = k2::provenance;
     const char *dir = std::getenv("K2_DUMP");
-    for (uint8_t rot = 0; rot < 4; ++rot) {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
         g_stub = StubState();
         stub_cards_reset();
         rc::Card fh = cardfx::fh22_full();
@@ -1879,7 +1882,7 @@ static void test_library_row_per_list() {
             CHECK_EQ(int(p.card_no()), int(nn[0]));
         }
         if (!dir) { while (ui.menu_depth() > 0) ui.pop_menu(t += 50); continue; }
-        for (uint8_t rot = 0; rot < 4; ++rot) {
+        for (uint8_t rot = 0; rot < rotations(); ++rot) {
             ui.set_rotation(rot, t += 50);
             ui.tick(t += 200); ui.tick(t += 200);
             for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);

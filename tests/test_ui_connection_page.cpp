@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -1023,7 +1024,7 @@ static void test_charger_tab_shows_the_list_after_the_vendor_chain() {
 static void test_empty_pages_say_what_fills_them() {
     const struct { const char *name; int cc1, cc2; } scenes[] = {{"idle", 0, 0}, {"waiting", 3300, 3300}};
     for (const auto &sc : scenes)
-        for (uint8_t rot = 0; rot < 4; rot++) {
+        for (uint8_t rot = 0; rot < rotations(); rot++) {
             Ui &ui = fresh_ui();
             ui.set_rotation(rot, g_stub.ms);
             set_cc(sc.cc1, sc.cc2);
@@ -2074,7 +2075,7 @@ static Shown ask_shown(Ui &ui, uint32_t &t, const char *dump = nullptr) {
 
 static const char *ok_label(Ui &ui);
 static void test_ask_for_5a_offers() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         uint32_t t = 30000;
         held_charger(ui, t, 20000, 3000, 65);   // the Neo, the UGREEN 65W: fixed 20 V 3 A, rated 65 W
@@ -2124,7 +2125,7 @@ static void test_ask_for_5a_offers() {
         CHECK_EQ(s.tag, false);
         CHECK_EQ(s.action, true);
         CHECK_EQ(s.enabled, false);
-        for (int rot = 1; rot < 4; rot++) {
+        for (int rot = 1; rot < rotations(); rot++) {
             ui.set_rotation(rot, t += 100);
             CHECK_EQ(ask_shown(ui, t).enabled, false);
         }
@@ -2588,7 +2589,7 @@ static void test_source_tab_no_pd_never_offered_all_rotations() {
     for (int i = 0; i < 16; i++) ui.tick(t += 100);        // past the settle
     CHECK_EQ(int(ui.link().pd_verdict()), int(pd::PdVerdict::None));
     CHECK_EQ(int(ui.link().pd_none_why()), int(pd::PdNoneWhy::SourceNeverOffered));
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(r, t += 100);
         ui.goto_page(kConnTabAlias, t += 100);             // Source tab
         settle(ui, t);
@@ -2614,7 +2615,7 @@ static void test_auto_read_states_all_rotations() {
     attach_charger(ui, t);
     show(ui, 0, t);
     settle(ui, t);
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(r, t += 100);
         char name[64];
         g_stub.survey = {};
@@ -2668,7 +2669,7 @@ static void test_widest_vendor_all_rotations() {
     g_stub.cable_tb = true;
     uint32_t t = 40000;
     ui.tick(t);
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(r, t += 100);
         for (uint8_t tab = 0; tab < 3; tab++) {
             show(ui, tab, t);
@@ -2706,7 +2707,7 @@ static void test_widest_vendor_identify_all_rotations() {
             drawn += text;
             drawn += '\n';
         });
-        for (int r = 0; r < 4; r++) {
+        for (int r = 0; r < rotations(); r++) {
             ui.set_rotation(r, t += 100);
             ui.goto_page(kConnTabAlias + 2, t += 100);
             settle(ui, t);
@@ -3227,7 +3228,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         CHECK(visible_is(5, "SPR 60/100W PPS"));
         CHECK(visible_is(6, "VBUS Batt"));
         dump(1);
-        for (uint8_t rot = 1; rot < 4; rot++) {   // the new rows in every rotation (no cut: the trunc log below)
+        for (uint8_t rot = 1; rot < rotations(); rot++) {   // the new rows in every rotation (no cut: the trunc log below)
             ui.set_rotation(rot, t += 100);
             settle(ui, t);
             dump(1 + rot);
@@ -3689,7 +3690,7 @@ static void test_emarker_reboot_alert() {
         ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
         CHECK_EQ(cp(ui).reboot_ask(), true);
         CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
-        for (int r = 0; r < 4; r++) {   // K2_DUMP: the alert in every rotation
+        for (int r = 0; r < rotations(); r++) {   // K2_DUMP: the alert in every rotation
             ui.set_rotation(static_cast<uint8_t>(r), t += 100);
             settle(ui, t);
             CHECK_EQ(cp(ui).reboot_ask(), true);
@@ -3987,7 +3988,7 @@ static void test_cable_alone_retry_stops_on_leave_vbus_inline_and_its_own_end() 
 
 // The Cable view while the retry runs and after BACK, in all four rotations: panels to K2_DUMP (k2_emkretry_<state>_rot<N>), no cut.
 static void test_cable_alone_retry_renders() {
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         uint32_t t = 90000;
         Ui &ui = retry_scene(t, emk_attached::Mode::Alone, r);
         for (int i = 0; i < 12; i++) ui.tick(t += 100);
@@ -4744,7 +4745,7 @@ static void test_inline_overview_power_fields_and_w_hero_slices() {
         g_stub.em.speed_str = "USB4 Gen3"; g_stub.em.latency_str = "<10 ns (~1 m)";
         uint32_t t = 71000;
         for (int i = 0; i < 12; i++) ui.tick(t += 100);
-        for (uint8_t rot = 0; rot < 4; rot++) {
+        for (uint8_t rot = 0; rot < rotations(); rot++) {
             ui.set_rotation(rot, t += 50);
             ui.open_place(bench::Place::Charger, t += 50);
             settle(ui, t);
@@ -5196,7 +5197,7 @@ static void test_cable_slice_goes_stale_on_a_vbus_only_detach() {
 
 // The Cable place in all four rotations as K2_DUMP panels (<name>_rot<N>), back on rotation 0 after.
 static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name) {
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(r, t += 100);
         settle(ui, t);
         char n[64];
@@ -5997,7 +5998,7 @@ static void test_sink_twin_save_row() {
         settle(ui, t);
         dump_panel("k2_twinsave_row");                              // the focused row's note: learn inline
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // armed: the confirm toast over the focused row
-        for (int r = 0; r < 4; r++) {
+        for (int r = 0; r < rotations(); r++) {
             ui.set_rotation(r, t += 50);
             settle(ui, t);
             char name[48];
@@ -6182,7 +6183,7 @@ static void test_contract_row_worst_case_fits() {
     CHECK_EQ(cp(ui).overview_mode(), true);
     const int cr = sec_y(4) + kPinHead + kit::kSecHeadH, x0 = kOppRailThickness;
     CHECK(count_px(cr, cr + kit::kSecRowH, x0 + 150, x0 + 208, kAmp) > 0);   // the reading's amps at the row's end
-    for (int r = 0; r < 4; r++) {
+    for (int r = 0; r < rotations(); r++) {
         ui.set_rotation(r, t += 100);
         settle(ui, t);
         char nm[48];
@@ -6345,7 +6346,7 @@ static void pin_view(Ui &ui, int view, uint32_t &t) {   // 0: the ring (no focus
 static void test_link_contract_is_pinned_to_the_bottom() {
     for (int scene = 0; scene < 4; scene++)
         for (int view = 0; view < 4; view++)
-            for (int rot = 0; rot < 4; rot++) {
+            for (int rot = 0; rot < rotations(); rot++) {
                 Ui &ui = fresh_ui();
                 uint32_t t = 50000;
                 pin_scene(ui, scene, t);
@@ -6700,7 +6701,7 @@ int main() {
         for (int i = 0; i < 20; i++) ui.tick(t += 100);
         CHECK_EQ(int(ui.link().pd_verdict()), int(pd::PdVerdict::None));
         CHECK_EQ(int(ui.link().pd_none_why()), int(pd::PdNoneWhy::SourceNeverOffered));
-        for (int r = 0; r < 4; r++) {
+        for (int r = 0; r < rotations(); r++) {
             ui.set_rotation(r, t += 100);
             ui.open_place(bench::Place::Charger, t += 100);
             settle(ui, t);

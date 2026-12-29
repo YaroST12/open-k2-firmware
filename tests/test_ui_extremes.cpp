@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include <cstdio>
 #include <cstdlib>
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -117,7 +118,7 @@ static void test_home_self_power_status_bar() {
     g_stub.caps.pdos[0].max_mw = 240000;
     ui.tick(1400);
     ui.set_rotation(2, 1400);   // force a real transition so the r=0 pass below starts from a full redraw
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1400);
         parity(ui, 1400);
     }
@@ -140,7 +141,7 @@ static void test_diag_counters() {
     CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow);
     uint32_t t = 1300;
     while (ui.context().keep.settings_sel > SettingsPage::kSystemRow) ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, t);
         settle(ui, t);
         for (int i = 0; i < 10; i++) {   // USB link .. Model, then back up
@@ -175,7 +176,7 @@ static void test_emarker_unpowered_setup() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 1100);
     ui.push_menu(Menu::Emarker, 1200);
     ui.tick(1300);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
         const Rect box = compute_layout(orientation_for(ui.rotation()).edge, kSlotCenters,
@@ -202,7 +203,7 @@ static void test_pd_tabs_text() {
     ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
         check_text(ui, 4, 137, 50, 153, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 132; rows 0-3 wear kind badges)
@@ -215,7 +216,7 @@ static void test_pd_tabs_text() {
     // Cable place: no cable read, so the identity headline row names it (under the CABLE heading).
     ui.goto_page(kConnTabAlias + 1, 1400);
     ui.tick(1700);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1700);
         settle(ui, 1700);
         check_text(ui, 8, kit::kSecHeadH + 1, 204, kit::kSecHeadH + kit::kSecRowH, kLabelFont, "Not read", kInk2, kBg);
@@ -236,7 +237,7 @@ static void test_source_fixed_rows_wrap() {
     ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
         // rows: SPR (y 48), SPR (69), EPR, PPS, AVS ...; value column x 52, text 3 px below the row top; the wrapped line's
@@ -295,7 +296,7 @@ static void test_trigger_ranges() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 1100);
     CHECK_EQ(ui.push_menu(Menu::PdTrigger, 1150), true);
     ui.tick(1300);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
         dump_panel("pdtrig_offers", r);
@@ -319,7 +320,7 @@ static void test_trigger_edit_caption() {
     CHECK_EQ(ui.push_menu(Menu::PdTrigger, 1150), true);
     ui.tick(1300);
     ui.on_button(Button::Ok, ButtonEvent::Short, 1400);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1400);
         settle(ui, 1400);
         dump_panel("pdtrig_edit", r);
@@ -365,7 +366,7 @@ static void test_live_measurements() {
         ui.tick(now);
         const char *mini = value.ma == 9990 ? "9.99A" : value.ma == 10000 ? "10.0A"
                          : value.ma == 123450 ? "123A" : "2147484A";
-        for (uint8_t r = 0; r < 4; ++r) {
+        for (uint8_t r = 0; r < rotations(); ++r) {
             ui.set_rotation(r, now);
             settle(ui, now);
             check_text(ui, 64, 45, 208, 65, kSmall, "5.00V", kVolt, kBg);
@@ -379,7 +380,7 @@ static void test_live_measurements() {
     g_stub.pm.current_ma = 10000;
     g_stub.pm.flow = power::Flow::Forward;
     ui.tick(now += 200);
-    for (uint8_t r = 0; r < 4; ++r) {
+    for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, now);
         settle(ui, now);
         check_text(ui, 64, 45, 208, 65, kSmall, "2147484V", kVolt, kBg);

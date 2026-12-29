@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for the real Ui: event routing into pages, ListView scrolling on the PD page with
 // 7 PDOs, and the panel label set per page (wording, dimming, fit in the slot).
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "trigger_nav.h"
 #include "fake_lcd.h"
@@ -1090,7 +1091,7 @@ static void on_drawn(const Font *, std::string_view s, int, int ky, int, int, in
 
 // The K2 page names this K2 by its serial, on the version's row, in every rotation.
 static void test_k2_page_shows_the_serial() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         g_stub.serial = 0x0A1B2C3D;
         ui.set_rotation(rot, g_stub.ms);
@@ -3915,7 +3916,7 @@ static void test_pd_limit_landscape_strike_and_confirm_cut() {
         {pd::PdoType::Fixed, 20000, 20000, 3250, fx(20000, 3250), 65000},
         {pd::PdoType::Pps, 3300, 21000, 3250, apdo(3300, 21000, 3250), 65000},
     };
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         ui.set_rotation(uint8_t(rot), 19000);
         g_stub.caps = {};
@@ -4274,7 +4275,7 @@ static void dump_ui(const char *name, int rot) {
 // K2_DUMP=dir: the K2 page on its FUSB302 row, the RX row under it with no CC line watched (qa-ui-fixes).
 static void test_rx_row_renders() {
     if (!std::getenv("K2_DUMP")) return;
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         g_stub.cc = 0;
         uint32_t t = 42000;
@@ -4290,7 +4291,7 @@ static void test_rx_row_renders() {
 // K2_DUMP=dir: Saved cables and Ripple settings at their ends (k2/cablewrap), every rotation.
 static void test_list_end_renders() {
     if (!std::getenv("K2_DUMP")) return;
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         g_stub = StubState();
         for (uint16_t s = 1; s <= 3; s++) {
@@ -4331,7 +4332,7 @@ static void test_list_end_renders() {
 
 
 static void test_lines_numbers_entered_renders() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         for (const Page pg : {Page::Lines, Page::Detail}) {
             Ui &ui = fresh_ui();
             uint32_t t = 41000;
@@ -4405,7 +4406,7 @@ static void test_numbers_usb_alt_whole() {
         {usblink::Family::Usb32, 5000, true, usblink::Tbt::Tbt5},     // "3.2 Gen1 5G", "DP 4-lane, TBT5"
         {usblink::Family::Usb4v2, 80000, false, usblink::Tbt::None},  // "USB4v2 80G"
     };
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         int n = 0;
         for (const auto &k : kLinks) {
             Ui &ui = fresh_ui();
@@ -4429,7 +4430,7 @@ static void test_numbers_usb_alt_whole() {
 
 static void test_strip_fix_renders() {
     if (!std::getenv("K2_DUMP")) return;
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         uint32_t t = 40000;
         ui.set_rotation(uint8_t(rot), t);
@@ -4485,7 +4486,7 @@ static void test_strip_fix_renders() {
 
 static void test_pd_limit_renders() {
     if (!std::getenv("K2_DUMP")) return;
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         Ui &ui = fresh_ui();
         ui.set_rotation(uint8_t(rot), 19000);
         set_caps_65w();

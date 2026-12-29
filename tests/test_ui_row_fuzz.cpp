@@ -3,6 +3,7 @@
 // Row fuzz: a kit::RowList repaints a row in place by its parts (RowMemo). Random rows go into random slots, the focus moves, and
 // after every paint the panel must hold what a whole paint of the same list gives. Portrait and landscape (the rotations of a side
 // share one map), the default and the dense look. The seed is fixed; K2_FUZZ_STEPS runs it longer, K2_FUZZ_SEED elsewhere.
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "k2/ui/kit.hpp"
@@ -139,7 +140,7 @@ int run(bool wide, bool dense, int16_t pitch, int steps) {
 int main() {
     const char *seed = std::getenv("K2_FUZZ_SEED"), *n = std::getenv("K2_FUZZ_STEPS");
     if (seed) g_rng = static_cast<uint32_t>(std::strtoul(seed, nullptr, 0));
-    const int steps = n ? std::atoi(n) : 1000;
+    const int steps = n ? std::atoi(n) : full_gate() ? 1000 : 250;
     trunc::Pause pause;   // random words are cut
     for (const bool wide : {false, true}) {
         CHECK_EQ(run(wide, false, kit::kRowH, steps), 0);

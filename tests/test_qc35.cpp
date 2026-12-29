@@ -6,6 +6,7 @@
 
 #include "fc_fake.hpp"
 #include "k2/fastcharge/qc35.hpp"
+#include "test_tier.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -101,7 +102,8 @@ void test_a_qc35_charger() {
 // that answers nothing. None is a QC3.5, none passes 12 V, every one ends at 5 V.
 void test_plain_qc3_is_never_qc35() {
     int found = 0, runs = 0, named = 0, peak = 0;
-    for (std::uint32_t seed = 1; seed <= 60; seed++)
+    const std::uint32_t seeds = full_gate() ? 60 : 12;   // 12: every level of the swinging shape once
+    for (std::uint32_t seed = 1; seed <= seeds; seed++)
         for (int up = 0; up <= 8; up += 2)
             for (int down = 0; down <= 8; down += 2)
                 for (const int shape : {0, 1, 2}) {
@@ -125,7 +127,7 @@ void test_plain_qc3_is_never_qc35() {
                     c.noise_mv = 0;
                     if (c.logged != 1 || c.vbus_mv() != 5000 || c.continuous) found += 1000;
                 }
-    CHECK_EQ(runs > 1000, true);
+    CHECK_EQ(runs > int(seeds) * 17, true);
     CHECK_EQ(named > 0, true);   // lost pulses do reach a tier's level: the 20 mV proof is what tells them apart
     CHECK_EQ(found, 0);
     CHECK_EQ(peak < 11000, true);

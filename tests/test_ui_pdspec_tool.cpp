@@ -23,6 +23,7 @@
 #include "k2/ui/ui_pdspec_page.hpp"
 #include "k2/ui/ui_tools.hpp"
 #include "fake_lcd.h"
+#include "test_tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -233,7 +234,7 @@ void dump(const char *frame, uint8_t rot);
 // A status that stays ("Same as saved run x2") floats over the foot of the page: the grid ends above it, so the focused cell shows
 // whole wherever the cursor is, the last row included.
 void test_results_stay_clear_of_a_lasting_footer() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         fixture(); g_now = 1000; stub_cards_reset();
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(uint8_t(rot), g_now);
@@ -269,7 +270,7 @@ void test_results_stay_clear_of_a_lasting_footer() {
 
 // A run of a part of the families over a card's full run: Results says the full one stays.
 void test_results_say_the_full_run_is_kept() {
-    for (int rot = 0; rot < 4; rot++) {
+    for (int rot = 0; rot < rotations(); rot++) {
         fixture(); g_now = 1000; stub_cards_reset();
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(uint8_t(rot), g_now);
@@ -460,7 +461,7 @@ void seed_section(std::uint32_t fp, const char *name);
 void test_dump_last_result() {
     if (!std::getenv("K2_DUMP")) return;
     const char *names[2] = {"Anker IQ4", "Worst case 20 chars"};
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         for (int n = 0; n < 2; n++) {
             fixture();
             stub_cards_reset();
@@ -478,7 +479,7 @@ void test_dump_last_result() {
 
 void test_dump_renders() {
     if (!std::getenv("K2_DUMP")) return;
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture();
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(rot, g_now);
@@ -533,7 +534,7 @@ void test_dump_renders() {
         }
     }
     // Waiting (no capabilities yet) and the self-powered refusal.
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture();
         g_stub.caps.valid = false; g_stub.pm.vbus_mv = 0;
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
@@ -677,7 +678,7 @@ void test_claim_line_and_row() {
         {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim. Caps not judged", "Skipped: "},
     };
     for (const Case& k : cases)
-        for (uint8_t rot = 0; rot < 4; rot++) {
+        for (uint8_t rot = 0; rot < rotations(); rot++) {
             fixture(); g_now = 1000; stub_cards_reset();
             if (k.answer) { g_stub.source_revision.valid = true; g_stub.source_revision.rev_major = 3; g_stub.source_revision.rev_minor = 2; }
             if (k.swap) std::swap(g_stub.caps.pdos[1], g_stub.caps.pdos[2]);   // 15 V before 9 V: out of order at every revision
@@ -715,7 +716,7 @@ void test_claim_line_and_row() {
 // A Done run whose run file the store refuses for room: the section is on the card, the footer says the run was not kept (a Caution
 // line, never silent). K2_DUMP: the Results page with that footer in the four rotations.
 void test_run_file_refused_footer() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture(); g_now = 50000000; stub_cards_reset();   // far from the stub's systick: the give-up clock runs on the poll's time only
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(rot, g_now);
@@ -739,7 +740,7 @@ void test_run_file_refused_footer() {
 // A charger with no scan keeps its run (since 2026-12-19: no "Run a charger test first" footer); a re-run with the saved run's outcome is
 // counted (Ok tone).
 void test_run_kept_footers() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture(); g_now = 1000; stub_cards_reset();
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(rot, g_now);
@@ -1001,7 +1002,7 @@ void test_enriched_running_and_results() {
 // The warning in four rotations (K2_DUMP): the alert band, the two lines and the two choices.
 void test_dump_list_warning() {
     if (!std::getenv("K2_DUMP")) return;
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         std::unique_ptr<Ui> h; Ui &ui = warn_scene(h, rot);
         settle(ui); dump("list_warn", rot);
         press(ui, Button::Plus);
@@ -1012,7 +1013,7 @@ void test_dump_list_warning() {
 // Review's Unlocks row flips with OK and START carries it; a START of several runs ends on the Lists page, one row per run: OK opens the run
 // in RAM on Results (BACK returns to Lists) and an earlier run on its card. K2_DUMP: Review with the row and Lists in four rotations.
 void test_unlocks_and_lists() {
-    for (uint8_t rot = 0; rot < 4; rot++) {
+    for (uint8_t rot = 0; rot < rotations(); rot++) {
         fixture(); g_now = 50000000; stub_cards_reset();
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(rot, g_now);
@@ -1034,7 +1035,7 @@ void test_unlocks_and_lists() {
         press(ui, Button::Back);
         run(ui, 120);
     }
-    for (uint8_t rot = 0; rot < 4; rot++) {   // a list change in the run: two runs, two rows
+    for (uint8_t rot = 0; rot < rotations(); rot++) {   // a list change in the run: two runs, two rows
         fixture(); g_now = 50000000; stub_cards_reset();
         g_stub.ext.caps_ext.valid = true;
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
