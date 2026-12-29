@@ -275,6 +275,7 @@ struct State {
     UnknownMv vbus_mv{}, cc_sink_mv{};   // the latest VBUS and the CC line closest to 1.5 V (sink_vbus / sink_cc); -1 = unknown
     SopPrimeHook sop_prime_hook = nullptr;
     std::uint32_t last_rx_ms{};
+    std::uint32_t fresh_rx_ms{};   // pd_fresh_ms()
     std::uint32_t attach_at_ms = 0;
     std::uint32_t ident_session = 0;
     EmkRetry retry{};

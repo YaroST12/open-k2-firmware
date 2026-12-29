@@ -31,15 +31,16 @@ public:
     struct Decision {
         bool log = false;
         std::uint32_t repeats = 0;   // identical caps held back since the previous logged block
+        bool same = false;           // this attach's last list again, word for word (logged or not)
     };
 
     Decision on_caps(std::uint32_t session, std::uint32_t content_hash, std::uint32_t now_ms) {
-        const bool first = !valid_ || session != session_ || content_hash != hash_ || now_ms - last_ms_ >= kCapsLogIntervalMs;
-        if (!first) {
+        const bool same = valid_ && session == session_ && content_hash == hash_;
+        if (same && now_ms - last_ms_ < kCapsLogIntervalMs) {
             held_++;
-            return {};
+            return {false, 0, true};
         }
-        Decision d{true, (valid_ && session == session_) ? held_ : 0};
+        Decision d{true, (valid_ && session == session_) ? held_ : 0, same};
         valid_ = true;
         session_ = session;
         hash_ = content_hash;

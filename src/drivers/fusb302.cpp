@@ -684,6 +684,9 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
     g_st.pd_traffic = true;
     g_st.pd_seen_attach = true;
+    const std::uint32_t fresh_before = g_st.fresh_rx_ms;
+    const bool first_list = g_st.new_source;
+    g_st.fresh_rx_ms = systick::millis();
     if (g_st.reset_out && sop == pd::Sop::Sop) {
         // The RX FIFO keeps the order: a list read ahead of the GoodCRC for our Soft_Reset is from before it. A Request to it would meet
         // the source's Accept; the list that follows the Accept is the one to answer. An empty FIFO ends it too (rx_take): TXSENT comes with that GoodCRC.
@@ -901,6 +904,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         for (unsigned i = 0; i < n; i++) raw[i] = c.pdos[i].raw;
         const pd::CapsLogGate::Decision d = g_st.caps_log.on_caps(g_st.session.id(), pd::caps_content_hash(raw, n, unsigned(c.spec_rev), unsigned(c.active_cc)),
                                                               systick::millis());
+        if (d.same && !first_list && !g_st.crc_on) g_st.fresh_rx_ms = fresh_before;   // no GoodCRC of ours: the source only says it again
         if (d.log) {
             if (d.repeats) K2LOG("[PD] Source_Capabilities: %u identical repeats held back\n", unsigned(d.repeats));
             K2LOG("[PD] Source_Capabilities received: %d PDOs, rev=%d (CC%d)\n", c.num_pdos, c.spec_rev,
@@ -1588,7 +1592,7 @@ K2_COLD [[gnu::noinline]] static void on_source_hard_reset() {
                     if (g_st.rxstamp.take(edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
                     pdtrace::poll_gap();
                 }
-                if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)
+                if (rx != Rx::Ok) { g_st.fresh_rx_ms = g_st.last_rx_ms; break; }   // dropped with the FIFO (rx_take traced it): it may have been anything
                 if (held) {
                     pre = g_st.rx_held.pre;
                     body = g_st.rx_held.body;

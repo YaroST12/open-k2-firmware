@@ -410,6 +410,7 @@ private:
     Fail hs_step(std::uint32_t now);   // one HVDCP handshake step (HsDischarge .. HsWaitDrop), shared by poll() and service_hs()
     void hs_opened();
     void early_poll(std::uint32_t now);
+    bool early_blocked();         // any inline reason but the source's own unanswered list
     void begin_protocol();   // the AFC / VOOC / UFCS / vivo openings, after the re-detection hold
     void build_script();
     void run_script();

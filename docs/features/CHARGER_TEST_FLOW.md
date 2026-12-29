@@ -74,7 +74,9 @@ another. The runner does this:
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
-  at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
+  at the charger's drop. The source's unanswered repeats of its list are no such frame (`fusb302::pd_fresh_ms`): most PD chargers send
+  them for 1 to 9 s of a PD-silent attach, and the handshake runs under them. The attach's first list, another list, any other frame
+  and a list the K2 GoodCRC'd still count. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
   handshake after the wait. The first QC or FCP unit behind a UFCS unit gets the same bias inside its Baseline (300 ms), once
   the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a

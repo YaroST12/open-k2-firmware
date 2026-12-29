@@ -360,7 +360,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.fc_adapter_mv = fs.adapter_mv; in.fc_exiting = fctrig::ufcs_exiting(); in.fc_held = fs.held; in.fc_still = fs.still; in.fc_floor_mv = fs.floor_mv; in.fc_plus_coarse_mv = fs.plus_coarse_mv; in.fc_pending_mv = fs.pending_mv;
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
-    in.pd_quiet_ms = fusb302::pd_quiet_ms();
+    in.pd_quiet_ms = fusb302::pd_quiet_ms(); in.pd_fresh_ms = fusb302::pd_fresh_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
     in.chain_done = fusb302::chain_settled(); in.deaf = fusb302::hold_unanswered();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;

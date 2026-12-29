@@ -935,6 +935,7 @@ void legacy_only(bool on) {
 }
 
 std::uint32_t pd_quiet_ms() { return std::uint32_t(systick::millis() - g_st.last_rx_ms); }
+std::uint32_t pd_fresh_ms() { return std::uint32_t(systick::millis() - g_st.fresh_rx_ms); }
 
 namespace detail {
 // The rescan's plan from where it stands: one pass takes the ops that are due, `wait` takes them all. The strict > keeps a delay at least

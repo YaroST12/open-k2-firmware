@@ -1392,10 +1392,15 @@ void Engine::hs_opened() {
     }
 }
 
+// The bias runs in the charger test's own PD-silent attach only: a source's unanswered list there is no contract, as for its start().
+bool Engine::early_blocked() {
+    const link::Reason r = env_.inline_reason();
+    return r != link::Reason::None && !(r == link::Reason::PdContract && env_.silent_caps_only());
+}
 bool Engine::early_bias(bool begin) {
     const std::uint32_t now = env_.now_ms();
     if (begin) {
-        if (busy_ || state_ != State::Idle || held_ || exiting() || env_.inline_reason() != link::Reason::None ||
+        if (busy_ || state_ != State::Idle || held_ || exiting() || early_blocked() ||
             (reset_seen_ && now - reset_ms_ < kRedetectHoldMs)) return false;
         pre_ = Pre::Wait;
         env_.set_dp(Drive::V0);
@@ -1408,7 +1413,7 @@ bool Engine::early_bias(bool begin) {
 void Engine::early_poll(std::uint32_t now) {
     const int vbus = env_.vbus_mv();
     change_ms_ = now;   // no limit on the wait here: start() counts it
-    if (now - pre_ms_ > kPreHoldMs || vbus < kPreMinMv || vbus > kPreMaxMv || env_.inline_reason() != link::Reason::None ||
+    if (now - pre_ms_ > kPreHoldMs || vbus < kPreMinMv || vbus > kPreMaxMv || early_blocked() ||
         (pre_ == Pre::Wait && hs_step(now) != Fail::None)) release_bus();
 }
 

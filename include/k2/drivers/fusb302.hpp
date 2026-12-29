@@ -139,6 +139,8 @@ void arm_attach_sniff();
 // until off; pd_quiet_ms() = ms since the last PD frame was received.
 void legacy_only(bool on);
 std::uint32_t pd_quiet_ms();
+// ms since the last frame that was more than the source repeating, unanswered, the list this attach already heard.
+std::uint32_t pd_fresh_ms();
 
 // The caller (Ui, through pd::Link) tells the driver a real sink is attached. While inline every
 // active tool (trigger, Identify, Get_Source_Cap, the VCONN e-marker scan, the VDM probe) refuses -

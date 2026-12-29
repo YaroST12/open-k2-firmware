@@ -50,6 +50,17 @@ int main() {
         CHECK(d.log);
         CHECK_EQ(d.repeats, 0u);
     }
+    // `same` tells a repeat from a new list, logged or not: another list, going back to the first one and a new attach are none.
+    {
+        CapsLogGate g;
+        CHECK(!g.on_caps(1, 0xAAAA, 0).same);
+        CHECK(g.on_caps(1, 0xAAAA, 300).same);
+        const auto d = g.on_caps(1, 0xAAAA, 10500);
+        CHECK(d.log && d.same);
+        CHECK(!g.on_caps(1, 0xBBBB, 10600).same);
+        CHECK(!g.on_caps(1, 0xAAAA, 10700).same);
+        CHECK(!g.on_caps(2, 0xAAAA, 10800).same);
+    }
     // The millisecond clock wrapping around does not freeze the gate (unsigned difference).
     {
         CapsLogGate g;

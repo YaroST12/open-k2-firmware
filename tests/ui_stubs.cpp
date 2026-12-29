@@ -340,6 +340,7 @@ void service() {
 }
 // A Legacy attach that never falls back (pd_chatter): the charger keeps talking PD, so the unit ends as "blocked by PD".
 std::uint32_t pd_quiet_ms() { return g_stub.pd_chatter && g_stub.legacy_attach ? 0 : UINT32_MAX; }
+std::uint32_t pd_fresh_ms() { return UINT32_MAX; }
 pd::TriggerRefusal trigger_refusal() { return g_stub.trig_refusal; }
 const pd::SinkCapsSeen& sink_caps() { return g_stub.sink_seen; }
 pd::IqRefusal interrogate_start(const pd::IqFacts& f) {

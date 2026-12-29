@@ -1686,6 +1686,20 @@ static void early_bias_lets_go() {
         biased(c, e, 600);
         CHECK(!e.biased() && c.resets == 1);
     }
+    {   // the source's own unanswered list is no contract; a Request or a load behind it is
+        FakeCharger c; Engine e(c);
+        c.inline_now = k2::link::Reason::PdContract; c.silent_caps = true;
+        biased(c, e, 600);
+        CHECK(e.biased() && c.resets == 0);
+        c.silent_caps = false;
+        c.run(e, 5);
+        CHECK(!e.biased() && c.resets == 1);
+        for (const auto why : {k2::link::Reason::PdContract, k2::link::Reason::DataDevice}) {
+            FakeCharger d; Engine g(d);
+            d.inline_now = why; d.silent_caps = why == k2::link::Reason::DataDevice;
+            CHECK(!g.early_bias(true));
+        }
+    }
     {   // another protocol: the lines are released and the start waits for the hold
         FakeCharger c; Engine e(c);
         biased(c, e, 600);

@@ -375,6 +375,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - No dark wait on a port without CC (f369d835, 4c31c018): any USB-A port, 3 s shorter per run.
   - A plain detach ends after 100 ms of dark (ca42e93a): OnePlus 120W, CUKTECH C1 (its cable look), A120M, NOVOO RG100.
   - No re-announce watch on a port without CC (89f038c8): X865.
+  - The early D+ bias runs under a source's repeated list ("perf(chargertest): early D+ bias under the source's repeats"): Baseus
+    140W Light with Huawei/Samsung on logs "[FC] early D+ bias -> 1" before "start FCP", FCP answers about 0.9 s sooner. Also UGREEN
+    X865, Anker IQ4, Lenovo C135, OnePlus 120W and A120M, first unit FCP or QC: the same rows and levels.
   - A deaf source's legacy exit ends after 1 s (00a42aa7): Baseus 140W Light with SCP on logs "no contract in 1000ms"; A120M 75
     or more exits, Light (SCP at 5 V alone) and Medium, without a dark port.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**

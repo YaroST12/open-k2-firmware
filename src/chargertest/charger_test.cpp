@@ -2949,9 +2949,10 @@ void Runner::poll_detach(const Input& in) {
 }
 // D+ at 0.6 V while the attach settles (kEarlyBiasMs), or while the Baseline behind a UFCS unit does (continue_legacy). One try. A port whose DCP check is
 // still due (it went dark, no PD, no verdict yet) keeps its lines free for it. A dip, a load, a PD frame or a Hard Reset under the bias
-// ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it.
+// ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it. The source's
+// unanswered repeats of its list are no such frame (pd_fresh_ms): most PD chargers send them for 1 to 9 s of a PD-silent attach.
 void Runner::early_bias(const Input& in) {
-    const bool up = safe5(in.vbus_mv), heard = link_resets(in.pd) != hr_count_ || in.pd_quiet_ms < in.now - early_ms_;
+    const bool up = safe5(in.vbus_mv), heard = link_resets(in.pd) != hr_count_ || in.pd_fresh_ms < in.now - early_ms_;
     if (lx_ || in.inline_load || (!up && early_ms_)) { early_ = Early::Off; return; }
     if (!up) return;
     if (early_ == Early::On) {

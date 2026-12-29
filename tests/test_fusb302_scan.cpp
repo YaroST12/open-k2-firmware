@@ -3139,6 +3139,43 @@ void legacy_attach_after_a_run(bool spoofed) {
     fusb302::legacy_only(false);
     end_start_test();
 }
+// pd_fresh_ms(): the source's unanswered repeats of its list do not restart it. A first or another list, any other frame, a list our chip
+// GoodCRC'd and the first list of the next attach do; pd_quiet_ms() counts from every frame as before.
+void test_pd_fresh_skips_only_unanswered_repeats() {
+    for (const bool spoof : {false, true}) {   // a spoof keeps Auto-CRC on in the PD-silent attach
+        reset_world();
+        fusb302::init();
+        if (spoof) fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+        const auto run = [](int ms) { for (int i = 0; i < ms; i++) { g_ms += 1; if (i % 20 == 0) fusb302::poll(); fusb302::service(); } };
+        const auto attach = [&] { fusb302::unit_detach(); run(2000); fusb302::unit_attach(true); g_reg[0x40] = 0x20; run(600); };
+        const auto caps = [&](std::uint32_t pdo) { push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6)), {pdo}); run(100); };
+        const auto fresh = [] { return fusb302::pd_fresh_ms() < 150; };   // the frame just sent
+        attach();
+        CHECK_EQ((g_reg[0x03] & 0x04) != 0, spoof);
+        caps(0x0801912Cu);
+        CHECK_EQ(fresh(), true);
+        for (int i = 1; i <= 5; i++) {
+            caps(0x0801912Cu);
+            CHECK_EQ(fusb302::pd_quiet_ms() <= 101, true);
+            CHECK_EQ(fresh(), spoof);
+        }
+        caps(0x080190C8u);
+        CHECK_EQ(fresh(), true);
+        caps(0x080190C8u);
+        CHECK_EQ(fresh(), spoof);
+        push_frame(0xE0, std::uint16_t(0x010D | (2u << 6)), {});   // Soft_Reset
+        run(100);
+        CHECK_EQ(fresh(), true);
+        run(200);
+        attach();
+        CHECK_EQ(fresh(), false);
+        caps(0x080190C8u);
+        CHECK_EQ(fresh(), true);
+        fusb302::legacy_only(false);
+        fusb302::set_sop_prime_hook(nullptr);
+        end_start_test();
+    }
+}
 void test_legacy_unit_attach_is_pd_silent_with_cable_off() { legacy_attach_after_a_run(false); }
 void test_legacy_unit_attach_is_pd_silent_under_a_spoofed_run() { legacy_attach_after_a_run(true); }
 
@@ -10820,7 +10857,7 @@ int main() {
     test_boot_ra_before_the_attach_then_the_5v_contract();
     test_cable_read_listens_on_sop_prime_and_sop_pp_with_auto_crc_on();
     test_sop_pp_frames_reach_the_hook_with_their_sop();
-    test_legacy_unit_attach_is_pd_silent_with_cable_off();
+    test_legacy_unit_attach_is_pd_silent_with_cable_off(); test_pd_fresh_skips_only_unanswered_repeats();
     test_legacy_unit_attach_is_pd_silent_under_a_spoofed_run();
     test_passive_idle_stays_silent_through_a_source_hard_reset();
     test_finished_run_stays_silent_through_a_source_hard_reset();

@@ -583,6 +583,7 @@ struct Input {
     uint16_t spoof_over5_ma = 0, cable_over5_ma = 0, cable_fixed_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
+    uint32_t pd_fresh_ms = UINT32_MAX;   // the same without the source's unanswered repeats of its list (fusb302::pd_fresh_ms)
     // What the engine's SCP / UFCS sessions read from the charger (fctrig::caps()). The Runner trusts it only after a row of the
     // run's own unit ran: START plans without it (the engine may still hold an earlier charger's list), and the rows still to run
     // are planned again once the unit's first row has read it.
