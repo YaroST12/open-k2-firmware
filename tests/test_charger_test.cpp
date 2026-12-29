@@ -7195,6 +7195,38 @@ static void test_legacy_attach_that_never_falls_back_is_blocked_by_pd() {
     CHECK_EQ(f.attaches_legacy >= 3, true);
     CHECK_EQ(f.detaches >= 4, true);
 }
+// Dark covers the handover's earlier finding only while no attach comes up: a charger that proves alive gets it back.
+static void test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome() {
+    const auto o = with_units(ct::bit(A::Qc2) | ct::bit(A::Qc3) | ct::bit(A::Pd3Fixed), {ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Pd});
+    const auto dark_then_alive = [](Fake& f, ct::Runner& r, ct::HandoverOutcome before) {
+        CHECK_EQ(run_until(f, r, [&] { return f.holds_pd == 1; }, 400000), true);   // QC3's legacy exit
+        CHECK_EQ(r.handover().outcome, before);
+        f.tick(r, 2500);
+        f.source_hard_reset();
+        CHECK_EQ(run_until(f, r, [&] { return r.handover().outcome == ct::HandoverOutcome::Dark; }, 20000), true);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 600000), true);
+        CHECK_EQ(r.handover().outcome, before);
+    };
+    {   // PD stayed up through the QC2 unit
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 7600; ct::Runner r(f);
+        wait_quiet();
+        f.stays_pd = true;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 3; }, 400000), true);
+        f.stays_pd = false;
+        dark_then_alive(f, r, ct::HandoverOutcome::StayedPd);
+    }
+    {   // the K2 rebooted in the QC2 handover once too often
+        Fake p; ct::Runner plan(p);
+        CHECK_EQ(plan.start(p.caps, o, p.in, true), ct::Reason::None);
+        const std::vector<ct::Step> rows(plan.steps().begin(), plan.steps().end());
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 7600; ct::Runner r(f);
+        r.restore(o, plan.evidence(), 1, rows, ct::Phase::Handover, 0, 0, size_t(ct::Unit::Qc2), uint8_t(ct::kRebootBudget - 1), false);
+        CHECK_EQ(r.handover().outcome, ct::HandoverOutcome::Reboot);
+        CHECK_EQ(r.resume(f.in, true), ct::Reason::None);
+        dark_then_alive(f, r, ct::HandoverOutcome::Reboot);
+    }
+}
 // User 2026-11-29: a VOOC-family / VIVO unit on a source that speaks PD gives up after one window, no longer retry.
 static void test_bbk_unit_on_a_pd_source_gives_up_quick() {
     for (const auto u : {ct::Unit::Vooc, ct::Unit::Vivo}) {
@@ -10939,7 +10971,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_hard_reset_without_a_contract_in_the_legacy_exit_reads_as_a_dark_charger(); test_a_dark_legacy_exit_keeps_the_earlier_handover_outcome(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

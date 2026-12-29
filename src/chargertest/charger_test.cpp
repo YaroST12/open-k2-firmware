@@ -2772,7 +2772,7 @@ void Runner::continue_legacy(Unit u, const Input& in) {
 void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
 void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
 // A later attach came up: the charger the last legacy exit took for dark is not.
-void Runner::still_alive() { if (handover_.outcome == HandoverOutcome::Dark) handover_.outcome = HandoverOutcome::FellBack; }
+void Runner::still_alive() { dark_ = false; }
 void Runner::enter_baseline(const Input& in, bool stable) { state_ = State::Baseline; stable_ = stable; phase_ms_ = in.now; }
 void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
@@ -2857,7 +2857,7 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     // A Hard Reset and still no contract: the charger stopped finishing transitions and its output stays dead after the Rd-off
     // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
     // port that cut itself: neither is reported.
-    if (!contract && hr && !gone) handover_.outcome = HandoverOutcome::Dark;
+    if (!contract && hr && !gone) dark_ = true;
     lx_ = false;
     end_detach(in);
 }
@@ -3247,7 +3247,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     }
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
-    handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
+    handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
