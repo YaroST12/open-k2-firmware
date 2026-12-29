@@ -1569,6 +1569,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
     last_ms_ = phase_ms_ = in.now; sag_cut_ = sag_open_ = false; busy_retry_at_ = 0;
+    stable_ = in.safe5_ms != 0 && !selfpwr_; stable_ms_ = in.now - in.safe5_ms;   // the steady 5 V START saw before the run
     reason_ = Reason::None; refusal_mv_ = 0;
     probe_ = (has_unit(o.units, Unit::Pd) || has_unit(o.units, Unit::PdLow)) ? Probe::Pending : Probe::Off;
     state_ = State::Baseline;
@@ -3663,10 +3664,14 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one
     if (link_resets(in.pd) == resets_) { x_svid_ = in.pd.xiaomi_svid; x_authed_ = in.pd.xiaomi_authed; }
-    // Held (the page is still arming the journal): the run has not begun, so nothing in the Baseline is judged and its clocks
-    // restart at every poll, with the link as it is now. The PD engine keeps serving the source meanwhile.
+    // Held (the page is still arming the journal): the run has not begun, so nothing in the Baseline is judged and the link is taken as
+    // it is now. The PD engine keeps serving the source meanwhile. Its 500 ms of vSafe5V count here too, from the first good sample on
+    // (a dip, a new session or a Hard Reset starts them over). Not on a self-powered run, whose first unit has no detach, and at Deep
+    // not before the divider reading, which needs the pair at rest at 5 V.
     if (held_ && state_ == State::Baseline) {
-        last_ms_ = phase_ms_ = in.now; stable_ = false; mark_link(in);
+        (void)stable_tick(!selfpwr_ && safe5(in.vbus_mv) && in.session == session_ && link_resets(in.pd) == resets_ &&
+                          !(kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown), in.now, in.now - last_ms_, 0);
+        last_ms_ = phase_ms_ = in.now; mark_link(in);
         return;
     }
     const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;

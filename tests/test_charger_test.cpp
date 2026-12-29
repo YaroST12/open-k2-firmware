@@ -1832,8 +1832,8 @@ static void test_hold_keeps_the_baseline_until_released() {
     CHECK_EQ(f.pd_requests + f.fc_requests + f.releases, 0);
     CHECK_EQ(f.phases.size(), 0u);
     r.hold(false);
-    f.tick(r, 300);
-    CHECK_EQ(r.state(), ct::State::Baseline);            // the clock starts at the release
+    f.tick(r, 100);
+    CHECK_EQ(r.state(), ct::State::Detach);              // the 5 V seen while held counts: nothing is left to wait for
     CHECK_EQ(run_until(f, r, [&] { return f.pd_requests == 1; }), true);
     // A cancel while held ends the run as it always does (the release runs, then the run is over).
     Fake g; g.in.vbus_mv = 5100;
@@ -1844,6 +1844,37 @@ static void test_hold_keeps_the_baseline_until_released() {
     g.tick(c, 20000);
     CHECK_EQ(c.busy(), false);
 }
+// What the held Baseline counts: only 5 V from the first good sample on. Returns the ms from the release to the end of the Baseline.
+static unsigned baseline_after_hold(Fake& f, ct::Options o, void (*spoil)(Fake&)) {
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    r.hold(true); f.tick(r, 1000);
+    if (spoil) { spoil(f); f.tick(r, 100); f.in.vbus_mv = 5000; f.tick(r, 200); }
+    CHECK_EQ(r.state(), ct::State::Baseline);   // held: a dip is not judged
+    r.hold(false);
+    const uint32_t t0 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Baseline; }), true);
+    return f.in.now - t0;
+}
+static void test_the_held_baseline_counts_steady_5v_only() {
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, nullptr) <= 100u, true); }
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { x.in.vbus_mv = 4400; }) >= 300u, true); }        // a dip starts it over
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { ++x.in.session; }) >= 200u, true); }
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { ++x.in.pd.hard_resets; }) >= 200u, true); }
+    { Fake f; f.in.self_powered = true; CHECK_EQ(baseline_after_hold(f, kPd, nullptr) >= 500u, true); }         // no detach follows: the full wait
+    if (ct::kDividerCheck) {
+        ct::Options deep = kPd; deep.level = ct::Level::Deep;
+        { Fake f; CHECK_EQ(baseline_after_hold(f, deep, nullptr) >= 500u, true); }                               // no divider reading yet
+        { Fake f; f.in.divider = ct::Divider::None; CHECK_EQ(baseline_after_hold(f, deep, nullptr) <= 100u, true); }
+    }
+    for (const bool self : {false, true}) {   // the 5 V START watched before the run counts too, not on a self-powered run
+        Fake f; f.in.safe5_ms = 400; f.in.self_powered = self; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 100);
+        CHECK_EQ(r.state() == ct::State::Baseline, self);
+    }
+}
+
 static void test_safe5_baseline() {
     for (int mv : {4750, 5269, 5500}) {
         Fake f; f.in.vbus_mv = mv;
@@ -10956,7 +10987,7 @@ int main() {
     test_preauth_list_after_a_hunt_reset_is_not_offers_changed(); test_a_cut_short_list_that_never_grows_is_still_offers_changed();
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();
     test_an_unsolicited_list_change_during_a_normal_row_replans_per_row();
-    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_safe5_baseline();test_cancel_and_failed_release(); test_a_failed_release_opens_the_cc_as_the_last_resort(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
+    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_the_held_baseline_counts_steady_5v_only(); test_safe5_baseline();test_cancel_and_failed_release(); test_a_failed_release_opens_the_cc_as_the_last_resort(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
     test_faults(); test_loop_lock_refuses_and_aborts(); test_timeouts_and_skips(); test_one_second_holds(); test_qc2_settles_within_two_percent(); test_qc2_5v_accepts_vsafe5_reading(); test_legacy_5v_accepts_vsafe5_reading(); test_qc3_rows_use_an_asymmetric_band(); test_legacy_rows_use_a_five_percent_band(); test_legacy_5v_row_uses_the_vsafe5_window(); test_scp_4v5_row_judges_the_adapter_readback(); test_qc3plus_without_response_is_a_distinct_skip(); test_unsupported_protocol_skips_its_other_rows(); test_silent_source_fails_every_handshake_row(); test_silent_first_handshake_is_no_reply(); test_a_handshake_that_answered_then_fails_stays_a_fail(); test_open_lines_give_one_cause_after_one_attempt(); test_late_open_verdict_relabels_the_earlier_no_reply_rows(); test_short_or_unknown_lines_keep_the_no_reply_rows(); test_open_lines_on_a_pd_source_give_no_hint(); test_open_lines_but_an_answering_unit_give_no_hint(); test_answered_handshake_passes_the_5v_row(); test_svooc_row_follows_the_adapter_ramp(); test_svooc_detected_is_a_pass(); test_vooc_family_shares_one_session(); test_ceiling_off_runs_no_stage(); test_ceiling_runs_from_medium_and_the_ident_is_kept(); test_vooc_units_attach_like_every_legacy_unit(); test_a_first_vooc_unit_attaches_with_the_identity_off(); test_ceiling_judged_ladder_is_the_result(); test_ceiling_refusal_is_recorded_and_the_run_goes_on(); test_ceiling_no_adapter_and_early_abort(); test_ceiling_cap_stops_a_session_that_is_never_judged(); test_ceiling_cancel_stops_the_trigger(); test_ceiling_needs_a_detected_svooc_family(); test_ceiling_waits_for_the_lines_after_the_family_release(); test_ceiling_lines_never_free_is_a_recorded_refusal(); test_ceiling_usb_a_mode_is_the_plain_on(); test_ceiling_quiet_adapter_is_stopped_at(); test_ceiling_runner_guard_names_its_cause(); test_ceiling_vbus_lost_after_the_stage_is_recovered_by_an_rd_cycle(); test_ceiling_vbus_that_never_returns_ends_the_run(); test_ceiling_adapter_ramp_is_part_of_the_stage(); test_ceiling_vbus_stuck_high_after_the_stage_is_unsafe(); test_vivo_no_response_skips_the_other_vivo_rows(); test_vivo_that_answered_then_fails_stays_a_fail(); test_pps_min_step_accepts_unloaded_floor(); test_pps_up_step_uses_the_tight_band();
     test_missing_samples_and_wrap();
     test_fixed_band_judges_a_burst_mode_ripple_on_its_mean(); test_fixed_band_still_fails_a_steady_low_or_high_level(); test_fixed_band_keeps_the_per_sample_overvoltage_guards();

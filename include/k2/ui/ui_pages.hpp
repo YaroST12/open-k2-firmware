@@ -627,6 +627,7 @@ private:
     uint32_t guard_t_ K2_BSS_INIT(0);                // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
     uint32_t vid_t0_ K2_BSS_ZERO;
+    uint32_t safe5_t0_ K2_BSS_ZERO;                 // VBUS inside vSafe5V since then, watched over the ID read (0 = no): Input::safe5_ms
     uint32_t resume_judged_ K2_BSS_INIT(0);          // when the guard last judged (and logged) for the resume
     uint32_t prep_note_until_ K2_BSS_INIT(0);
 

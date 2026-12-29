@@ -567,6 +567,7 @@ struct Input {
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
+    uint32_t safe5_ms = 0;   // at START: VBUS has been inside vSafe5V this long without a dip (0 = not watched)
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
@@ -1054,8 +1055,8 @@ public:
     // refusal names what latched the inline state (pd::inline_cause_name: load or sink request). Only outside a run.
     void note_preflight_refusal(Reason r, int vbus_mv, const char* detail = nullptr);
     uint16_t refusal_mv() const { return refusal_mv_; }   // the measured VBUS of the recorded preflight refusal
-    // While held, a run that has just been start()ed stays in its Baseline: nothing is judged or requested, and the Baseline's
-    // clocks restart at every poll (so its 500 ms of vSafe5V count from the release). The page holds a run while it writes the
+    // While held, a run that has just been start()ed stays in its Baseline: nothing is judged or requested, but its 500 ms of vSafe5V
+    // already count (poll_impl() says when they do not). The page holds a run while it writes the
     // journal's plan in pieces, so the first phase marker (the one write that must precede an above-5 V request) lands after the
     // header. start() clears it; it only acts in the Baseline.
     void hold(bool on) { held_ = on; }
