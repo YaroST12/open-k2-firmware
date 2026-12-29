@@ -27,6 +27,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/pd/emk_full.hpp"
 #include "k2/pd/emk_quirk.hpp"
 #include "k2/pd/emname.hpp"
 #include "k2/pd/emrec.hpp"
@@ -85,6 +86,8 @@ struct Result {
     Err err = Err::Ok;
     std::uint16_t seq = 0;                       // the cable's number (save)
     bool existed = false;                        // save: the same cable was saved before; nothing written
+    bool updated = false;                        // save_read: that entry took the full read's answers
+    std::uint8_t dropped = 0;                    // save_read: answers past the eighth, left out of what it wrote
 };
 
 constexpr const char* err_name(Err e) {
@@ -192,29 +195,51 @@ public:
         auto& blk = scratch().block;
         const std::size_t blen = quirks.empty() ? 0 : emk_quirk::encode(quirks, blk);
         if (!quirks.empty() && blen == 0) { r.err = Err::Invalid; return r; }
-        All all;
-        unsigned n = 0;
+        return add(in, std::span<const std::uint8_t>(blk.data(), blen));
+    }
+
+    // Saves a cable read on the port, with the answers of its full read when there is one (k2/pd/emk_full.hpp; `full` must
+    // be this cable's). A saved entry of the same cable whose answers are all discovery ones takes a read that holds more
+    // (updated: same number and name, next version; the old record stands when the volume has no room), and one that
+    // already holds them all answers existed. A clone with answers of its own is left alone, and so are two reads that
+    // disagree. dropped: the answers past the eighth that this call left out.
+    Result save_read(const emrec::Record& in, const cable_full::Full* full) {
+        Result r;
+        if (!emrec::valid(in)) { r.err = Err::Invalid; return r; }
+        const scratch::Lease lease(K2_R("emlib.read"));
+        auto& blk = scratch().block;
+        unsigned dropped = 0;
+        const std::size_t blen = full != nullptr ? emk_full::encode(*full, blk, &dropped) : 0;
+        const std::span<const std::uint8_t> now(blk.data(), blen);
+        std::uint16_t same = 0, held = 0, thin = 0;   // the lowest number: the same record, one holding all of it, one to fill
+        const auto lowest = [](std::uint16_t& at, std::uint16_t seq) {
+            if (at == 0 || seq < at) at = seq;
+        };
         each_in([&](std::uint16_t seq, std::span<const std::uint8_t> img) {
-            if (same_cable(img, in, std::span<const std::uint8_t>(blk.data(), blen))) {
-                r.seq = seq;
-                r.existed = true;
-                return false;
+            const auto old = img.subspan(kFileSize);
+            if (same_cable(img, in, now)) lowest(same, seq);
+            else if (std::memcmp(&img[kOffRec + kDataAt], in.data() + kDataAt, kDataLen) == 0 && emk_full::discovery_only(old)) {
+                if (emk_full::covers(old, now)) lowest(held, seq);
+                else if (emk_full::covers(now, old)) lowest(thin, seq);
             }
-            if (n < all.size()) all[n++] = seq;
             return true;
         });
-        if (r.existed) return r;
-        n = sort_unique(all, n);
-        if (n >= kCapacity) { r.err = Err::Full; return r; }
-        r.seq = next_seq(all, n);
-        std::array<std::uint32_t, 5> vdos;
-        for (unsigned i = 0; i < 5; i++) vdos[i] = emrec::vdo(in, i);
-        Entry item;
-        item.seq = r.seq;
-        item.version = 1;
-        item.name = unique_name(in);
-        item.rec = emrec::make(vdos, in[kDataAt], emname::make(in).data());
-        r.err = store(item, std::span<const std::uint8_t>(blk.data(), blen));
+        if (same != 0 || held != 0) {
+            r.seq = same != 0 ? same : held;
+            r.existed = true;
+            return r;
+        }
+        if (thin != 0) {
+            Entry cur;
+            if (read_file(thin, cur) == 0) { r.err = Err::Flash; return r; }
+            cur.version = static_cast<std::uint16_t>(cur.version + 1);
+            r.seq = thin;
+            r.err = store(cur, now);
+            r.updated = r.err == Err::Ok;
+        } else {
+            r = add(in, now);
+        }
+        if (r.err == Err::Ok) r.dropped = static_cast<std::uint8_t>(dropped);
         return r;
     }
 
@@ -354,6 +379,35 @@ private:
         const std::size_t rawlen = img.size() - kFileSize;
         return std::memcmp(&img[kOffRec + kDataAt], in.data() + kDataAt, kDataLen) == 0 && rawlen == block.size() &&
                std::memcmp(img.data() + kFileSize, block.data(), rawlen) == 0;
+    }
+
+    // save() / save_read() under their lease: the record with this quirk block (empty: none), written unless it is there.
+    Result add(const emrec::Record& in, std::span<const std::uint8_t> block) {
+        Result r;
+        All all;
+        unsigned n = 0;
+        each_in([&](std::uint16_t seq, std::span<const std::uint8_t> img) {
+            if (same_cable(img, in, block)) {
+                r.seq = seq;
+                r.existed = true;
+                return false;
+            }
+            if (n < all.size()) all[n++] = seq;
+            return true;
+        });
+        if (r.existed) return r;
+        n = sort_unique(all, n);
+        if (n >= kCapacity) { r.err = Err::Full; return r; }
+        r.seq = next_seq(all, n);
+        std::array<std::uint32_t, 5> vdos;
+        for (unsigned i = 0; i < 5; i++) vdos[i] = emrec::vdo(in, i);
+        Entry item;
+        item.seq = r.seq;
+        item.version = 1;
+        item.name = unique_name(in);
+        item.rec = emrec::make(vdos, in[kDataAt], emname::make(in).data());
+        r.err = store(item, block);
+        return r;
     }
 
     Err store(const Entry& it, std::span<const std::uint8_t> block) {
