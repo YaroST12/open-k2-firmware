@@ -166,6 +166,8 @@ The K2 answers no VOOC command (operator rule: never risk a SuperVOOC adapter sw
 VOOC row can only prove that the adapter speaks the protocol. Its verdict is **Pass, "detected"** (`fc::Fail::Detected`
 in the row's detail, like the SCP 5 V row). The K2 asks for no voltage, and VBUS stays in 5.0-5.5 V (above 5.5 V the session
 aborts with `Overvoltage` and releases the lines). The card and Results show the word "detected" instead of a level.
+The Trigger page's scan (`fc scan`) says the same: a detected session counts as answered and its row reads "detected",
+with no voltage, and it does not enter the scan's maximum.
 
 - **One session for the family** (pattern `vooc-family-same-wake`): VOOC, SVOOC and SVOOC65 open with the same wake and
   the same ident (0xA8 on the 120 W brick), so one ident cannot tell the variants apart. The first family row that runs
@@ -236,14 +238,12 @@ aborts with `Overvoltage` and releases the lines). The card and Results show the
   - Host tests: `test_svooc_ceiling`, `test_charger_test` (ceiling stage cases), `test_result_layout`
     (`test_svooc_ceiling_note_row`), `test_remote_proto` (`test_charger_svooc_cap`), `tests/test_k2_remote.py`
     (`ChargerSvoocCapCli`).
-- **OPPO cable identity (every level).** The OPPO units (the VOOC family, detection and ceiling) always wear the built-in
-  OnePlus cable (id 4: VID 22D9, PID 6116, 20 V 5 A) on SOP', whatever the run chose (`Env::identity_oppo`; the border
-  re-attach of a `vooc_unit` swaps it in, and the run's own choice is restored for the next unit). The OPPO SOP' AUTH
-  challenge (0x22D9A11F) stays unanswered and is only counted (`emk_spoof::oppo_auth()`, a saturating counter; the run
-  takes deltas). Results keeps the VOOC row's verdict (ident reply = pass, frames without an ident = fail, silence = skip) and
-  adds an `OPPO` fact row ("no auth"; the shell's `oppo.text` keeps "cable presented, auth unanswered (N), <=11.0V, 10.9A 120W
-  claimed"; the stop at about 3.3 s is a fact). Results, the shell (`charger-svooc-cap`: `oppo`, `oppo_auth`) and the summary
-  carry it. The card payload is full and does not carry it. Not verified on hardware.
+- **No cable identity.** The VOOC family wears no spoofed e-marker: it attaches PD-silent like every Legacy unit and shares
+  the session with the units around it. With an identity on the lines the chip runs Auto-CRC, GoodCRCs the source's
+  Source_Capabilities and never sends a Request, and a PD source Hard Resets about once a second (OnePlus 120W USB-C,
+  2026-12-29; CHARGER_QUIRKS, OnePlus / OPPO section). The OPPO SOP' AUTH challenge (0x22D9A11F) is not answered. The
+  `charger-svooc-cap` reply keeps its `oppo` and `oppo_auth` bytes, now always 0; the host tools still read them from older
+  firmware. Not verified on hardware.
 - **AFC, FCP, SCP:** an unacknowledged first exchange (`Unsupported`) skips the unit's other rows.
 - **SCP, setpoint acked but VBUS flat:** the row fails "acked, no change" (`fc::Fail::NoChange`) `fc::kScpNoChangeMs` (2 s) after the
   script's last write when the step is at least 300 mV and VBUS has moved under 100 mV toward it (either direction; the 5 V detect
@@ -648,7 +648,7 @@ the pick that was made.
      It has at most two grid lines: every fact's words fit two lines in all four rotations (user 2026-11-30), and a second line
      repeats the label, as on the grid. `SV cap` lists the VOOC family (VOOC, SVOOC, SVOOC65), `SOURCE rebalanced Nx` (read from PD
      data) every PD step. Only these two facts show, a result and a caution about the run (user, 2026-12-10). The identity facts
-     (QC label, OEM name, OPPO SVID, SCP cap, OPPO cable word, Mi auth) stay in the record and the shell.
+     (QC label, OEM name, OPPO SVID, SCP cap, Mi auth) stay in the record and the shell.
    - The K2 fact words are short (units with no space, quantities one space apart): `SV cap <=11.0V 10.9A 120W` (an abort:
      `<=12.0V 10.9A edge storm`). The stop time and "claimed" are the web's (the dashboard's `svoocLines`; a Deep card's
      `SVOOC ceiling` section).
@@ -803,7 +803,7 @@ asks the page for it while detached, right before `attach(mode)` with `mode != L
 
 | Boundary | Ra / spoof |
 |---|---|
-| Legacy unit (QC2 ... VIVO), HID-powered; the VOOC family wears the OnePlus cable instead (see the OPPO cable identity) | off: Ra released (`fusb302::ra_run_own()` hands the mode back), forced scan line freed, spoof disarmed; the attach runs with plain Rd, as in a run with the spoof skipped |
+| Legacy unit (QC2 ... VIVO), HID-powered; the VOOC family too | off: Ra released (`fusb302::ra_run_own()` hands the mode back), forced scan line freed, spoof disarmed; the attach runs with plain Rd, as in a run with the spoof skipped |
 | Pd or PdLow unit, HID-powered | on at its attach: Ra, then the spoof armed again (`arm_cable(.., in_run=true)`, the run's own busy state must not refuse it) |
 | `end_legacy` closing Pd attach | no call: the run is over |
 | Self-powered or bus-powered K2 | no call, ever: the pinned Rd cannot be opened between units, so the Ra armed at boot stays for the whole run |
@@ -818,7 +818,7 @@ with `ra-disables-legacy` are not valid there. Run those units with the spoof of
 
 One-wire cable (pattern `ra-on-the-cable-cc`, user 2026-12-17): when the driver names a cable's one CC wire under the run's Ra
 (`fusb302::ra_one_wire`, CC1 or CC2), the page drops the identity for the rest of the run (`one_wire_step`): Ra, forced line and
-spoof off, the run's Rd stays, a START wait or a Pd attach wait starts again on the live wire. `identity(true)`, `identity_oppo` and
+spoof off, the run's Rd stays, a START wait or a Pd attach wait starts again on the live wire. `identity(true)` and
 the cable check's identities arm nothing after that (`CableSkip::OneWire`; a read under way when the cable is named ends with it). `Input::one_wire` drops the spoof's limits, and the
 modes the 0x2717 chain unlocked run at their offered level (the cable cannot be read). The card's guard reads `one-wire`
 (`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
