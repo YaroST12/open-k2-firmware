@@ -588,6 +588,34 @@ static void qc3_last_steps_are_single_pulses() {
     for (const auto& b : c.qc3_batches) if (b.vbus >= 9000 - 500) CHECK(b.n == 1 || b.n == -1);
 }
 
+// A step that two bursts read alike at its nominal 200 mV: a settled approach up sends all but its last pulse in one burst, and the last one on a
+// measured level. Any other step (coarse, lossy) and the way down keep their two singles.
+static void qc3_known_step_sends_all_but_the_last_pulse_at_once() {
+    for (const int step : {200, 214, 180}) {
+        FakeCharger c; c.qc3_step_mv = step; c.qc3_delay_ms = 20; c.slew_mv_per_s = 20000;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+        c.run(e, 8000);
+        CHECK(e.state() == State::Active);
+        for (const int target : {12000, 9000, 5000}) {
+            c.qc3_batches.clear();
+            CHECK(e.set_target(target, true) == Fail::None);
+            const int from = c.vbus_mv();
+            int hi = from, lo = from;
+            for (int i = 0; i < 4000; i++) { c.run(e, 1); hi = std::max(hi, c.vbus_mv()); lo = std::min(lo, c.vbus_mv()); }
+            CHECK(e.state() == State::Active);
+            CHECK(hi <= std::max(from, target + 110) && lo >= std::min(from, target - 110));
+            const std::size_t n = c.qc3_batches.size();
+            CHECK(n >= 2);
+            if (n < 2) continue;
+            CHECK(std::abs(c.qc3_batches[n - 1].n) == 1);
+            int singles = 0;
+            for (std::size_t k = n; k-- && std::abs(c.qc3_batches[k].n) == 1;) ++singles;
+            CHECK(step == 200 && target == 12000 ? singles == 1 : singles >= 2);
+        }
+    }
+}
+
 // Open-loop bound: a level the expected pulse count cannot explain aborts the row.
 static void qc3_open_loop_bound_aborts_a_runaway() {
     FakeCharger c;
@@ -3231,6 +3259,7 @@ int main() {
     qc3plus_toggling_level_counts_as_arrived();
     qc3_wide_swing_is_not_a_level();
     qc3_last_steps_are_single_pulses();
+    qc3_known_step_sends_all_but_the_last_pulse_at_once();
     qc3_open_loop_bound_aborts_a_runaway();
     qc3plus_without_response_is_no_response();
     qc3plus_dead_batches_wait_shorter_after_the_first();

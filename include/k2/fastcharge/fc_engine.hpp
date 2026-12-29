@@ -551,6 +551,7 @@ private:
     void hsb_poll(std::uint32_t now);
     void afc_poll(std::uint32_t now);
     void vooc_poll(std::uint32_t now);
+    bool qc3_step_known() const;
     void qc3_send_pulses(qc::Mode m, int total, int cap, int vbus);
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
     void qc3_name_floor(int vbus);

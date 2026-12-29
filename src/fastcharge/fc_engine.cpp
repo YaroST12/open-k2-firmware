@@ -47,6 +47,7 @@ constexpr int kMinQc3Mv = 3600;
 // batches that left VBUS in the 12 V band unmoved end the session as NoBand (what the 12 s band timeout ends it as, ~10 s sooner). A QC3
 // charger whose top is under a 12 V target's pass band ends the same way.
 constexpr int kQc3ClassAMaxMv = 12000, kQc3ClassABandMv = 11400, kQc3DeadBatches = 2;
+constexpr int kQc3StepSameMv = 5;   // two readings of the same QC3 step
 constexpr bool vooc_family(Proto p) { return p == Proto::Vooc || p == Proto::SuperVooc || p == Proto::SuperVooc65; }
 constexpr std::uint32_t kVoocRxTimeoutUs = 15000;  // one listen slice per poll: long, a frame that falls between slices is lost
 constexpr int kVoocGuardMv = 5000;                 // abort above 110 % of this (5.5 V): the K2 never asks a VOOC adapter for more
@@ -1545,8 +1546,16 @@ void Engine::poll() {
     go(Phase::Band, 0);
 }
 
+// The last two bursts of four or more read the same step, and it is the nominal one: three pulses cannot reach where four would.
+bool Engine::qc3_step_known() const {
+    const int nom = qc::step_mv(qc::Mode::Qc3);
+    return qc3_learned_ && std::abs(qc3_step_mv_ - qc3_step_prev_) <= kQc3StepSameMv && std::abs(qc3_step_mv_ - nom) <= 2 * kQc3StepSameMv;
+}
 [[gnu::noinline]] void Engine::qc3_send_pulses(qc::Mode m, int total, int cap, int vbus) {
-    const int sent = std::min(qc::batch_pulses(m, total, cap), cap);
+    int sent = std::min(qc::batch_pulses(m, total, cap), cap);
+    // Up from a settled output whose step is known: all but the last pulse go out as one burst. The last one is still sent alone, on a measured
+    // level. Down keeps its two singles: an unloaded output falls slowly (kQc3MaxDownLeadMv).
+    if (m == qc::Mode::Qc3 && qc3_cmd_n_ == 0 && total > 2 && qc3_step_known()) sent = std::min(total - 1, cap);
     const int signed_sent = total < 0 ? -sent : sent;
     env_.log_qc3(vbus, qc3_pending_mv_, qc3_step_mv_, signed_sent);
     if (qc3_cmd_n_ == 0 && qc3_pending_mv_ == 0) qc3_base_mv_ = vbus;
