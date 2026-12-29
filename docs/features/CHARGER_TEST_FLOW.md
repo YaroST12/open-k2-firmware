@@ -65,7 +65,9 @@ another. The runner does this:
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
   PD-silent attach settled.
-- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms. PD rows hold 1000 ms.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms; the one restart a charger makes within `kAccpRestartMs` (2 s) of the K2's release of an FCP or SCP session that set a level is not counted. PD rows hold 1000 ms from the band's stable start, 700 ms when the row is flat (`Runner::pd_flat`: PS_RDY arrived, the last 200 of the 500 ms stable time within 40 mV, the list settled, not asked again, 5 V or more). The row's capture then ends 100 ms after the hold began, not 400.
+- Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`). After a dip, a reset,
+  a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
@@ -531,7 +533,7 @@ A finding is a caution, never a fail. The row stays a Pass with `Reason::ProgChe
 `detail` = the flag bits (1 overshoot, 2 slow rise, 4 transient, 8 level off), amber on the APDO's range chip with the first
 finding in the footer ("overshoot +1"). The numbers go to the `[PCHK]` log line. The check does not judge the slew (the spec's
 30 mV/us is 30 V per sample at 1 kHz, unprovable) or the creep over the hold (the docs name no limit); both are logged. The hold
-is unchanged (1000 ms after the stable start). Remote export, summary, web grid and journal carry the reason and its flags. The
+is a PD row's usual one. Remote export, summary, web grid and journal carry the reason and its flags. The
 report card stores the reason but not the flag bits (its detail byte is zeroed: the fast-charge codes share the values).
 
 **PD sweeps live in PD Spec** (user decision 2026-12-19). The charger test checks each offered fixed level and the PPS / AVS

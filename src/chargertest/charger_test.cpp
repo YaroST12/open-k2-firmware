@@ -369,6 +369,8 @@ constexpr uint8_t step_walk_detail(int mv) {
 // The transition capture (Env::prog_begin) is triggered where the hold starts, kStableMs after the band's stable start, and freezes its
 // post window later; the hold ends kHoldMs after that stable start, with one 50 ms tick of slack at each end (hold_ms() is the one tick).
 static_assert(progcheck::kStableMs + progcheck::kPostMs + 100 <= kHoldMs, "the capture freezes before the hold ends");
+constexpr uint32_t kHoldFlatMs = progcheck::kStableMs + progcheck::kPostFlatMs + 100;   // the same slack behind a flat row's short window
+static_assert(kHoldFlatMs == 700 && progcheck::kPostFlatMs * 1000 >= 2 * pdspec::kTailUs, "the short window holds the final level's tail");
 }  // namespace
 uint32_t legacy_tune(LegacyKnob k) { return k < LegacyKnob::Count ? g_tune[size_t(k)] : 0; }
 bool legacy_tune_set(uint8_t knob, uint32_t value) {
@@ -482,6 +484,9 @@ void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
     s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
 }
 // FNV-1a over the list (valid, count, raw PDO words): tells "the same offer list" from a list that grew or changed.
+uint32_t caps_sig(const pd::SourceCaps& c);
+// The attach and its list as they are: a new session, a reset of either side or another list changes it.
+static uint32_t attach_key(const Input& in, const pd::SourceCaps& c) { return caps_sig(c) + (in.session + link_resets(in.pd)) * 1000003u; }
 uint32_t caps_sig(const pd::SourceCaps& c) {
     uint32_t h = 2166136261u;
     const auto mix = [&h](uint32_t v) { for (unsigned n = 0; n < 4; ++n) { h ^= (v >> (8 * n)) & 0xFF; h *= 16777619u; } };
@@ -1100,7 +1105,7 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
-constexpr uint32_t kLegacyRowMs = 400;
+constexpr uint32_t kLegacyRowMs = 400, kPdRowMs = 650;   // beside the hold: request, rise and the way back to 5 V
 bool never_offered(const Step& s) {
     if (s.verdict != Verdict::Skip) return false;
     if (s.reason == Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
@@ -1142,7 +1147,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldMs + 1000;
+            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldFlatMs + kPdRowMs;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
@@ -1565,10 +1570,12 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
+    port_free_ = in.no_cc && in.rd_off; first_detach_ = true;
     own_rel_ = false; reann_ = 0;
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
     last_ms_ = phase_ms_ = in.now; sag_cut_ = sag_open_ = false; busy_retry_at_ = 0;
+    if (in.start_ms && !selfpwr_ && !in.one_wire) { keep_ms_ = in.now - in.start_ms; attach_key_ = attach_key(in, caps); }
     stable_ = in.safe5_ms != 0 && !selfpwr_; stable_ms_ = in.now - in.safe5_ms;   // the steady 5 V START saw before the run
     reason_ = Reason::None; refusal_mv_ = 0;
     probe_ = (has_unit(o.units, Unit::Pd) || has_unit(o.units, Unit::PdLow)) ? Probe::Pending : Probe::Off;
@@ -1716,6 +1723,7 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
+        if ((s.group == Group::Scp || s.group == Group::Fcp) && s.mv != 5000) accp_level_ = true;
         const bool join = fc_join_;
         fc_join_ = false;
         auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
@@ -1800,16 +1808,33 @@ const mi_unlock::Mode* Runner::mi_mode(const Step& s) const {
 }
 uint32_t Runner::hold_ms() const {
     const uint32_t h = legacy_tune(LegacyKnob::HoldMs);
-    return index_ < count_ && steps_[index_].group == Group::Pd ? std::max(h, kHoldFloorMs) : h;   // the capture of a PD row needs its floor
+    if (index_ >= count_ || steps_[index_].group != Group::Pd) return h;
+    return pd_flat_ ? kHoldFlatMs : std::max(h, kHoldFloorMs);   // the capture of a PD row needs its floor
 }
 // A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
 // once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
-// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold.
+// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold
+// (port_cut_: the restart an SCP / FCP session's own exit brings is not such a cut).
 bool Runner::legacy_proven(const Step& s, const Input& in) const {
-    if (s.group == Group::Pd || is_sweep(s) || !stable_ || n_cut_onsets_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
+    if (s.group == Group::Pd || is_sweep(s) || !stable_ || port_cut_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
     const uint32_t held = in.now - stable_ms_;
     if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
+}
+// Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for, so kPdBackMs of steady vSafe5V is enough. A dip
+// after the first 5 V sample, a reset of either side, a list that changed, or no PS_RDY keeps the 500 ms; the EPR exit has its own waits.
+bool Runner::back_at_5v(const Input& in) const {
+    return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
+           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
+           in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - phase_ms_) >= 0;   // not release_ms_: that one moves when the release is asked again
+}
+// A PD row whose band has been stable for kStableMs holds only kHoldFlatMs when nothing is open about it: its PS_RDY arrived, the last
+// 200 ms are flat, the list in hand is settled and the row was not asked again; a level under 5 V, where a source may
+// latch off up to a second in, is never one. 12,506 rows passed the old hold, 1 changed in it (its
+// offers changed). Anything else, and a HoldMs knob above its default, holds the whole time.
+bool Runner::pd_flat(const Input& in) const {
+    return steps_[index_].mv >= 5000 && row_ps_rdy_ && !(row_timing_ & PsRdyInferred) && pd_retry_ != index_ && list_settled(in.now) &&
+           legacy_tune(LegacyKnob::HoldMs) <= kLegacyHoldMs && walk_steady_.tail_steady(in.now, 200, kPdFlatMv);
 }
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
@@ -1855,11 +1880,14 @@ void Runner::release(const Input& in, bool stop) {
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
     own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
-    if (fc_owned_) fc_rel_ms_ = in.now ? in.now : 1;
+    if (fc_owned_) {
+        fc_rel_ms_ = in.now ? in.now : 1;
+        accp_rel_ms_ = accp_level_ ? fc_rel_ms_ : 0; accp_level_ = false;
+    }
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
-    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets; dark_ms_ = 0;
+    state_ = State::Releasing; phase_ms_ = release_ms_ = in.now; stable_ = false; rel_hr_ = in.pd.hard_resets; dark_ms_ = 0; rel_dip_ = false;
 }
 void Runner::reissue_release(const Input& in) {
     if (pd_owned_ || sink_up(in)) env_.release(true);
@@ -1916,7 +1944,11 @@ void Runner::track_cut(const Input& in) {
     const int v = in.vbus_mv;
     if (state_ == State::Requesting || state_ == State::Holding) row_hi_ = std::max(row_hi_, v);
     if (v < kCutMv) {
-        if (!cut_dark_ && cut_last_mv_ >= 0 && cut_last_mv_ <= kCutNoAboveMv) { cut_dark_ = true; cut_dark_ms_ = in.now ? in.now : 1; }
+        if (!cut_dark_ && cut_last_mv_ >= 0 && cut_last_mv_ <= kCutNoAboveMv) {
+            cut_dark_ = true; cut_dark_ms_ = in.now ? in.now : 1;
+            cut_ours_ = accp_rel_ms_ && in.now - accp_rel_ms_ <= kAccpRestartMs && (state_ == State::Releasing || state_ == State::Baseline);
+            accp_rel_ms_ = 0;   // one restart per exit
+        }
     } else if (cut_dark_ && safe5(v)) {
         cut_dark_ = false;
         cut_start_ms_ = cut_dark_ms_; cut_back_ms_ = in.now ? in.now : 1;
@@ -1924,6 +1956,7 @@ void Runner::track_cut(const Input& in) {
         if (dip >= kCutMinMs && dip <= kCutWindowMs) {
             if (n_cut_onsets_ == kCutOnsets) { std::copy(cut_onsets_.begin() + 1, cut_onsets_.end(), cut_onsets_.begin()); --n_cut_onsets_; }
             cut_onsets_[n_cut_onsets_++] = cut_start_ms_;
+            port_cut_ |= !cut_ours_;
             // The period: the median gap between the onsets kept (the port does not cut a raised output, so a gap may be longer than
             // the period and a cut hidden in a handshake leaves none; the middle gap is the period the port keeps at 5 V).
             if (n_cut_onsets_ >= 2) {
@@ -2523,7 +2556,8 @@ void Runner::next(const Input& in) {
         }
         if (probe_ == Probe::Pending && mode_ == Mode::Pd && safe5(in.vbus_mv)) {
             // The first Pd unit is done, back at a settled 5 V: ask the charger who it is, bounded (a failure changes no row).
-            probe_ = Probe::Closing; enter_baseline(in, false); return;
+            // The release (or the Baseline of a unit with no row to run) has just watched the settle, so it goes at once.
+            probe_ = Probe::Closing; enter_baseline(in, !pre_ms_ && list_settled(in.now) && in.pd.state == pd::SinkState::Ready); stable_ms_ = in.now - 500; return;
         }
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
@@ -2770,7 +2804,12 @@ void Runner::begin_unit(Unit u, const Input& in) {
     pd_owned_ = fc_owned_ = recover_ = hot_ = sag_cut_ = sag_open_ = own_cut_ = false;   // a detach/attach boundary: the window does not cross it
     unit_ms_ = in.now; pre_ms_ = 0; fc_rel_ms_ = 0;
     if (mode_ == Mode::Legacy) env_.phase(Phase::Handover, index_);   // journal marker BEFORE the detach: a reboot from here is a skipped handover
-    if (detached_) begin_attach(in); else begin_detach(in);
+    // START's own attach already presented this run's identity and its contract still stands: the first Pd unit takes it over instead of a
+    // detach and an attach that end in the same place. The Deep cable check needs its own attaches.
+    keep_unit_ = keep_ms_ && !detached_ && mode_ == Mode::Pd && !cable_due() && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1;
+    if (detached_ || keep_unit_) begin_attach(in); else begin_detach(in);
+    kept_ = keep_unit_;
+    keep_ms_ = 0; keep_unit_ = false;
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
 void Runner::continue_legacy(Unit u, const Input& in) {
@@ -2801,14 +2840,22 @@ void Runner::begin_detach(const Input& in) {
         return;
     }
     state_ = State::Detach; att_ms_ = in.now; sagged_ = stable_ = false; dark_wait_.begin(in.now);
-    attached_ = legacy_active_ = false;
+    attached_ = legacy_active_ = kept_ = false;
     env_.detach();
+}
+// A detach with nothing to wait for: the port keeps its output up whatever the K2's Rd does. The run's first one, on a port that had VBUS with
+// no Rp and no Rd of the K2's at START. The run's last one, once a detach has shown the port never goes dark (or START did), nothing of PD was
+// heard, D+/D- are let go and VBUS never fell in the run. A detach between two units waits: the next attach has to be a new one.
+bool Runner::no_dark_wait(const Input& in) const {
+    if (sagged_ || port_moved_ || rel_rd_ || !safe5(in.vbus_mv)) return false;
+    if (!ending_) return port_free_ && first_detach_;
+    return dark_wait_.never_dark() && !pd_heard_ && pick() == SIZE_MAX && in.lines_free && in.fc_state == fc::State::Idle && !in.fc_exiting;
 }
 void Runner::poll_detach(const Input& in) {
     if (!safe5(in.vbus_mv)) sagged_ = true;
     // No list ever heard and VBUS never left 5 V: an always-on port (A-to-C cable, Rp present), not a charger that is slow to drop.
     const bool always_on = !sagged_ && !evidence_.num_pdos;
-    if (!dark_wait_.update(in.now, in.vbus_mv, always_on)) return;
+    if (!dark_wait_.update(in.now, in.vbus_mv, always_on) && !no_dark_wait(in)) return;
     detached_ = true; hot_ = false;
     if (rel_rd_) {
         rel_rd_ = false; ending_ = false;
@@ -2837,15 +2884,17 @@ void Runner::early_bias(const Input& in) {
     early_ = env_.fc_bias(true) ? Early::On : Early::Off;
 }
 void Runner::begin_attach(const Input& in) {
-    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
+    state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = first_detach_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     const bool hvdcp = unit_ == Unit::Fcp || unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus;
     early_ = hvdcp && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
+    att5_ms_ = keep_unit_ ? keep_ms_ : 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
     if (selfpwr_) { env_.hold(mode_); return; }
+    if (keep_unit_) { env_.keep_attach(); return; }
     env_.identity(mode_ != Mode::Legacy);   // the Ra mode + spoof only for the PD units (pattern ra-disables-legacy)
     env_.attach(mode_);
 }
@@ -2897,6 +2946,15 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     lx_ = false;
     end_detach(in);
 }
+// A dip, a Hard Reset, a new session or another list starts the attach's 5 V clock over; the answer to our own Get_Source_Cap with the same list does not.
+void Runner::attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {
+    const uint32_t key = attach_key(in, caps);
+    const bool up = caps.valid && safe5(in.vbus_mv);
+    if (!up || key != attach_key_ || gap > 250) att5_ms_ = 0;
+    if (key != attach_key_) kept_ = false;
+    attach_key_ = key;
+    if (!att5_ms_ && up && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1) att5_ms_ = in.now ? in.now : 1;
+}
 void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {   // gap: ms since the previous poll (poll_impl() has already moved last_ms_)
     if (lx_) { poll_legacy_exit(in, caps); return; }
     if (mode_ == Mode::Legacy) {
@@ -2944,6 +3002,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // WrongVoltage failure records the max, not the reading at the timeout, and PS_RDY at PDO 1 seen with VBUS outside
     // vSafe5V stays latched even after the source tears the port down (pattern shared-bus-split: the splitter cuts
     // VBUS+Rp before kAttachContractMs runs out, so the fail sites below cannot re-ask the sink state).
+    attach_steady(in, caps, gap);
     if (in.vbus_mv > attach_max_mv_) attach_max_mv_ = in.vbus_mv;
     if (in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && !safe5(in.vbus_mv)) contract_wrong_ = true;
     if (att_ == Att::Caps) {
@@ -2980,7 +3039,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
     if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
-        att_ = Att::Ask; ask_.begin(in.now); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
+        att_ = Att::Ask; ask_.begin(in.now, att5_ms_ ? in.now - att5_ms_ : 0); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
@@ -2993,6 +3052,8 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
     enter_baseline(in, false);   // the usual 500 ms of vSafe5V, then the first row
+    // They count from the contract's PS_RDY, through the Get_Source_Cap, up to kAttachTailMs behind its answer. An EPR entry comes next: all of them.
+    if (att5_ms_ && att5_ms_ != in.now && epr_stage_ != 1) { stable_ = true; stable_ms_ = in.now - std::min(in.now - att5_ms_, 500 - kAttachTailMs); }
 }
 // The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
 // Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
@@ -3294,11 +3355,13 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
+    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = false; keep_ms_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
     pd_retry_ = cut_index_ = SIZE_MAX;
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
+    port_cut_ = cut_ours_ = accp_level_ = false; accp_rel_ms_ = 0;
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;
@@ -3467,20 +3530,22 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if ((restart_wait_ || own_rel_ || race_wait_) && !stopping_) { stable_ = false; return; }
     // The next row is a PD row and the source has not announced its list again (it just came back from a cut or a Hard Reset):
     // a request now is refused ("no source caps") and would fail the row. Wait; offers_changed ends it after kCapsReturnMs.
-    bool wait_caps = false;
+    bool wait_caps = false, pd_next = false;
     if (!stopping_ && mode_ == Mode::Pd) {
         const size_t i = pick();
-        const bool pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
+        pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
         wait_caps = !caps.valid && pd_next;
         if (pd_next && is_epr(steps_[i].algorithm) &&
             !in.pd.epr_mode && in.now < settle_until_) wait_caps = true;
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
+        pd_next = pd_next && !is_epr(steps_[i].algorithm);
     }
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
-    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : (hot_ || pd_owned_) ? 500u : 0u;
+    if (stable_ && !safe5(in.vbus_mv)) rel_dip_ = true;
+    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs : (hot_ || pd_owned_) ? 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);
@@ -3532,6 +3597,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     pre_ms_ = 0;
     if (probe_ == Probe::Closing) {
         if (in.pd.state == pd::SinkState::Ready) {
+            if (attach_key(in, caps) != attach_key_) kept_ = false;
             probe_ = env_.probe_identity(true) ? Probe::Running : Probe::Off;
             probe_ms_ = in.now;
             // in.probe_done was read before the start (an idle probe reads as done): judge it from the next poll on.
@@ -3656,12 +3722,15 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                 send_pd_request(in, s, false);
             }
         }
-        if (ready && (is_sweep(s) || s.group != Group::Pd)) walk_steady_.add(in.now, in.vbus_mv);
+        if (ready) walk_steady_.add(in.now, in.vbus_mv);
         const bool stable = stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u);
         if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable ? stable_ms_ : in.now - hold_ms();   // proven early: the hold is over, one more sample in the band
-            if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)
+            if (s.group == Group::Pd) {   // a PD row's capture freezes here (the web reads it)
+                pd_flat_ = pd_flat(in);
+                env_.hold_begin(s, pd_flat_ ? progcheck::kPostFlatMs : progcheck::kPostMs);
+            }
         }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
@@ -3688,7 +3757,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         const bool renewing = s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == s.mv &&
             (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition);
         if ((!ready && !renewing) || !banded) { finish(in, Verdict::Fail, Reason::Voltage); return; }
-        if (gap > 250) phase_ms_ = in.now;
+        if (gap > 250) { phase_ms_ = in.now; pd_flat_ = false; }
+        if (list_ms_ && !list_settled(in.now)) pd_flat_ = false;   // a new list in the hold: the whole hold
         if (in.now - phase_ms_ >= hold_ms()) {
             finish(in, Verdict::Pass, Reason::None);
         }
@@ -3714,6 +3784,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // it is now. The PD engine keeps serving the source meanwhile. Its 500 ms of vSafe5V count here too, from the first good sample on
     // (a dip, a new session or a Hard Reset starts them over). Not on a self-powered run, whose first unit has no detach, and at Deep
     // not before the divider reading, which needs the pair at rest at 5 V.
+    if (keep_ms_ && (attach_key(in, caps) != attach_key_ || !safe5(in.vbus_mv) || in.inline_load)) keep_ms_ = 0;   // START's attach is not what it was
     if (held_ && state_ == State::Baseline) {
         (void)stable_tick(!selfpwr_ && safe5(in.vbus_mv) && in.session == session_ && link_resets(in.pd) == resets_ &&
                           !(kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown), in.now, in.now - last_ms_, 0);
@@ -3723,6 +3794,8 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;
     track_cut(in);
     track_dip(in);
+    if (caps.valid || in.pd_seen_attach) pd_heard_ = true;
+    if (in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv && !(index_ < count_ && steps_[index_].mv && steps_[index_].mv < 5000)) port_moved_ = true;
     // Restart rules (2026-11-09), rule 1: every new list opens a settle window - no Request until the list in hand has
     // been unchanged for kListSettleMs, and each list arriving inside the window restarts it. Attach/Detach settle the
     // list on their own (poll_attach waits for caps + contract), so the window is tracked only in the run states; the

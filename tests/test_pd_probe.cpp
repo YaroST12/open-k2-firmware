@@ -198,6 +198,38 @@ void test_nak_skips_without_retry() {
     CHECK_EQ(r.sent.size(), 3u);                 // exactly one try per step
 }
 
+// What the same attach already answered is not asked again; its outcome and VDOs stand in the status. Anything else is asked as before.
+void test_known_answers_are_not_asked_again() {
+    const std::array<std::uint32_t, 3> vdos{0x05C02717, 0, 0x43210000};
+    Rig r;
+    r.p.start(2, r.now, probe_bit(ProbeStep::Identity) | probe_bit(ProbeStep::CapsExt), vdos);
+    CHECK_EQ(r.p.running(), true);
+    CHECK_EQ(r.next(), true);
+    CHECK_EQ(r.sent.size(), 1u);
+    CHECK_EQ(int(r.p.status().step), int(ProbeStep::MfrInfo));
+    r.control(kCtlNotSupported);
+    CHECK_EQ(int(r.p.status().state), int(ProbeState::Done));
+    CHECK_EQ(int(r.p.status().ok_mask), 5); CHECK_EQ(int(r.p.status().skipped_mask), 2);
+    CHECK_EQ(int(r.p.status().id), int(IdOut::Ack)); CHECK_EQ(int(r.p.status().id_n), 3);
+    CHECK_EQ(r.p.status().id_vdo[2], 0x43210000u);
+    r.p.start(2, r.now, 7, vdos);   // nothing left to ask
+    CHECK_EQ(int(r.p.status().state), int(ProbeState::Done));
+    r.p.start(2, r.now, 0, vdos);
+    CHECK_EQ(int(r.p.status().ok_mask), 0); CHECK_EQ(int(r.p.status().id), int(IdOut::None)); CHECK_EQ(int(r.p.status().id_n), 0);
+
+    VdmInfo vdm; ExtInfo ext; SourceCaps caps, epr;
+    CHECK_EQ(int(known_steps(vdm, ext, caps, epr)), 0);   // unanswered or refused at START: all asked
+    vdm.identity.valid = true; ext.caps_ext.valid = true; ext.caps_ext.pdp_w = 65;
+    caps.valid = true; caps.num_pdos = 2; caps.pdos[0] = decode_pdo((100u << 10) | 300); caps.pdos[1] = decode_pdo((400u << 10) | 325);
+    CHECK_EQ(int(known_steps(vdm, ext, caps, epr)), 5);
+    caps.pdos[1] = decode_pdo((400u << 10) | 500);        // 100 W offered over a 65 W claim: asked again
+    CHECK_EQ(int(known_steps(vdm, ext, caps, epr)), 1);
+    ext.caps_ext.pdp_w = 100;
+    epr.valid = true; epr.num_pdos = 8; epr.pdos[7] = decode_pdo((560u << 10) | 500);   // 28 V 5 A
+    CHECK_EQ(int(known_steps(vdm, ext, caps, epr)), 1);
+    ext.caps_ext.epr_pdp_w = 140;
+    CHECK_EQ(int(known_steps(vdm, ext, caps, epr)), 5);
+}
 void test_silent_source_finishes_under_a_second() {
     Rig r; r.start();
     const std::uint32_t t0 = r.now;
@@ -325,6 +357,7 @@ void test_resolve_vid_pid_helper() {
 }  // namespace
 
 int main() {
+    test_known_answers_are_not_asked_again();
     test_messages_in_order();
     test_decode_answers();
     test_vid_falls_back_to_mfr_then_caps_ext(); test_placeholder_vids_are_unknown();

@@ -12,22 +12,32 @@ constexpr std::uint16_t kPdSvid = 0xFF00;
 constexpr std::uint8_t kVdmDiscoverIdentity = 1;
 }  // namespace
 
-void Probe::start(std::uint8_t rev, std::uint32_t now) {
+void Probe::start(std::uint8_t rev, std::uint32_t now, std::uint8_t known, std::span<const std::uint32_t> id_vdos) {
     st_ = {};
     st_.state = ProbeState::Running;
     rev_ = rev;
     started_ = now;
     awaiting_ = tx_pending_ = tx_sent_ = false;
     if (rev < 2) st_.skipped_mask = probe_bit(ProbeStep::MfrInfo) | probe_bit(ProbeStep::CapsExt);   // PD 2.0 has neither
+    st_.ok_mask = std::uint8_t(known & ~st_.skipped_mask);
+    if (st_.ok_mask & probe_bit(ProbeStep::Identity)) {
+        id_end(IdOut::Ack);
+        st_.id_n = std::uint8_t(std::min(id_vdos.size(), kIdVdos));
+        std::copy_n(id_vdos.begin(), st_.id_n, st_.id_vdo.begin());
+    }
+    next_step();
+}
+
+void Probe::next_step() {
+    while (st_.step != ProbeStep::Done && ((st_.skipped_mask | st_.ok_mask) & probe_bit(st_.step))) st_.step = ProbeStep(unsigned(st_.step) + 1);
+    if (st_.step == ProbeStep::Done) st_.state = ProbeState::Done;
 }
 
 void Probe::step_done(bool ok) {
     if (st_.step == ProbeStep::Identity) id_end(ok ? IdOut::Ack : IdOut::NoReply);   // a refusal set its own outcome first
     (ok ? st_.ok_mask : st_.skipped_mask) |= probe_bit(st_.step);
     awaiting_ = tx_pending_ = tx_sent_ = false;
-    do st_.step = ProbeStep(unsigned(st_.step) + 1);
-    while (st_.step != ProbeStep::Done && (st_.skipped_mask & probe_bit(st_.step)));
-    if (st_.step == ProbeStep::Done) st_.state = ProbeState::Done;
+    next_step();
 }
 
 void Probe::build() {
@@ -124,6 +134,17 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
             break;
         case ProbeStep::Done: break;
     }
+}
+
+std::uint8_t known_steps(const VdmInfo& vdm, const ExtInfo& ext, const SourceCaps& caps, const SourceCaps& epr) {
+    std::uint8_t k = vdm.identity.valid ? probe_bit(ProbeStep::Identity) : std::uint8_t(0);
+    if (ext.mfr.valid) k |= probe_bit(ProbeStep::MfrInfo);
+    std::uint32_t mw = 0;
+    for (const SourceCaps* c : {&caps, &epr})
+        for (unsigned i = 0; c->valid && i < c->num_pdos && i < c->pdos.size(); ++i)
+            if (c->pdos[i].type == PdoType::Fixed) mw = std::max(mw, std::uint32_t(c->pdos[i].max_mv) * c->pdos[i].max_ma / 1000u);
+    if (ext.caps_ext.valid && std::max<std::uint32_t>(ext.caps_ext.pdp_w, ext.caps_ext.epr_pdp_w) * 1000u >= mw) k |= probe_bit(ProbeStep::CapsExt);
+    return k;
 }
 
 VidPid resolve_vid_pid(const Identity& id, const ExtInfo& ext) {

@@ -3727,6 +3727,35 @@ static void test_results_best_line_names_the_best_modes() {
     move(ui, 2); ui.tick(t + 100);
     check_text_at(kSmall, k2::runlay::kResBestY, best_shown(want), kText, kBg, 6);
 }
+static uint32_t run_to_end(Ui& ui, uint32_t t);
+// The run's first Pd unit goes on in the attach START made (no list in hand before the Rd), unless that attach is not what it was: a Hard
+// Reset or another list during the ID read, or a list that was there before the Rd.
+static void test_the_run_keeps_starts_own_attach() {
+    for (int c = 0; c < 4; ++c) {   // 0 kept, 1 a Hard Reset in the ID read, 2 another list in it, 3 the list was in hand before the Rd
+        fixture(); g_stub.pm.vbus_mv = 0; g_stub.vbus_on_rd = true;
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); review(ui);
+        const auto caps = g_stub.caps;
+        if (c != 3) g_stub.caps.valid = false;
+        g_stub.reread_st.state = pd::RereadState::Running;   // the charger's ID is read behind the wait
+        start_press(ui, 1300);
+        confirm_press_nowait(ui, 1400);
+        CHECK_EQ(ui.charger_test_stage(), kWaitStage);
+        g_stub.caps = caps;
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1;
+        uint32_t t = 1420;
+        for (; t < 2400; t += 20) { fusb302::service(); ui.tick(t); }
+        CHECK_EQ(ui.charger_test_busy(), false);
+        if (c == 1) g_stub.sink.source_hard_resets++;
+        if (c == 2) g_stub.caps.num_pdos--;
+        g_stub.reread_st.state = pd::RereadState::Done;
+        for (; t < 5000 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        run_to_end(ui, t);
+        CHECK_EQ(g_stub.unit_attaches, c == 0 ? 0 : 1);
+        CHECK_EQ(g_stub.unit_detaches, c == 0 ? 1 : 2);   // the run's last detach is there either way
+        g_stub.reread_st = {};
+    }
+}
 static void test_start_presents_rd() {
     { // charger alone, no VBUS: the first OK touches nothing; the confirming OK presents Rd, VBUS comes up, the run starts
       // by itself (no third press), Rd drops when it leaves
@@ -6087,8 +6116,11 @@ static void interludes_in_rotation(uint8_t rot) {
     g_stub.fc_start_hook = vooc_detects;
     auto last_req = g_stub.requests;
     unsigned framed = 0, il_ticks = 0;   // every tick of an interlude, settled or not: no level cell framed (UI_SYSTEM 5.13, no level is asked)
+    int probes = g_stub.probes; uint32_t probe_end = 0;   // the charger takes its time over the identity questions
     auto tick = [&](uint32_t t) {
         ui.tick(t);
+        if (g_stub.probes != probes) { probes = g_stub.probes; probe_end = t + 700; g_stub.probe.state = pd::ProbeState::Running; }
+        if (probe_end && t >= probe_end) { probe_end = 0; g_stub.probe.state = pd::ProbeState::Done; }
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
         const ct::Interlude il = ui.charger_test_results().interlude();
         if (!rot && (il == ct::Interlude::Probe || il == ct::Interlude::Ceiling) && ui.charger_test_stage() == kRunningStage) {
@@ -6380,6 +6412,7 @@ static void test_the_bar_rescales_only_at_a_row_change() { bar_rescales_by_row(0
 // error turn kError. VOOC's range row shows its bounds alone.
 static void window_on_real_rows(int offset) {
     fixture();
+    ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 1000);   // the whole hold: the line needs a few 100 ms samples to settle
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
@@ -6421,6 +6454,7 @@ static void window_on_real_rows(int offset) {
     std::printf("[window] offset %d: %u fixed rows, %u PPS/AVS rows, %u wrong\n", offset, fixed, prog, bad);
     CHECK_EQ(fixed > 3, true); CHECK_EQ(prog > 0, true);
     CHECK_EQ(bad, 0u);
+    ct::legacy_tune_reset();
 }
 static void test_the_window_line_on_real_rows() { window_on_real_rows(0); window_on_real_rows(-1500); }
 // Without K2_DUMP: the rotation-0 walk alone, for its pixel checks (the limit cell of a step with no announced limit stays blank).
@@ -9269,6 +9303,7 @@ static void test_leaving_without_a_run_keeps_a_foreign_rd() {
 
 int main() {
     test_leaving_without_a_run_keeps_a_foreign_rd();
+    test_the_run_keeps_starts_own_attach();
     test_light_run_unrun_levels();
     test_full_runs_list_what_the_head_counts();
     test_a_unit_attach_that_read_the_cable_asks_for_the_list();

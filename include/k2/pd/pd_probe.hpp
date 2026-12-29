@@ -7,6 +7,7 @@
 // transmit all skip the step, each step waits at most kProbeRespMs and the whole probe ends by
 // kProbeTotalMs, so a charger that ignores it costs the run under one second. Answers are decoded by the
 // engine (VdmInfo, ExtInfo); this class tracks progress, and probe_result() merges what was answered.
+// Only answers carry over from an earlier read of the same attach (known_steps): a refused or unanswered step is asked again.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -57,7 +58,8 @@ constexpr std::uint8_t probe_bit(ProbeStep s) { return std::uint8_t(1u << unsign
 class Probe {
 public:
     // rev = wire spec revision of the source (1 = PD 2.0: no extended messages, only Discover Identity).
-    void start(std::uint8_t rev, std::uint32_t now);
+    // known: steps this attach already answered (probe_bit). They count as answered and are not asked again; id_vdos = the known Identity's VDOs.
+    void start(std::uint8_t rev, std::uint32_t now, std::uint8_t known = 0, std::span<const std::uint32_t> id_vdos = {});
     // why: the Identity outcome when that step was still open (Reset = a hard reset or detach cut it).
     void abort(IdOut why = IdOut::Stopped) {
         if (st_.state == ProbeState::Running) { id_end(why); st_.state = ProbeState::Aborted; }
@@ -74,6 +76,7 @@ public:
 
 private:
     void step_done(bool ok);
+    void next_step();   // from step on, the first one neither answered nor skipped; none left = Done
     void id_end(IdOut o) { if (st_.id == IdOut::None) st_.id = o; }   // the first word on the Identity step stands
     void build();
     ProbeStatus st_{};
@@ -104,5 +107,7 @@ struct ProbeResult {
 // A Discover Identity answer counts whenever it is valid (the probe or a passive one); Manufacturer_Info and
 // Source_Cap_Extended only when the probe got their answer. VID/PID priority: Identity, Mfr info, Cap_Ext.
 ProbeResult probe_result(const ProbeStatus&, const VdmInfo&, const ExtInfo&, const SourceCaps&);
+// The steps the engine already holds answers to. Source_Caps_Ext is not one of them when it claims less than a fixed offer.
+std::uint8_t known_steps(const VdmInfo&, const ExtInfo&, const SourceCaps& caps, const SourceCaps& epr);
 
 }  // namespace k2::pd

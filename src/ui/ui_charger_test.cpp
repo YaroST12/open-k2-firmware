@@ -22,6 +22,7 @@
 #include "k2/core/rescan_bridge.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/pill_hold.hpp"
+#include "k2/pd/caps_sane.hpp"
 #include "k2/pd/boot_ra.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
@@ -437,6 +438,13 @@ void ChargerTestSession::attach(ct::Mode m) {
     att_req0_ = emk_spoof::requests();   // after identity(): a re-arm has just zeroed the count
     fusb302::unit_attach(m == ct::Mode::Legacy);
 }
+// The first Pd unit goes on in START's own attach: the held offers start over from the list in hand, the cable reads count from that attach.
+void ChargerTestSession::keep_attach() {
+    K2LOG("[TEST] unit attach: START's contract kept\n");
+    runev::emit(runev::Code::Attach, ctx_.now, static_cast<uint8_t>(ct::Mode::Pd));
+    list_old_ = false; held::clear_source_for_reset();
+    att_req0_ = start_req0_;
+}
 // A self-powered K2's boundary: the pinned Rd stays, CC stays closed, VBUS stays up (Soft_Reset for a Pd unit, PD-silent for a Legacy one).
 void ChargerTestSession::hold(ct::Mode m) {
     K2LOG("[TEST] unit hold: Rd kept, %s\n", m == ct::Mode::Legacy ? K2_P("PD-silent") : K2_P("Soft_Reset"));
@@ -456,7 +464,7 @@ void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos
 }
 [[gnu::noinline]] bool ChargerTestSession::probe_identity(bool on) {
     if (on) {
-        if (fusb302::probe_start()) return true;
+        if (fusb302::probe_start(runner_.start_answers_hold())) return true;
         K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");
         return false;   // ident_ stays NotAsked
     }
@@ -520,12 +528,12 @@ uint8_t ChargerTestSession::ceiling_start() {
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
 // The hold start of every PD row (the web reads every row's curve after the row): the row's own request armed the recorder
-// (request_pd); the hold's start freezes it kPostMs on, so it holds the Accept, the ramp and the first of the hold. Not over a
+// (request_pd); the hold's start freezes it kPostMs on (kPostFlatMs on a flat row), so it holds the Accept, the ramp and the first of the hold. Not over a
 // capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
-void ChargerTestSession::hold_begin(const ct::Step&) {
+void ChargerTestSession::hold_begin(const ct::Step&, uint32_t post_ms) {
     if (transcap::status().state != transcap::State::Armed) return;
-    transcap::trigger(transcap::Reason::Voltage);   // a hold that then fails keeps this capture as its evidence
+    transcap::trigger(transcap::Reason::Voltage, post_ms * 1000);   // a hold that then fails keeps this capture as its evidence
     if (transcap::triggered()) transcap::tag_flags(transcap::kTagHold);
 }
 // A row whose verdict stands but whose reason changed afterwards (the sweep closing marks its APDO's fixed rows, Reason::Folded): only
@@ -1115,7 +1123,7 @@ void ChargerTestSession::capture_identity() {
 // presents it (no sink inline) and enters Waiting, which poll() carries until VBUS and the caps are up (or the wait
 // gave up), then the usual preflight runs on the fresh reading. True = Waiting entered; false = nothing to wait for.
 bool ChargerTestSession::start_begin() {
-    vid_read_ = 0; safe5_t0_ = 0;
+    vid_read_ = 0; safe5_t0_ = start_t0_ = 0;
     // A dialog identity (Ra mode on) takes the Rd path whatever VBUS shows: the Rd is what the run owns the Ra mode through.
     if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active()))) {
         // Rd already on: a finished re-read's attach is still lingering. The run takes the Rd and the contract over
@@ -1156,6 +1164,7 @@ bool ChargerTestSession::present_rd(uint32_t now) {
     // new plug and does not read the presented cable (hardware 2026-11-29). The wait below runs the gap and puts the Rd on.
     const bool gapped = ra_live_;
     ra_live_ = false;
+    start_new_ = gapped || !fusb302::caps().valid; start_req0_ = emk_spoof::requests();
     if (gapped) {
         fusb302::rd_for_run_pause();   // the Rd stays off (the Ra mode stays on)
         K2LOG("[TEST] START: warm, Ra + identity armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
@@ -1173,6 +1182,8 @@ bool ChargerTestSession::request_pending() const {
     const auto s = fusb302::sink_status().state;
     return s == pd::SinkState::Requesting || s == pd::SinkState::Transition || s == pd::SinkState::Aborting;
 }
+// Any new attach session or Hard Reset moves it.
+static uint32_t start_link() { const auto s = fusb302::sink_status(); return fusb302::session() + s.hard_resets + s.source_hard_resets; }
 // One tick of Waiting. The VBUS reading is the tick's own (ctx_.vbus_fast_mv, the latest sample); the PD engine's
 // service() keeps its own pace in the main loop (the source's SenderResponseTimer is ~30 ms: Baseus 140W sent a Hard Reset
 // when the old blocking loop took 56 ms a pass), so only the attach scan is ours, every kStartWaitSlowMs.
@@ -1220,6 +1231,10 @@ void ChargerTestSession::wait_done(uint32_t now) {
                       uint16_t(waited | (up ? 0x8000u : 0u)));
     }
     K2LOG("[TEST] Rd for the start: VBUS %d mV (%s)\n", int(ctx_.vbus_fast_mv), up ? "up" : K2_P("timeout"));
+    const auto s = fusb302::sink_status();
+    if (up && start_new_ && fusb302::caps().valid && s.state == pd::SinkState::Ready && s.pos == 1 && pd::is_vsafe5(ctx_.vbus_fast_mv)) {
+        start_t0_ = now; start_link_ = start_link(); start_sig_ = pd::caps_sig(fusb302::caps(), true);
+    }
     launch();   // the wait was the last stage: the run starts by itself (or the preflight refuses, back on Review)
 }
 // BACK, a second OK or leaving the page during the wait: nothing started, the Rd (and the dialog's identity) goes back.
@@ -1774,7 +1789,7 @@ void ChargerTestSession::launch() {
     if (vid_wait()) return;   // reading the charger's ID first: poll() calls launch() again once it is in
     if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
         K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
-        safe5_t0_ = 0;   // nobody watches VBUS under the warning
+        safe5_t0_ = start_t0_ = 0;   // nobody watches VBUS under the warning
         set_stage(Stage::ListWarn);
         return;
     }
@@ -1812,7 +1827,7 @@ bool vid_read_busy(std::uint32_t elapsed_ms) { return fusb302::reread_status().s
 bool ChargerTestSession::vid_wait() {
     if (vid_read_ == 2) return false;
     if (vid_read_ == 1) {
-        if (!ctx_.pm_online || !pd::is_vsafe5(ctx_.vbus_fast_mv)) safe5_t0_ = 0;
+        if (!ctx_.pm_online || !pd::is_vsafe5(ctx_.vbus_fast_mv)) safe5_t0_ = start_t0_ = 0;
         else if (!safe5_t0_) safe5_t0_ = ctx_.now;
         if (vid_read_busy(ctx_.now - vid_t0_)) return true;
         vid_read_ = 2;
@@ -1842,7 +1857,11 @@ void ChargerTestSession::begin_run() {
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
+    in.rd_off = !fusb302::own_rd();
     in.safe5_ms = safe5_t0_ ? ctx_.now - safe5_t0_ : 0;
+    // START's own attach stands as the wait left it, and it presented what the run presents (its identity, or the plug's own cable).
+    const bool same_cable = run_cable_.kind == ctcable::Kind::Off ? !emk_spoof::active() : dialog_spoof_ && dialog_ra_ && emk_spoof::active();
+    if (start_t0_ && same_cable && start_link_ == start_link() && start_sig_ == pd::caps_sig(fusb302::caps(), true)) in.start_ms = std::max<uint32_t>(ctx_.now - start_t0_, 1);
     journal_active_ = false; capture_kept_ = false; reattach_plan_ = false; reattach_ask_ = false; reattach_ = 0;
     capture_identity();
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
