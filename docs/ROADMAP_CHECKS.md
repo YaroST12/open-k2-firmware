@@ -30,6 +30,13 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - f20ec6d9, QC3 sweep settle. **Check:** Baseus 140W and Huawei 100W, Deep: each point within 10 mV of the build before.
   - 29844a3e, dead QC3+ batches. **Check:** a charger without QC3+ still reads "no QC3+ response"; Xiaomi 20K and Huawei 100W still
     pass QC3+.
+- **Shorter waits in the PD unit** (2026-12-29; host tests only). Same verdicts and levels as the build before.
+  - b2381833, a list held 1500 ms in this attach needs no second settle after the K2's own EPR exit. **Check:** Baseus 140W USB-C, Medium:
+    the Request after each EPR exit goes out about 0.5 s after the SPR list (1.5 s before). The Anker 2-way splitter and the UGREEN
+    65W (two lists 0.3 s apart) still wait 1500 ms after a list that comes by itself; a Xiaomi bank before its chain ends too.
+  - 5b985171, the last cable read is the PD unit's attach. **Check:** Baseus 140W USB-C, Deep, spoof EPR 50V 5A: `the run's own cable, the
+    unit goes on in this attach`, three attaches before the first row, same cable reads on the card. With the spoof Off: four.
+  - 7dbde105, Review estimate. **Check:** Review against the run time at each level, on the Baseus 140W and on one charger without EPR.
 - **SCP sweep at 200 mV named a floor the charger does not have** (2026-12-29; 892b2d3d). The Baseus
   FH22 140W USB-A lists SCP 5-12 V; the sweep asked 4.9 V (held at 5 V), then 5.1 V, and read "floor 5.1V, min 5.0V".
   Its top USB-C port passes 2026-12-29 (1.4.3-649): Deep run, Sweep step 200mV, SCP "sweep 4.5-12V", no caution.

@@ -533,6 +533,7 @@ private:
     void one_wire_step(uint32_t now);  // pattern ra-on-the-cable-cc: the identity off for the run once the driver names a one-wire cable
     bool one_wire() const;             // this run found a one-wire cable (run_guard_ = report_card::kCableGuardOneWire)
     charger_test::CableSkip cable_identity(charger_test::CableId) K2_CT_ENV_OVERRIDE;   // the cable check's identity for the next attach (run_cable_ untouched)
+    bool run_identity_on() K2_CT_ENV_OVERRIDE;
     void hold(charger_test::Mode) K2_CT_ENV_OVERRIDE;
     bool probe_identity(bool) K2_CT_ENV_OVERRIDE;
     pd::Err epr_info_ask() K2_CT_ENV_OVERRIDE;

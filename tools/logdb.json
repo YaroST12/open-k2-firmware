@@ -1167,6 +1167,7 @@
   "1170": "[FC] QC3 join: not taken at %d mV, full handshake\n",
   "1171": "[FC] early D+ bias -> %d\n",
   "1172": "[TEST] unit attach: START's contract kept\n",
-  "1173": "[PROBE] started known=%u\n"
+  "1173": "[PROBE] started known=%u\n",
+  "1174": "[CT] cable check: the run's own cable, the unit goes on in this attach\n"
  }
 }

@@ -1497,6 +1497,9 @@ void ChargerTestSession::identity(bool on) {
     if (arm_cable(run_cable_, true)) { fusb302::ra_run_own(); runev::emit(runev::Code::Identity, ctx_.now, 1); }
     else K2LOG("[TEST] cable identity: could not be re-armed for the Pd unit\n");
 }
+bool ChargerTestSession::run_identity_on() {
+    return !cc_armed_ && !one_wire() && run_cable_.kind != ctcable::Kind::Off && dialog_spoof_ && dialog_ra_ && emk_spoof::active();
+}
 // The cable check (charger_test::Env::cable_identity): no e-marker = no spoof and no Ra mode; the 3 A read presents the generic cable
 // with its current field at 3 A, the 5 A read the built-in EPR 50 V 5 A cable (the identity proven on hardware). Called while detached;
 // a self-powered K2 keeps its pinned Ra (only the spoof changes). The run's own identity comes back with identity(true).
@@ -1507,6 +1510,10 @@ ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
     cc_armed_ = false;
     list_old_ = true;   // this read's list is not the run's
     const bool pinned = self_supplied();
+    if (k == ct::CableId::Cable5AEpr && !pinned && ctcable::canonical(run_cable_) == ctcable::Choice{ctcable::Kind::Builtin, uint16_t(emrec::kEprId)}) {
+        identity(true);   // the run's own identity is this one: armed as the run's, so the Pd unit can go on in this read's attach
+        return run_identity_on() ? ct::CableSkip::Ran : ct::CableSkip::RaRefused;
+    }
     if (k == ct::CableId::None) {
         if (physical_cable().observed) return ct::CableSkip::EMarker;   // the cable's own e-marker would answer
         if (fusb302::ra_active() && !fusb302::ra_set(false)) return ct::CableSkip::RaRefused;
