@@ -34,6 +34,12 @@ void test_save_and_reload() {
     CHECK_EQ(uiprefs::load(f).qc_after_pd, 1);
 }
 
+// The record the firmware writes for p, read back.
+uiprefs::Prefs round_trip(uiprefs::Prefs p) {
+    const auto r = uiprefs::encode_ext(p);
+    return uiprefs::decode(std::span<const std::uint8_t>(r.data(), uiprefs::record_len(p)));
+}
+
 void test_record_format() {
     const auto r = uiprefs::encode({true});
     const std::array<std::uint8_t, 8> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0};
@@ -169,8 +175,7 @@ void test_home_hero_bits() {
     CHECK_EQ(uiprefs::decode(bad).home_hero, 0);
     for (std::uint8_t h = 0; h < 3; h++) {
         const Prefs in{.rotation_manual = true, .rotation = 2, .rotate_buttons = true, .idle_wake = true, .home_hero = h};
-        const Prefs back = uiprefs::decode(uiprefs::encode(in));
-        CHECK_EQ(back == in, 1);
+        CHECK_EQ(round_trip(in) == in, 1);
     }
     CHECK_EQ(uiprefs::decode(uiprefs::encode(Prefs{.home_hero = 1})).idle_wake, 0);
 }
@@ -184,10 +189,10 @@ void test_retired_theme_bits() {
         const std::array<std::uint8_t, 8> r{'K', '2', 'U', 'P', 0, 0xFF, static_cast<std::uint8_t>(b | 2), 0};   // preset index 1
         const Prefs p = uiprefs::decode(r);
         CHECK_EQ(p.smoothing == smoothing::preset_from_index(1), 1);
-        CHECK_EQ(p == Prefs{.smoothing = smoothing::preset_from_index(1)}, 1);
+        CHECK_EQ((p == Prefs{.smoothing = smoothing::preset_from_index(1), .sweep_depth = 1}), 1);   // an 8-byte record: 200 mV
     }
     const std::array<std::uint8_t, 8> paper{'K', '2', 'U', 'P', 0, 0xFF, 0x10, 0};   // Paper, default smoothing
-    CHECK_EQ(uiprefs::decode(paper) == Prefs{}, 1);
+    CHECK_EQ(uiprefs::decode(paper) == Prefs{.sweep_depth = 1}, 1);
 }
 
 // Settings > Test level (user decision 2026-11-15): bits 6..7 of the smoothing byte hold the charger test's default level,
@@ -207,7 +212,7 @@ void test_ct_level_bits() {
     CHECK_EQ(uiprefs::decode(bad).ct_level, 0);
     for (std::uint8_t l = 0; l < 3; l++) {
         const Prefs in{.smoothing = smoothing::preset_from_index(3), .rotation_manual = true, .idle_wake = true, .home_hero = 2, .ct_level = l};
-        CHECK_EQ(uiprefs::decode(uiprefs::encode(in)) == in, 1);
+        CHECK_EQ(round_trip(in) == in, 1);
     }
     Vol v;
     CHECK_EQ(uiprefs::save(v.f, Prefs{.ct_level = 2}) == true, 1);
@@ -218,10 +223,10 @@ void test_ct_level_bits() {
 void test_long_back_byte() {
     using uiprefs::Prefs;
     CHECK_EQ(Prefs{}.long_back, 0);
-    CHECK_EQ(uiprefs::record_len(Prefs{}), 8u);                       // Home adds nothing to the file
+    CHECK_EQ(uiprefs::record_len(Prefs{.sweep_depth = 1}), 8u);       // Home adds nothing to the file (200 mV: the sweep bits are zero)
     constexpr std::uint8_t kLink = static_cast<std::uint8_t>(ring::Pos::Link);
     CHECK_EQ(uiprefs::record_len(Prefs{.long_back = kLink}), 9u);
-    const auto r = uiprefs::encode_ext(Prefs{.qc_after_pd = true, .long_back = kLink});
+    const auto r = uiprefs::encode_ext(Prefs{.qc_after_pd = true, .long_back = kLink, .sweep_depth = 1});
     // flagged: stored in the nine-page numbering (Link at 5), so older firmware reads the same page
     const std::array<std::uint8_t, 9> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0, uiprefs::kRing9 | 5};
     CHECK_EQ(std::equal(want.begin(), want.end(), r.begin()), 1);
@@ -257,12 +262,13 @@ void test_long_back_byte() {
     CHECK_EQ(v.f.write_file(uiprefs::kPath, std::span<const std::uint8_t>(old)) == fs::Err::Ok, 1);
     CHECK_EQ(uiprefs::load(v.f).qc_after_pd, 1);
 }
-// Settings > Sweep depth: the top two bits of the optional 9th byte, (depth - 1) & 3, so the default (200 mV) and every older
-// file read 200 mV and add nothing to the file; the Long Back target keeps the low bits.
+// Settings > Sweep step: the top two bits of the optional 9th byte, (depth - 1) & 3; the Long Back target keeps the low bits. Zero
+// bits, or no 9th byte, are 200 mV, what every record written before 100 mV became the default means. No record at all reads
+// the default, 100 mV.
 void test_sweep_depth_bits() {
     using uiprefs::Prefs;
-    CHECK_EQ(Prefs{}.sweep_depth, 1);                                  // Step200 is the default
-    CHECK_EQ(uiprefs::record_len(Prefs{}), 8u);
+    CHECK_EQ(Prefs{}.sweep_depth, 0);                                  // Step100 is the default
+    CHECK_EQ(uiprefs::record_len(Prefs{}), 9u);                        // so it is written: zero bits mean 200 mV
     CHECK_EQ(uiprefs::record_len(Prefs{.legacy_units = true, .sweep_depth = 1}), 8u);
     const std::array<std::uint8_t, 8> old{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
     CHECK_EQ(uiprefs::decode(old).sweep_depth, 1);
@@ -290,7 +296,7 @@ void test_sweep_depth_bits() {
     CHECK_EQ(lb9(5), int(ring::Pos::Link));
     CHECK_EQ(lb9(8), int(ring::Pos::K2));
     CHECK_EQ(old_lb(static_cast<std::uint8_t>(9 | (2 << 6))), int(ring::Pos::K2));   // the sweep bits do not disturb it
-    Prefs k2{};
+    Prefs k2{.sweep_depth = 1};                                       // 200 mV: the sweep bits are zero
     k2.long_back = static_cast<std::uint8_t>(ring::Pos::K2);
     CHECK_EQ(uiprefs::encode_ext(k2)[8], uiprefs::kRing9 | 8);                        // today's numbering is flagged
     CHECK_EQ(int(uiprefs::decode(uiprefs::encode_ext(k2)).long_back), int(ring::Pos::K2));
@@ -302,7 +308,7 @@ void test_sweep_depth_bits() {
             Prefs want = in;
             if (d == 2) want.sweep_depth = 0;                              // a stored Phone (retired 2026-12-19) reads as 100 mV
             CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(in)) == want, 1);
-            CHECK_EQ(uiprefs::record_len(in), d == 1 && lb == 0 ? 8u : 9u);
+            CHECK_EQ(uiprefs::record_len(in), d == 1 && lb == 0 ? 8u : 9u);   // only 200 mV with no target is 8 bytes
         }
     }
     Prefs p{};
@@ -311,10 +317,12 @@ void test_sweep_depth_bits() {
     p.sweep_depth = 0;
     CHECK_EQ(uiprefs::encode_ext(p)[8], 3 << 6);                        // 100 mV = (0 - 1) & 3
     Vol v;
-    CHECK_EQ(uiprefs::save(v.f, p) == true, 1);
-    CHECK_EQ(uiprefs::load(v.f).sweep_depth, 0);
-    CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);                   // back to the default: the 8-byte file again
+    CHECK_EQ(uiprefs::load(v.f).sweep_depth, 0);                        // no file: the default
+    p.sweep_depth = 1;
+    CHECK_EQ(uiprefs::save(v.f, p) == true, 1);                         // a chosen 200 mV stays
     CHECK_EQ(uiprefs::load(v.f).sweep_depth, 1);
+    CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);                   // back to the default
+    CHECK_EQ(uiprefs::load(v.f).sweep_depth, 0);
 }
 // Settings > Huawei/Samsung tests: orientation bit 7, stored 1 = shown so every older file and the default read hidden.
 void test_legacy_units_bit() {
@@ -345,7 +353,7 @@ void test_legacy_units_bit() {
 // level, or a Then PD Spec build) loads with the bit dropped and its third Home box intact; it is never written again.
 void test_retired_spec_after_bit() {
     using uiprefs::Prefs;
-    std::array<std::uint8_t, 11> rec = uiprefs::encode_ext(Prefs{.ct_level = 2});
+    std::array<std::uint8_t, 11> rec = uiprefs::encode_ext(Prefs{.ct_level = 2, .sweep_depth = 1});
     CHECK_EQ(int(rec[8] >> 6), 0);   // what 975 wrote there (its retired Sweep step)
     CHECK_EQ(rec[10], uiprefs::kDefaultHomeBoxes[2]);   // never written
     rec[10] |= 0x10;

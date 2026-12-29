@@ -23,11 +23,12 @@ namespace {
 using Row = CtSettingsPage::Row;
 namespace ct = charger_test;
 
-// The -/+ order (the stored numbers run in another order): small to large, coarse to fine.
+// The -/+ orders (the stored numbers run in others). Level: small to large.
 constexpr uint8_t kLevelOrder[ct::kLevelCount] = {static_cast<uint8_t>(ct::Level::Light), static_cast<uint8_t>(ct::Level::Medium),
                                                   static_cast<uint8_t>(ct::Level::Deep)};
+// Sweep step: the default 100 mV first, then the faster 200 mV, then the finest 20 mV.
 // Phone retired 2026-12-19 (user): never offered; a stored one reads as 100 mV (uiprefs decode).
-constexpr uint8_t kDepthOrder[] = {static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100),
+constexpr uint8_t kDepthOrder[] = {static_cast<uint8_t>(ctsweep::Depth::Step100), static_cast<uint8_t>(ctsweep::Depth::Step200),
                                    static_cast<uint8_t>(ctsweep::Depth::Step20)};
 constexpr int kDepths = static_cast<int>(std::size(kDepthOrder));
 int order_of(const uint8_t *order, int n, uint8_t v) {
@@ -50,8 +51,8 @@ constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Runs Medium, then sweeps"), K2_P("QC3, UFCS and SCP levels."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
 };
 constexpr Text kDepthHelp[kDepths] = {   // kDepthOrder
-    {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
     {{K2_P("Deep sweeps step 100mV on"), K2_P("UFCS and SCP.")}, 2},
+    {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
     {{K2_P("Steps 20mV on SCP, 100mV on"), K2_P("UFCS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
@@ -140,7 +141,7 @@ CtSettingsPage::Help CtSettingsPage::help() const {
         t = &kLevelHelp[k];
         break;
     }
-    case Row::Sweep: {   // a stray depth reads as 200 mV, the default
+    case Row::Sweep: {   // a stray depth reads as 100 mV, the default
         const int k = i < 0 ? 0 : i;
         value = ctsweep::depth_name(static_cast<ctsweep::Depth>(kDepthOrder[k]));
         t = &kDepthHelp[k];

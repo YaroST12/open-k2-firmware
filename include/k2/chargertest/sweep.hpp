@@ -53,12 +53,12 @@ enum class Depth : uint8_t { Step100 = 0, Step200 = 1, Phone = 2, Step20 = 3 };
 inline constexpr unsigned kDepthCount = 4;   // the wire range; Phone is never offered
 constexpr bool depth_offered(unsigned v) { return v < kDepthCount && v != unsigned(Depth::Phone); }
 constexpr Depth depth_of(unsigned v) { return v == unsigned(Depth::Phone) ? Depth::Step100 : Depth(v & 3u); }   // a stored Phone: 100 mV
-// The Settings cycle (and Review's) runs 200 mV, 100 mV, 20 mV: coarse to fine, the default first.
+// The order Settings offers the steps in: 100 mV (the default), 200 mV, 20 mV.
 constexpr Depth next_depth(Depth d) {
     switch (d) {
-    case Depth::Step200: return Depth::Step100;
-    case Depth::Step100: case Depth::Phone: return Depth::Step20;
-    default: return Depth::Step200;
+    case Depth::Step100: case Depth::Phone: return Depth::Step200;
+    case Depth::Step200: return Depth::Step20;
+    default: return Depth::Step100;
     }
 }
 // The depth's short name for the lists (fits a 12 px tail and a Review tail: no longer than "200mV").

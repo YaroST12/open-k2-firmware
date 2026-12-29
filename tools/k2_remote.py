@@ -361,7 +361,7 @@ TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
 TEST_DARK_BIT = 1 << 27        # run_selected bit 27 = the run's charger went dark (no contract after a Hard Reset)
 SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV); phone retired 2026-12-19 (refused, reads 100 mV)
-SWEEP_DEPTHS_OFFERED = ["200", "100", "20"]     # what charger-sweep-depth sets: coarse to fine
+SWEEP_DEPTHS_OFFERED = ["100", "200", "20"]     # what charger-sweep-depth sets, in the K2's Settings order
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
 TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                "svooc ceiling", "pd spec"]
@@ -2727,7 +2727,7 @@ def charger_level(link, level):
 
 
 def charger_sweep_depth(link, depth=None):
-    """Read (no argument) or set the deep-sweep step of the next charger-test run: "200" (the default), "100" or "20" (SCP; UFCS
+    """Read (no argument) or set the deep-sweep step of the next charger-test run: "100" (the default), "200" or "20" (SCP; UFCS
     100), or the index. "phone" (index 2) was retired 2026-12-19: the K2 answers BadArg. A sweep only runs where the level asks
     for it. Refused while a run is in progress. Returns the depth name."""
     if depth is None:
@@ -8017,7 +8017,7 @@ def build_parser():
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the QC3, UFCS and SCP deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, "
+    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 100 (default), 200, "
                          "20 (SCP; UFCS 100); QC3 always steps 200 mV; no argument reads it")
     csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS_OFFERED)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "

@@ -288,9 +288,9 @@ int main() {
         kk(Button::Plus); render(ui, t, "ctset_level_medium_edit");
         kk(Button::Plus); render(ui, t, "ctset_level_deep_edit");               // the longest help (3 lines), + dim
         kk(Button::Minus); kk(Button::Ok);                                      // back to Medium
-        kk(Button::Plus); render(ui, t, "ctset_sweep");                         // Sweep step, 200mV
-        kk(Button::Ok); render(ui, t, "ctset_sweep_200_edit");
-        kk(Button::Plus); render(ui, t, "ctset_sweep_100_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep");                         // Sweep step, 100mV
+        kk(Button::Ok); render(ui, t, "ctset_sweep_100_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep_200_edit");
         kk(Button::Plus); render(ui, t, "ctset_sweep_20_edit");                 // 3 help lines, + dim (Phone retired 2026-12-19)
         kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
         const bool units0 = uiprefs::legacy_units_shown;

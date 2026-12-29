@@ -374,3 +374,4 @@ The full text of an entry is in git: `git show 02a6dc5f:docs/ROADMAP.md` (everyt
 - `make perf-check` failed text_aa, text_big and result_rows on 1.4.3-392; QC and AFC triggers still answer (k2/perf-1224; verified 2026-12-29)
 - One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+): the same answers as the charger test on the Baseus FH22 140W USB-A (verified 2026-12-29)
 - `pd request 9` on a charger without EPR costs the contract: refused there; on the Baseus FH22 140W 28 V fixed and AVS work (dcc82b62; verified 2026-12-29)
+- The Deep sweep step defaults to 100 mV; a K2 with saved preferences keeps 200 mV (315daa98; closed 2026-12-29, host tests and renders only, not verified on a K2)
