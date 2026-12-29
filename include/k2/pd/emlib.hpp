@@ -243,6 +243,18 @@ public:
         return r;
     }
 
+    // The stored record of cable `seq` (K2E1 or K2E2 bytes) from `off` into `out`; returns the bytes copied. `total`: the
+    // record's length, 0 when there is no such cable.
+    std::size_t record(std::uint16_t seq, std::size_t off, std::span<std::uint8_t> out, std::size_t& total) const {
+        const scratch::Lease lease(K2_R("emlib.record"));
+        Entry e;
+        total = read_file(seq, e);
+        if (off >= total) return 0;
+        const std::size_t n = out.size() < total - off ? out.size() : total - off;
+        std::memcpy(out.data(), &scratch().file[off], n);
+        return n;
+    }
+
     Err remove(std::uint16_t seq) {
         const scratch::Lease lease(K2_R("emlib.remove"));
         const packstore::Err e = db_.remove(seq, scratch().work);

@@ -671,7 +671,29 @@ static void test_save_read_on_a_full_volume() {
     CHECK_EQ(l.count(), 1);
 }
 
+// The stored record read back in chunks (the USB read): the golden bytes, then nothing past the end.
+static void test_record_chunks() {
+    Vol v;
+    emlib::Library l(v.f);
+    const cable_full::Full full = tbt_read();
+    l.save_read(golden_cable(), &full);
+    const std::vector<std::uint8_t> want = hex_file("tests/fixtures/cable_full_record.hex");
+    std::vector<std::uint8_t> got;
+    std::array<std::uint8_t, 55> chunk{};
+    std::size_t total = 0;
+    for (std::size_t off = 0, n = 1; n != 0; off += n) {
+        n = l.record(1, off, chunk, total);
+        got.insert(got.end(), chunk.begin(), chunk.begin() + n);
+        CHECK_EQ(total, want.size());
+    }
+    CHECK_EQ(got == want, 1);
+    CHECK_EQ(l.record(1, want.size() + 5, chunk, total), 0);
+    CHECK_EQ(l.record(7, 0, chunk, total), 0);
+    CHECK_EQ(total, 0);
+}
+
 int main() {
+    test_record_chunks();
     test_name();
     test_short_name();
     test_short_name_predicate();

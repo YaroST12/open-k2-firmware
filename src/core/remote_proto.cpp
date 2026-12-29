@@ -1161,9 +1161,9 @@ Status validate_svooc_start(std::span<const uint8_t> p, svooc::Params &sp) {
 
 Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
     static_assert(kEmList == 0 && kEmGet == 1 && kEmSave == 2 && kEmDelete == 3 && kEmRename == 4 &&
-                  kEmSpoof == 5 && kEmLearn == 6 && kEmUnmatched == 7);
+                  kEmSpoof == 5 && kEmLearn == 6 && kEmUnmatched == 7 && kEmRecord == 8);
     static constexpr uint8_t kT[] = {
-        8,
+        9,
         1, 2, 0,                           // kEmList
         3, 3, 0,                           // kEmGet
         1, 1, kOpWr,                       // kEmSave
@@ -1172,6 +1172,7 @@ Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
         2, 255, 0,                         // kEmSpoof
         2, 255, 0,                         // kEmLearn
         2, 2, 0,                           // kEmUnmatched
+        5, 5, 0,                           // kEmRecord
     };
     const Status st = validate_ops(p, kT, &needs_write);
     if (st != Status::Ok) return st;

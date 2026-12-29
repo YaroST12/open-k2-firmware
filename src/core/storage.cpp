@@ -92,7 +92,7 @@ Result save_emarker() {
     case emlib::Err::Invalid: e = kNoEmarker; break;
     default: e = store::Err::FlashProgram; break;
     }
-    return {e, r.seq & 0xFFu};
+    return {e, r.seq & 0xFFu, r.dropped != 0};
 }
 
 Result save_log() {
@@ -155,6 +155,10 @@ bool lib_get(std::uint16_t seq, emlib::Entry& out) { return emlib::Library(fs::i
 
 bool lib_get(std::uint16_t seq, emlib::Entry& out, emk_quirk::Quirks& quirks) {
     return emlib::Library(fs::instance()).get(seq, out, quirks);
+}
+
+std::size_t lib_record(std::uint16_t seq, std::size_t off, std::span<std::uint8_t> out, std::size_t& total) {
+    return emlib::Library(fs::instance()).record(seq, off, out, total);
 }
 
 emlib::Err lib_remove(std::uint16_t seq) {

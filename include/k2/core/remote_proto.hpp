@@ -964,7 +964,8 @@ static_assert(kSvoocAsksHeader + kSvoocAskBytes * svooc::kAsksMax <= kMaxRspPayl
 // once the request parsed) is StoreInfo, 8 bytes: [err, count, flags, slot, log_len u16, bank,
 // native]; err is k2::store::Err (0 = Ok), count the saved cables, slot the new cable number (low byte).
 constexpr uint8_t kStoreList = 0, kStoreSaveEmarker = 1, kStoreSaveLog = 3;
-constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4;
+// kStoreFlagCut: the cable save-emarker just stored answered more than a clone holds, the rest were left out.
+constexpr uint8_t kStoreFlagSingle = 1, kStoreFlagForeign = 2, kStoreFlagLog = 4, kStoreFlagCut = 8;
 // Op 4 (reclaim, freed the run for the old volume grow) is retired with the single 0x080CB000 volume: it answers BadArg.
 // Op 5 scrub (k2/core/fs_maint.hpp scrub(): both stores repacked, dirty free blocks erased; Busy while the ports are busy)
 // rsp [ok, erased u16, merged, dups, tmps, used u16, total u16]: 10 bytes. Op 6 check, read-only (any time):
@@ -999,7 +1000,9 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 // 6 = kEmErrInline, a live sink refuses a spoof). Cables are numbered 1..9999 ("seq", u16 LE).
 //   LIST    req [0, start]          rsp [err, total, n, seq u16 * n]   (n <= kEmListMax, from index start)
 //   GET     req [1, seq u16]        rsp [err, seq u16, name(24, NUL padded), vid u16, pid u16]
-//   SAVE    req [2]                 rsp [err, seq u16, existed]   saves the cable last read (e-marker scan)
+//   SAVE    req [2]                 rsp [err, seq u16, existed, updated, cut]   saves the cable last read (e-marker scan),
+//           with its full read when one was made of this cable: updated 1 = its saved entry took the read, cut = the
+//           cable's answers past the eighth that were left out (older firmware: the first four bytes only)
 //   DELETE  req [3, seq u16, 1]     rsp [err]                     the trailing 1 is the confirmation
 //   (SAVE, DELETE, RENAME and LEARN save are refused with status Busy + [kEmErrBusy] while a charger test or an FC
 //   release owns the link: the flash is shared with the test's own card save)
@@ -1026,7 +1029,10 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 //   UNMATCHED req [7, i]            the messages an armed fake cable received and nothing answered, newest first:
 //           i 255 -> [err, total u16, held]; i 0..3 -> that plus sop (1 SOP', 2 SOP''), n, header u16, words (u32 LE);
 //           an i past the held entries -> [3]
-constexpr uint8_t kEmList = 0, kEmGet = 1, kEmSave = 2, kEmDelete = 3, kEmRename = 4, kEmSpoof = 5, kEmLearn = 6, kEmUnmatched = 7;
+//   RECORD  req [8, seq u16, off u16] rsp [err, total u16, bytes from off]   the stored record (k2/pd/emlib.hpp: K2E1, or
+//           K2E2 with the quirk rows), read a chunk at a time until off reaches total
+constexpr uint8_t kEmList = 0, kEmGet = 1, kEmSave = 2, kEmDelete = 3, kEmRename = 4, kEmSpoof = 5, kEmLearn = 6, kEmUnmatched = 7,
+                  kEmRecord = 8;
 constexpr uint8_t kEmLearnStatus = 0, kEmLearnRun = 1, kEmLearnEntry = 2, kEmLearnSave = 3;
 static_assert(2 + k2::emk_learn::kOptionsMax <= kMaxReqPayload);                          // [op, sub-op, options] is one request frame
 static_assert(2 * ((kMaxRspPayload - 9) / 4) >= 2 * k2::emk_learn::kMaxObjs);              // any entry comes in at most two responses
@@ -3384,7 +3390,7 @@ constexpr bool store_read(Cmd c, std::span<const uint8_t> p) {
     case Cmd::Store: case Cmd::LoopProbe: return true;   // list, check, read log; the loop probe and Host report files
     case Cmd::Battery: return true;                       // every op's status block lists the saved records
     case Cmd::Cards: return op == kCardsList || op == kCardsGet || (op >= kCardsSteps && op <= kCardsIdent);
-    case Cmd::EmLib: return op == kEmList || op == kEmGet;
+    case Cmd::EmLib: return op == kEmList || op == kEmGet || op == kEmRecord;
     case Cmd::Twin: return op == kTwList || op == kTwGet || op == kTwPredict || op == kTwUsb;
     case Cmd::PdSpec: return op == kPdSpecSaved || op == kPdSpecSeen;
     case Cmd::TransCap: return op == kTcSave || op == kTcList || op == kTcStored || op == kTcClear;   // the ring: walked per chunk

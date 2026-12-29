@@ -852,7 +852,7 @@ static void test_store_reads_wait_for_a_timing_run() {
     f.timing_busy_value = f.ports_busy_value = true;
     const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> reads = {
         {0x62, {0}}, {0x62, {1, 1, 0, 0}}, {0x62, {5, 1, 0, 0}}, {0x62, {7, 1, 0, 0}}, {0x62, {6, 1, 0}}, {0x62, {9, 1, 0}},
-        {0x61, {0}}, {0x61, {1, 1, 0}}, {0x60, {0}}, {0x5A, {4, 0, 0, 0, 0}}, {0x5A, {5, 0, 0}}, {0x58, {6}}, {0x58, {0}},
+        {0x61, {0}}, {0x61, {1, 1, 0}}, {0x61, {8, 1, 0, 0, 0}}, {0x60, {0}}, {0x5A, {4, 0, 0, 0, 0}}, {0x5A, {5, 0, 0}}, {0x58, {6}}, {0x58, {0}},
         {0x71, {6}}, {0x71, {7, 1, 0, 0, 0, 0, 0, 0, 0}}};
     uint8_t seq = 1;
     for (const auto& [cmd, p] : reads) {
@@ -926,6 +926,11 @@ static void test_emlib() {
     check_header(r, 0x61, 15, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x61, 16, {9}), r), 1);
     check_header(r, 0x61, 16, Status::BadArg, 0);
+    // The stored record, a chunk at a time [8, seq, off].
+    CHECK_EQ(run(f, request(0x61, 18, {8, 1, 0, 55, 0}), r), 1);
+    check_header(r, 0x61, 18, Status::Ok, 3);
+    CHECK_EQ(run(f, request(0x61, 19, {8, 1, 0}), r), 1);
+    check_header(r, 0x61, 19, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x61, 17, {}), r), 1);
     check_header(r, 0x61, 17, Status::BadLength, 0);
     // Built-in spoof [5, 3, id]: ids 0..7 arm (3 as 4, the removed 5, 6 and 7 as the EPR cable 1), the first id past them is refused,
