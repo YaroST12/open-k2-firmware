@@ -48,7 +48,7 @@ class Runner(unittest.TestCase):
     def test_counts_every_module_and_accepts_one_without_unittest_cases(self):
         r = run({"test_a.py": PASSING, "test_b.py": NO_UNITTEST, "test_c.py": PASSING, "helper.py": "x = 1"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertRegex(r.stdout, r"Ran 4 tests in \d+ s \(3 modules\), skipped=2\nOK\n$")
+        self.assertRegex(r.stdout, r"Ran 4 tests in \d+ s \(3 modules\), skipped=2( \(narrow\))?\nOK\n$")
 
     def test_a_failing_module_fails_the_run_and_shows_its_output(self):
         r = run({"test_a.py": PASSING, "test_b.py": FAILING})
