@@ -615,6 +615,7 @@ emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks
 bool k2_stub_volume_full = false;   // a test sets it: the volume is down to the journal floor
 bool volume_full() { return k2_stub_volume_full; }
 emlib::Result lib_save_current() {
+    if (g_stub.lib_current) return *g_stub.lib_current;
     const pd::Emarker& em = g_stub.em;
     if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2))
         return {emlib::Err::Invalid, 0, false};

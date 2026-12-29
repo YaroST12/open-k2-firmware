@@ -3164,3 +3164,15 @@ test("usbLink: outcomes without a mode, class words, older firmware", async () =
   assert.deepEqual(v.detail.ufp_vdo, { raw: "0x6B80000B", device: ["USB2", "billboard", "USB4"], alt_modes: ["TBT3"], speed_code: 3 });
   assert.deepEqual(v.detail.dfp_vdo, { raw: "0x45800000", host: ["USB2", "USB4"] });
 });
+
+test("emSave says when the entry took the full read and what was left out", async () => {
+  const reply = async (save) => {
+    const get = [0, 2, 0, ...Array.from("APPLE 240W".padEnd(24, "\0"), (c) => c.charCodeAt(0)), 0xAC, 0x05, 0x34, 0x12];
+    const k = new P.K2Remote({ call: async (cmd, p) => ({ payload: u8(...(p[0] === 2 ? save : get)) }) });
+    return k.emSave();
+  };
+  const now = await reply([0, 2, 0, 0, 1, 3]);
+  assert.deepEqual([now.existed, now.updated, now.cut], [false, true, 3]);
+  const old = await reply([0, 2, 0, 1]);   // an older firmware: four bytes
+  assert.deepEqual([old.existed, old.updated, old.cut], [true, false, 0]);
+});

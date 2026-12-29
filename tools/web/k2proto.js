@@ -1399,7 +1399,8 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.emSave = async function () {
     var p = emOk((await this.link.call(CMD.EM_LIB, [2])).payload, "emarker save"); need(p, 4, "emarker save");
-    return { seq: u16(p, 1), existed: !!p[3], cable: await this.emGet(u16(p, 1)) };
+    // updated, cut: the saved entry took a full read; answers past a clone's eight (absent before: false, 0)
+    return { seq: u16(p, 1), existed: !!p[3], updated: !!p[4], cut: p[5] || 0, cable: await this.emGet(u16(p, 1)) };
   };
   K2Remote.prototype.emDelete = async function (seq) {
     emOk((await this.link.call(CMD.EM_LIB, [3, seq & 255, seq >> 8, 1])).payload, "emarker delete");

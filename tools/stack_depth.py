@@ -110,7 +110,7 @@ RESOLVE = [
     (r"k2::Ui::(dispatch_button|on_button|tick|run_action)|k2::PageBase::",
      pv("on_event", "update", "invalidate", "draw_static", "sample", "enter", "leave"), ("page", "*virt")),
     (r"k2::Ui::(?!draw_slot|slot_sig|draw_panel|sync_panel|redraw|set_page|push_menu|pop_menu|dispatch_button"
-     r"|on_button|tick|run_action)|k2::capture_begin",
+     r"|on_button|tick|run_action)|k2::capture_(begin|screen)",
      pv("update", "invalidate", "draw_static", "sample"), ("page", "*virt")),
     # The remote command handler feeds the current page an event (Ui::current()->on_event(...)).
     (r"k2::remote::handle_request|k2::Remote::", pv("on_event", "update", "invalidate", "draw_static", "sample", "enter", "leave"),

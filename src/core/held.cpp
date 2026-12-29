@@ -110,6 +110,7 @@ void attach_edge(bool cable_stale, bool run_tail, bool run_busy) {
 
 const pd::Emarker &cable_em() { return g_st.cable.em(); }
 const cable_full::Full &cable_extra() { return g_st.cable.full(); }
+const cable_full::Full *cable_full_of(const pd::Emarker &now) { return g_st.cable.full_for(now); }
 emk_variant::Answered cable_answered() { return g_st.cable.answered(); }
 bool cable_thunderbolt() { return g_st.cable.thunderbolt(); }
 pd::CableSource cable_source() { return g_st.cable.source(); }

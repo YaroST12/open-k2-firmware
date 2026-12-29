@@ -40,6 +40,7 @@ void mark_charger_probed();
 // The cable the Cable tab shows: the last read one, until a read returns a different cable (k2/pd/pd_held.hpp).
 const pd::Emarker &cable_em();
 const cable_full::Full &cable_extra();
+const cable_full::Full *cable_full_of(const pd::Emarker &now);   // null unless it was read from this cable
 emk_variant::Answered cable_answered();
 bool cable_thunderbolt();   // the held cable advertised SVID 0x8087
 pd::CableSource cable_source();

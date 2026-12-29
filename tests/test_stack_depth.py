@@ -65,6 +65,17 @@ class Interfaces(unittest.TestCase):
         self.assertEqual(chain[-1], "k2::Session::record(k2::Step const&)")
 
 
+class Capture(unittest.TestCase):
+    def test_the_screen_captures_virtuals_resolve_when_ui_sample_is_inlined_into_them(self):
+        # LTO inlines Ui::sample() and Ui::resync() into capture_screen(): its page virtuals are the Ui's
+        for caller in ("k2::capture_screen(k2::Ui&, unsigned char, unsigned long, unsigned char) [clone .isra.0]",
+                       "k2::capture_begin(k2::Ui&)"):
+            g = graph({caller: 40, "k2::HomePage::sample()": 100, "k2::HomePage::invalidate()": 60},
+                      [(caller, "__indirect_call")])
+            self.assertNotIn(caller, g.unresolved, caller)
+            self.assertEqual(g.worst(caller)[0], 140, caller)
+
+
 class Scenario(unittest.TestCase):
     FR = {"main": 8, "k2::Ui::tick(unsigned long)": 100, "k2::HomePage::update(unsigned long)": 3000,
           "k2::ChargerTestPage::update(unsigned long)": 500, "k2::ChargerTestPage::on_event(k2::Event)": 2500,

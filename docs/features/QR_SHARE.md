@@ -66,7 +66,7 @@ reuse the serialisers the firmware already has, so an import on the K2 can call 
 | Type | Layout (little endian) | Size |
 |---|---|---|
 | BI | the `K2B1` text of `k2/core/bootinfo.hpp`, ASCII: `K2B1 fw=1.0 g=<git[-dirty]> p=<proto> t=<uptime> ...` | about 170 B |
-| EMK | schema 1: `flags` u8 (bit0: a quirk block follows), `name[24]` (the user's name, NUL padded), the 66-byte e-marker record (`k2/pd/emrec.hpp`), then the quirk block (`k2/pd/emk_quirk.hpp` `encode()`) when bit0 is set. Schema 2: the bit-packed record below | 91 B plain, at most 510 B as schema 1; 44 B to 189 B as schema 2 |
+| EMK | schema 1: `flags` u8 (bit0: a quirk block follows), `name[24]` (the user's name, NUL padded), the 66-byte e-marker record (`k2/pd/emrec.hpp`), then the quirk block (`k2/pd/emk_quirk.hpp` `encode()`) when bit0 is set (a saved cable's rows; for the cable on the port, the answers of its full read, `k2/pd/emk_full.hpp`). Schema 2: the bit-packed record below | 91 B plain, at most 510 B as schema 1; 44 B to 189 B as schema 2 |
 | PDC | `num_pdos` u8, `flags` u8 (bit0 EPR caps, bit1 EPR chunks incomplete), `spec_rev` u8 (1 PD 2.0, 2 PD 3.x), `active_cc` u8 (0 none, 1 CC1, 2 CC2), raw message header u16, then `num_pdos` raw PDO words u32 by position (an unused slot is 0) | 6 + 4 per PDO, at most 50 B |
 | CARD | schema 1: the report card as the store keeps it (`k2/chargertest/report_card.hpp` `encode_card()`: 0xA6, type, payload length, 0, the payload, CRC-16; card format 8). Schema 2: the bit-packed record below | 204 B as schema 1 (formats 3 to 7: 150 to 198 B); 68 to 188 B as schema 2 |
 | ID | ASCII `fw=<version> g=<git, -dirty when dirty> p=<remote proto>`, the strings PING answers | at most 64 B |
