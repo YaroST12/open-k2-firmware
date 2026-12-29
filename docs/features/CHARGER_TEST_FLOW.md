@@ -558,7 +558,7 @@ The SCP deep sweep (Deep only; Tests list "SCP sweep", `charger-scp-sweep on|off
 answers BadArg and logs `[TEST] scp sweep refused: Deep only`) is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
 listed max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, with retargets in one kept ACCP
 session. A point the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own
-171-cell record (3.0-20.0 V) after the 640 PD points. A point closes after 100 ms of steady VBUS (`kSweepSettleMs`). For the QC3 sweep
+171-cell record (3.0-20.0 V) after the 640 PD points. A point closes after 100 ms of steady VBUS (`kSweepSettleMs`), or sooner (see "Early sweep points"). For the QC3 sweep
 these are the 100 ms without a pulse or a move that the engine waits for before it reports the level; a level that swings in them gets
 the 100 ms after the report. Host tests: `test_qc3_sweep_point_takes_the_engines_quiet_as_its_settle`, `test_scp_sweep_follows_the_adapter_limits`,
 `test_scp_sweep_placeholder_never_sweeps_blind`, `test_scp_sweep_is_trimmed_by_a_ruled_out_raise`.
@@ -1118,12 +1118,12 @@ proof, a PD row's flat hold) hold the ticks' samples alone, at the ticks' spacin
 poll holds its own reading against the same band as those samples (`WalkSteady::tail_steady`, `now_mv`). A held START and
 the identity question count on ticks only.
 
-### Early sweep points (experiment, off by default)
+### Early sweep points
 
-`k2_remote.py charger-legacy-tune sweep_early 1` (RAM only, 0 again at boot) lets a UFCS, SCP or PD sweep point close before its
-100 ms (`SweepEarly`): at least 10 conversions over at least 60 ms, all within 3 mV, the means of the first and second half at
+A UFCS, SCP or PD sweep point may close before its 100 ms (`SweepEarly`): at least 10 conversions over at least 60 ms, all within 3 mV, the means of the first and second half at
 most 1 mV apart, and VBUS moved at least half the step that was asked (a source may grant a level before its output moves). The
-level is the mean of that window. Anything else takes the 100 ms path. The samples are the polls between the ticks, 6 ms apart
+level is the mean of that window. Anything else takes the 100 ms path, and
+`k2_remote.py charger-legacy-tune sweep_early 0` (RAM only, 1 again at boot) sends every point there. The samples are the polls between the ticks, 6 ms apart
 with the knob on, so that no conversion of an INA226 or INA237 counts twice; an INA228 (10 ms polls) seldom has ten in time. A
 row's first point and QC3 points never close early (a QC3 point already takes the engine's own quiet time as its settle).
 

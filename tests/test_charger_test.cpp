@@ -2681,7 +2681,7 @@ static void test_the_early_window_counts_fresh_flat_moved_samples() {
     CHECK_EQ(e.holds(5101), true); CHECK_EQ(e.holds(5102), false);
 }
 // One build, both ways (LegacyKnob::SweepEarly): the same points, verdict and levels, sooner where the output is flat and at the same time
-// where it is not. Passes every 6 ms between 20 ms ticks, as ChargerTestSession::pass makes them. Off, the knob changes nothing.
+// where it is not. Passes every 6 ms between 20 ms ticks, as ChargerTestSession::pass makes them. On is the default.
 static void test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other() {
     enum Case { Flat, Ripple, LateMove };
     static const auto ufcs = ufcs_caps_of({ufcs_mode(1, 5000, 11000, 1000, 3000)});
@@ -7720,7 +7720,7 @@ static void test_legacy_tune_knobs() {
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 300), true);
     ct::legacy_tune_reset();
     CHECK_EQ(ct::legacy_tune_set(9, 1), false);
-    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::SweepEarly), 0u);   // off: today's waits
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::SweepEarly), 1u);
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SweepEarly), 2), false);
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 3), false);   // a level, not a time: only the known ones
