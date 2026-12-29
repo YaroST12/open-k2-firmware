@@ -96,6 +96,12 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## EPR charger (Baseus 140W or another 140 W)
 
+- **PD Spec after a SuperVOOC step: every waveform check read "capture busy"** Seen 2026-12-29 (1.4.3-605, 48 V K2,
+  Baseus 140W, twice: 25 pass, 1 fail, 44 skip, 2 unverified): the D+/D- sniffer kept the shared RAM until a reboot.
+  Fixed in f84ccea8: an idle sniffer gives it to the capture, its last recording then reads "released", and a refused capture
+  logs `[PDSPEC] capture refused` with the holder. Host tests only. **Check:** Deep with the SuperVOOC step, then PD Spec
+  without a reboot: no "capture busy" row, no `capture refused` line. Then `k2_remote fc svooc-log` and `lab sniff
+  status` say the recording is gone; a second Deep runs its SuperVOOC step as before.
 - **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** Fixed in
   85739bc8 and 257e92d3; verified on a Thunderbolt 3 dock (1.4.3-160) and OnePlus 120W (1.4.3-595, 2026-12-29). On the
   Baseus 140W 20 of 20 attaches passed on 1.4.3-545 after 5d002376 and `pd-reread` x3 was clean. **Check:** Link Reset
