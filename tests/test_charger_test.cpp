@@ -4985,6 +4985,34 @@ static void test_a_known_list_after_our_epr_exit_needs_no_settle() {
         CHECK_EQ(count_reason_all(r, ct::Reason::CapsChanged), 0u);
     }
 }
+// The EPR list the entry brings is the one the source has just given in SPR mode: the first row needs no second settle. A list that differs in
+// one word, one that was not asked for first, one of an unfinished Xiaomi chain and one that changes by itself behind the entry settle in full.
+static void test_the_epr_list_heard_before_the_entry_needs_no_settle() {
+    enum { Same, Differs, NotAsked, PreAuth, Changes, Cases };
+    uint32_t took[Cases] = {};
+    for (int k = 0; k < Cases; ++k) {
+        Fake f; f.step_ms = 20;
+        f.caps.pdos[0] = pd::decode_pdo(f.caps.pdos[0].raw | (1u << 23));
+        f.in.pd.state = pd::SinkState::Ready; f.in.pd.mv = 5000;
+        f.in.cable_observed = false; f.in.cable_mv = 20000; f.in.cable_ma = 3000;
+        f.epr_caps = f.caps; f.epr_caps.epr = true; f.epr_caps.num_pdos = 8;
+        f.epr_caps.pdos[7] = pd::decode_pdo((560u << 10) | 300);   // 28 V
+        f.info_list = f.epr_caps; f.info_mode = k == NotAsked ? 2 : 1;
+        if (k == Differs) f.info_list.pdos[3] = pd::decode_pdo(f.info_list.pdos[3].raw - 1);
+        ct::Runner r(f);
+        r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Epr)}, f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.info_asks > 0 && f.in.pd.epr_info != pd::EprInfo::Pending; }, 60000), true);
+        if (k == PreAuth) f.xiaomi_svid = true;
+        CHECK_EQ(run_until(f, r, [&] { return f.caps.epr && r.index() < r.steps().size() && r.steps()[r.index()].verdict == ct::Verdict::Running; }, 60000), true);
+        const size_t row = r.index();
+        const uint32_t t0 = f.in.now;
+        if (k == Changes) { f.tick(r, 40); f.caps.pdos[6] = pd::decode_pdo(f.caps.pdos[6].raw - 1); }
+        CHECK_EQ(run_until(f, r, [&] { return r.index() != row || r.steps()[row].verdict != ct::Verdict::Running; }, 60000), true);
+        took[k] = f.in.now - t0;
+        CHECK_EQ(r.steps()[row].verdict, ct::Verdict::Pass);
+    }
+    for (int k = Differs; k < Cases; ++k) CHECK_EQ(took[k] >= took[Same] + 300, true);
+}
 static void test_spr_pps_21v_on_standard_cable() {
     for (bool observed : {false, true}) {
         Fake f;
@@ -11664,7 +11692,7 @@ int main() {
     test_capped_pps_top_is_recorded_and_the_chain_goes_on(); test_an_uncapped_pps_run_has_no_capped_step(); test_a_pps_stuck_at_5v_is_a_timeout_not_capped();
     test_read_revision();
     test_selection(); test_selected_skip_without_operations(); test_wire_classes_and_feature_evidence();
-    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc3_climb_ends_on_the_first_plateau_behind_a_qc2_class_a_row(); test_qc3_back_at_5v_closes_like_a_raised_row(); test_qc3_class_b_stuck_time_counts_from_the_12v_band(); test_qc3_class_b_records_the_top_of_its_climb(); test_qc3_class_b_without_a_qc3_handshake_is_not_class_a(); test_qc3_class_b_after_qc3_fell_short_of_12v_is_not_class_a(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_high_current_rows_on_a_huawei_list(); test_qc3plus_coarse_steps_read_a_caution(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_a_known_list_after_our_epr_exit_needs_no_settle(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
+    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc3_climb_ends_on_the_first_plateau_behind_a_qc2_class_a_row(); test_qc3_back_at_5v_closes_like_a_raised_row(); test_qc3_class_b_stuck_time_counts_from_the_12v_band(); test_qc3_class_b_records_the_top_of_its_climb(); test_qc3_class_b_without_a_qc3_handshake_is_not_class_a(); test_qc3_class_b_after_qc3_fell_short_of_12v_is_not_class_a(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_high_current_rows_on_a_huawei_list(); test_qc3plus_coarse_steps_read_a_caution(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_a_known_list_after_our_epr_exit_needs_no_settle(); test_the_epr_list_heard_before_the_entry_needs_no_settle(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
     test_spr_pps_21v_on_standard_cable();
     test_standard_cable_measured_tolerance();
     test_observed_30v_cable();

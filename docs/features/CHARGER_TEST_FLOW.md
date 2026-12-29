@@ -884,7 +884,8 @@ Restart rules for a mid-run re-announce (user decision 2026-11-09):
 
 - Settle first: after any new list, no Request is sent until the list has been unchanged for `kListSettleMs` (1500 ms). Each list
   that arrives inside the window restarts it. The sink's single-Request gate still applies. One exception (`Runner::known_return`):
-  a list this attach has held for the full 1500 ms and that comes back because the K2 itself left or entered EPR mode. A list that
+  a list this attach has held for the full 1500 ms and that comes back because the K2 itself left or entered EPR mode, or the
+  entry's EPR list when it equals, word for word, the one the source gave in SPR mode right before the entry. A list that
   differs, changes by itself, follows a reset or the source's own exit, or belongs to an unfinished Xiaomi chain settles in full.
 - The row in flight is restarted at its new slot and current word once the list has settled (the restart is not a try:
   `tries` counts only source failures). A row not offered ends `Withdrawn`, then releases to 5 V through the sink gate.

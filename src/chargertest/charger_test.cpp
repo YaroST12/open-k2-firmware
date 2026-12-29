@@ -1420,7 +1420,8 @@ void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
 // came back or moved slot - never on a re-announce that changes nothing for the plan (cable discovery before the first
 // row, a current-only raise such as the Xiaomi post-auth 5 -> 6 A, the pre-auth short list): a word-only change still
 // refreshes the row's PDO word (a fixed offer whose current dropped runs at the new, lower word).
-// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach. A list
+// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach, or to
+// the EPR list it had just given in SPR mode. A list
 // that changed by itself (a splitter alternates two), one that differs, one after a reset and one of an unfinished Xiaomi chain settle
 // in full, and a differing list forgets the one held before it on that side.
 bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
@@ -1435,7 +1436,9 @@ bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
         return false;
     }
     const bool ours = caps.epr != hand_epr_ && (caps.epr ? in.pd.epr_mode : in.pd.epr_left);
-    const bool known = ours && sig == held && !preauth;
+    // the entry's list is, word for word, the answer to the EPR_Get_Source_Cap this attach sent right before it
+    const bool answered = caps.epr && epr_stage_ == 2 && info_ == 3 && info_ready(in) && in.epr_info->epr && !in.epr_info->epr_partial && caps_sig(*in.epr_info) == sig;
+    const bool known = ours && (sig == held || answered) && !preauth;
     if (!known) held = 0;
     hand_sig_ = sig; hand_ms_ = in.now; hand_epr_ = caps.epr;
     return known;
@@ -3884,7 +3887,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     if (state_ != State::Detach && state_ != State::Attach) {
         caps_now_ = caps;
         if (!list_tracking_) { list_tracking_ = true; list_valid_ = caps.valid; list_sig_ = caps.valid ? caps_sig(caps) : 0; list_ms_ = 0; }
-        else if (caps.valid && !caps.epr_partial && epr_stage_ != 2 &&
+        else if (caps.valid && !caps.epr_partial && (epr_stage_ != 2 || known) &&
                  (!list_valid_ || caps_sig(caps) != list_sig_)) { list_ms_ = known ? 0 : in.now; list_sig_ = caps_sig(caps); }
         list_valid_ = caps.valid;
     }
