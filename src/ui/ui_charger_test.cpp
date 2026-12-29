@@ -365,8 +365,8 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.chain_done = fusb302::chain_settled();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
     in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
-    // D+/D- free for the ceiling stage (only the release before it waits on this).
-    if (runner_.state() == ct::State::Releasing) in.lines_free = svooc_trig::lines_free();
+    // D+/D- free for the ceiling stage (the release before it waits on this) and for the last detach (Runner::no_dark_wait).
+    if (runner_.state() == ct::State::Releasing || runner_.state() == ct::State::Detach) in.lines_free = svooc_trig::lines_free();
     // The SVOOC ceiling stage's view of the trigger (the snapshot is a copy: only while that stage is the state).
     if (runner_.state() == ct::State::Ceiling) {
         const auto sv = svooc_trig::snapshot();
