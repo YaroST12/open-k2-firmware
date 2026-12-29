@@ -282,7 +282,8 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 inline constexpr uint32_t kLegacyHoldMs = 500;
 // The row's evidence may close it sooner (Runner::legacy_proven).
 inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
-inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 40;
+inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 20;
+inline constexpr uint32_t kPdFlatMs = 300;   // a PD row closes once it was this long in the band and flat (Runner::pd_proven)
 inline constexpr uint32_t kAttachTailMs = 100;   // the least of a Pd attach's 500 ms at vSafe5V that is left behind its last answer (Runner::attach_steady)
 inline constexpr uint32_t kPdBackMs = 150;   // vSafe5V between two PD rows once the 5 V contract's PS_RDY came (Runner::back_at_5v), else 500
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
@@ -997,6 +998,18 @@ private:
     int32_t q8_ = -1;   // mV in 1/256 mV
 };
 
+// How long VBUS has been flat, at any poll cadence: every sample since `since` lies within flat_mv; one outside starts over from itself.
+struct FlatLevel {
+    void clear() { n = 0; }
+    void add(uint32_t now, int mv, int flat_mv) {
+        if (n && std::max(hi, mv) - std::min(lo, mv) <= flat_mv) { lo = std::min(lo, mv); hi = std::max(hi, mv); sum += mv; ++n; }
+        else { since = now; lo = hi = mv; sum = mv; n = 1; }
+    }
+    int mean() const { return n ? (sum + n / 2) / n : -1; }
+    uint32_t since K2_BSS_INIT(0);
+    int lo K2_BSS_INIT(0), hi K2_BSS_INIT(0);
+    int32_t sum K2_BSS_INIT(0), n K2_BSS_INIT(0);
+};
 // walk-settle: the VBUS samples of one granted walk level, kept for the last kWalkSteadyWindowMs. steady() = at least
 // kWalkSteadySamples of them all within kWalkSteadyMv (max - min) - the output has stopped moving. Pure logic over
 // (time, mV) pairs, host-tested directly.
@@ -1285,8 +1298,7 @@ private:
     uint32_t hold_ms() const;
     bool rel_dip_ K2_BSS_INIT(false);         // VBUS left vSafe5V again after the release had brought it there
     bool back_at_5v(const Input& in) const;
-    bool pd_flat_ K2_BSS_INIT(false);         // the PD row in its hold was flat when it began
-    bool pd_flat(const Input& in) const;
+    bool pd_proven(const Step& s, const Input& in);
     bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
     // The SVOOC ceiling stage: queued by finish() when the VOOC family was detected and the options asked for it, begun by next()
     // once the family session is released (D+/D- free, 5 V), ended by poll_ceiling(). One stage per run.
@@ -1540,6 +1552,7 @@ private:
     pd::DarkWait dark_wait_;   // Detach: the shared detach rule (pd_ccmode.hpp), it also remembers a source that never lets go
     // A sweep point's VBUS samples (sweep_settled): kept the walk's name, the step walk left 2026-12-19 (PD Spec's).
     WalkSteady walk_steady_;
+    FlatLevel flat_;
     // The big arrays last: see the member order note above.
 #ifdef __arm__
     union { std::array<Step, kMaxSteps> steps_; };   // unread while count_ == 0; start()/restore() populate steps_[0..count_-1]

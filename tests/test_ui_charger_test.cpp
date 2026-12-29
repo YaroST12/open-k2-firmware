@@ -3293,11 +3293,11 @@ static void test_grid_one_line_per_kind_renders() {
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
-        bool ran_epr = false;   // Running while an EPR level holds: the unit's lines in the right column, EPR on its own
+        bool ran_epr = false;   // Running while an EPR level is up: the unit's lines in the right column, EPR on its own
         for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
             ui.tick(t);
             const auto& rr = ui.charger_test_results();
-            if (ran_epr || rr.steps().empty() || rr.state() != ct::State::Holding) continue;
+            if (ran_epr || rr.steps().empty() || (rr.state() != ct::State::Holding && rr.state() != ct::State::Requesting)) continue;   // a flat row closes without a hold
             if (rr.steps()[std::min(rr.index(), rr.steps().size() - 1)].mv <= 20000 || !(ct::kPdFixedAlgorithms >> unsigned(rr.steps()[std::min(rr.index(), rr.steps().size() - 1)].algorithm) & 1)) continue;
             ran_epr = true;
             char nm[48]; std::snprintf(nm, sizeof nm, "grid_%s_rot%u_running_epr", sc.tag, unsigned(rot));

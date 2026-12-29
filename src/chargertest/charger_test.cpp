@@ -369,8 +369,7 @@ constexpr uint8_t step_walk_detail(int mv) {
 // The transition capture (Env::prog_begin) is triggered where the hold starts, kStableMs after the band's stable start, and freezes its
 // post window later; the hold ends kHoldMs after that stable start, with one 50 ms tick of slack at each end (hold_ms() is the one tick).
 static_assert(progcheck::kStableMs + progcheck::kPostMs + 100 <= kHoldMs, "the capture freezes before the hold ends");
-constexpr uint32_t kHoldFlatMs = progcheck::kStableMs + progcheck::kPostFlatMs + 100;   // the same slack behind a flat row's short window
-static_assert(kHoldFlatMs == 700 && progcheck::kPostFlatMs * 1000 >= 2 * pdspec::kTailUs, "the short window holds the final level's tail");
+static_assert(kPdFlatMs * 1000 >= 2 * pdspec::kTailUs, "a row closed on its evidence has the final level's tail in the capture already");
 }  // namespace
 uint32_t legacy_tune(LegacyKnob k) { return k < LegacyKnob::Count ? g_tune[size_t(k)] : 0; }
 bool legacy_tune_set(uint8_t knob, uint32_t value) {
@@ -1147,7 +1146,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldFlatMs + kPdRowMs;
+            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kPdFlatMs + kPdRowMs;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
@@ -1809,7 +1808,7 @@ const mi_unlock::Mode* Runner::mi_mode(const Step& s) const {
 uint32_t Runner::hold_ms() const {
     const uint32_t h = legacy_tune(LegacyKnob::HoldMs);
     if (index_ >= count_ || steps_[index_].group != Group::Pd) return h;
-    return pd_flat_ ? kHoldFlatMs : std::max(h, kHoldFloorMs);   // the capture of a PD row needs its floor
+    return std::max(h, kHoldFloorMs);   // the capture of a PD row needs its floor
 }
 // A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
 // once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
@@ -1828,13 +1827,20 @@ bool Runner::back_at_5v(const Input& in) const {
            list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
            in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - phase_ms_) >= 0;   // not release_ms_: that one moves when the release is asked again
 }
-// A PD row whose band has been stable for kStableMs holds only kHoldFlatMs when nothing is open about it: its PS_RDY arrived, the last
-// 200 ms are flat, the list in hand is settled and the row was not asked again; a level under 5 V, where a source may
-// latch off up to a second in, is never one. 12,506 rows passed the old hold, 1 changed in it (its
-// offers changed). Anything else, and a HoldMs knob above its default, holds the whole time.
-bool Runner::pd_flat(const Input& in) const {
-    return steps_[index_].mv >= 5000 && row_ps_rdy_ && !(row_timing_ & PsRdyInferred) && pd_retry_ != index_ && list_settled(in.now) &&
-           legacy_tune(LegacyKnob::HoldMs) <= kLegacyHoldMs && walk_steady_.tail_steady(in.now, 200, kPdFlatMv);
+// A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
+// kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that
+// ripples and one that sits on a plateau beside its level: they take the whole way (500 ms stable, then the hold). So do a row asked again,
+// a list that has not settled, a HoldMs knob above its default, and a level under 5 V, where a source may latch off up to a second in.
+bool Runner::pd_proven(const Step& s, const Input& in) {
+    if (s.group != Group::Pd || is_sweep(s) || s.mv < 5000 || !stable_) { flat_.clear(); return false; }
+    if (stable_ms_ == in.now) flat_.clear();
+    flat_.add(in.now, in.vbus_mv, kPdFlatMv);
+    const int mean = flat_.mean();
+    if (in.now - flat_.since < kPdFlatMs || std::abs(mean - int(s.mv)) > std::max(40, int(s.mv) * 3 / 1000) || !row_ps_rdy_ ||
+        (row_timing_ & PsRdyInferred) || pd_retry_ == index_ || !list_settled(in.now) || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs)
+        return false;
+    band_.clear(); band_.add(mean, 0);   // the row records this level: the band's own mean still trails the ramp
+    return true;
 }
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
@@ -3701,10 +3707,11 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable ? stable_ms_ : in.now - hold_ms();   // proven early: the hold is over, one more sample in the band
-            if (s.group == Group::Pd) {   // a PD row's capture freezes here (the web reads it)
-                pd_flat_ = pd_flat(in);
-                env_.hold_begin(s, pd_flat_ ? progcheck::kPostFlatMs : progcheck::kPostMs);
-            }
+            if (s.group == Group::Pd) env_.hold_begin(s, progcheck::kPostMs);   // a PD row's capture freezes here (the web reads it)
+        } else if (pd_proven(s, in)) {   // judged where it stands: no sample behind this one can fail it
+            env_.hold_begin(s, progcheck::kPostProvenMs);
+            finish(in, Verdict::Pass, Reason::None);
+            return;
         }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
@@ -3730,8 +3737,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         const bool renewing = s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == s.mv &&
             (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition);
         if ((!ready && !renewing) || !banded) { finish(in, Verdict::Fail, Reason::Voltage); return; }
-        if (gap > 250) { phase_ms_ = in.now; pd_flat_ = false; }
-        if (list_ms_ && !list_settled(in.now)) pd_flat_ = false;   // a new list in the hold: the whole hold
+        if (gap > 250) phase_ms_ = in.now;
         if (in.now - phase_ms_ >= hold_ms()) {
             finish(in, Verdict::Pass, Reason::None);
         }

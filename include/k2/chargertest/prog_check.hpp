@@ -30,10 +30,10 @@ enum Flag : std::uint8_t {
 // + 100 ms after the stable start (one 50 ms tick of slack at each end). The creep is read over the last kSpanMs of it.
 inline constexpr std::uint32_t kStableMs = 500;
 inline constexpr std::uint32_t kPostMs = 400;
-// A row that was already flat (Runner::pd_flat) ends sooner: the overshoot, the band entry and the slew lie before the trigger, and the
-// final level is the mean of the capture's last 50 ms (pdspec::kTailUs), so twice that after the trigger reads the same numbers. Only the
-// creep needs the whole window; nothing on the K2 judges it.
-inline constexpr std::uint32_t kPostFlatMs = 100;
+// A row that closed on its evidence (Runner::pd_proven) freezes the capture at once: the overshoot, the band entry, the slew and the final
+// level's tail (the last 50 ms, pdspec::kTailUs, of 300 flat ones) lie before the trigger. Only the creep needs the window behind it;
+// nothing on the K2 judges it. 1 ms, as 0 stands for the recorder's default.
+inline constexpr std::uint32_t kPostProvenMs = 1;
 inline constexpr std::uint32_t kSpanMs = 800;
 
 struct In {

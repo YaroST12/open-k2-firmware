@@ -526,7 +526,7 @@ uint8_t ChargerTestSession::ceiling_start() {
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
 // The hold start of every PD row (the web reads every row's curve after the row): the row's own request armed the recorder
-// (request_pd); the hold's start freezes it kPostMs on (kPostFlatMs on a flat row), so it holds the Accept, the ramp and the first of the hold. Not over a
+// (request_pd); the hold's start freezes it kPostMs on (a row closed on its evidence at once, kPostProvenMs), so it holds the Accept, the ramp and the first of the hold. Not over a
 // capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
 void ChargerTestSession::hold_begin(const ct::Step&, uint32_t post_ms) {
