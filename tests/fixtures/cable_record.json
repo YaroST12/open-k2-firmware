@@ -1,0 +1,25 @@
+{
+  "format": "k2-emarker",
+  "version": 1,
+  "id": 3,
+  "revision": 2,
+  "name": "Desk USB4",
+  "auto_name": "APPLE 240W",
+  "record": "4170706C652D5553423447332D323430570000000241A000FFAC0500183412000001013412434602000000000000000000000000000000000000000000000000003A",
+  "cable": {
+    "vid": "0x05AC",
+    "vendor": "APPLE",
+    "pid": "0x1234",
+    "xid": "0x00001234",
+    "type": "passive",
+    "speed": "USB4 Gen3 (40G)",
+    "current_a": 5,
+    "max_v": 50,
+    "max_w": 240,
+    "latency": "10-20 ns (~2 m)",
+    "vconn_required": false,
+    "epr": true,
+    "pd_rev": 2,
+    "vdos": ["0xFF00A041", "0x180005AC", "0x00001234", "0x12340101", "0x00024643"]
+  }
+}

@@ -1199,6 +1199,16 @@ def decode_dp_mode(v):
             "cable": DP_CABLE_TEXT[v >> 28 & 3], "pins": "".join(chr(65 + i) for i in range(6) if ((v >> 8) | (v >> 16)) >> i & 1)}
 
 
+def _svid_entry(svid, answered, mode):
+    """One SVID of a plug: its name, its first mode VDO and, for Thunderbolt and DisplayPort, that VDO decoded."""
+    e = {"svid": svid, "name": SVID_NAMES.get(svid), "mode_answered": answered, "mode_vdo": mode}
+    if answered and svid == 0x8087:
+        e["tbt"] = decode_tbt_mode(mode)
+    elif answered and svid == 0xFF01:
+        e["dp"] = decode_dp_mode(mode)
+    return e
+
+
 def _decode_plug(p, o):
     """svids_ack nsvid mode_ack, nsvid x [svid(2) mode(4)] from offset o: (plug, next offset)."""
     _need(p, o + 3, "cable plug")
@@ -1208,12 +1218,7 @@ def _decode_plug(p, o):
     for i in range(n):
         b = o + 3 + 6 * i
         svid, mode = int.from_bytes(p[b:b + 2], "little"), int.from_bytes(p[b + 2:b + 6], "little")
-        e = {"svid": svid, "name": SVID_NAMES.get(svid), "mode_answered": bool(p[o + 2] >> i & 1), "mode_vdo": mode}
-        if e["mode_answered"] and svid == 0x8087:
-            e["tbt"] = decode_tbt_mode(mode)
-        elif e["mode_answered"] and svid == 0xFF01:
-            e["dp"] = decode_dp_mode(mode)
-        svids.append(e)
+        svids.append(_svid_entry(svid, bool(p[o + 2] >> i & 1), mode))
     return {"svids_ack": bool(p[o]), "svids": svids}, o + 3 + 6 * n
 
 
@@ -3266,7 +3271,7 @@ class EmLibFailed(Exception):
 
 
 # What an err byte means for one op: save has no cable record to take when none was read (2026-11-15: a bare traceback)
-EM_HINTS = {("save", 2): "no cable read to save (read the cable first)"}
+EM_HINTS = {("save", 2): "no cable read to save (read the cable first)", ("export", 3): "no such cable (emarker list)"}
 
 
 def _emlib(link, payload, what):
@@ -3290,6 +3295,126 @@ def _em_status(p):
     return {"active": bool(p[1]), "requests": int.from_bytes(p[2:4], "little"),
             "replies": int.from_bytes(p[4:6], "little"), "seq": int.from_bytes(p[6:8], "little"),
             "builtin": p[8] - 1 if len(p) > 8 and p[8] else None}   # byte 8: built-in id + 1 (older firmware: absent)
+
+
+# ---- a saved cable's record as the k2-emarker document (docs/features/EMARKER_JSON.md) ----
+# The stored record: "K2E1"/"K2E2", number u16, revision u16, name(24), the 66-byte e-marker record, then for K2E2 the
+# quirk block (flags, unmatched, count, 52-byte rows). The cable fields follow pd::parse_emarker and emname::make; the
+# golden vectors of tests/fixtures hold this to the firmware's emjson::render().
+CABLE_SPEEDS = {1: "USB 3.2 Gen1 (5G)", 2: "USB 3.2 Gen2 (10G)", 3: "USB4 Gen3 (40G)", 4: "USB4 Gen4 (80G)"}
+CABLE_LATENCY = {1: "<10 ns (~1 m)", 2: "10-20 ns (~2 m)", 3: "20-30 ns (~3 m)", 4: "30-40 ns (~4 m)", 5: "40-50 ns (~5 m)",
+                 6: "50-60 ns (~6 m)", 7: "60-70 ns (~7 m)", 8: ">70 ns"}
+ACTIVE_LATENCY = {8: "1000 ns (~100 m)", 9: "2000 ns (~200 m)", 10: "3000 ns (~300 m)"}
+AUTO_NAME_SPEED = {1: "USB3.2G1", 2: "USB3.2G2", 3: "USB4G3", 4: "USB4G4"}
+AUTO_NAME_MAX = 24
+QUIRK_ROW_LEN, QUIRK_HEAD_LEN, SVDM_HDR_MASK = 52, 3, 0xFFFF80DF
+
+
+def _cable_fields(vdos, pd_rev):
+    """What pd::parse_emarker reads from the five stored VDOs."""
+    svdm2 = bool(vdos[0] >> 13 & 3)
+    idh, cert, product, c = vdos[1:]
+    vid, kind = idh & 0xFFFF, idh >> 27 & 7
+    active = kind == 4
+    max_v, max_a, epr, speed, latency, vconn = 20, 3, False, "USB 2.0 (480M)", "n/a", False
+    if kind in (3, 4):
+        max_v = 50 if svdm2 and c >> 9 & 3 == 3 else 20
+        max_a = 5 if c >> 5 & 3 == 2 else 3
+        version = c >> 21 & 7 if svdm2 else 0
+        bit17 = svdm2 and bool(c >> 17 & 1) and (version == 3 and bool(c >> 4 & 1) if active else version == 0)
+        epr = bit17 and max_a == 5 and max_v == 50
+        code = min(c & 7, 4 if svdm2 and (not active or version >= 3) else 2)
+        speed = "Thunderbolt (40G)" if vid == 0x8087 and code >= 2 else CABLE_SPEEDS.get(code, speed)
+        lat = c >> 13 & 0xF
+        latency = (ACTIVE_LATENCY.get(lat) if active else None) or CABLE_LATENCY.get(lat, "n/a")
+        vconn = bool(c >> 11 & 3)
+    max_w = 60 if max_a < 5 else 240 if max_v >= 48 else 100
+    return {"vid": f"0x{vid:04X}", "vendor": report_card.BRANDS.get(vid) or "Unknown", "pid": f"0x{product >> 16:04X}",
+            "xid": f"0x{cert:08X}", "type": "active" if active else "passive", "speed": speed, "current_a": max_a,
+            "max_v": max_v, "max_w": max_w, "latency": latency, "vconn_required": vconn, "epr": epr, "pd_rev": pd_rev,
+            "vdos": [f"0x{v:08X}" for v in vdos]}
+
+
+def _cable_auto_name(vdos, max_w):
+    """emname::make(): "<brand> <W>W", or "0xVVVV-<speed>-<W>W" for a vendor the table lacks."""
+    vid = vdos[1] & 0xFFFF
+    brand = report_card.BRANDS.get(vid)
+    watts = f"{max_w}W"
+    if brand:
+        return f"{brand[:AUTO_NAME_MAX - 1 - len(watts)].rstrip(' ')} {watts}"
+    mfg = f"0x{vid:04X}" if vid not in (0, 0xFFFF) else "Cable"
+    speed = AUTO_NAME_SPEED.get(vdos[4] & 7, "USB2")
+    return f"{mfg[:AUTO_NAME_MAX - 2 - len(speed) - len(watts)]}-{speed}-{watts}"
+
+
+def _cable_full_read(block):
+    """The quirk rows that answer discovery as a full read (the shape of decode_cable_full); None without any."""
+    rows = []
+    for i in range(min(block[2], (len(block) - QUIRK_HEAD_LEN) // QUIRK_ROW_LEN)):
+        o = QUIRK_HEAD_LEN + i * QUIRK_ROW_LEN
+        sop, kind, nreq, nrep = block[o:o + 4]
+        w = struct.unpack_from("<12I", block, o + 4)
+        if kind == 0 and nreq == 0 and w[1] == SVDM_HDR_MASK and w[0] & 0x8000:
+            rows.append((sop, w[0] >> 16, w[0] & 0x1F, list(w[6:6 + nrep])))
+    plugs = {1: {"svids_ack": False, "svids": []}, 2: {"svids_ack": False, "svids": []}}
+    ident = None
+    for sop, svid, cmd, words in rows:
+        if svid == 0xFF00 and cmd == 2:
+            plug = plugs[1 if sop & 1 else 2]
+            plug["svids_ack"] = True
+            for s in [h for word in words for h in (word >> 16, word & 0xFFFF)]:
+                if not s:
+                    break
+                plug["svids"].append(_svid_entry(s, False, 0))
+        elif sop == 2 and svid == 0xFF00 and cmd == 1:
+            ident = words
+    for sop, svid, cmd, words in rows:
+        svids = plugs[1 if sop & 1 else 2]["svids"]
+        for i, e in enumerate(svids):
+            if cmd == 3 and e["svid"] == svid:
+                svids[i] = _svid_entry(svid, True, words[0] if words else 0)
+    second = ident is not None or plugs[2]["svids_ack"]
+    if not (plugs[1]["svids_ack"] or second):
+        return None
+    out = {"sop1": plugs[1]}
+    if second:
+        out["sop2"] = {"id_ack": ident is not None, "id_vdos": ident or [], **plugs[2]}
+    return out
+
+
+def cable_document(rec):
+    """The k2-emarker document of a stored record; "quirks" and "full_read" only for a record that has them."""
+    if len(rec) < 98 or rec[:4] not in (b"K2E1", b"K2E2"):
+        raise EmLibFailed("emarker export: not a saved cable record")
+    seq, revision = struct.unpack_from("<HH", rec, 4)
+    name = "".join(chr(c) if 0x20 <= c <= 0x7E and c not in (0x22, 0x5C) else "?" for c in rec[8:32].split(b"\0")[0])
+    emrec, block = rec[32:98], rec[98:]
+    vdos = list(struct.unpack_from("<5I", emrec, 21))
+    cable = _cable_fields(vdos, emrec[20])
+    doc = {"format": "k2-emarker", "version": 1, "id": seq, "revision": revision, "name": name,
+           "auto_name": _cable_auto_name(vdos, cable["max_w"]), "record": emrec.hex().upper(), "cable": cable}
+    if len(block) >= QUIRK_HEAD_LEN:
+        doc["quirks"] = block.hex().upper()
+        full = _cable_full_read(block)
+        if full:
+            doc["full_read"] = full
+    return doc
+
+
+def _em_record(link, seq):
+    """A saved cable's stored record, read a response at a time."""
+    rec, total = b"", None
+    while total is None or len(rec) < total:
+        try:
+            p = _emlib(link, [8, seq & 255, seq >> 8, len(rec) & 255, len(rec) >> 8], "export")
+        except RemoteError as e:
+            if e.status != STATUS_BAD_ARG:
+                raise
+            raise EmLibFailed("emarker export: this K2 cannot send a saved record (update the firmware)") from e
+        _need(p, 4, "emarker export")
+        total = int.from_bytes(p[1:3], "little")
+        rec += p[3:]
+    return rec[:total]
 
 
 # ---- emarker learn / unmatched (k2/pd/emk_learn.hpp wire forms) ----
@@ -4242,9 +4367,12 @@ def cmd_emlib(link, a):
     if c == "save":
         p = _emlib(link, [2], "save")
         _need(p, 4, "emarker save")
-        r = {"emlib": "save", "existed": bool(p[3]), "seq": int.from_bytes(p[1:3], "little")}
+        r = {"emlib": "save", "existed": bool(p[3]), "seq": int.from_bytes(p[1:3], "little"),
+             "updated": len(p) >= 6 and bool(p[4]), "cut": p[5] if len(p) >= 6 else 0}   # older firmware: four bytes
         r["cable"] = _em_get(link, r["seq"])
         return r
+    if c == "export":
+        return {"emlib": "export", "seq": a.id, "document": cable_document(_em_record(link, a.id))}
     if c == "delete":
         if not a.confirm:
             raise FcRefused("delete removes a saved cable: add --confirm")
@@ -5203,6 +5331,8 @@ def cmd_store(link, a):
     r = {"err": STORE_ERRS[err] if err < len(STORE_ERRS) else str(err), "count": p[1],
          "native_slot": bool(p[2] & 1), "foreign": bool(p[2] & 2), "saved_log": bool(p[2] & 4),
          "slot": p[3], "log_len": int.from_bytes(p[4:6], "little"), "bank": p[6], "native_records": p[7], "action": a.store_cmd}
+    if p[2] & 8:
+        r["cut"] = True   # save-emarker: the cable answered more than a clone holds
     if err:
         raise StoreFailed(f"store {a.store_cmd}: {r['err']}")
     return r
@@ -7626,7 +7756,14 @@ def _render(name, r):
                 return "no saved cables"
             return "\n".join(f"  {c['seq']:4} {c['name']}  {_vid_pid(c['vid'], c['pid'])}" for c in r["cables"])
         if k == "save":
-            return f"{'already saved' if r['existed'] else 'saved'} as {r['cable']['name']} (id {r['seq']})"
+            name = f"{r['cable']['name']} (id {r['seq']})"
+            text = (f"updated {name} with the full read" if r.get("updated")
+                    else f"{'already saved' if r['existed'] else 'saved'} as {name}")
+            if r.get("cut"):
+                text += f"; {r['cut']} of the cable's answers did not fit and {'was' if r['cut'] == 1 else 'were'} left out"
+            return text
+        if k == "export":
+            return json.dumps(r["document"], indent=2)
         if k == "delete":
             return f"deleted id {r['seq']}"
         if k == "rename":
@@ -7690,7 +7827,8 @@ def _render(name, r):
                 f"{', foreign data in the library page (kept)' if r['foreign'] else ''}"
                 f"{', ' + str(r['native_records']) + ' native library records' if r['native_records'] else ''}; "
                 f"saved log {r['log_len']} bytes; flash bank {r['bank']}")
-        return text + (f"\nsaved e-marker as slot {r['slot']}" if r["action"] == "save-emarker" else "")
+        cut = "; some of the cable's answers did not fit and were left out" if r.get("cut") else ""
+        return text + (f"\nsaved e-marker as slot {r['slot']}{cut}" if r["action"] == "save-emarker" else "")
     if name == "flash-dump":
         text = (f"flash dump ok: {r['size']} bytes of {r['range']} read twice, both passes identical, "
                 f"saved to {r['file']} (sha256 {r['sha256']})")
@@ -7900,6 +8038,8 @@ def build_parser():
     es = se.add_subparsers(dest="em_cmd")
     es.add_parser("list", help="saved cables")
     es.add_parser("save", help="save the cable now inline")
+    ex = es.add_parser("export", help="print a saved cable as its k2-emarker JSON document, with what its full read answered")
+    ex.add_argument("id", type=int)
     ed = es.add_parser("delete", help="delete a saved cable")
     ed.add_argument("id", type=int)
     ed.add_argument("--confirm", action="store_true")

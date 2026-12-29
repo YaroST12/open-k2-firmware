@@ -1,11 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
+import json
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 import k2_remote as kr  # noqa: E402
+
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
+
+
+def golden_record():
+    with open(os.path.join(FIXTURES, "cable_full_record.hex")) as f:
+        return bytes.fromhex("".join(f.read().split()))
+
+
+def record_replies(rec, chunk=55):
+    """The RECORD op's replies: [err, total, bytes from off], a chunk at a time."""
+    return [bytes([0]) + len(rec).to_bytes(2, "little") + rec[i:i + chunk] for i in range(0, len(rec), chunk)]
+
+
+def golden_json(name):
+    with open(os.path.join(FIXTURES, name)) as f:
+        return json.load(f)
 
 
 def get_rsp(seq, name, vid, pid):
@@ -70,6 +89,64 @@ class EmLib(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("no cable read to save", err.getvalue())
         self.assertNotIn("Traceback", err.getvalue())
+
+    def test_export_reads_the_record_in_chunks(self):
+        rec = golden_record()
+        r, l = run(["emarker", "export", "1"], record_replies(rec))
+        self.assertEqual(r["document"], golden_json("cable_full.json"))
+        self.assertEqual([p for _, p in l.sent], [bytes([8, 1, 0]) + off.to_bytes(2, "little") for off in range(0, len(rec), 55)])
+        self.assertEqual(json.loads(kr.render("emarker", r)), golden_json("cable_full.json"))
+
+    def test_export_of_a_cable_without_a_full_read(self):
+        # the same record emjson renders: seq 3, renamed once, 98 bytes
+        h = golden_record()
+        emrec = bytearray(h[32:98])
+        emrec[:20] = b"Apple-USB4G3-240W".ljust(20, b"\0")
+        emrec[65] = (sum(emrec[:65]) + 0xA5) & 0xFF
+        rec = b"K2E1" + (3).to_bytes(2, "little") + (2).to_bytes(2, "little") + b"Desk USB4".ljust(24, b"\0") + bytes(emrec)
+        r, _ = run(["emarker", "export", "3"], record_replies(rec))
+        self.assertEqual(r["document"], golden_json("cable_record.json"))
+
+    def test_export_of_a_missing_cable_and_of_an_older_firmware(self):
+        with self.assertRaises(kr.EmLibFailed) as c:
+            run(["emarker", "export", "9"], [bytes([3])])
+        self.assertIn("no such cable", str(c.exception))
+
+        class Old(Link):
+            def call(self, cmd, payload=b""):
+                raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+        with self.assertRaises(kr.EmLibFailed) as c:
+            kr.cmd_emlib(Old([]), kr.build_parser().parse_args(["emarker", "export", "1"]))
+        self.assertIn("update the firmware", str(c.exception))
+
+    def test_auto_name_follows_the_firmware(self):
+        def name(vid, cab):
+            vdos = [0xFF00A041, 0x18000000 | vid, 0, 0, cab]
+            return kr._cable_auto_name(vdos, kr._cable_fields(vdos, 2)["max_w"])
+        # tests/test_emlib.cpp test_name
+        self.assertEqual(name(0, 2 << 5), "Cable-USB2-100W")
+        self.assertEqual(name(0x05AC, 4 | 2 << 5 | 3 << 9), "APPLE 240W")
+        self.assertEqual(name(0x291A, 2 | 2 << 5 | 2 << 9), "ANKER 100W")
+        self.assertEqual(name(0x2B01, 0), "ZIMI 60W")
+        self.assertEqual(name(0x7FF0, 1 | 1 << 5), "0x7FF0-USB3.2G1-60W")
+        self.assertEqual(name(0x7FF0, 4 | 2 << 5 | 3 << 9), "0x7FF0-USB4G4-240W")
+
+    def test_save_says_updated_and_what_was_left_out(self):
+        get = get_rsp(2, "APPLE 240W", 0x5AC, 0x1234)
+        r, _ = run(["emarker", "save"], [bytes([0, 2, 0, 0, 1, 3]), get])
+        self.assertEqual((r["existed"], r["updated"], r["cut"]), (False, True, 3))
+        self.assertEqual(kr.render("emarker", r),
+                         "updated APPLE 240W (id 2) with the full read; 3 of the cable's answers did not fit and were left out")
+        r, _ = run(["emarker", "save"], [bytes([0, 2, 0, 0, 0, 1]), get])
+        self.assertEqual(kr.render("emarker", r), "saved as APPLE 240W (id 2); 1 of the cable's answers did not fit and was left out")
+        r, _ = run(["emarker", "save"], [bytes([0, 2, 0, 1]), get])   # an older firmware: four bytes
+        self.assertEqual(kr.render("emarker", r), "already saved as APPLE 240W (id 2)")
+
+    def test_store_save_says_a_cut(self):
+        r, _ = run(["store", "save-emarker"], [bytes([0, 1, 8, 1, 0, 0, 2, 0])])
+        self.assertIn("did not fit", kr.render("store", r))
+        r, _ = run(["store", "save-emarker"], [bytes([0, 1, 0, 1, 0, 0, 2, 0])])
+        self.assertNotIn("did not fit", kr.render("store", r))
 
     def test_delete_needs_confirm(self):
         with self.assertRaises(kr.FcRefused):
