@@ -31,11 +31,12 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   be unchanged.
   **Check:** the Baseus 140W, one Deep run before and after on the same port: same verdicts, reasons and levels on every
   row, shorter timeline; Light and Medium too; one run on the 48 V K2; `debug loop` worst pass unchanged.
-- **Early sweep points, an experiment** (knob `sweep_early`, off by default; host tests only). A flat UFCS / SCP sweep point
-  may close on 10 conversions over 60 ms instead of 100 ms.
-  **Check:** the Baseus 140W, three Deep runs with `charger-legacy-tune sweep_early 0` and three with 1, one build, recorded:
-  the `[CT] point` lines of the same setpoint agree within the spread of the three runs at 0, same row verdicts and reasons.
-  Then a Huawei or Samsung charger with an SCP sweep. Only that decides whether the default changes.
+- **Early sweep points** (d49507e8, on by default since 2026-12-30; knob `sweep_early`, 0 = off). A flat UFCS / SCP sweep
+  point may close on 10 conversions over 60 ms instead of 100 ms. Seen 2026-12-29 on the 48 V K2 and the Baseus 140W, SCP
+  sweep off: 6 Deep runs at 0 against 3 at 1, 99 points, none at 1 over 2 mV outside the range of the runs at 0, all rows
+  identical, 57.4 s to 55.5 s.
+  **Check:** a Huawei or Samsung charger with an SCP sweep, both ways; one Deep run without touching the knob after a boot
+  shows `early 1` on most UFCS points.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names
@@ -375,7 +376,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     PPS row still take the whole hold; the web shows a complete curve per row.
   - 150 ms at 5 V between two PD rows, now with the real sink (1ea1be20): Baseus 140W Medium, about 150 ms from the 5 V
     PS_RDY to the next Trigger. The first EPR exit goes on after about 500 ms (5fb7f2ea): Baseus 140W Medium. A Deep run
-    asks the list twice only in the 3 A cable read (97f6ae3c): Baseus 140W, OnePlus 120W, A120M.
+    asks the list once per attach (97f6ae3c; since 2026-12-30 in the 3 A cable read too, its list is at 3 A): no `asked again` line,
+    `cable check: read 1 st=1 top=3000mA` with the fingerprint of the build before: Baseus 140W, OnePlus 120W, A120M.
   - The run keeps START's attach, reads its answers and counts its 5 V (da438bf8, 863eeb21, a269a9bf, b67e315f): OnePlus 120W,
     Anker A120M, a Xiaomi brick and a charger without a vendor chain; the card names the same charger and PDP.
   - The list ask right behind the vendor chain (d001f5d4, 3bd3949a): A120M 24 STARTs without a Hard Reset, Baseus 140W,

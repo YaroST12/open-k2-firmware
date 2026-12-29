@@ -2681,7 +2681,7 @@ static void test_the_early_window_counts_fresh_flat_moved_samples() {
     CHECK_EQ(e.holds(5101), true); CHECK_EQ(e.holds(5102), false);
 }
 // One build, both ways (LegacyKnob::SweepEarly): the same points, verdict and levels, sooner where the output is flat and at the same time
-// where it is not. Passes every 6 ms between 20 ms ticks, as ChargerTestSession::pass makes them. Off, the knob changes nothing.
+// where it is not. Passes every 6 ms between 20 ms ticks, as ChargerTestSession::pass makes them. On is the default.
 static void test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other() {
     enum Case { Flat, Ripple, LateMove };
     static const auto ufcs = ufcs_caps_of({ufcs_mode(1, 5000, 11000, 1000, 3000)});
@@ -7796,7 +7796,7 @@ static void test_legacy_tune_knobs() {
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 300), true);
     ct::legacy_tune_reset();
     CHECK_EQ(ct::legacy_tune_set(9, 1), false);
-    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::SweepEarly), 0u);   // off: today's waits
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::SweepEarly), 1u);
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SweepEarly), 2), false);
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 3), false);   // a level, not a time: only the known ones
@@ -11836,19 +11836,23 @@ static void test_the_ask_behind_a_finished_chain() {
         CHECK_EQ(f.caps_asks, ma >= 5000 ? 3 : 2);
     }
 }
-// The Deep cable check's 3 A read brings the same list again, as it must: that read asks twice, and the 5 A read and the attaches after it
-// still ask right behind the chain. The same under the 5 A read is the suspect case, and the whole run asks late from there.
+// The Deep cable check's 3 A read brings the same list again, as it must. A list at 3 A has all that cable allows and is not asked again; one
+// under it is, as is one after a Hard Reset. The 5 A read and the attaches after it still ask right behind the chain. The same list under
+// the 5 A read is the suspect case, and the whole run asks late from there.
 static void test_the_3a_cable_read_does_not_slow_the_later_asks() {
     if constexpr (!ct::kCableCheck) return;
     const auto l3 = cc_list(3000, false), l5 = cc_list(5000, true);
-    enum { Follows, Capped, Reset3A };   // the list follows the cable, stays at 3 A, a Hard Reset answers the 3 A read's ask
-    uint32_t waited[3] = {};
-    for (const int k : {Follows, Capped, Reset3A}) {
+    auto l2 = cc_list(2000, false);
+    l2.pdos[0] = pd::decode_pdo((5000 / 50 << 10) | 200);
+    enum { Follows, Capped, Reset3A, Under3A };   // the list follows the cable, stays at 3 A, a Hard Reset answers the 3 A read's ask, 2 A in that read
+    uint32_t waited[4] = {};
+    for (const int k : {Follows, Capped, Reset3A, Under3A}) {
+        const auto& r3 = k == Under3A ? l2 : l3;
         Fake f; f.caps = f.first_list = l3; f.ask_mode = 1;
         f.read3_is_runs = true; f.in.chain_done = true; f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = 5000;
         const pd::SourceCaps* last = k == Capped ? &l3 : &l5;
         f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
-        f.cc_caps = {&l3, &l3, last};
+        f.cc_caps = {&l3, &r3, last};
         ct::Runner r(f);
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
         std::vector<uint32_t> at[4];
@@ -11856,17 +11860,18 @@ static void test_the_3a_cable_read_does_not_slow_the_later_asks() {
         CHECK_EQ(run_until(f, r, [&] {
             const size_t read = f.cable_log.size();   // 1 = no e-marker, 2 = the 3 A cable, 3 = the 5 A one
             f.in.cable_read = read >= 2;
-            f.gated_list = f.first_list = read >= 3 ? *last : l3;
+            f.gated_list = f.first_list = read >= 3 ? *last : read == 2 ? r3 : l3;
             f.ask_mode = k == Reset3A && read == 2 && at[2].empty() ? 4 : 1;
             for (; seen < f.ask_times.size(); ++seen) at[std::min<size_t>(read, 3)].push_back(f.ask_times[seen]);
             return r.state() == ct::State::Done; }, 600000), true);
-        CHECK_EQ(at[2].size(), 2u);
+        CHECK_EQ(at[2].size(), k == Reset3A || k == Under3A ? 2u : 1u);
         if (at[2].size() == 2) CHECK_EQ(at[2][1] - at[2][0] >= pd::kCapsAskSettleMs, true);
         CHECK_EQ(at[3].size() >= 1, true);
         CHECK_EQ(at[3].size(), k == Capped ? 2u : 1u);
         if (!at[2].empty() && !at[3].empty()) waited[k] = at[3][0] - at[2].back();
     }
     CHECK_EQ(waited[Reset3A] - waited[Follows] >= 700u, true);   // that one went wrong for real: every later ask waits
+    CHECK_EQ(waited[Under3A], waited[Follows]);
 }
 static void test_cable_gated_list_is_asked_at_every_pd_attach() {
     Fake f; gated_fake(f, 1, true); ct::Runner r(f);

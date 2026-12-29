@@ -411,9 +411,9 @@ static void test_lab_tune() {
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::GapMs), 300u);
     { const auto q = request(0x51, 4, {3, uint8_t(ct::LegacyKnob::Count)}); CHECK_EQ(run(f, q, r), 1); }   // unknown knob
     check_header(r, 0x51, 4, Status::BadArg, 0);
-    { const auto q = request(0x51, 14, {3, 7}); CHECK_EQ(run(f, q, r), 1); }                      // sweep_early: off by default
+    { const auto q = request(0x51, 14, {3, 7}); CHECK_EQ(run(f, q, r), 1); }                      // sweep_early: on by default
     check_header(r, 0x51, 14, Status::Ok, 5);
-    check_bytes(r, kRspHeader, {7, 0, 0, 0, 0});
+    check_bytes(r, kRspHeader, {7, 1, 0, 0, 0});
     { const auto q = request(0x51, 11, {3, 6}); CHECK_EQ(run(f, q, r), 1); }                      // accp_exit: the timeout exit is on by default
     check_header(r, 0x51, 11, Status::Ok, 5);
     check_bytes(r, kRspHeader, {6, 1, 0, 0, 0});

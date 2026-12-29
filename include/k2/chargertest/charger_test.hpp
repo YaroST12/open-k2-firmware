@@ -203,7 +203,7 @@ inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
 inline constexpr uint32_t kSweepSettleMs = 100;
 static_assert(kSweepSettleMs == fc::kQc3StableQuietMs, "a QC3 sweep point takes the engine's quiet time as its settle");
 inline constexpr uint32_t kSweepHoldMs = 500;
-// The experiment behind LegacyKnob::SweepEarly (struct SweepEarly): kEarlySamples conversions over kEarlySpanMs, all within kWalkSteadyMv.
+// A sweep point's early close (struct SweepEarly, LegacyKnob::SweepEarly): kEarlySamples conversions over kEarlySpanMs, all within kWalkSteadyMv.
 // Two reads kEarlyFreshMs apart cannot return the same conversion of an INA226 (4.93 ms at most) or an INA237 (4.8 ms).
 inline constexpr uint32_t kEarlyFreshMs = 6, kEarlySpanMs = 60;
 inline constexpr unsigned kEarlySamples = 10;
@@ -308,7 +308,7 @@ inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
 // (no D+/D- release between them), 2 = also the SCP unit joins the FCP unit's live session (no release, no second handshake).
 // AccpExit: 1 = FCP / SCP sessions leave by the timeout exit (default), 0 = the 0 V bus reset (fc::accp_exit_set).
-// SweepEarly: 1 = a UFCS / SCP / PD sweep point may close on its own conversions before kSweepSettleMs (SweepEarly), 0 = never (default).
+// SweepEarly: 1 = a UFCS / SCP / PD sweep point may close on its own conversions before kSweepSettleMs (SweepEarly, default), 0 = never.
 enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, AccpExit, SweepEarly, Count };
 uint32_t legacy_tune(LegacyKnob k);
 bool legacy_tune_set(uint8_t knob, uint32_t value);   // false: unknown knob or out of range
