@@ -145,6 +145,7 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
+    K2_FC_ENV_VIRTUAL void log_qc3_rejoin(int /*vbus_mv*/) {}   // a QC3 join of the QC2 session that did not take: the full handshake follows
     K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
 #if K2_LAB
     K2_FC_ENV_VIRTUAL void log_qc35(int /*tier_w*/, int /*step_mv*/, bool /*ok*/) {}   // the tier query's result
@@ -234,6 +235,7 @@ struct HwEnv final {
 #endif
     void log_scp_floor(int floor_mv, int target_mv);
     void log_scp_join(bool fell_back, int vbus_mv);
+    void log_qc3_rejoin(int vbus_mv);
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
     int vooc_rx(std::uint32_t timeout_us);
     ufcs::HsStep ufcs_open_step(bool begin);
@@ -285,6 +287,8 @@ public:
     // only saves time, it decides no verdict. Refused (Unsupported) unless an answered FCP session is Active.
     Fail join_scp(int target_mv, int scp_ma);
     // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
+    // QC3 also joins an Active QC2 session: 5 V first, 200 ms of vSafe5V, then the continuous mode. A join whose output does not come
+    // back to 5 V or whose first pulses move nothing runs the full handshake (after the 500 ms hold) before any verdict.
     Fail join_qc3(Proto p, int target_mv);
 #if K2_LAB
     // The QC3+ / QC3.5 tier query (qc35.hpp) on a live QC3 or QC3+ session at 5.5 to 6.4 V; asked for by the lab only. Ends the
@@ -367,7 +371,7 @@ private:
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,
-        ScpJoin,                                                  // FCP back to 5 V before the SCP script of a joined session
+        Join,                                                     // back to 5 V before SCP (from FCP) or QC3 (from QC2) takes the session
         VoocListen, VoocRest,
         UfcsOpen, UfcsPing, UfcsCaps, UfcsRequest, UfcsPower, UfcsKeep,
         VivoOpen, VivoSeq, VivoRun,
@@ -446,7 +450,7 @@ private:
     bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback was read since the level's writes (the band waits for it)
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
-    bool joined_ K2_BSS_INIT(false);   // an SCP session joined from FCP whose type read has not answered yet (join_scp)
+    bool joined_ K2_BSS_INIT(false);   // a session joined from FCP / QC2 that has not answered yet (join_scp: the type read, join_qc3: a pulse)
     std::uint8_t join_w_ K2_BSS_INIT(0);   // FCP writes (Vout 5 V, enable) still to go before the joined SCP script
     bool accp_quiet_ K2_BSS_INIT(false);   // the last release was the timeout exit: the lines sit passive, a repeated stop() must not reset them
     std::uint8_t uid_ K2_BSS_INIT(0);                       // message number of our next message (0..15); the source's ACK moves it on
@@ -482,7 +486,7 @@ private:
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
     std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
-    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
+    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP / QC3
     std::uint32_t utx_ms_ K2_BSS_INIT(0);                   // when it went out (last time)
     std::uint32_t upend_ms_ K2_BSS_INIT(0);
     std::uint32_t uref_ms_ K2_BSS_INIT(0);
@@ -511,7 +515,7 @@ private:
     bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandAboveMv; }   // held at the QC3 floor
     void patch_scp_current();
-    void scp_fresh_start();
+    void fresh_start();
     void hold_poll(std::uint32_t now);
     void rx_shift(std::size_t n);
     void hsb_poll(std::uint32_t now);

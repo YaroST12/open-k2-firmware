@@ -19,6 +19,7 @@ constexpr std::uint32_t kDropTimeoutMs = 2000, kDropPollMs = 10;
 constexpr std::uint32_t kBandTimeoutMs = 3000, kLostMs = 1000, kPrevHoldMs = 1000;
 constexpr std::uint32_t kScpJoinSettleMs = 2000;   // FCP 12 V -> 5 V on a join; past it the join falls back to a fresh SCP start
 constexpr std::uint32_t kScpJoinBaselineMs = 300;  // then this long at vSafe5V before the first SCP read (the units' Baseline floor)
+constexpr std::uint32_t kQc3JoinSettleMs = 8000;   // QC2 back to 5 V on a QC3 join: an unloaded output falls slowly (the Runner's own release wait)
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
@@ -951,16 +952,19 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     env_.log_scp_join(false, entry_mv_);
     join_base_ms_ = 0;
     join_w_ = from_mv > kConfirmAboveMv ? 2 : 0;   // FCP's own 5 V first (poll() writes it): the detect row is a 5 V row
-    go(Phase::ScpJoin, 0);
+    go(Phase::Join, 0);
     return Fail::None;
 }
 
 // QC3 <-> QC3+ (charger test, user 2026-12-08): the continuous-mode session in hand, live at its level or held after a QC3+
 // "no response", takes the other pulse size. The lines stay at D+ 0.6 V / D- 3.3 V; the step is learnt again from this mode's pulses.
+// QC2 -> QC3: one HVDCP handshake serves both. The QC2 5 V levels first, then (Phase::Join) the continuous mode as after a handshake.
+// joined_ until a pulse moved VBUS: an output that does not come back to 5 V, or first pulses that move nothing, get the full handshake.
 Fail Engine::join_qc3(Proto p, int target_mv) {
     const bool qc3 = proto_ == Proto::Qc3 || proto_ == Proto::Qc3Plus;
     const bool live = state_ == State::Active && phase_ == Phase::Qc3Loop;
-    if (busy_ || !qc3 || (p != Proto::Qc3 && p != Proto::Qc3Plus) || p == proto_ || !(live || held_)) return Fail::Unsupported;
+    const bool qc2 = proto_ == Proto::Qc2 && p == Proto::Qc3 && state_ == State::Active;
+    if (busy_ || !(qc2 || (qc3 && (p == Proto::Qc3 || p == Proto::Qc3Plus) && p != proto_ && (live || held_)))) return Fail::Unsupported;
     if (!inline_ok_ && env_.inline_reason() != link::Reason::None) return Fail::Inline;
     const Fail f = validate(p, target_mv, true);
     if (f != Fail::None) return f;
@@ -981,6 +985,15 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     fail_ = Fail::None;
     state_ = State::Negotiating;
     lost_ms_ = 0;
+    if (qc2) {
+        env_.set_dm(Drive::V0);   // first: D+ 0.6 V beside D- 0.6 V is the 12 V code
+        env_.set_dp(Drive::V0p6);
+        joined_ = true;
+        join_base_ms_ = 0;
+        join_w_ = 0;
+        go(Phase::Join, 0);
+        return Fail::None;
+    }
     go(Phase::Qc3Loop, kQc3BaselineMs);
     return Fail::None;
 }
@@ -1017,11 +1030,12 @@ Fail Engine::probe_qc35() {
 }
 #endif   // K2_LAB
 
-// A joined session the charger did not take: what start(Scp) does, from the lines at 0 V (they stay there for the strict
-// handshake's own reset time, so no separate D+/D- reset), with the session's answers forgotten.
-void Engine::scp_fresh_start() {
+// A joined session the charger did not take: what start() does, from the lines at 0 V (they stay there for the strict handshake's own
+// reset time, or QC3's re-detection hold, so no separate D+/D- reset), with the session's answers forgotten.
+void Engine::fresh_start() {
     joined_ = false;
-    env_.log_scp_join(true, env_.vbus_mv());
+    if (proto_ == Proto::Scp) env_.log_scp_join(true, env_.vbus_mv());
+    else env_.log_qc3_rejoin(env_.vbus_mv());
     const std::uint32_t now = env_.now_ms();
     acked_ = false;
     scp_read_ = scp_on_ = false;
@@ -1036,7 +1050,8 @@ void Engine::scp_fresh_start() {
     band_ms_ = lost_ms_ = 0;
     env_.set_dp(Drive::V0);
     env_.set_dm(Drive::V0);
-    go(Phase::HsbReset, qc::kHsbResetMs);
+    if (proto_ == Proto::Scp) go(Phase::HsbReset, qc::kHsbResetMs);
+    else go(Phase::HsDischarge, kRedetectHoldMs);
 }
 
 Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
@@ -1045,7 +1060,7 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     if (phase_ == Phase::RedetectHold || phase_ == Phase::HsDischarge || phase_ == Phase::HsFloatDp || phase_ == Phase::HsBias ||
         phase_ == Phase::HsSample || phase_ == Phase::HsWaitDrop || phase_ == Phase::UfcsOpen ||
         phase_ == Phase::UfcsPing || phase_ == Phase::UfcsCaps || phase_ == Phase::UfcsRequest ||
-        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin) {
+        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::Join) {
         return Fail::Busy;
     }
 #if K2_LAB
@@ -1216,7 +1231,7 @@ void Engine::ufcs_exit_poll(std::uint32_t now) {
 void Engine::abort(Fail why) {
     // AFC / FCP / SCP that never answered: no reply to the first exchange (or no HVDCP handshake to carry it) means the charger does
     // not speak the protocol. The rest (overvoltage above the ceiling, source lost, ...) keeps its own code.
-    if (joined_ && (why == Fail::NoResponse || why == Fail::Unsupported)) return scp_fresh_start();   // the join decides no verdict
+    if (joined_ && (why == Fail::NoResponse || why == Fail::Unsupported)) return fresh_start();   // the join decides no verdict
     if (unacked_handshake() && (why == Fail::NoResponse || why == Fail::NoHandshake)) why = Fail::Unsupported;
     if (keep_ && ((proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange || why == Fail::SetIgnored)) ||
                   (proto_ == Proto::Qc3Plus && why == Fail::NoResponse))) {
@@ -1575,6 +1590,8 @@ void Engine::qc3_name_floor(int vbus) {
                 qc3_down_seen_ |= qc3_cmd_n_ < 0;
             }
             qc3_nomove_ = adv < 2 * kQc3MoveMv ? qc3_nomove_ + n : 0;
+            if (!qc3_nomove_) joined_ = false;   // the pulses count in the QC2 session: it is QC3's from here on
+            else if (joined_ && m == qc::Mode::Qc3) { fresh_start(); return true; }
             if (m == qc::Mode::Qc3 && qc3_cmd_n_ < 0 && !qc3_floor_mv_ && qc3_nomove_ >= kQc3FloorPulses &&
                 target_mv_ < at - qc::kBandAboveMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
                 qc3_name_floor(at);
@@ -1705,27 +1722,35 @@ void Engine::poll_step() {
     case Phase::Script:
         if (now >= due_ms_) run_script();
         return;
-    case Phase::ScpJoin:
+    case Phase::Join: {
+        const bool scp = proto_ == Proto::Scp;
         if (join_w_ > 0) {   // one exchange a pass, as run_script(): FCP Vout 5 V, then the enable
             const bool vout = join_w_ == 2;
             const std::uint8_t reg = vout ? accp::kRegFcpVout : accp::kRegFcpVoutEn;
             const std::uint8_t val = vout ? *accp::fcp_vout_code(kConfirmAboveMv) : 1;
             const bool ok = reg_write(reg, val);
             env_.log_write(reg, val, ok);
-            if (!ok) return scp_fresh_start();
+            if (!ok) return fresh_start();
             --join_w_;
             return;
         }
         if (pd::is_vsafe5(vbus)) {
             if (!join_base_ms_) join_base_ms_ = now ? now : 1;
-            if (now - join_base_ms_ < kScpJoinBaselineMs) return;
+            if (now - join_base_ms_ < (scp ? kScpJoinBaselineMs : kQc3EnterWaitMs)) return;
             applied_mv_ = target_mv_;
+            if (!scp) {   // as the handshake leaves it: at 5 V, D+ 0.6 V, D- 0 V
+                entry_mv_ = vbus;
+                prev_mv_ = kConfirmAboveMv;
+                band_ms_ = now;
+                return go(Phase::Qc3Enter, 0);
+            }
             build_script();
             return begin_script();
         }
         join_base_ms_ = 0;
-        if (now - phase_ms_ >= kScpJoinSettleMs) return scp_fresh_start();
+        if (now - phase_ms_ >= (scp ? kScpJoinSettleMs : kQc3JoinSettleMs)) return fresh_start();
         return;
+    }
     case Phase::ScpKeep:
         if (now < due_ms_) return;
         keep_alive();

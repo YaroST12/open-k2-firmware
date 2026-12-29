@@ -2400,6 +2400,8 @@ void Runner::join_scp_unit(size_t i, const Input& in) {
 // QC3 <-> QC3+ in one HVDCP session (Chain level 2, user 2026-12-08): the QC3+ unit's rows run right after the QC3 unit's last Class A
 // row passed, before its Class B rows, which then take the session back (live, or held at "no QC3+"). The run order changes, the
 // Results order does not. The row the switch goes to, or SIZE_MAX.
+// QC2 -> QC3: the handshake is the same, so the QC3 unit takes the session QC2's last row passed on (Engine::join_qc3 orders 5 V first).
+// A row that did not pass (a Class A charger's 20 V row, a cut) leaves by the release and QC3 opens a session of its own.
 bool Runner::qc3b_waits() const {
     bool b = false;
     for (size_t n = 0; n < count_; ++n) {
@@ -2413,6 +2415,11 @@ bool Runner::qc3b_waits() const {
 size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
     if (legacy_tune(LegacyKnob::Chain) < 2 || !fc_owned_ || pd_owned_ || !attached_ || ending_ || stopping_ || cut_wait_ || race_wait_) return SIZE_MAX;
     Unit to;
+    if (unit_ == Unit::Qc2) {
+        const size_t i = pick();
+        return passed && in.fc_state == fc::State::Active && i != SIZE_MAX && steps_[i].group == Group::Qc3 &&
+               in.pd_quiet_ms >= quiet_ms() && legacy_continues(Unit::Qc3) ? i : SIZE_MAX;
+    }
     if (unit_ == Unit::Qc3 && steps_[index_].algorithm == Algorithm::Qc3) {
         // the last Class A row: the Class B rows are next, or the unit is over (no Class B planned) and the QC3+ unit is next
         const bool b_next = index_ + 1 < count_ && steps_[index_ + 1].algorithm == Algorithm::Qc3ClassB && steps_[index_ + 1].verdict == Verdict::Pending;
@@ -2441,7 +2448,8 @@ size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
 // The next unit's row on the live session: no release, no unit gap, no handshake (the engine's join; a refused join opens the row's
 // own session in request()).
 void Runner::ride_session(size_t i, Unit u, const Input& in) {
-    if (u != Unit::Scp) K2LOG("[CT] %s rides the QC3 session\n", name(u));
+    if (u != Unit::Scp) K2LOG("[CT] %s rides the %s session\n", name(u), name(unit_));
+    qc3_joined_ = unit_ == Unit::Qc2;
     unit_ = u; own_cut_ = false; race_reset();
     pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
@@ -3630,7 +3638,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             finish(in, Verdict::Fail, Reason::Capped);
             return;
         }
-        const uint32_t timeout = s.group == Group::Qc2 ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
+        // A QC3 row that rode the QC2 session may hold a second handshake (Engine::fresh_start): the engine's own 12 s still ends it.
+        const uint32_t timeout = s.group == Group::Qc2 || (s.group == Group::Qc3 && qc3_joined_) ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
         const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && in.now - a_band_ms_ >= kClassAStuckMs;
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {

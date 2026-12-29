@@ -1462,12 +1462,95 @@ static void qc3_join_needs_a_qc3_session() {
     c.run(e, 3000);
     CHECK(e.state() == State::Active);
     CHECK(e.join_qc3(Proto::Qc3Plus, 5000) != Fail::None);
+    e.stop();
+    CHECK(e.join_qc3(Proto::Qc3, 5000) != Fail::None);   // QC3 joins an Active QC2 session, never an ended one
     FakeCharger d;
     Engine f(d);
     f.start(Proto::Qc3, 5000, true);
     d.run(f, 4000);
     CHECK(f.join_qc3(Proto::Qc3, 9000) != Fail::None);   // same mode: a retarget, not a join
     CHECK(f.join_qc3(Proto::Qc2, 9000) != Fail::None);
+}
+// QC2 -> QC3 on one handshake: the output comes back to 5 V first, no D+/D- reset, no second 1.25 s, and never the 12 V code on the way.
+static void qc3_joins_a_live_qc2_session() {
+    for (const int from : {5000, 9000, 12000, 20000}) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc2, from, true) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == from);
+        const int resets = c.resets;
+        const std::uint32_t t0 = c.now;
+        c.continuous_at = 0;
+        CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+        CHECK(e.set_target(9000, true) == Fail::Busy);
+        CHECK(c.vbus_pending == 5000);
+        std::uint32_t at5 = 0;
+        for (int i = 0; i < 3000 && e.state() == State::Negotiating; i++) {
+            c.run(e, 1);
+            if (!at5 && c.vbus_mv() == 5000) at5 = c.now;
+        }
+        CHECK(e.state() == State::Active);
+        CHECK(c.continuous_at - at5 >= 200 && c.continuous_at - at5 <= 220);   // 200 ms of vSafe5V at D+ 0.6 V / D- 0 V
+        CHECK(c.now - t0 < 700);
+        CHECK(e.set_target(9000, true) == Fail::None);
+        c.run(e, 5000);
+        CHECK(e.state() == State::Active && c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
+        CHECK(c.resets == resets);
+    }
+    FakeCharger c;   // a slow unloaded fall is waited out in the session
+    c.qc2_delay_ms = 5000;
+    Engine e(c);
+    e.start(Proto::Qc2, 5000, true);
+    c.run(e, 9000);
+    c.vbus = 8000; c.vbus_pending = 8000; c.apply_at = 0;
+    CHECK(e.set_target(9000, true) == Fail::None);
+    c.vbus = c.vbus_pending = 9000;
+    c.run(e, 1);
+    CHECK(e.state() == State::Active);
+    CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+    c.run(e, 4900);
+    CHECK(e.state() == State::Negotiating && c.open && !c.continuous);
+    c.run(e, 1000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+}
+// A charger that ignores the first pulses of the joined session (they count only after a handshake of QC3's own) gets the full one,
+// 500 ms after the lines went to 0 V, before any verdict; one that ignores them there too fails as an own session does.
+static void qc3_join_that_moves_nothing_gets_the_full_handshake() {
+    for (const bool deaf : {false, true}) {
+        FakeCharger c;
+        Engine e(c);
+        e.start(Proto::Qc2, 9000, true);
+        c.run(e, 3000);
+        c.qc3_step_mv = 0;
+        CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+        c.run(e, 1500);
+        CHECK(e.state() == State::Active);          // 5 V sends no pulse: the QC2 handshake is its proof
+        CHECK(e.set_target(9000, true) == Fail::None);
+        std::uint32_t low = 0, up = 0;
+        for (int i = 0; i < 3000 && !up; i++) {
+            c.run(e, 1);
+            if (!low && c.dp == Drive::V0 && c.dm == Drive::V0) low = c.now;
+            if (low && c.dp == Drive::V0p6) up = c.now;
+        }
+        CHECK(low != 0 && up - low >= 500);
+        CHECK(!c.open);
+        if (!deaf) c.qc3_step_mv = 200;
+        c.run(e, 14500);
+        if (deaf) CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+        else CHECK(e.state() == State::Active && c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
+    }
+    {   // no HVDCP answer left either: "no handshake", the word a session of its own ends with
+        FakeCharger c;
+        Engine e(c);
+        e.start(Proto::Qc2, 5000, true);
+        c.run(e, 3000);
+        c.qc3_step_mv = 0;
+        e.join_qc3(Proto::Qc3, 9000);
+        c.hvdcp = false;
+        c.run(e, 6000);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+    }
 }
 // Only a live FCP session is joined.
 static void scp_join_needs_a_live_fcp_session() {
@@ -2833,6 +2916,8 @@ int main() {
     qc3_session_takes_qc3plus_and_back();
     qc3plus_no_response_holds_for_qc3b();
     qc3_join_needs_a_qc3_session();
+    qc3_joins_a_live_qc2_session();
+    qc3_join_that_moves_nothing_gets_the_full_handshake();
     scp_join_keeps_the_readback_judging();
     scp_down_set_below_an_output_floor_is_not_taken();
     scp_slow_descent_is_not_a_floor();

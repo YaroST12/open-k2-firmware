@@ -56,7 +56,10 @@ another. The runner does this:
   RedetectHold guards the detection too. AFC has no wait of its own. The Review estimate counts a D+/D- row as its
   hold + 400 ms and a chained Legacy unit as its gap, not a detach and attach.
 - Chain level 2 (the `chain_level` knob, default) joins live sessions across units. The SCP unit starts on the FCP unit's
-  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3+ rows run in the QC3 session right after
+  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3 unit starts on the QC2 unit's session when
+  QC2's last row passed: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
+  whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
+  verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
   The run order changes there; the Results order does not.
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
