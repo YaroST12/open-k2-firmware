@@ -9658,6 +9658,18 @@ static void test_scp_sweep_follows_the_adapter_limits() {
     CHECK_EQ(sw[0].reason, ct::Reason::None);   // Q2 b: the first point taken is the listed 5.0 V min, the K2 asked from 4.5 V
     CHECK_EQ(rw->sum.points, 71u);     // 5.0 .. 12.0 V
     CHECK_EQ(rw->sum.untaken, 5u);     // 4.5 .. 4.9 V held at the floor
+    // At 200 mV the grid steps over the listed 5.0 V (4.9, 5.1): nothing from it up was refused, so 5.1 V is no floor (FH22, 2026-12-29).
+    Fake f2; f2.caps = {}; f2.serve_caps = &caps; f2.scp_floor_mv = 5000;
+    ct::Runner r2(f2);
+    auto o2 = o; o2.sweep_depth = ctsweep::Depth::Step200;
+    CHECK_EQ(r2.start(f2.caps, o2, f2.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f2, r2, [&] { return r2.state() == ct::State::Done; }, 900000), true);
+    const auto sw2 = scp_sweep_rows(r2);
+    CHECK_EQ(sw2.size(), 1u);
+    if (sw2.empty()) return;
+    CHECK_EQ(sw2[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw2[0].reason, ct::Reason::None);
+    CHECK_EQ(sw2[0].pdo, (12000u << 16) | 4500u);
     CHECK_EQ(rw->sum.peak_mv, 12000);
     CHECK_EQ(rw->sum.fold_mv, 0);
 }

@@ -1367,6 +1367,7 @@ private:
     ctsweep::Plan sweep_plan_ K2_BSS_ZERO;
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
     uint16_t sweep_untaken_ K2_BSS_INIT(0);   // SCP sweep points the adapter did not take (Summary::untaken)
+    uint16_t sweep_refused_mv_ K2_BSS_INIT(0);   // the last of them
     bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
     bool sweep_scp_floor_ K2_BSS_INIT(false); // the SCP sweep's first taken point lay above its listed min (Reason::ScpFloor at its pass)
     uint16_t sweep_scp_min_ K2_BSS_INIT(0);   // that listed min (fc caps), kept in the ScpFloor row's mv for its caution

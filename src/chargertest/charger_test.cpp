@@ -2117,7 +2117,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
-    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
+    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = sweep_refused_mv_ = 0;
     sweep_refining_ = sweep_refined_ = sweep_floor_ = sweep_scp_floor_ = false;
     sweep_scp_min_ = 0;
     sweep_scan_.clear();
@@ -2181,10 +2181,11 @@ void Runner::sweep_point(const Input& in, const Step&) {
     }
     // User 2026-12-17 (Q2 b): the points under the first one taken held at the adapter's floor (sweep_untaken). The range starts at the
     // level that point read, to 100 mV (Huawei 100W: 3.7 V taken at 3.99 V reads 4.0 V; the points under it are judged, off the grid),
-    // before its cell is written (the row's key, sweep_low, moves with it); the pass carries Reason::ScpFloor. A first point at the listed
-    // min is no floor: the K2 asks from 4.5 V under a higher min (FH22: 4.5-4.9 V held, 5.0 V listed and taken).
+    // before its cell is written (the row's key, sweep_low, moves with it); the pass carries Reason::ScpFloor. With nothing
+    // refused from the listed min up it is no floor: the K2 asks from 4.5 V under a higher min (FH22: 4.5-4.9 V held, 5.0 V listed), and a
+    // 200 mV grid steps over that min.
     if (const int listed = in.fc_caps ? int(in.fc_caps->scp.min_mv) : int(sweep_lo_);
-        is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(mv) > std::max(listed, int(sweep_lo_))) {
+        is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(sweep_refused_mv_) >= std::max(listed, int(sweep_lo_))) {
         const unsigned lo = std::clamp((unsigned(std::max(level, 0)) + ctsweep::kStepMv / 2) / ctsweep::kStepMv * ctsweep::kStepMv, mv, unsigned(sweep_hi_));
         sweep_scp_floor_ = true;
         sweep_scp_min_ = uint16_t(std::max(listed, 0));
@@ -2236,6 +2237,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
 void Runner::sweep_untaken(const Input& in) {
     auto& s = steps_[index_];
     ++sweep_untaken_;
+    sweep_refused_mv_ = uint16_t(sweep_mv_);
     if (sweep_refining_) { sweep_refining_ = false; if (sweep_resume_mv_) { sweep_ask(in, s, sweep_resume_mv_); return; } }
     if (const unsigned next = sweep_plan_.next(sweep_mv_)) { sweep_ask(in, s, next); return; }
     if (sweep_pts_) finish(in, Verdict::Pass, Reason::None);
