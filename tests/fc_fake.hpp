@@ -50,6 +50,8 @@ struct FakeCharger : k2::fc::Env {
     // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
+    std::uint32_t rb_lag_ms = 0, rb_at = 0;   // the set readback shows the old set for this long after the first look at a new one
+    int rb_set = 0, rb_old = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened
     int dm_fixed_mv = -1;          // >= 0: D- reads this with the pin released (Apple divider 2.7 V, a bare 0 V), never an HVDCP
     // An AFC port that answers the ping only after its BC1.2 short has opened (TOPADRE USB-A, hardware 2026-11-16): the HVDCP model
@@ -273,7 +275,8 @@ struct FakeCharger : k2::fc::Env {
         last_xfer = now;
         if (tx.size() == 3 && tx[0] == accp::kCmdRead && tx[2] == accp::crc8(tx.first(2)) && rx.size() == 3) {
             std::uint8_t v = regs[tx[1]];
-            const int rb = scp_set_mv ? scp_set_mv : vbus;
+            if (scp_set_mv != rb_set) { rb_old = rb_set; rb_set = scp_set_mv; rb_at = now; }
+            const int rb = rb_lag_ms && now - rb_at < rb_lag_ms && rb_old ? rb_old : scp_set_mv ? scp_set_mv : vbus;
             if (tx[1] == accp::kRegScpVread) v = accp::hi8(rb);
             if (tx[1] == accp::kRegScpVread + 1) v = accp::lo8(rb);
             rx[0] = accp::kAck;

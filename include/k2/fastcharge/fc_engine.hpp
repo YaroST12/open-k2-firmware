@@ -408,6 +408,8 @@ private:
     void build_script();
     void run_script();
     void keep_alive();
+    void scp_readback();
+    bool scp_moved(int vbus) const;
     bool vooc_inline_blocked();   // VOOC family: any inline reason, but the caller-allowed silent-caps window
     bool scp_unmoved(int vbus) const;
     bool scp_floored(int vbus, std::uint32_t now);
@@ -461,7 +463,8 @@ private:
     std::uint8_t vooc_ident_ K2_BSS_INIT(0);   // VOOC: wakes sent, frames heard (not all ones)
     std::uint8_t ux_n_ K2_BSS_INIT(0), ux_drop_ K2_BSS_INIT(0);        // bytes held / bytes to drop (both below ufcs::kFrameMax)
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
-    bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback was read since the level's writes (the band waits for it)
+    bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback since the level's writes is good to judge by (the band waits for it)
+    bool rb_match_ K2_BSS_INIT(false);  // ... the last one read showed the target
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
     bool joined_ K2_BSS_INIT(false);   // a session joined from FCP / QC2 that has not answered yet (join_scp: the type read, join_qc3: a pulse)

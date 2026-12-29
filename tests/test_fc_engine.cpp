@@ -2205,6 +2205,56 @@ static void scp_fh22_sweep_retargets_in_one_kept_session() {
         c.run(e, 300);   // the runner's settle before the next point
     }
 }
+// The set readback right after the writes: a match with VBUS on its way makes the level Active at once, a readback that lags the write is
+// read again, and an adapter that echoes a set it does not follow still waits ~200 ms for a second match, as before.
+static void scp_readback_is_judged_with_vbus() {
+    const auto level = [](FakeCharger& c, Engine& e, int mv) {
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        const std::uint32_t t0 = c.now;
+        for (int n = 0; n < 3000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return c.now - t0;
+    };
+    for (const int lag : {0, 60}) {
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        c.rb_lag_ms = std::uint32_t(lag);
+        for (const int mv : {6000, 6100, 6200, 9000, 6000}) {
+            const std::uint32_t ms = level(c, e, mv);
+            CHECK(e.state() == State::Active && c.vbus_mv() == mv && e.adapter_mv() == mv);
+            CHECK(ms <= (lag ? 240u : 130u));
+            c.run(e, 150);
+            const std::size_t n0 = c.reads.size();
+            c.run(e, 1000);
+            CHECK(c.reads.size() - n0 >= 8 && c.reads.size() - n0 <= 10);   // Active: the 100 ms keep-alive as before
+        }
+    }
+    {   // the registers take the set, the output stays: 5.1 V from 5.0 V is inside the band all along
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        c.apply_at = 0; c.hold_vbus = true;
+        c.slew_mv_per_s = 1;   // it does not follow
+        const std::uint32_t ms = level(c, e, 5100);
+        CHECK(e.state() == State::Active && ms >= 200 && ms <= 340);
+    }
+    {   // a level asked twice moves nothing: the second match counts
+        FakeCharger c;
+        fh22_usba(c)->scp_multi_set = true;
+        Engine e(c);
+        e.start(Proto::Scp, 6000, true, false, 3000);
+        e.keep(true);
+        c.run(e, 3000);
+        const std::uint32_t ms = level(c, e, 6000);
+        CHECK(e.state() == State::Active && ms >= 200 && ms <= 340);
+    }
+}
 // An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
 static void scp_fh22_ignored_16bit_set_is_set_not_taken() {
     for (const int target : {10000, 4500}) {
@@ -3048,7 +3098,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); accp_stop_at_5v_is_a_timeout_exit_not_a_reset(); accp_stop_above_5v_writes_5v_first(); accp_stop_above_5v_with_refused_write_resets(); accp_exit_is_only_for_active_accp_sessions(); accp_exit_then_the_next_session(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
-    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session();
+    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session(); scp_readback_is_judged_with_vbus();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();
