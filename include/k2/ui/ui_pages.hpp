@@ -378,6 +378,7 @@ public:
     bool paints_opaque(bool entering) const { return entering ? !resume_pending_ : stage_ == Stage::Algorithms; }
     void leave();                  // the page is left: a run that is not a resume's Rd is stopped (= cancel())
     void poll(uint32_t);
+    void pass(uint32_t now);       // between the UI ticks: the START's journal, a pump a pass
     // Load an interrupted run from the journal; true = open the page in Resume. `cancel` = BACK was held at power-up: the
     // run is dropped. A run that was started on a charger-powered K2 resumes by itself once VBUS is steady (poll()).
     bool boot_restore(bool cancel = false);
@@ -582,6 +583,7 @@ private:
     Stage stage_ K2_BSS_INIT(Stage::Algorithms);   // 0
     bool confirming_ K2_BSS_INIT(false);
     uint8_t arm_ K2_BSS_INIT(0);
+    bool arm_slow_ K2_BSS_INIT(false);               // the last journal pump took over kArmSlowMs: a step per tick, not per pass
     uint8_t vid_read_ K2_BSS_INIT(0);                // the ID read before START's list check and run: 0 not asked, 1 reading, 2 done (start_begin clears it)
     raguard::Topology topology_ K2_BSS_INIT(raguard::Topology::Unknown);   // 0
     uint8_t reattach_ K2_BSS_INIT(0);
@@ -628,6 +630,7 @@ private:
     uint32_t guard_t_ K2_BSS_INIT(0);                // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
     uint32_t vid_t0_ K2_BSS_ZERO;
+    uint32_t safe5_t0_ K2_BSS_ZERO;                 // VBUS inside vSafe5V since then, watched over the ID read (0 = no): Input::safe5_ms
     uint32_t resume_judged_ K2_BSS_INIT(0);          // when the guard last judged (and logged) for the resume
     uint32_t prep_note_until_ K2_BSS_INIT(0);
 

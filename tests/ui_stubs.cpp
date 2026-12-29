@@ -236,6 +236,7 @@ void run_left_mark() { g_stub.run_left = true; }
 void set_force_line(std::uint8_t line) { g_stub.force_line = line; }
 void set_idle_wake(bool on) { g_stub.idle_wake = on; }
 bool idle_wake() { return g_stub.idle_wake; }
+bool chain_settled() { return false; }
 bool vdm_chain_active() { return g_stub.xiaomi_chain; }
 const pd::vauth::Chain& vendor_login() { static const pd::vauth::Chain none; return none; }
 bool vendor_pending() { return false; }
@@ -1473,6 +1474,7 @@ static void publish(std::span<const charger_test::Step> steps) {
 void pump(std::uint32_t, const charger_test::Options&, const charger_test::Evidence&, std::span<const charger_test::Step> steps) {
     if (!pending()) return;
     note_write(); g_stub.journal_pumps++;
+    g_stub.ms += g_stub.pump_ms;   // a slow flash write
     if (g_stub.journal_job) {
         if (g_stub.journal_job_left < 0) g_stub.journal_job_left = int(steps.size()) + 1;
         g_stub.journal_log += 'P';

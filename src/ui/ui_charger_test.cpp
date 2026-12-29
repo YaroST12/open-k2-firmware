@@ -361,6 +361,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
+    in.chain_done = fusb302::chain_settled();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
     in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
     // D+/D- free for the ceiling stage (only the release before it waits on this).
@@ -603,6 +604,8 @@ void ChargerTestSession::journal_waited(uint32_t ms) { K2LOG("[CJRN] wait-for-re
 namespace {
 constexpr uint32_t kJrWaitMs = 1000;   // past the 95th percentile of the post-contract requests (charger_journal.hpp)
 constexpr uint32_t kArmWaitMs = 5000;
+// A pump this long (a compaction, a block erase) is not repeated within the same UI tick: the loop gets its ticks between them.
+constexpr uint32_t kArmSlowMs = 5;
 // The journal's write gate on the live link (charger_journal::write_ok), `waited` ms after the write began to wait
 bool journal_may_write(uint32_t now, uint32_t waited, uint32_t max_wait) {
     const pd::SinkStatus& s = fusb302::sink_status();
@@ -626,8 +629,13 @@ void ChargerTestSession::pump_journal() {
     namespace cj = charger_journal;
     cj::hw::pump(runner_.run_id(), journal_options(), runner_.evidence(), runner_.steps());
 }
-// The run's journal: rows and header in pieces (hw::pump), one per tick on a quiet link, the Runner held in its Baseline so that
-// the first above-5 V request (and the phase marker ahead of it) comes after the header. Then the meta record, one more tick.
+// The run's journal: rows and header in pieces (hw::pump) on a quiet link, one per tick or per pass between the ticks, the Runner
+// held in its Baseline so that the first above-5 V request (and the phase marker ahead of it) comes after the header. Then the
+// meta record, one more step.
+void ChargerTestSession::pass(uint32_t now) {
+    // The arm alone, and not the last run's drain (real erases): its files go in a pump a millisecond, not one a tick.
+    if ((arm_ == 1 || arm_ == 2) && !prep_ && !arm_slow_) arm_step(now);
+}
 void ChargerTestSession::arm_step(uint32_t now) {
     namespace cj = charger_journal;
     if (!arm_) return;
@@ -645,7 +653,9 @@ void ChargerTestSession::arm_step(uint32_t now) {
         return;
     }
     if (arm_ == 1) {
+        const uint32_t t0 = systick::millis();
         pump_journal();
+        arm_slow_ = systick::millis() - t0 > kArmSlowMs;
         if (!cj::hw::working()) arm_ = 2;
         return;
     }
@@ -1105,7 +1115,7 @@ void ChargerTestSession::capture_identity() {
 // presents it (no sink inline) and enters Waiting, which poll() carries until VBUS and the caps are up (or the wait
 // gave up), then the usual preflight runs on the fresh reading. True = Waiting entered; false = nothing to wait for.
 bool ChargerTestSession::start_begin() {
-    vid_read_ = 0;
+    vid_read_ = 0; safe5_t0_ = 0;
     // A dialog identity (Ra mode on) takes the Rd path whatever VBUS shows: the Rd is what the run owns the Ra mode through.
     if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active()))) {
         // Rd already on: a finished re-read's attach is still lingering. The run takes the Rd and the contract over
@@ -1764,6 +1774,7 @@ void ChargerTestSession::launch() {
     if (vid_wait()) return;   // reading the charger's ID first: poll() calls launch() again once it is in
     if (!list_ok && list_changed()) {   // the caps are in and the charger is attached: say what changed before the run takes its slot
         K2LOG("[TEST] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
+        safe5_t0_ = 0;   // nobody watches VBUS under the warning
         set_stage(Stage::ListWarn);
         return;
     }
@@ -1801,12 +1812,14 @@ bool vid_read_busy(std::uint32_t elapsed_ms) { return fusb302::reread_status().s
 bool ChargerTestSession::vid_wait() {
     if (vid_read_ == 2) return false;
     if (vid_read_ == 1) {
+        if (!ctx_.pm_online || !pd::is_vsafe5(ctx_.vbus_fast_mv)) safe5_t0_ = 0;
+        else if (!safe5_t0_) safe5_t0_ = ctx_.now;
         if (vid_read_busy(ctx_.now - vid_t0_)) return true;
         vid_read_ = 2;
         K2LOG("[TEST] VID read: 0x%04X (%u ms)\n", unsigned(live_card_identity().vid), unsigned(ctx_.now - vid_t0_));
         return false;
     }
-    vid_read_ = 2;
+    vid_read_ = 2; safe5_t0_ = 0;
     const VidRead g = vid_read_start();
     if (g == VidRead::Refused) K2LOG("[TEST] VID read refused\n");
     if (g != VidRead::Started) return false;
@@ -1829,6 +1842,7 @@ void ChargerTestSession::begin_run() {
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
+    in.safe5_ms = safe5_t0_ ? ctx_.now - safe5_t0_ : 0;
     journal_active_ = false; capture_kept_ = false; reattach_plan_ = false; reattach_ask_ = false; reattach_ = 0;
     capture_identity();
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
@@ -1870,7 +1884,7 @@ void ChargerTestSession::begin_run() {
             rdintent::plan_reattach(run_cable_, run_facts_, fusb302::pin_rd(), fusb302::self_powered(), true);
         claim_asked_ = false;
         if (reattach_ask_ && source_claim_w() != 0) decide_reattach();
-        arm_meta_ = meta; arm_ = 1; arm_t0_ = ctx_.now; jr_wait_ms_ = 0;
+        arm_meta_ = meta; arm_ = 1; arm_slow_ = false; arm_t0_ = ctx_.now; jr_wait_ms_ = 0;
         // The stage must be clear for the run: a last run still on it goes to /jr first ("Saving last run"), else the arm starts now.
         prep_ = !charger_journal::hw::stage_clean(); prep_steps_ = 0; prep_note_until_ = 0;
         if (prep_) K2LOG("[TEST] saving last run before the arm\n");

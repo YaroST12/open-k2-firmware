@@ -1130,6 +1130,41 @@ static void chain_without_auth(Rig& r) {
     r.ctl(kCtlNotSupported);
 }
 
+// Sink::chain_settled: the chain, the list behind it and our Request on that list, then kChainSettleMs. Never before the list came
+// (Anker A120M: a message of ours in that slot draws a Hard Reset), never without a chain, and a new command or contract starts it over.
+static void test_the_chain_settles_only_behind_its_list() {
+    {
+        Rig r;
+        source_lists(r, kBeforeChain); r.run(3000);
+        CHECK_EQ(r.sink.chain_settled(r.now), false);           // no chain
+    }
+    for (const bool authed : {false, true}) {
+        Rig r;
+        if (authed) {
+            source_lists(r, kBeforeChain); start_chain(r); r.run(250);
+            for (std::uint8_t cmd = 1; cmd <= 7; cmd++) { xiaomi_cmd(r, cmd); r.run(10); }
+            xiaomi_cmd_w(r, 8, 1);
+        } else {
+            chain_without_auth(r);
+            r.run(490);
+        }
+        CHECK_EQ(r.sink.chain_settled(r.now), false);           // the list is still owed
+        source_lists(r, kAfterChain);
+        CHECK_EQ(r.sink.chain_settled(r.now + kChainSettleMs - 1), false);
+        r.run(kChainSettleMs);
+        CHECK_EQ(r.sink.chain_settled(r.now), true);
+        CHECK_EQ(r.sink.chain_active(r.now), false);
+        Rig again = r;
+        xiaomi_cmd(again, 1); again.run(kChainSettleMs + 700);
+        CHECK_EQ(again.sink.chain_settled(again.now), false);   // the source talks on: its next list is owed again
+        r.sink.soft_reset(r.now); r.run(20); r.ctl(kCtlAccept);
+        source_lists(r, kAfterChain); r.run(1000);
+        CHECK_EQ(r.sink.chain_settled(r.now), false);           // a new contract, its chain has not run
+    }
+    Rig r; chain_without_auth(r); r.run(5000);
+    CHECK_EQ(r.sink.chain_settled(r.now), false);               // a chain with no list behind it never settles
+}
+
 static bool replaced_is(const XiaomiTrace& t, std::span<const std::uint32_t> want) {
     return std::ranges::equal(t.replaced(), want);
 }
@@ -1300,5 +1335,6 @@ int main() {
     test_a_list_change_without_the_chain_is_no_replacement();
     test_the_replaced_list_belongs_to_one_attach_and_one_offer();
     test_an_authenticated_chain_records_the_replaced_list_too();
+    test_the_chain_settles_only_behind_its_list();
     return test_report("test_pd_sink_xiaomi");
 }

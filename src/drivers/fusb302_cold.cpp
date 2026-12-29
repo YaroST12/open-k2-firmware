@@ -2491,7 +2491,8 @@ pd::RereadLink reread_link() {
             .pdos = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0),
             .rev = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 0),
             .svids = std::span<const std::uint16_t>(g_st.engine.vdm.svids.data(), g_st.engine.vdm.num_svids),
-            .hold = sink().chain_active(systick::millis())};   // a message of ours in the source's re-announce slot draws its Hard Reset
+            .hold = sink().chain_active(systick::millis()),   // a message of ours in the source's re-announce slot draws its Hard Reset
+            .settled = chain_settled()};
 }
 
 void reread_housekeeping(std::uint32_t now) {
@@ -3001,6 +3002,7 @@ pd::BusyWhy busy_why() {
     }
 }
 
+bool chain_settled() { return pd_quiet_ms() >= pd::kChainSettleMs && sink().chain_settled(systick::millis()); }
 bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }
 const pd::vauth::Chain& vendor_login() { return sink().vendor(); }

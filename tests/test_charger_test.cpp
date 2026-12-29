@@ -1839,8 +1839,8 @@ static void test_hold_keeps_the_baseline_until_released() {
     CHECK_EQ(f.pd_requests + f.fc_requests + f.releases, 0);
     CHECK_EQ(f.phases.size(), 0u);
     r.hold(false);
-    f.tick(r, 300);
-    CHECK_EQ(r.state(), ct::State::Baseline);            // the clock starts at the release
+    f.tick(r, 100);
+    CHECK_EQ(r.state(), ct::State::Detach);              // the 5 V seen while held counts: nothing is left to wait for
     CHECK_EQ(run_until(f, r, [&] { return f.pd_requests == 1; }), true);
     // A cancel while held ends the run as it always does (the release runs, then the run is over).
     Fake g; g.in.vbus_mv = 5100;
@@ -1851,6 +1851,37 @@ static void test_hold_keeps_the_baseline_until_released() {
     g.tick(c, 20000);
     CHECK_EQ(c.busy(), false);
 }
+// What the held Baseline counts: only 5 V from the first good sample on. Returns the ms from the release to the end of the Baseline.
+static unsigned baseline_after_hold(Fake& f, ct::Options o, void (*spoil)(Fake&)) {
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    r.hold(true); f.tick(r, 1000);
+    if (spoil) { spoil(f); f.tick(r, 100); f.in.vbus_mv = 5000; f.tick(r, 200); }
+    CHECK_EQ(r.state(), ct::State::Baseline);   // held: a dip is not judged
+    r.hold(false);
+    const uint32_t t0 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() != ct::State::Baseline; }), true);
+    return f.in.now - t0;
+}
+static void test_the_held_baseline_counts_steady_5v_only() {
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, nullptr) <= 100u, true); }
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { x.in.vbus_mv = 4400; }) >= 300u, true); }        // a dip starts it over
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { ++x.in.session; }) >= 200u, true); }
+    { Fake f; CHECK_EQ(baseline_after_hold(f, kPd, [](Fake& x) { ++x.in.pd.hard_resets; }) >= 200u, true); }
+    { Fake f; f.in.self_powered = true; CHECK_EQ(baseline_after_hold(f, kPd, nullptr) >= 500u, true); }         // no detach follows: the full wait
+    if (ct::kDividerCheck) {
+        ct::Options deep = kPd; deep.level = ct::Level::Deep;
+        { Fake f; CHECK_EQ(baseline_after_hold(f, deep, nullptr) >= 500u, true); }                               // no divider reading yet
+        { Fake f; f.in.divider = ct::Divider::None; CHECK_EQ(baseline_after_hold(f, deep, nullptr) <= 100u, true); }
+    }
+    for (const bool self : {false, true}) {   // the 5 V START watched before the run counts too, not on a self-powered run
+        Fake f; f.in.safe5_ms = 400; f.in.self_powered = self; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        f.tick(r, 100);
+        CHECK_EQ(r.state() == ct::State::Baseline, self);
+    }
+}
+
 static void test_safe5_baseline() {
     for (int mv : {4750, 5269, 5500}) {
         Fake f; f.in.vbus_mv = mv;
@@ -2310,6 +2341,38 @@ static void test_timeouts_and_skips() {
     }
     CHECK_EQ(skipped20, true); CHECK_EQ(cappedPps, true);
 }
+// A D+/D- row closes on its evidence (Runner::legacy_proven): the 5 V row 100 ms after the handshake when VBUS never moved, a raised row
+// after 250 ms when its last 100 ms are flat. Anything else keeps the whole kLegacyHoldMs.
+static void test_a_legacy_row_closes_on_its_evidence() {
+    enum Case { Flat, Noisy, Moved, Climbing, AfterCut };
+    auto hold = [](Case c, int mv) {   // ms from the row's request to its pass
+        Fake f; f.caps = {}; f.step_ms = 20; ct::Runner r(f);
+        if (c == Noisy) f.noise_mv = 15;
+        if (c == AfterCut) { f.cut_on_requests = {1}; f.cut_delay_ms = 40; }   // the first row is the cut's casualty and passes at its retry
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Qc2)}, f.in, true), ct::Reason::None);
+        const size_t row = mv == 5000 ? 0 : 1;
+        uint32_t t0 = 0;
+        for (unsigned n = 0; n < 60000 && r.steps()[row].verdict != ct::Verdict::Pass; n += 20) {
+            const bool running = r.index() == row && r.steps()[row].verdict == ct::Verdict::Running;
+            if (running && !t0) t0 = f.in.now;
+            if (!running) t0 = 0;
+            if (running && c == Moved) f.in.vbus_mv = 5150;
+            if (running && c == Climbing) f.in.vbus_mv = std::min(9000, 8700 + int(f.in.now - t0));   // in the band, still rising for 300 ms
+            f.tick(r, 20);
+        }
+        CHECK_EQ(int(r.steps()[row].verdict), int(ct::Verdict::Pass));
+        if (c == Climbing) CHECK_EQ(int(r.steps()[row].measured_mv), 9000);   // never a level read on the way up
+        return f.in.now - t0;
+    };
+    const auto shorter = [](uint32_t ms, uint32_t want) { return ms >= want && ms <= want + 80; };
+    CHECK_EQ(shorter(hold(Flat, 5000), ct::kLegacyHold5vMs), true);
+    CHECK_EQ(shorter(hold(Flat, 9000), ct::kLegacyHoldRaisedMs), true);
+    CHECK_EQ(hold(Moved, 5000) >= ct::kLegacyHoldMs, true);
+    CHECK_EQ(hold(Noisy, 9000) >= ct::kLegacyHoldMs, true);
+    CHECK_EQ(hold(Climbing, 9000) >= 380u, true);
+    CHECK_EQ(hold(AfterCut, 5000) >= ct::kLegacyHoldMs, true);   // a port that cut its output in this run
+    CHECK_EQ(hold(AfterCut, 9000) >= ct::kLegacyHoldMs, true);
+}
 static void test_one_second_holds() {
     for (unsigned mode = 0; mode < 6; ++mode) {
         Fake f;
@@ -2330,7 +2393,7 @@ static void test_one_second_holds() {
         const ct::Options options{.selected = ct::bit(algorithm)};
         const auto preview = ct::Runner::preview(f.caps, options, f.in);
         if (mode >= 4)   // a D+/D- row: its hold + 400 ms; the unit's attach and its first wait
-            CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldMs + 400) + 4000 + ct::kLegacyFirstWaitMs);
+            CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * (ct::kLegacyHoldRaisedMs + 400) + 4000 + ct::kLegacyFirstWaitMs);
         else CHECK_EQ(preview.estimate_ms, 500 + preview.runnable * 2000 + 4000);   // plus one detach and attach for the unit
         CHECK_EQ(r.start(f.caps, options, f.in, true), ct::Reason::None);
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[0].verdict == ct::Verdict::Running; }), true);
@@ -6311,7 +6374,7 @@ static void test_a_fall_in_a_raised_row_is_no_cut_casualty() {
 static void test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run() {
     constexpr uint32_t kUnits = ct::bit(A::Fcp) | ct::bit(A::Scp) | ct::bit(A::Vooc) | ct::bit(A::SuperVooc) | ct::bit(A::SuperVooc65) |
                             ct::bit(A::Vivo) | ct::bit(A::Qc2) | ct::bit(A::Qc3) | ct::bit(A::Afc) | ct::bit(A::Ufcs);   // the units of the run, in factory order
-    Fake f; f.caps = {}; f.cut_period_ms = 7000; f.cut_first_ms = f.in.now + 11600; ct::Runner r(f);   // the first cut in the first unit's rows
+    Fake f; f.caps = {}; f.cut_period_ms = 7000; f.cut_first_ms = f.in.now + 10600; ct::Runner r(f);   // the first cut in the first unit's rows
     ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 1);   // the recorded run's timeline: SCP opened its own session then
     CHECK_EQ(r.start(f.caps, {.selected = kUnits}, f.in, true), ct::Reason::None);
     for (unsigned t = 0; r.state() != ct::State::Done && t < 300000; t += 100) f.tick(r, 100);
@@ -7071,8 +7134,8 @@ static void test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor() {
 }
 // Host timing model of a Baseus-like legacy run (every D+/D- unit passes, VBUS jumps at once): the per-unit busy time is the
 // Runner's own waits (attach, first wait, holds, releases, gaps, watches). Printed for the before/after of the legacy-fast plan.
-static uint32_t legacy_run_timing(bool print) {
-    Fake f; ct::Runner r(f);
+static uint32_t legacy_run_timing(bool print, unsigned step_ms = 100) {
+    Fake f; f.step_ms = step_ms; ct::Runner r(f);
     const ct::Unit units[] = {ct::Unit::Fcp, ct::Unit::Scp, ct::Unit::Afc, ct::Unit::Ufcs, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus};
     const auto o = with_units(ct::bit(A::Fcp) | ct::bit(A::Scp) | ct::bit(A::Afc) | ct::bit(A::Ufcs) | ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) |
                               ct::bit(A::Qc3) | ct::bit(A::Qc3ClassB) | ct::bit(A::Qc3Plus),
@@ -7091,15 +7154,17 @@ static uint32_t legacy_run_timing(bool print) {
 }
 // 51.4 s before the legacy-fast plan (2026-12-08), 34.9 s after it (34.1 before the 300 ms Baseline floor).
 static void test_legacy_run_timing() { CHECK_EQ(legacy_run_timing(true) < 36000, true); }
-// The Review estimate follows the legacy hold, gap and first wait: within 15 % of the host model's run (every unit passes).
+// The Review estimate follows the legacy hold, gap and first wait: inside the host model's two runs (every unit passes).
 static void test_review_estimate_follows_the_legacy_timing() {
     Fake f; ct::Runner r(f);
     const auto o = with_units(ct::bit(A::Fcp) | ct::bit(A::Scp) | ct::bit(A::Afc) | ct::bit(A::Ufcs) | ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) |
                               ct::bit(A::Qc3) | ct::bit(A::Qc3ClassB) | ct::bit(A::Qc3Plus),
                               {ct::Unit::Fcp, ct::Unit::Scp, ct::Unit::Afc, ct::Unit::Ufcs, ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus});
-    const uint32_t est = r.preview(f.caps, o, f.in).estimate_ms, run = legacy_run_timing(false);
-    std::printf("[legacy-estimate] %.1f s vs run %.1f s\n", double(est) / 1000.0, double(run) / 1000.0);
-    CHECK_EQ(est * 100 >= run * 85 && est * 100 <= run * 115, true);
+    const uint32_t est = r.preview(f.caps, o, f.in).estimate_ms, fast = legacy_run_timing(false, 20), slow = legacy_run_timing(false);
+    // fast: the device's poll period and an output that jumps, every raised row closes at 250 ms; slow: 100 ms polls, too few for the
+    // flat test, every raised row holds 500 ms. A charger with real rises lies between.
+    std::printf("[legacy-estimate] %.1f s vs run %.1f to %.1f s\n", double(est) / 1000.0, double(fast) / 1000.0, double(slow) / 1000.0);
+    CHECK_EQ(est >= fast && est <= slow, true);
 }
 // The early D+ bias: on the attach that opens with an HVDCP unit, from kEarlyBiasMs of steady 5 V up to the first request, whose time
 // it does not move. Any dip, load, PD frame or Hard Reset under it ends it, and a retry attach or another first unit never has one.
@@ -10177,7 +10242,7 @@ static void test_a_quiet_source_is_watched_once_per_attach() {
     CHECK_EQ(f.fc_times.size(), size_t(4));
     if (f.fc_times.size() != 4) return;
     std::printf("quiet source: SCP row gaps %u %u %u ms\n", f.fc_times[1] - f.fc_times[0], f.fc_times[2] - f.fc_times[1], f.fc_times[3] - f.fc_times[2]);
-    CHECK_EQ(f.fc_times[1] - f.fc_times[0] > f.fc_times[2] - f.fc_times[1] + 500, true);   // the first release was watched
+    CHECK_EQ(f.fc_times[1] - f.fc_times[0] > f.fc_times[2] - f.fc_times[1] + 100, true);   // the first release was watched (its 5 V row holds 400 ms less than the raised one)
     CHECK_EQ(f.fc_times[3] - f.fc_times[2], f.fc_times[2] - f.fc_times[1]);                // the source stayed quiet: not again
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Scp, ct::Verdict::Pass), 4u);
 }
@@ -10872,6 +10937,42 @@ static void test_cable_gated_read_after_the_contract_is_not_asked() {
     CHECK_EQ(r.evidence().num_pdos, 6);
 }
 // Both PD units (Pd, PdLow) re-attach and each asks once: the plan has the gated APDO in both units, nothing is withdrawn.
+// Behind a vendor chain seen to its end the ask leaves at once; one that went wrong, or that changed nothing on a source still under
+// 5 A, is asked again after the full settle and the run stays with that.
+static void test_the_ask_behind_a_finished_chain() {
+    uint32_t first[2] = {};
+    for (const bool done : {false, true}) {
+        Fake f; gated_fake(f, 1, true); f.in.chain_done = done; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        first[done] = first_request_ms(f, r);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, 2);                       // the question is never dropped
+        CHECK_EQ(r.evidence().num_pdos, 7);             // and the rows follow its answer
+        CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
+        CHECK_EQ(asks_note(r), 0u);
+    }
+    CHECK_EQ(first[0] - first[1] >= 700u, true);
+    {   // answered by a Hard Reset
+        Fake f; gated_fake(f, 4, true); f.in.chain_done = true; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, 2);
+        CHECK_EQ(f.ask_times[1] - f.ask_times[0] >= pd::kCapsAskSettleMs, true);
+        CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
+        CHECK_EQ(only_pass_or_skip(r), true);
+    }
+    for (const unsigned ma : {3000u, 5000u}) {   // the same list again: only a 5 A identity makes it suspect, and once per run
+        Fake f; gated_fake(f, 1, true); f.gated_list = f.first_list; f.in.chain_done = true;
+        f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = uint16_t(ma);
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, ma >= 5000 ? 3 : 2);
+    }
+}
 static void test_cable_gated_list_is_asked_at_every_pd_attach() {
     Fake f; gated_fake(f, 1, true); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
@@ -11012,7 +11113,7 @@ int main() {
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
-    test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();
@@ -11089,7 +11190,7 @@ int main() {
     test_preauth_list_after_a_hunt_reset_is_not_offers_changed(); test_a_cut_short_list_that_never_grows_is_still_offers_changed();
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();
     test_an_unsolicited_list_change_during_a_normal_row_replans_per_row();
-    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_safe5_baseline();test_cancel_and_failed_release(); test_a_failed_release_opens_the_cc_as_the_last_resort(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
+    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_the_held_baseline_counts_steady_5v_only(); test_safe5_baseline();test_cancel_and_failed_release(); test_a_failed_release_opens_the_cc_as_the_last_resort(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
     test_faults(); test_loop_lock_refuses_and_aborts(); test_timeouts_and_skips(); test_one_second_holds(); test_qc2_settles_within_two_percent(); test_qc2_5v_accepts_vsafe5_reading(); test_legacy_5v_accepts_vsafe5_reading(); test_qc3_rows_use_an_asymmetric_band(); test_legacy_rows_use_a_five_percent_band(); test_legacy_5v_row_uses_the_vsafe5_window(); test_scp_4v5_row_judges_the_adapter_readback(); test_qc3plus_without_response_is_a_distinct_skip(); test_unsupported_protocol_skips_its_other_rows(); test_silent_source_fails_every_handshake_row(); test_silent_first_handshake_is_no_reply(); test_a_handshake_that_answered_then_fails_stays_a_fail(); test_open_lines_give_one_cause_after_one_attempt(); test_late_open_verdict_relabels_the_earlier_no_reply_rows(); test_short_or_unknown_lines_keep_the_no_reply_rows(); test_open_lines_on_a_pd_source_give_no_hint(); test_open_lines_but_an_answering_unit_give_no_hint(); test_answered_handshake_passes_the_5v_row(); test_svooc_row_follows_the_adapter_ramp(); test_svooc_detected_is_a_pass(); test_vooc_family_shares_one_session(); test_ceiling_off_runs_no_stage(); test_ceiling_runs_from_medium_and_the_ident_is_kept(); test_vooc_units_attach_like_every_legacy_unit(); test_a_first_vooc_unit_attaches_with_the_identity_off(); test_ceiling_judged_ladder_is_the_result(); test_ceiling_refusal_is_recorded_and_the_run_goes_on(); test_ceiling_no_adapter_and_early_abort(); test_ceiling_cap_stops_a_session_that_is_never_judged(); test_ceiling_cancel_stops_the_trigger(); test_ceiling_needs_a_detected_svooc_family(); test_ceiling_waits_for_the_lines_after_the_family_release(); test_ceiling_lines_never_free_is_a_recorded_refusal(); test_ceiling_usb_a_mode_is_the_plain_on(); test_ceiling_quiet_adapter_is_stopped_at(); test_ceiling_runner_guard_names_its_cause(); test_ceiling_vbus_lost_after_the_stage_is_recovered_by_an_rd_cycle(); test_ceiling_vbus_that_never_returns_ends_the_run(); test_ceiling_adapter_ramp_is_part_of_the_stage(); test_ceiling_vbus_stuck_high_after_the_stage_is_unsafe(); test_vivo_no_response_skips_the_other_vivo_rows(); test_vivo_that_answered_then_fails_stays_a_fail(); test_pps_min_step_accepts_unloaded_floor(); test_pps_up_step_uses_the_tight_band();
     test_missing_samples_and_wrap();
     test_fixed_band_judges_a_burst_mode_ripple_on_its_mean(); test_fixed_band_still_fails_a_steady_low_or_high_level(); test_fixed_band_keeps_the_per_sample_overvoltage_guards();
@@ -11108,7 +11209,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_leaves_the_dcp_check_its_window(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_leaves_the_dcp_check_its_window(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

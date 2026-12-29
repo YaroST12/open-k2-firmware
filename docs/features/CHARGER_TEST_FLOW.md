@@ -65,7 +65,7 @@ another. The runner does this:
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
   PD-silent attach settled.
-- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob). PD rows hold 1000 ms.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms. PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
@@ -1177,7 +1177,9 @@ The Review note reads "Self-powered. VBUS stays up". The card records it (cable 
 
 The run record lives in `/jr` on the littlefs volume (`include/k2/chargertest/charger_journal.hpp`). A flash write starves the
 main loop (a file over 256 B costs about 35 ms of erase plus 0.2 ms per half-word, a metadata compaction 130 to 250 ms), so the
-rule is one file write per tick and none inside a live exchange. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
+rule is one file write per tick and none inside a live exchange. The START's own files are the exception to the tick: they go one
+per main-loop pass, about 1 ms apart (`ChargerTestSession::pass`), behind the same quiet-link gate, so PD, USB and the buttons
+are served between two of them. A pump over 5 ms (`kArmSlowMs`) and the last run's drain stay at one step per tick. Hardware 2026-11-08 (Baseus FH22): two replan rows ran the
 whole remaining replan job in one tick (about 1.2 s) because `phase()` drained the journal. Nothing drains the journal any more.
 
 **Files.** `h.rec` (the run header: format byte 2, then per section the row count u16 and the layout hash u32), five section

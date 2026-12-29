@@ -139,7 +139,7 @@ void Reread::tick(std::uint32_t now, bool cc_idle, const RereadLink& link) {
     if (st_.attaching) {
         if (link.contract) {
             if (!settling_) { settling_ = true; settle_until_ = now + kRereadSettleMs; }
-            if (std::int32_t(now - settle_until_) < 0) return;
+            if (!link.settled && std::int32_t(now - settle_until_) < 0) return;
             st_.pdos_before = link.pdos;
             if (link.rev) rev_ = link.rev >= 2 ? 2 : 1;
             begin_steps(now);

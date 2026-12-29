@@ -349,7 +349,7 @@ const char* name(HuntCause c) {
 namespace {
 constexpr uint32_t kHoldMs = 1000;
 constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 100;   // below it the transition capture would outlive the hold (PD rows only)
-constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
+constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band (or sooner, legacy_proven)
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 2;
 constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2, 1};
@@ -1142,7 +1142,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
+            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
@@ -1569,6 +1569,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     pre_ms_ = 0; retries_ = epr_tries_ = 0; settle_ms_ = settle_until_ = 0; auth_open_ = false;
     xiaomi_seen_ = xiaomi_reset_ = x_svid_ = x_authed_ = false; tail_at_ = 0; hr_count_ = link_resets(in.pd);
     last_ms_ = phase_ms_ = in.now; sag_cut_ = sag_open_ = false; busy_retry_at_ = 0;
+    stable_ = in.safe5_ms != 0 && !selfpwr_; stable_ms_ = in.now - in.safe5_ms;   // the steady 5 V START saw before the run
     reason_ = Reason::None; refusal_mv_ = 0;
     probe_ = (has_unit(o.units, Unit::Pd) || has_unit(o.units, Unit::PdLow)) ? Probe::Pending : Probe::Off;
     state_ = State::Baseline;
@@ -1800,6 +1801,15 @@ const mi_unlock::Mode* Runner::mi_mode(const Step& s) const {
 uint32_t Runner::hold_ms() const {
     const uint32_t h = legacy_tune(LegacyKnob::HoldMs);
     return index_ < count_ && steps_[index_].group == Group::Pd ? std::max(h, kHoldFloorMs) : h;   // the capture of a PD row needs its floor
+}
+// A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
+// once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
+// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold.
+bool Runner::legacy_proven(const Step& s, const Input& in) const {
+    if (s.group == Group::Pd || is_sweep(s) || !stable_ || n_cut_onsets_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
+    const uint32_t held = in.now - stable_ms_;
+    if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
+    return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
@@ -2972,7 +2982,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
     if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
-        att_ = Att::Ask; ask_.begin(in.now);
+        att_ = Att::Ask; ask_.begin(in.now); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
@@ -2986,13 +2996,14 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
     enter_baseline(in, false);   // the usual 500 ms of vSafe5V, then the first row
 }
-// The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, 3 s bound; Busy retried 1 s; the answer
-// within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
+// The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
+// Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
 bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
-                            .quiet = in.cable_quiet};
+                            .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_};
     if (ask_.due()) {
         if (!ask_.ripe(a)) return false;
+        ask_early_ = a.chain_done;
         ask_.sent(env_.ask_caps(), a);
         if (ask_.active()) return false;
     } else if (ask_.poll(a) == pd::CapsAsk::End::None) {
@@ -3001,6 +3012,14 @@ bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     using E = pd::CapsAsk::End;
     const E e = ask_.end();
     if (e == E::Skipped) return true;
+    // An ask right behind the vendor chain that went wrong, or that brought the same list from a source still under the 5 A its cable
+    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps.
+    if (ask_early_ && (e != E::Fresh || link_resets(in.pd) != ask_hr_ ||
+                       (caps_sig(caps) == ask_sig_ && in.spoof_ma >= 5000 && caps_top_ma(caps) < 5000))) {
+        K2LOG("[CT] Get_Source_Cap after the chain: asked again after the full settle\n");
+        ask_long_ = true; ask_early_ = false; ask_.begin(in.now);
+        return false;
+    }
     if (e != E::Fresh && evidence_.caps_ask_miss < 255) ++evidence_.caps_ask_miss;
     K2LOG("[CT] Get_Source_Cap %s: %u PDOs\n", e == E::Fresh ? K2_P("answered") : e == E::Unanswered ? K2_P("unanswered") : K2_P("refused"),
           unsigned(caps.valid ? caps.num_pdos : 0));
@@ -3284,7 +3303,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
-    rp_restart_ = contract_wrong_ = one_wire_ = false; attach_max_mv_ = 0;
+    rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
@@ -3639,11 +3658,11 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                 send_pd_request(in, s, false);
             }
         }
-        if (is_qc3_sweep(s) || (ready && is_sweep(s))) walk_steady_.add(in.now, in.vbus_mv);
-        if (stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u) ||
-            (ready && is_sweep(s) && sweep_settled(in))) {
+        if (is_qc3_sweep(s) || (ready && (is_sweep(s) || s.group != Group::Pd))) walk_steady_.add(in.now, in.vbus_mv);
+        const bool stable = stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u);
+        if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
-            state_ = State::Holding; phase_ms_ = stable_ms_;
+            state_ = State::Holding; phase_ms_ = stable ? stable_ms_ : in.now - hold_ms();   // proven early: the hold is over, one more sample in the band
             if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)
         }
         if (ready && is_qc3_sweep(s) && stable_ms_ == in.now) { walk_steady_.clear(); walk_steady_.add(in.now, in.vbus_mv); }
@@ -3694,10 +3713,14 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one
     if (link_resets(in.pd) == resets_) { x_svid_ = in.pd.xiaomi_svid; x_authed_ = in.pd.xiaomi_authed; }
-    // Held (the page is still arming the journal): the run has not begun, so nothing in the Baseline is judged and its clocks
-    // restart at every poll, with the link as it is now. The PD engine keeps serving the source meanwhile.
+    // Held (the page is still arming the journal): the run has not begun, so nothing in the Baseline is judged and the link is taken as
+    // it is now. The PD engine keeps serving the source meanwhile. Its 500 ms of vSafe5V count here too, from the first good sample on
+    // (a dip, a new session or a Hard Reset starts them over). Not on a self-powered run, whose first unit has no detach, and at Deep
+    // not before the divider reading, which needs the pair at rest at 5 V.
     if (held_ && state_ == State::Baseline) {
-        last_ms_ = phase_ms_ = in.now; stable_ = false; mark_link(in);
+        (void)stable_tick(!selfpwr_ && safe5(in.vbus_mv) && in.session == session_ && link_resets(in.pd) == resets_ &&
+                          !(kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown), in.now, in.now - last_ms_, 0);
+        last_ms_ = phase_ms_ = in.now; mark_link(in);
         return;
     }
     const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;
