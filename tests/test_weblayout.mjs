@@ -9,60 +9,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome, launch, startServer, sleep } from "./support/chrome.mjs";
+import { DASH_MEASURE as MEASURE, DASH_MEASURE_END as MEASURE_END } from "./support/measure.mjs";
+import { full } from "./support/tier.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kit = readFileSync(path.join(here, "../tools/web/k2kit.js"), "utf8");
 const ROUTES = kit.match(/var ROUTES = \[([^\]]*)\]/)[1].match(/"(\w+)"/g).map((s) => s.slice(1, -1));
 const NW = ["PD Stress", "Loop probe"];
 const skip = findChrome() ? false : "no chrome";
-// Runs inside the page (serialised with toString), so it uses nothing from this module.
-function measure(atEnd) {
-  var W = innerWidth, out = [];
-  function vis(e) { var r = e.getBoundingClientRect(); if (!r.width || !r.height) return false;
-    for (var p = e; p && p !== document.body; p = p.parentElement) { var cs = getComputedStyle(p); if (cs.display === "none" || cs.visibility === "hidden" || p.hidden) return false;
-      if (p.tagName === "DETAILS" && !p.open && e.tagName !== "SUMMARY" && !e.closest("summary")) return false; }
-    return true; }
-  function clipRoot(e) { for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { var cs = getComputedStyle(p); if (cs.overflowX !== "visible" || cs.overflowY !== "visible") return p; } return null; }
-  function inClip(e, r) { var c = clipRoot(e); while (c) { var b = c.getBoundingClientRect();
-      if (r.right < b.left + 1 || r.left > b.right - 1 || r.bottom < b.top + 1 || r.top > b.bottom - 1) return false; c = clipRoot(c); } return true; }
-  function label(e) { return (e.id ? "#" + e.id : e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.split(" ")[0] : "")); }
-  var root = document.querySelector(".k-app") || document.body, all = Array.prototype.slice.call(root.querySelectorAll("*")), boxes = [];
-  if (document.documentElement.scrollWidth > W + 1) out.push({ k: "page-hscroll", d: document.documentElement.scrollWidth - W });
-  all.forEach(function (e) {
-    if (!vis(e)) return;
-    var own = Array.prototype.filter.call(e.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
-    var r = e.getBoundingClientRect(), t = e.textContent.trim().slice(0, 28);
-    if (inClip(e, r) && (r.right > W + 1 || r.left < -1)) out.push({ k: "outside-screen", t: label(e) + " " + t, d: Math.round(Math.max(r.right - W, -r.left)) });
-    if (!own.length) return;
-    var cs = getComputedStyle(e);
-    if (cs.textOverflow === "ellipsis") out.push({ k: "ellipsis", t: label(e) + " " + t });
-    if (cs.display !== "inline" && cs.overflowX === "visible" && e.scrollWidth > e.clientWidth + 1 && !e.closest("pre,canvas,.k-scroll")) out.push({ k: "overflow-x", t: label(e) + " " + t, d: e.scrollWidth - e.clientWidth });
-    var rg = document.createRange(); rg.selectNodeContents(e);
-    var rects = Array.prototype.filter.call(rg.getClientRects(), function (q) { return q.width > 0 && q.height > 0; });
-    if (!rects.length) return;
-    // two rects on separate lines: their centres differ by more than 0.6 of the taller box (mixed sizes on one baseline do not)
-    var lines2 = rects.some(function (q) { return rects.some(function (p) {
-      return Math.abs((q.top + q.bottom) - (p.top + p.bottom)) / 2 > 0.6 * Math.max(q.height, p.height); }); });
-    // one-line cells: strip, rail, masthead, buttons, pills, tails, units never wrap (notes inside rows may wrap)
-    if (lines2 && !e.closest(".k-rl-note,.k-it-note") && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
-    var b = rg.getBoundingClientRect();
-    if (inClip(e, b)) boxes.push({ e: e, b: b });
-  });
-  for (var i = 0; i < boxes.length; i++) for (var j = i + 1; j < boxes.length; j++) {
-    var a = boxes[i], c = boxes[j];
-    if (a.e.contains(c.e) || c.e.contains(a.e)) continue;
-    if (!atEnd && (a.e.closest(".k-pagefoot") || c.e.closest(".k-pagefoot"))) continue;   // rows scroll under the sticky footer; the end pass checks they come out
-    var ia = a.b.height * .2, ic = c.b.height * .2;   // a text box is the em box: the ink sits inside it, so lines may share the padding
-    var w = Math.min(a.b.right, c.b.right) - Math.max(a.b.left, c.b.left), h = Math.min(a.b.bottom - ia, c.b.bottom - ic) - Math.max(a.b.top + ia, c.b.top + ic);
-    if (w > 1 && h > 1) out.push({ k: "overlap", t: label(a.e) + " " + a.e.textContent.trim().slice(0, 16) + " | " + label(c.e) + " " + c.e.textContent.trim().slice(0, 16) });
-  }
-  var txt = root.innerText || ""; var bad = txt.match(/undefined|NaN|\[object|\bnull\b/g);
-  if (bad) out.push({ k: "bad-text", t: bad.slice(0, 4).join(",") });
-  return out;
-}
-const MEASURE = "(" + measure.toString() + ")(false)";
-// The same at the end of the scroll, footer included: nothing may stay under the sticky footer.
-const MEASURE_END = "(function(){var c=document.querySelector('.k-content');if(c)c.scrollTop=c.scrollHeight;return (" + measure.toString() + ")(true).filter(function(x){return x.k===\"overlap\"&&/k-foot/.test(x.t);});})()";
 let srv;
 
 before(async () => { if (!skip) srv = await startServer(); });
@@ -117,9 +71,12 @@ async function sweep(width, connected, seeded) {
   return { viol, notes };
 }
 
-// Each sweep drives its own page and mostly waits for it, so three run at a time.
+// Each sweep drives its own page and mostly waits for it, so three run at a time. The quick gate takes the worst-case values at the two
+// outer widths, the plain ones at the middle one and the unconnected pages on a phone.
+const QUICK = ["1280 seeded", "420 seeded", "960 connected", "420 off"];
 describe("layout", { concurrency: 3 }, () => {
   for (const width of [1280, 960, 420]) for (const [connected, seeded] of [[true, false], [false, false], [true, true]])
+    if (full || QUICK.includes(width + (seeded ? " seeded" : connected ? " connected" : " off")))
     test("layout: every route at " + width + " px, " + (connected ? "connected" : "not connected") + (seeded ? ", worst-case values" : "") + ", no overflow or overlap", { skip }, async () => {
       const { viol } = await sweep(width, connected, seeded);
       assert.deepEqual(viol.slice(0, 25), [], viol.length + " violations");

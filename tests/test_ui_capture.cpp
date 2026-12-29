@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Drives the real Ui page-draw code and the real capture_screen() through host stand-ins for the
 // drivers, and checks that the streamed screenshot equals a direct render to the panel.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "trigger_nav.h"
 #include "fake_lcd.h"

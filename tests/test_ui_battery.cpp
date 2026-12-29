@@ -16,7 +16,7 @@
 #include "k2/ui/ui_battery.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_tools.hpp"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 

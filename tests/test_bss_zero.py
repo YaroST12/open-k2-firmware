@@ -68,8 +68,9 @@ class BssZero(unittest.TestCase):
         cls.texts = {p: p.read_text(errors="replace") for p in sources() if p.name != "bss_zero.hpp"}
         cls.enums = enum_values(cls.texts.values())
         cls.named = {}
+        cls.spaces = {p: set(re.findall(r"namespace (?:k2::)?(\w+)", t)) for p, t in cls.texts.items()}
 
-    def is_zero(self, value, before):
+    def is_zero(self, value, enums, at):
         """v is 0: a zero literal, or an enumerator that is 0: in the nearest enum of that name above the use, else in the named
         namespace's files, else in every enum of that name in the tree."""
         value = value.strip()
@@ -77,13 +78,12 @@ class BssZero(unittest.TestCase):
             return True
         parts = value.split("::")
         key = (parts[-2], parts[-1]) if len(parts) > 1 else ("", value)
-        above = [m.group(0) for m in ENUM.finditer(before) if (m.group(1) or "") == key[0]] if key[0] else []
+        above = [text for end, name, text in enums if end <= at and name == key[0]] if key[0] else []
         if above and key in (near := enum_values(above[-1:])):
             return near[key] == {0}
         if len(parts) > 2:
             if parts[-3] not in self.named:
-                ns = re.compile(rf"\bnamespace (?:k2::)?{parts[-3]}\b")
-                self.named[parts[-3]] = enum_values(t for t in self.texts.values() if ns.search(t))
+                self.named[parts[-3]] = enum_values(self.texts[p] for p, names in self.spaces.items() if parts[-3] in names)
             if named := self.named[parts[-3]].get(key):
                 return named == {0}
         return self.enums.get(key) == {0}
@@ -91,10 +91,13 @@ class BssZero(unittest.TestCase):
     def test_every_elided_default_is_zero_or_written_first(self):
         bad, uses, seen = [], 0, set()
         for path, text in self.texts.items():
+            if "K2_BSS_INIT(" not in text:
+                continue
             code = re.sub(r"//[^\n]*", "", text)
+            enums = [(m.end(), m.group(1) or "", m.group(0)) for m in ENUM.finditer(code)]
             for m in USE.finditer(code):
                 uses += 1
-                if self.is_zero(m.group(2), code[:m.start()]):
+                if self.is_zero(m.group(2), enums, m.start()):
                     continue
                 seen.add(m.group(1))
                 if m.group(1) not in WRITTEN_FIRST:

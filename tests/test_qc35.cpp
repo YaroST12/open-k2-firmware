@@ -6,7 +6,7 @@
 
 #include "fc_fake.hpp"
 #include "k2/fastcharge/qc35.hpp"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 
 using namespace k2;

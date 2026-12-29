@@ -1471,13 +1471,13 @@ class RealPages(unittest.TestCase):
         raw = zlib.decompress(idat)
         return w, h, b"".join(raw[y * (w * 3 + 1) + 1:(y + 1) * (w * 3 + 1)] for y in range(h))
 
+    PAGES = ("home", "chargertest", "pd", "diag", "tools", "fc_scan")
+    MORE = ("fc_setup", "fc_edit", "fc_edit_coarse", "fc_review", "fc_armed", "fc_requesting", "fc_run", "fc_live_edit",
+            "fc_live_review", "fc_live_edit_down", "fc_releasing", "fc_release_after_exit", "fc_safe", "fc_scanning", "fc_refused")
+
     def test_pages(self):
         found = 0
-        for name in ("home", "chargertest", "pd", "diag", "tools",
-                     "fc_setup", "fc_edit", "fc_edit_coarse", "fc_review", "fc_armed",
-                     "fc_requesting", "fc_run", "fc_live_edit", "fc_live_review",
-                     "fc_live_edit_down", "fc_releasing", "fc_release_after_exit", "fc_safe",
-                     "fc_scanning", "fc_scan", "fc_refused"):
+        for name in self.PAGES + (self.MORE if os.environ.get("K2_TEST_FULL") else ()):
             rawf, panelf = self.HOST / f"k2_{name}.raw", self.HOST / f"k2_{name}.panel"
             if not (rawf.exists() and panelf.exists()):
                 continue

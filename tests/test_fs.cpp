@@ -12,7 +12,7 @@
 
 #include "k2/core/fs.hpp"
 #include "ramdisk.hpp"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 
 using namespace k2;

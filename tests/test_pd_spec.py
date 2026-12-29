@@ -7,6 +7,7 @@ The decoder is checked against the firmware's own bytes: a small host program bu
 aggregates, timers and records, streams the blob through the firmware's BlobReader, and the decoder must read back exactly what was put
 in. The name tables of k2_remote are checked against the ones parsed from the firmware headers."""
 import contextlib
+import functools
 import io
 import json
 import shutil
@@ -160,6 +161,7 @@ int main() {
 """
 
 
+@functools.cache   # tests/test_charger_export.py uses the dump too, in the same process (tools/py_tests.py JOIN)
 def build_and_run(src, tag):
     with tempfile.TemporaryDirectory() as d:
         cpp = Path(d) / f"{tag}.cpp"
@@ -587,11 +589,11 @@ FIXTURES = ROOT / "tests" / "fixtures" / "pdspec"
 
 class CapsFamilies(unittest.TestCase):
     def test_split_matches_the_engine(self):
-        # caps_families.tsv is written by test_pdspec_plan from result.hpp caps_split: every finding-bit set of every caps check at every
-        # heard revision. The Python derivation (and the JS twin, tests/test_k2tools.mjs) must give the same fail / note masks.
+        # caps_families.tsv is written by test_pdspec_plan from result.hpp caps_split: every word and pair of words of every caps
+        # check at every heard revision. The Python derivation (and the JS twin, tests/test_k2tools.mjs) must give the same fail / note masks.
         rows = [l.split("\t") for l in (FIXTURES / "caps_families.tsv").read_text().splitlines()]
         keys = pb.load_tables()["caps_keys"]
-        self.assertGreater(len(rows), 2000)
+        self.assertGreater(len(rows), 500)
         for i, bits, heard, fail, note in rows:
             self.assertEqual(pb.caps_split(keys[int(i)], int(bits), int(heard)), (int(fail), int(note)), (i, bits, heard))
 

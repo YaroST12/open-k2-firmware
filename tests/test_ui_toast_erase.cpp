@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <memory>
 #include <vector>
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"

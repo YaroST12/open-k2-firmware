@@ -70,7 +70,7 @@ sanitize_pass() {
     # ends a container whose docker client was SIGKILLed (no signal reaches it then).
     docker run --rm --init --name "k2-san-$1-$$" --user "$(id -u):$(id -g)" -e UBSAN_OPTIONS=print_stacktrace=1 \
         -v "$root":/workspace -w /workspace "$img" \
-        timeout -k 30 "${K2_SAN_TIMEOUT:-3600}" make -k -j"${K2_J:-4}" test-run "HOST_$5" HOST_DIR="build/san-$1" HOST_CXX="$2 $flags" HOST_CC="$3 $flags" \
+        timeout -k 30 "${K2_SAN_TIMEOUT:-3600}" make -k -j"${K2_J:-4}" test-run "HOST_$5" HOST_UBSAN=0 HOST_DIR="build/san-$1" HOST_CXX="$2 $flags" HOST_CC="$3 $flags" \
         >"$out/sanitize-$1.log" 2>&1
     local rc=$?
     # The closing line the gate reads: an incremental run re-runs only the changed tests, so the log alone cannot say that

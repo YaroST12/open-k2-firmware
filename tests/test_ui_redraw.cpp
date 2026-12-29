@@ -16,7 +16,7 @@
 #include <memory>
 
 #include "fake_lcd.h"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_nav.h"
 #include "ui_stubs.h"

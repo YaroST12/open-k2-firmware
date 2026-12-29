@@ -8,7 +8,7 @@
 #include <cstring>
 #include "k2/pd/pdtrace.hpp"
 #include <string>
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/core/held.hpp"
 #include "k2/core/scratch.hpp"

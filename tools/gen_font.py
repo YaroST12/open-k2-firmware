@@ -302,13 +302,17 @@ def merge_blobs(blobs):
     for b in sorted(dict.fromkeys(b for b in blobs if b), key=len, reverse=True):   # stable: glyph order among equal lengths
         if not any(b in p for p in parts):
             parts.append(b)
+    shared = {}   # (a, b): the longest end of a that starts b, kept between the rounds
     while len(parts) > 1:
         best = (0, 0, 0)
         for i, a in enumerate(parts):
             for j, b in enumerate(parts):
                 if i != j:
-                    n = next((n for n in range(min(len(a), len(b)) - 1, best[0], -1) if a.endswith(b[:n])), 0)
-                    best = max(best, (n, i, j), key=lambda t: t[0])
+                    n = shared.get((a, b))
+                    if n is None:
+                        n = shared[a, b] = next((n for n in range(min(len(a), len(b)) - 1, 0, -1) if a.endswith(b[:n])), 0)
+                    if n > best[0]:
+                        best = (n, i, j)
         n, i, j = best
         if n == 0:
             break

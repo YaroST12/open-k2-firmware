@@ -3,7 +3,7 @@
 // Charger-test step labels (k2/chargertest/step_label.hpp): one wording for the Running / Steps rows, the Detail heading, the Results chips
 // and summary, and the report card text. The golden vectors in tests/fixtures/step_labels.txt are shared with the Python mirror
 // (tools/step_label.py, tests/test_step_label.py).
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/chargertest/step_label.hpp"
 #include "k2/pd/pd.hpp"

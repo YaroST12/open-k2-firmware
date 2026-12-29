@@ -19,7 +19,7 @@
 #include "k2/core/remote_proto.hpp"
 #include "k2/ui/ui_qrtest.hpp"
 #include "qr_decode.hpp"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 

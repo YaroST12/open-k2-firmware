@@ -9,7 +9,7 @@
 //   sent / 57600    against the whole panel
 // K2_OVERDRAW_ROWS=1 also prints, per page, which rows were written more than once.
 #include "fake_lcd.h"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"

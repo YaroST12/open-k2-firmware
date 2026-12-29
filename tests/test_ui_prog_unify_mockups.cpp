@@ -9,7 +9,7 @@
 //   B "spec on the chip": each APDO's range row carries a spec cell beside its range chip (the worst group's word when it fails);
 //     the spec section keeps only Transitions and the observer.
 // Run: K2_DUMP=<dir> ./host-build/test_ui_prog_unify_mockups, then tools/panel2png.py <dir> <out>.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The "K2 is hot" warning on screen, in all four rotations: Home's and Graphs' own warning row, the shared amber line on the
 // other pages, and where it keeps off (a red alert, a run and its results). The figures: tests/test_mcu_heat.cpp.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"

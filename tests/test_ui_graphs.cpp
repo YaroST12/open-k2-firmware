@@ -4,7 +4,7 @@
 // exactly the pixels of a full repaint (Ui::resync) in all four rotations, a flat line must cost nothing on a scroll, and the
 // steady tick stays under the idle budget. Also the history it reads: the limit follows a renegotiation and a PPS ramp.
 // K2_DUMP=<dir> writes the scenario renders (laptop with derate, PPS ramp, unplugged, idle at boot) per rotation.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"

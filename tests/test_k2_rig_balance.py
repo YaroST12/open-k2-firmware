@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """tools/k2_rig.py balance without a K2: the coverage walk, and against a simulated multi-port charger (sim_charger.py) the
 explorer and every finding it may report, with the findings each charger must not get."""
+import atexit
 import json
 import os
 import re
@@ -20,6 +21,21 @@ import k2_rig_explore as explore  # noqa: E402
 from sim_charger import SimEnv  # noqa: E402
 
 QUIET = ("state", "ping", "pdos", "pd status", "identity", "lease")
+RUN_DIR = Path(tempfile.mkdtemp(prefix="k2_bal_"))
+atexit.register(shutil.rmtree, RUN_DIR, True)
+RUNS = {}   # one recording per scenario, for the classes here and tests/test_k2_rig_model.py (tools/py_tests.py runs both in one process)
+
+
+def recorded(policy, *extra, n=2, detach=True, window="default"):
+    """(rc, env, said, rig.json, balance.json, its directory): read only, copy the directory to write in it."""
+    key = (policy, extra, n, detach, window)
+    if key not in RUNS:
+        env = SimEnv(policy, detach)
+        if window != "default":
+            env.window = window
+        out = RUN_DIR / f"r{len(RUNS)}"
+        RUNS[key] = (*run(policy, out, *extra, n=n, env=env), out)
+    return RUNS[key]
 
 
 def run(policy, out, *extra, n=2, detach=True, env=None):
@@ -198,23 +214,8 @@ class Dips(unittest.TestCase):
 class Sim(unittest.TestCase):
     """One run per charger, shared by its checks."""
 
-    cache = {}
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="k2_bal_"))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.cache.clear()
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
     def get(self, policy, n=2, *extra, detach=True):
-        key = (policy, n, extra, detach)
-        if key not in self.cache:
-            out = self.tmp / f"r{len(self.cache)}"
-            self.cache[key] = (*run(policy, out, *extra, n=n, detach=detach), out)
-        return self.cache[key]
+        return recorded(policy, *extra, n=n, detach=detach)
 
     def findings(self, policy, n=2, **kw):
         rc, env, said, d, b, out = self.get(policy, n, **kw)
@@ -274,9 +275,7 @@ class Sim(unittest.TestCase):
         self.assertTrue(any(not s["consistent"] for s in b["states"]))
 
     def history(self, window):
-        env = SimEnv("history")
-        env.window = window
-        rc, env, said, d, b = run("history", self.tmp / f"h{window}", "--repeats", "3", env=env)
+        rc, env, said, d, b, _ = recorded("history", "--repeats", "3", window=window)
         self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
         return "\n".join(b["findings"]), b
 

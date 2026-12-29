@@ -681,7 +681,7 @@ SUITE_core = test_home_cell test_accp test_adc_calc test_afc test_ai_recog test_
     test_vooc_decode test_wire_queue
 SUITE_pd = test_apple_readout test_attach_pick test_attach_wait test_binlog test_boot_ra test_cable_fact test_cable_full \
     test_cable_presence test_caps_ask test_caps_log_gate test_caps_sane test_cc_crossed test_ct_cable \
-    test_dbg_stream test_emk_attached test_emk_learn test_emk_quirk test_emk_ra test_emk_retry test_emk_scan \
+    test_dbg_stream test_emk_attached test_emk_full test_emk_learn test_emk_quirk test_emk_ra test_emk_retry test_emk_scan \
     test_emk_variant test_fusb_err test_handback test_link_guard test_loop_guard test_moto_auth test_pd \
     test_pd_ccmode test_pd_ccscan test_pd_contract test_pd_crc test_pd_diag test_pd_emarker_plan test_pd_engine \
     test_pd_ext test_pd_held test_pd_identify test_pd_interrogate test_pd_limiter test_pd_link test_pd_listen \
@@ -763,7 +763,9 @@ SCAN_TEST_LIB += $(SRC_DIR)/pd/cable_full.cpp $(SRC_DIR)/pd/emk_learn.cpp $(SRC_
 ifeq ($(HOST_K2_OPPO_PROBE),1)
 SCAN_TEST_LIB += $(SRC_DIR)/pd/oppo_probe.cpp
 endif
-SCAN_OBJS      = $(patsubst %.cpp, $(OBJ_DIR)/scan/%.o, $(SCAN_TEST_LIB))
+# Only the driver reaches a pin accessor: it is built with -DK2_HOST_PINS, the rest comes from the lib set.
+SCAN_PINNED    = $(SRC_DIR)/drivers/fusb302.cpp $(SRC_DIR)/drivers/fusb302_cold.cpp
+SCAN_OBJS      = $(SCAN_PINNED:%.cpp=$(OBJ_DIR)/scan/%.o) $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(filter-out $(SCAN_PINNED), $(SCAN_TEST_LIB)))
 
 HOST_CXX_CMD   = $(HOST_CXX) $(HOST_CXXFLAGS) -MMD -MP -c $< -o $@
 HOST_SCAN_CMD  = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -MMD -MP -c $< -o $@
@@ -779,6 +781,19 @@ $(HOST_DIR)/gen/suite_%.cpp: tools/test_suites.py Makefile
 	@$(PYTHON) tools/test_suites.py $@ $(SUITE_$*)
 $(OBJ_DIR)/tests/suite_%.o: $(HOST_DIR)/gen/suite_%.cpp
 	@$(call RUN,HOST_CXX_CMD)
+
+# The plain host pass checks for undefined behaviour in the logic sources and the suites that test them, and for out-of-range indexing
+# of std::array, std::span and std::string_view everywhere (_GLIBCXX_ASSERTIONS): a violation aborts the test. src/ui is most of the
+# compile work and little arithmetic, so it stays plain here; make gate's sanitizer pass instruments the whole tree with its own flags
+# (tools/static_check.sh, HOST_UBSAN=0).
+HOST_UBSAN     ?= 1
+ifeq ($(HOST_UBSAN),1)
+HOST_CXXFLAGS += -D_GLIBCXX_ASSERTIONS -Wl,--no-as-needed -lubsan
+UBSAN_FLAGS    = -fsanitize=undefined,float-divide-by-zero,float-cast-overflow -fno-sanitize=vptr -fno-sanitize-recover=all
+UBSAN_OBJS     = $(filter-out $(OBJ_DIR)/lib/tests/% $(OBJ_DIR)/lib/$(SRC_DIR)/ui/%, $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(TEST_CXX_LIB)))
+UBSAN_OBJS    += $(patsubst %, $(OBJ_DIR)/tests/suite_%.o, core pd spec ct) $(SCAN_OBJS)
+$(UBSAN_OBJS): HOST_CXXFLAGS += $(UBSAN_FLAGS)
+endif
 
 # The descriptor tests include src/drivers/usb_descriptors.cpp, which needs TinyUSB's headers.
 USB_DESC_TESTS = test_usb_desc_hidonly test_usb_desc_net test_usb_desc_nonet test_usb_desc_shell test_usb_desc_webusb test_usb_desc_nowebusb test_usb_pma
@@ -822,11 +837,10 @@ $(HOST_DIR)/test_dpsniff: $(OBJ_DIR)/tests/test_dpsniff.o
 # -DK2_WORLD_STUBS (no clock, FUSB302, power, ADC or Rd-comeback stand-ins). The reboot world boots each life through the real
 # PD half of boot() (src/core/boot_pd.cpp) and the real self-powered comeback (src/core/rd_comeback.cpp); the main loop runs the
 # real HID-cable loop guard (src/core/loop_guard.cpp) on the world's aux rail and VBUS.
-WORLD_SRCS    = tests/test_world_replay.cpp tests/world_sim.cpp tests/ui_stubs.cpp $(SRC_DIR)/core/main_loop.cpp $(SRC_DIR)/core/main_loop_cold.cpp
-WORLD_SRCS    += $(SRC_DIR)/core/boot_pd.cpp $(SRC_DIR)/core/lim_comeback.cpp $(SRC_DIR)/core/rd_comeback.cpp $(SRC_DIR)/core/loop_guard.cpp
-WORLD_SRCS    += $(SRC_DIR)/core/survey.cpp
-WORLD_OBJS     = $(patsubst %.cpp, $(OBJ_DIR)/world/%.o, $(WORLD_SRCS)) $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302.o $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302_cold.o
-WORLD_OBJS    += $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(SRC_DIR)/drivers/power_monitor.cpp $(SRC_DIR)/drivers/accelerometer.cpp)
+WORLD_CORE     = main_loop main_loop_cold boot_pd lim_comeback rd_comeback loop_guard survey
+WORLD_COMMON   = $(WORLD_CORE:%=$(OBJ_DIR)/world/$(SRC_DIR)/core/%.o) $(SCAN_PINNED:%.cpp=$(OBJ_DIR)/scan/%.o)
+WORLD_COMMON  += $(patsubst %, $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/%.o, power_monitor accelerometer)
+WORLD_OBJS     = $(patsubst %, $(OBJ_DIR)/world/tests/%.o, test_world_replay world_sim ui_stubs) $(WORLD_COMMON)
 HOST_WORLD_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -MMD -MP -c $< -o $@
 $(OBJ_DIR)/world/%.o: %.cpp
 	@$(call RUN,HOST_WORLD_CMD)
@@ -836,11 +850,7 @@ $(HOST_DIR)/test_world_replay: $(WORLD_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/u
 # The SuperVOOC world (tests/test_world_svooc.cpp): the same world plus the real trigger glue (src/fastcharge/svooc_trig.cpp)
 # against the adapter, line and interrupt model in tests/world_svooc.cpp. Built with -DK2_WORLD_SVOOC, which drops the world's
 # and ui_stubs' stand-ins for the trigger hooks (fctrig, shell_hw, link) that tests/world_svooc.cpp provides instead.
-WSVOOC_SRCS    = tests/test_world_svooc.cpp tests/world_svooc.cpp tests/world_sim.cpp tests/ui_stubs.cpp $(SRC_DIR)/core/main_loop.cpp $(SRC_DIR)/core/main_loop_cold.cpp
-WSVOOC_SRCS   += $(SRC_DIR)/core/boot_pd.cpp $(SRC_DIR)/core/lim_comeback.cpp $(SRC_DIR)/core/rd_comeback.cpp $(SRC_DIR)/core/loop_guard.cpp
-WSVOOC_SRCS   += $(SRC_DIR)/fastcharge/svooc_trig.cpp $(SRC_DIR)/core/survey.cpp
-WSVOOC_OBJS    = $(patsubst %.cpp, $(OBJ_DIR)/wsvooc/%.o, $(WSVOOC_SRCS)) $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302.o $(OBJ_DIR)/scan/$(SRC_DIR)/drivers/fusb302_cold.o
-WSVOOC_OBJS   += $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(SRC_DIR)/drivers/power_monitor.cpp $(SRC_DIR)/drivers/accelerometer.cpp)
+WSVOOC_OBJS    = $(patsubst %, $(OBJ_DIR)/wsvooc/%.o, tests/test_world_svooc tests/world_svooc tests/world_sim tests/ui_stubs $(SRC_DIR)/fastcharge/svooc_trig) $(WORLD_COMMON)
 HOST_WSVOOC_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -DK2_WORLD_SVOOC -MMD -MP -c $< -o $@
 $(OBJ_DIR)/wsvooc/%.o: %.cpp
 	@$(call RUN,HOST_WSVOOC_CMD)

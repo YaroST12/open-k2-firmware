@@ -98,14 +98,10 @@ class Passes(Tree):
     def test_a_pipe_inside_a_code_span_does_not_split_the_row(self):
         self.assertEqual(self.errs("`tests/test_a.cpp: test_called`; rerun: `a || b`"), [])
 
-    def test_the_real_doc_passes(self):
-        text = q.read(os.path.join(q.ROOT, q.DOC))
-        errs, counts = q.Checker().run(text)
-        self.assertEqual(errs, [])
-        self.assertGreaterEqual(counts["pattern table"][0], 70)
-        dead, n = q.Checker().unrun()
-        self.assertEqual(dead, [])
-        self.assertGreater(n, 1000)
+    def test_a_run_that_reads_too_little_fails(self):   # the real doc and tests: the gate's quirk guards step (main)
+        self.assertEqual(q.too_little({"pattern table": (70, 60, 10)}, 1001), [])
+        self.assertEqual(len(q.too_little({"pattern table": (69, 60, 9)}, 1000)), 2)
+        self.assertEqual(len(q.too_little({}, 5000)), 1)
 
 
 class Fails(Tree):

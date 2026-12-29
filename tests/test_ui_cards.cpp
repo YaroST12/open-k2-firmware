@@ -14,7 +14,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/mcu_heat.hpp"
 #include "k2/drivers/pill_hold.hpp"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/spec_row.hpp"

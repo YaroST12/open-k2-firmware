@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findChrome, launch, sleep } from "./support/chrome.mjs";
 import { MEASURE } from "./support/measure.mjs";
+import { full, fullOnly } from "./support/tier.mjs";
 import { serve } from "../tools/web/shoot_report.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -377,7 +378,7 @@ test("/chargers/ draws the index and a charger page without layout faults", { sk
   const srv = await serve(path.join(site, "out"));
   const ready = 'document.getElementById("c-report").innerHTML.length > 0';
   try {
-    for (const w of [1280, 1024, 420]) {
+    for (const w of full ? [1280, 1024, 420] : [1280, 420]) {
       const page = await launch({ width: w, height: 900 });
       try {
         await page.size(w, 900);
@@ -419,7 +420,7 @@ test("/chargers/ draws the index and a charger page without layout faults", { sk
 });
 
 // Every published charger (docs/charger-tests) as the site serves it: no layout fault, no clipped cell, at 1280 / 960 / 420 px.
-test("every published charger page draws without layout faults", { skip, timeout: 300000 }, async () => {
+test("every published charger page draws without layout faults", { skip: skip || fullOnly, timeout: 300000 }, async () => {
   const td = mkdtempSync(path.join(root, "runs", "chargers-pub-"));
   try {
     const r = spawnSync("make", ["-s", "site", "BUILD_DIR=" + path.join(td, "build"), "SITE_DIR=" + path.join(td, "out"), "CHARGER_DATA=" + published],

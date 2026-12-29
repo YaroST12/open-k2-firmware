@@ -4,7 +4,7 @@
 // k2_mock_<name>.panel (240x240 RGB565 LE). Convert with tools/panel2png.py or view as text with
 // tools/panel2ascii.py. This is the fast design-iteration loop: edit src/ui*.cpp, rebuild this host
 // test, re-render, no flashing needed. Run: K2_DUMP=host-build make host-build/test_ui_mockup && ./host-build/test_ui_mockup
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "trigger_nav.h"
 #include "fake_lcd.h"

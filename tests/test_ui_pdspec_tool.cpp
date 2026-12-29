@@ -23,7 +23,7 @@
 #include "k2/ui/ui_pdspec_page.hpp"
 #include "k2/ui/ui_tools.hpp"
 #include "fake_lcd.h"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 

@@ -395,7 +395,7 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
 test("pdspec: the caps split by revision is the engine's (caps_families.tsv, written by test_pdspec_plan from result.hpp caps_split)", () => {
   const rows = readFileSync(path.join(here, "fixtures/pdspec/caps_families.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
   const keys = ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
-  assert.ok(rows.length > 2000);
+  assert.ok(rows.length > 500);
   for (const [i, bits, heard, fail, note] of rows) assert.deepEqual(P.pdSpecCapsSplit(keys[i], bits, heard), { fail, note }, [i, bits, heard].join());
   // the decode attaches the families: the PDO order apart, then R2.0 .. R3.3, a selected flag from the run's mask
   const r = P.decodePdSpecBlob(makeBlob(3).blob);

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for the real Ui: event routing into pages, ListView scrolling on the PD page with
 // 7 PDOs, and the panel label set per page (wording, dimming, fit in the slot).
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "trigger_nav.h"
 #include "fake_lcd.h"

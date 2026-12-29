@@ -27,7 +27,7 @@
 #include "k2/core/scratch.hpp"
 #include "qr_decode.hpp"
 #include "qrshare_fixtures.h"
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"

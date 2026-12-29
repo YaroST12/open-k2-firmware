@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Home 2c and Detail pages: the pure readout texts and the states rendered through the real page code.
 // K2_DUMP=dir also writes the screens as k2_home2_<page>_<state>.panel for tools/panel2png.py.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"

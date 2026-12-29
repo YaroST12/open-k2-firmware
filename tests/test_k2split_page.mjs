@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { findChrome } from "./support/chrome.mjs";
 import { openPage } from "./support/multipage.mjs";
+import { fullOnly } from "./support/tier.mjs";
 import { args, run } from "../tools/web_hw_run.mjs";
 
 const skip = findChrome() ? false : "no chrome";
@@ -148,7 +149,7 @@ test("one K2: the button waits and says why", { skip, timeout: 60000 }, async ()
   } finally { await close(); }
 });
 
-test("the shell runner: the page over the K2 bridge, its files and its exit code", { skip, timeout: 240000 }, async () => {
+test("the shell runner: the page over the K2 bridge, its files and its exit code", { skip: skip || fullOnly, timeout: 240000 }, async () => {
   const out = mkdtempSync(path.join(os.tmpdir(), "k2-hw-run-"));
   try {
     const said = [], r = await run(args(["--k2", "1-1.2", "--k2", "1-1.3", "--names", "C1,C2", "--fake", "even", "--speed", "6", "--out", out]), (s) => said.push(s));

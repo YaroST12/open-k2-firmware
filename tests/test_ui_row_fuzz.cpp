@@ -3,7 +3,7 @@
 // Row fuzz: a kit::RowList repaints a row in place by its parts (RowMemo). Random rows go into random slots, the focus moves, and
 // after every paint the panel must hold what a whole paint of the same list gives. Portrait and landscape (the rotations of a side
 // share one map), the default and the dense look. The seed is fixed; K2_FUZZ_STEPS runs it longer, K2_FUZZ_SEED elsewhere.
-#include "test_tier.hpp"
+#include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "k2/ui/kit.hpp"
