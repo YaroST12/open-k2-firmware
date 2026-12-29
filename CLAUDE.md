@@ -17,7 +17,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 - Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision). Small fixes (a few lines in one file) the coordinator makes itself on a worktree branch, gated like any other (user decision 2026-12-10).
 - Workers (k2-dev, k2-qa, k2-qa-hw) run on Sonnet at high effort (user decision 2026-12-19).
 - Up to 4 agents at once: a user limit, a backstop rather than a target. Split work by the context each part needs.
-- k2-qa / k2-qa-hw check finished work: once per batch, after the full gate and flash, before the push, against the batch's ROADMAP Validate steps. Send specific failures back to the worker.
+- k2-qa / k2-qa-hw check finished work: once per batch, after the gate and flash, before the push, against the batch's ROADMAP Validate steps. Send specific failures back to the worker.
 
 ## The K2: one device, shared
 
@@ -31,7 +31,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 
 ## Gates and git
 
-- A worker is done when `make gate-quick K2_J=6` passes in its worktree on the commit it reports. The coordinator runs the full `make gate K2_J=6` per batch, before flashing or pushing.
+- `make gate-quick K2_J=6` is the everyday gate (user decision 2026-12-29): a worker is done when it passes in its worktree on the commit it reports, and the coordinator runs it on the merged `main` before flashing or pushing. The full `make gate K2_J=6` runs about once per version bump, before the user tags, or when a change needs what only it has (second-compiler sanitizers, build variants).
 - Push: coordinator only, a gated `main`, after merging the bot's `charger: publish` commits:
   `git fetch -q origin main && git merge --no-edit origin/main && git push origin main`
 - Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.

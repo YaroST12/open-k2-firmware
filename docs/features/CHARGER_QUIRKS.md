@@ -649,6 +649,12 @@ Same FH22 family as the 1C 100W brick above, a different converter: no 19.4 V fo
 - **2026-12-06 (phone-side key sweep `0..9` via `k2_remote.py mi-sink-key`, `1.3.0-1174-46652864-dirty`)**: tested all 10 Xiaomi `0x2717` keys (`0..9`) on the phone-side SOP handshake (`0x27170104`..`0x27170208`).
   - Every key `0..9` produced distinct `0x27170205` / `0x27170108` HMACs and the charger accepted it (`0x27170208 = 1`). Post-auth `Source_Capabilities` stayed unchanged: no >5 A / 120 W HyperCharge mode unlocked by key index.
   - Confirmed why worktree builds previously failed Xiaomi auth: `priv/` lived only in the main repo checkout, so worktrees compiled against zero stubs. `Makefile` now resolves `PRIV_DIR` via `git rev-parse --git-common-dir` and mounts it read-only in `docker-build`.
+- 2026-12-29, 1.4.3-605, 48 V K2, top USB-C port, EPR 50V 5A identity, no load. Deep: 39 pass, 0 fail, 8 skip on four runs
+  (33 / 0 / 10 without a cable identity: the charger answers EPR entry with "cable not EPR capable"); the legacy exit had
+  its 5 V contract in 82-83 ms. PD Spec, all families: 49 pass, 5 fail, score 17. PPS 5-21 V and AVS 15-28 V track (worst
+  3 mV and 12 mV), no fold at 20 V. The fails: no PPS timeout (no Hard Reset 15 s after the last Request; the EPR keep-alive
+  timeout works, 912 ms), and a level that moves with nothing asked: PPS 15.18 V by 101 mV, 15.8 V by 127 mV, 16.0 V by
+  54 mV (one of two looks each), AVS 21.2 V by 397 mV (both looks).
 
 ### Xiaomi 20K power bank (full charger test, 2026-11-07)
 - Source_Capabilities: 5 V 3 A, 9 V 3 A, 12 V 3 A, 15 V 3 A, 20 V 2 A, PPS 5-11 V 3 A (PDO 6), PPS 5-20 V 2 A (PDO 7). SVID 0x2717 is listed and the auth chain finishes; the post-chain list is identical (no 6 A).

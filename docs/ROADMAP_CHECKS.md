@@ -1,7 +1,7 @@
 # Roadmap: built, waiting for a hardware check
 
 The code of these entries is merged. What is missing is a look on real hardware, by eye or in a browser, as each **Check:** part says.
-Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: [ROADMAP_DONE.md](ROADMAP_DONE.md).
+Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH22 2C1A 140W ("FH22 140W"). Open work: [ROADMAP.md](ROADMAP.md). Finished: [ROADMAP_DONE.md](ROADMAP_DONE.md).
 
 - Seen as expected: reduce the entry to one line in ROADMAP_DONE.md with "verified", the date and the version.
 - Seen failing: move it to "Current bugs" in ROADMAP.md with the evidence as numbers and log lines.
@@ -96,19 +96,9 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
 
 ## EPR charger (Baseus 140W or another 140 W)
 
-- **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** Fixed in
-  85739bc8 and 257e92d3; verified on a Thunderbolt 3 dock (1.4.3-160) and OnePlus 120W (1.4.3-595, 2026-12-29). On the
-  Baseus 140W 20 of 20 attaches passed on 1.4.3-545 after 5d002376 and `pd-reread` x3 was clean. **Check:** Link Reset
-  & re-read on the Baseus 140W, no Hard Reset (CHARGER_QUIRKS conflict table).
-- **Link "Reset & re-read" sometimes ended with the SPR list only (6 offers, no EPR/AVS)** Fixed on k2/reread-epr
-  (2026-12-15): no auto wake while a re-read runs, an empty Refresh keeps the auto read owed, the verdict counts the
-  K2's own contract. Host tests only. **Check:** Baseus 140W, Link Reset & re-read 5 times from the Charger overview:
-  each ends with 8 offers (`EPR caps info: list received`) and `pd verdict=present`.
 - **`pd request 9` on a charger without EPR costs the contract** Fixed in dcc82b62: refused with "bad PDO position",
   nothing is sent. Verified on a non-EPR charger 2026-12-24 (1.4.3-429-464ddb7d). **Check:** on an EPR charger with an
   EPR cable a 28 V request still works.
-- **`k2_remote pdos` never showed a held EPR list** Fixed in 197810a8 (`test_k2_remote_sink`). Host tests only.
-  **Check:** Baseus 140W, after a charger-test run `k2_remote pdos` lists PDO 8 and 9 marked held.
 - **Charger test: "5V release failed" leaves the charger up** (2026-12-04). The release now follows the sink's own
   state (dd2c3a53, d5be9faf, 0ef75e68) and the post-transcap bogus INA226 sample is fixed (3a7eb886). `debug
   vbus-glitch` recovery seen on the Baseus 140W and UGREEN 65W (2026-12-23). Soaks up to 2026-12-05 had no lost rows
@@ -118,10 +108,10 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   failed. Port off" after 2 s of Unsafe (d5480d84) is host-tested only and cannot be forced on demand.
 - **Untangle the two tests: Scan protocols and Validate PD Spec run alone** (user 2026-12-19; k2/untangle
   7ed921c6..e9f19186). Steps 1 and 2 verified 2026-12-19 (fw 1226, Baseus 140W, OnePlus 120W); 2026-12-24, 1.4.3-419:
-  charger-sweep on refused, no Walk rows.
+  charger-sweep on refused, no Walk rows. (4) passed
+  2026-12-29 (1.4.3-605, Baseus FH22 140W): PD Spec started right after a Deep run passed its Caps family.
   **Check:** (3) Deep test on the Baseus 140W plans no PPS/AVS sweep or walk row, the SCP sweep still runs on an SCP
-  charger, no PD Spec starts after. (4) START Validate PD Spec right after, VBUS still decaying: it passes its Caps
-  family. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
+  charger, no PD Spec starts after. (5) PD Spec on a charger with no card saves its section and run (pd-spec saved lists it); then Scan protocols
   on it, also on another list: log "[CARD] scan joins card N", one card with both sections, no "changed, was run" line.
   (6) charger-sweep on logs "[TEST] pps/avs sweep refused: PD Spec runs the sweeps".
 - **Web Offer details list the EPR offers; the remote keeps the held EPR list** (2026-12-08; k2/web-offers-epr). On
@@ -187,11 +177,13 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   EPR_Get_Source_Cap: `pd attach`, then `pd request 2` inside the auto read: 9 V comes and no "rejected".
 - **Our reply to a VDM can overwrite our own queued Request** Fixed in 5ee87abe: every answer has its own slot and
   leaves first, then the Request. No harm seen 2026-12-24 on the UGREEN 65W, which sends no VDM and lost no message,
-  so the fault itself was not met. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd
+  so the fault itself was not met. Baseus FH22 140W clean 2026-12-29 (1.4.3-605):
+  10 attaches, Link reset 5 of 5, `pd-reread` 3 of 3, no Hard Reset. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd
   attach` and Link Reset & re-read x3, no `Hard reset sent`; a 0x2717 charger still ends its chain with the new list.
 - **A Request whose GoodCRC is lost can be sent twice, and the message after a failed send can be dropped** Fixed in
   d3a5b670, 6c4cc427, 08c7f823 and 890cad34. No harm seen 2026-12-24 on the UGREEN 65W, which lost no message, so the
-  fault was not met. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd attach` and Link
+  fault was not met. Baseus FH22 140W clean 2026-12-29 (1.4.3-605):
+  10 attaches, Link reset 5 of 5, `pd-reread` 3 of 3, no Hard Reset. **Check:** Baseus 140W, UGREEN 65W and a charger that asks for our identity: `pd attach` and Link
   Reset & re-read x3, no `Hard reset sent`; in a trace with a RETRYFAIL the next new message has the next id.
 - **FUSB302 I2C NACK storm fix + runtime bus recovery / fast->slow fallback** Built 2026-12-02 (`123fcc63`,
   `77453277`). Seen 2026-12-23 (1.4.3-292, 48 V K2, Anker Nano Neo 65W): `nack=0 nackfail=0`, speed fast on a healthy
@@ -372,11 +364,6 @@ Grouped by what the check needs. Open work: [ROADMAP.md](ROADMAP.md). Finished: 
   name the bit they keep; seen on the Baseus 140W 2026-12-12 ("EPR per PDP: 5A over cable"). **Check:** the 67 W
   charger, `pd_spec.py run --cable 3a`: the claim headline reads `Fixed per PDP: 3.35A over cable` on the K2 (Claim
   row OK), in the `pd_spec.py` report and on the web; an old run file still reads `?A over cable`.
-- **Deep sweep "folds back" on a range that tracks** (2026-12-10). The fold rule was fixed (f887a478, d373a765, dip
-  caution 896a4c4a). UGREEN 65W half verified 2026-12-10 (9503d024). Since 2026-12-19 the charger test runs no PD
-  sweep; PD Spec `pps_track` takes the fold and passes on the Baseus 140W and UGREEN 65W (2026-12-23).
-  **Check:** Baseus FH22 regression: PPS 5-21 V must still be reported as "folds back" at 20.0 V (19.4 V), now by PD
-  Spec `pps_track`.
 - **TOPADRE 65W UFCS no longer answers** (2026-11-30, likely setup, not firmware). UFCS passed 5-20 V on the charger's
   own C1 cable into the bottom port in 2026-11; the C2 port gives no handshake, and the worn bottom port now breaks
   the UART frames. Baseus 140W UFCS passed 7/7 on the same build. The note also called `proto_lab.py script ufcs`

@@ -42,7 +42,7 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 ## Critical Workflow & Hardware Guardrails
 
 - **Host tests**: `make K2_WERROR=1 host-build/<test_name>` and run `./host-build/<test_name>` (e.g. `test_pd_link`, `test_ui_connection_page`).
-- **Firmware build & gate**: `make docker-build K2_WERROR=1` (no host ARM toolchain); `make gate` runs full checks.
+- **Firmware build & gate**: `make docker-build K2_WERROR=1` (no host ARM toolchain); `make gate-quick` is the everyday gate, `make gate` the full one, about once per version bump.
 - **Physical K2 hardware (strict)**:
   - **Always ask the user first** before flashing, rebooting, or running `tools/k2_remote.py`, `tools/k2_flasher.py`, or `make smoke` against a connected K2 — the device may be in active use.
   - **Never pass `--no-backup`** to `tools/k2_flasher.py`, except to recover a K2 that a failed flash left in the bootloader, when a full backup of that K2 is already on disk.

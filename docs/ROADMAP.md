@@ -110,7 +110,8 @@ Rules:
   write NAK`) are built; the back-off is not verified on hardware. The cause of the NAKs is not known: 4 of 7 fell
   within 1 ms of a received Soft_Reset; on builds from cf40b653 2.3/h against 0.11/h before (2 events). I2C speed
   stays (user 2026-12-15). A change touches the CHARGER_QUIRKS conflict rows (Request within 24-30 ms; the SOP'
-  Discover Identity must reach the cable). **Left:** count FUSB `nack=` deltas over the next Deep runs and revisit the
+  Discover Identity must reach the cable). 2026-12-29 (1.4.3-605): 4 Deep runs with
+  the spoof, no `FAILED`, `nack=0`. **Left:** count FUSB `nack=` deltas over the next Deep runs and revisit the
   margin if the rate stays high. **Check:** repeated Baseus 140W Deep runs with the spoof show no `identity reply ...
   FAILED`, every EPR entry ends in EPR caps; OnePlus 120W `pd attach` + Link Reset & re-read x3 and NOVOO 100W +
   e-marked cable `[EMARK]` unchanged.
@@ -155,8 +156,8 @@ Rules:
   explained.
 - **FH22 140W PD Spec: EPR entry varies run to run** (2026-12-09, not investigated). The charger enters EPR on some
   runs and not on others, and the verdicts vary (30P/7F vs 32P/5F). Because of it the "same as saved run" dedupe is
-  not hit on hardware.
-  **Left:** investigate why EPR entry varies.
+  not hit on hardware. 2026-12-29 (1.4.3-605, EPR 50V 5A identity): every run entered EPR (3 full PD Spec, 4 Deep runs).
+  **Left:** if it comes back, find out why EPR entry varies.
 - **Standalone e-marker reads fail (`SOP' RETRYFAIL`) on several `Ra`-on-`CC2` cables despite a GPIO/register sequence
   verified on hardware** (2026-12-06). Seen with INJOINIC 240W, Hagibis 240W, White Baseus 240W, Canon USB 3.2 and
   CONVPOWER 240W alone on `action emarker`; the same cable answers when the charger powers VCONN through the
