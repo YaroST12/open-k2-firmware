@@ -280,6 +280,9 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
+// The row's evidence may close it sooner (Runner::legacy_proven).
+inline constexpr uint32_t kLegacyHold5vMs = 100, kLegacyHoldRaisedMs = 250;
+inline constexpr int kLegacyFlatMv = 20;
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
 inline constexpr uint32_t kLegacyBaselineMinMs = 300;
@@ -1010,7 +1013,7 @@ public:
     unsigned count() const { return n_; }
     // The sweep point's early test: the samples of the last span_ms alone (the output after its ramp, not the ramp still in the
     // window): at least kWalkSteadySamples of them, all within kWalkSteadyMv. Too few (a slow poll cadence) reads not steady.
-    bool tail_steady(uint32_t now_ms, uint32_t span_ms) const {
+    bool tail_steady(uint32_t now_ms, uint32_t span_ms, int flat_mv = kWalkSteadyMv) const {
         unsigned k = 0; int lo = 0, hi = 0;
         for (unsigned i = 0; i < n_; ++i) {
             if (now_ms - t_[i] > span_ms) continue;
@@ -1018,7 +1021,7 @@ public:
             if (!k || v_[i] > hi) hi = v_[i];
             ++k;
         }
-        return k >= kWalkSteadySamples && hi - lo <= kWalkSteadyMv;
+        return k >= kWalkSteadySamples && hi - lo <= flat_mv;
     }
     int tail_mean(uint32_t now_ms, uint32_t span_ms, int fallback) const {
         int32_t sum = 0, k = 0;
@@ -1267,6 +1270,7 @@ private:
     [[gnu::noinline]] void poll_impl(Input&, const pd::SourceCaps&);
     void count_unit_time(uint32_t now);
     uint32_t hold_ms() const;
+    bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
     // The SVOOC ceiling stage: queued by finish() when the VOOC family was detected and the options asked for it, begun by next()
     // once the family session is released (D+/D- free, 5 V), ended by poll_ceiling(). One stage per run.
     bool ceiling_wanted() const;

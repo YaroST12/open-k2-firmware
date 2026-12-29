@@ -349,7 +349,7 @@ const char* name(HuntCause c) {
 namespace {
 constexpr uint32_t kHoldMs = 1000;
 constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 100;   // below it the transition capture would outlive the hold (PD rows only)
-constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
+constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band (or sooner, legacy_proven)
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 2;
 constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2, 1};
@@ -1142,7 +1142,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Inpu
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
             const bool legacy = mode(unit_of(s)) == Mode::Legacy;
             // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
-            out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
+            out.estimate_ms += legacy ? std::min(legacy_tune(LegacyKnob::HoldMs), s.mv == 5000 ? kLegacyHold5vMs : kLegacyHoldRaisedMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
@@ -1801,6 +1801,15 @@ const mi_unlock::Mode* Runner::mi_mode(const Step& s) const {
 uint32_t Runner::hold_ms() const {
     const uint32_t h = legacy_tune(LegacyKnob::HoldMs);
     return index_ < count_ && steps_[index_].group == Group::Pd ? std::max(h, kHoldFloorMs) : h;   // the capture of a PD row needs its floor
+}
+// A D+/D- row's evidence before its full hold is over. A 5 V row proves the handshake (the engine is Active), not a level: kLegacyHold5vMs
+// once VBUS never left the 5 V it started from. A raised row: kLegacyHoldRaisedMs in the band, the last 100 ms of it flat (the engine calls a
+// rail active while it still climbs, 10.4 V on the way to 12 V). A port that cut its output in this run keeps the whole hold.
+bool Runner::legacy_proven(const Step& s, const Input& in) const {
+    if (s.group == Group::Pd || is_sweep(s) || !stable_ || n_cut_onsets_ || cut_dark_ || cut_start_ms_ || legacy_tune(LegacyKnob::HoldMs) > kLegacyHoldMs) return false;
+    const uint32_t held = in.now - stable_ms_;
+    if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
+    return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
@@ -3621,11 +3630,11 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                 send_pd_request(in, s, false);
             }
         }
-        if (ready && is_sweep(s)) walk_steady_.add(in.now, in.vbus_mv);
-        if (stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u) ||
-            (ready && is_sweep(s) && sweep_settled(in))) {
+        if (ready && (is_sweep(s) || s.group != Group::Pd)) walk_steady_.add(in.now, in.vbus_mv);
+        const bool stable = stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u);
+        if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
-            state_ = State::Holding; phase_ms_ = stable_ms_;
+            state_ = State::Holding; phase_ms_ = stable ? stable_ms_ : in.now - hold_ms();   // proven early: the hold is over, one more sample in the band
             if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)
         }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
