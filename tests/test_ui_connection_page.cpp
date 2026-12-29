@@ -281,6 +281,38 @@ static void test_save_cable_says_what_happened() {
     g_stub.lib_current.reset();
 }
 
+// The QR code of the cable on the port carries the answers of its full read, as a saved cable's does.
+static void test_cable_share_carries_the_full_read() {
+    namespace rec = qrshare::records;
+    cable_full::Full read;
+    read.valid = true;
+    read.p1.svids_ack = true;
+    read.p1.nsvid = 1;
+    read.p1.svid[0] = 0x8087;
+    const std::array<uint32_t, 5> vdos = {0xFF00A041, 0x180005AC, 0x00001234, 0x12340101, 0x00024643};
+    for (bool full : {false, true}) {
+        Ui &ui = fresh_ui();
+        g_stub.em.valid = true;
+        g_stub.em.num_vdos = 5;
+        g_stub.em.spec_rev = 2;
+        std::copy(vdos.begin(), vdos.end(), g_stub.em.raw_vdos.begin());
+        g_stub.cable_full = full ? read : cable_full::Full{};
+        ui.goto_page(kConnTabAlias + 1, 20100);
+        ui.tick(20150);
+        ui.on_button(Button::Ok, ButtonEvent::Long, 20200);
+        CHECK(ui.menu() == Menu::Share);
+        static emk_quirk::Quirks q;
+        emk_full::to_quirks(full ? read : cable_full::Full{}, q);
+        std::array<uint8_t, rec::kMaxEmarker> v1{}, v2{};
+        const std::size_t n = rec::emarker(emrec::make(vdos, 2, "Live cable"), "Live cable", &q, v1);
+        const std::size_t n2 = rec::pack_v2(qrshare::Type::Emarker, {v1.data(), n}, v2);
+        const std::span<const uint8_t> got = ui.share().record();
+        CHECK_EQ(got.size(), n2);
+        CHECK(std::equal(got.begin(), got.end(), v2.begin()));
+    }
+    g_stub.cable_full = {};
+}
+
 static void test_tools_spoof_shortcut_opens_the_cable_tab_list() {
     Ui &ui = fresh_ui();
     CHECK(ui.open_connection(conn::Tab::Cable, true, 20000));
@@ -6574,6 +6606,7 @@ int main() {
     test_place_items_per_tab();
     test_cable_place_has_spoof_row();
     test_save_cable_says_what_happened();
+    test_cable_share_carries_the_full_read();
     test_tools_spoof_shortcut_opens_the_cable_tab_list();
     test_sink_id_row_marks_a_sniffed_identity();
     test_sink_tab_no_pd_offered_unanswered();

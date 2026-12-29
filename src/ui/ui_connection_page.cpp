@@ -546,12 +546,19 @@ void ConnectionPage::share_caps(uint32_t now_ms) {
     ctx_.ui->open_share(qrshare::Type::PdCaps, qrshare::kSchemaPdCaps, "Source caps", len, now_ms);   // k2-plain: share title is memcpy'd
 }
 
-// The held cable as a share record (no quirk table: that belongs to a saved clone).
+// The held cable as a share record: its identity and, after a full read, the answers a saved clone of it would hold. The
+// quirk table (420 bytes) is leased from scratch::arena() and released before open_share() paints.
 void ConnectionPage::share_cable(uint32_t now_ms) {
     const pd::Emarker &em = held::cable_em();
     if (!em.valid || em.num_vdos < 5 || (em.spec_rev != 1 && em.spec_rev != 2)) { set_op(K2_R("No cable read"), now_ms); return; }
     const emrec::Record rec = emrec::make({em.raw_vdos.data(), 5}, em.spec_rev, K2_P("Live cable"));
-    const std::size_t len = qrshare::records::emarker(rec, K2_P("Live cable"), nullptr, ctx_.ui->share_buffer());
+    std::size_t len = 0;
+    {
+        const scratch::Lease lease(K2_R("conn.share"));
+        auto &quirks = scratch::make<emk_quirk::Quirks>();
+        if (const cable_full::Full *full = held::cable_full_of(em)) emk_full::to_quirks(*full, quirks);
+        len = qrshare::records::emarker(rec, K2_P("Live cable"), &quirks, ctx_.ui->share_buffer());
+    }
     ctx_.ui->open_share(qrshare::Type::Emarker, qrshare::kSchemaEmarker, "Live cable", len, now_ms);   // k2-plain: share title is memcpy'd
 }
 
