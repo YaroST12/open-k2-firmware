@@ -45,6 +45,7 @@
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
+#include "k2/fastcharge/edges.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/ui/bootscreen.hpp"
@@ -122,6 +123,7 @@ struct Outcome {
     // svooc_trig::Snapshot::quiet_ms, the charger test's "the adapter went quiet" input: the highest while the adapter still
     // clocks, and the highest after it ended the session (the trigger itself listens on).
     unsigned quiet_live_max = 0, quiet_end_max = 0;
+    unsigned refused_end = 0;         // Snapshot::rec_end after a refused first start (nothing recorded yet)
 };
 
 Outcome run(const Case& c) {
@@ -139,6 +141,8 @@ Outcome run(const Case& c) {
         const double now = world::fw_ms();
         if (!started && now >= kStartMs) {
             started = true;
+            if (k2::svooc_trig::start(false, false, 8, true, {}) != k2::svooc::Refusal::NotConfirmed) { o.abort = "unconfirmed start went on"; return o; }
+            o.refused_end = k2::svooc_trig::snapshot().rec_end;
             k2::svooc::Params p;
             p.i86_first = 0x00A;   // run 8: --i86-first 0x00A
             const auto r = k2::svooc_trig::start(true, false, 8, true, p);
@@ -201,7 +205,7 @@ std::string serialize(const Outcome& o) {
       << ' ' << o.hold_max_us << ' ' << o.hold_max_at << ' ' << o.contention << ' ' << int(o.worst.id) << ' ' << o.worst.us << ' '
       << o.worst.at_ms << ' ' << o.worst.ticked_ms << ' ' << o.erases << ' ' << o.long_passes.size();
     for (const auto& p : o.long_passes) s << ' ' << p.first << ' ' << p.second;
-    s << ' ' << o.quiet_live_max << ' ' << o.quiet_end_max;
+    s << ' ' << o.quiet_live_max << ' ' << o.quiet_end_max << ' ' << o.refused_end;
     s << '\n' << o.abort << '\n' << o.why << '\n' << o.stall_line;
     return s.str();
 }
@@ -219,7 +223,7 @@ Outcome deserialize(const std::string& text) {
         s >> a >> b;
         o.long_passes.push_back({a, b});
     }
-    s >> o.quiet_live_max >> o.quiet_end_max;
+    s >> o.quiet_live_max >> o.quiet_end_max >> o.refused_end;
     std::string line;
     std::getline(s, line);
     std::getline(s, o.abort);
@@ -302,6 +306,9 @@ int main() {
     mkdir("runs", 0755);
     mkdir("runs/world-svooc", 0755);
     std::ofstream("runs/world-svooc/report.txt") << report;
+
+    // A refused first start recorded nothing, so nothing was released (k2_remote's "another tool took its RAM").
+    for (const Outcome& o : out) CHECK_COND(o.refused_end != unsigned(k2::edges::End::Released));
 
     // No stall: the adapter clocks the whole watch, every latched word is the responder's, D- goes kHoldUs after each reply.
     for (int i : {0, 1}) {
