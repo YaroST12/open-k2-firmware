@@ -651,6 +651,7 @@ bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
 // all. The order within each family is kept.
 constexpr Unit kDefaultUnits[] = {Unit::Fcp, Unit::Scp, Unit::Afc, Unit::Vooc, Unit::SuperVooc, Unit::SuperVooc65, Unit::Vivo,
                                   Unit::Pd, Unit::Ufcs, Unit::Qc2, Unit::Qc3, Unit::Qc3Plus, Unit::PdLow};
+bool hvdcp_unit(Unit u) { return u == Unit::Fcp || u == Unit::Qc2 || u == Unit::Qc3 || u == Unit::Qc3Plus; }
 bool has_unit(const UnitList& l, Unit u) { for (size_t n = 0; n < l.n; ++n) if (l.u[n] == u) return true; return false; }
 // The execution order: the list without duplicates (empty = the default order), PdLow never before Pd (its rows are the risky tail).
 // A unit takes part when one of its algorithms is selected (Pd and PdLow both follow the PD algorithms).
@@ -2863,6 +2864,8 @@ void Runner::begin_unit(Unit u, const Input& in) {
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
 void Runner::continue_legacy(Unit u, const Input& in) {
+    const bool bias = unit_ == Unit::Ufcs && hvdcp_unit(u) && stable_ && in.now - stable_ms_ >= kEarlyBiasMs && fc_rel_ms_ && !accp_rel_ms_ && !port_cut_ &&
+                      !selfpwr_ && !ceil_cycled_;
     unit_ = u; own_cut_ = false; race_reset();
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
@@ -2873,6 +2876,9 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
     fc_rel_ms_ = 0;
     baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
+    // Behind UFCS the early bias starts with the Baseline: the release has just seen the steady 5 V it asks for, after the exit was acked or
+    // timed out and the UART let go of both lines. The engine refuses it until they have been at 0 V for its re-detection hold.
+    early_ = bias ? Early::Armed : Early::Off; early_ms_ = in.now - kEarlyBiasMs;
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 // The Rd-off that closes a unit: every other flag the caller sets comes first, a self-powered run goes straight on from here.
@@ -2929,7 +2935,7 @@ void Runner::poll_detach(const Input& in) {
     if (ending_) { ending_ = false; next(in); }
     else begin_attach(in);
 }
-// D+ at 0.6 V while the attach settles (kEarlyBiasMs). Only before the attach's first request, one try. A port whose DCP check is
+// D+ at 0.6 V while the attach settles (kEarlyBiasMs), or while the Baseline behind a UFCS unit does (continue_legacy). One try. A port whose DCP check is
 // still due (it went dark, no PD, no verdict yet) keeps its lines free for it. A dip, a load, a PD frame or a Hard Reset under the bias
 // ends it: the engine releases the lines when this stops asking, and the unit opens its handshake after the settle as without it.
 void Runner::early_bias(const Input& in) {
@@ -2949,8 +2955,7 @@ void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = first_detach_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
-    const bool hvdcp = unit_ == Unit::Fcp || unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus;
-    early_ = hvdcp && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
+    early_ = hvdcp_unit(unit_) && !attach_try_ && !selfpwr_ && !ceil_cycled_ ? Early::Armed : Early::Off; early_ms_ = 0;
     att5_ms_ = keep_unit_ ? keep_ms_ : 0;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);

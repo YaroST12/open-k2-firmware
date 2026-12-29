@@ -73,7 +73,8 @@ another. The runner does this:
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
   at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
-  handshake after the wait. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  handshake after the wait. The first QC or FCP unit behind a UFCS unit gets the same bias inside its Baseline (300 ms), once
+  the release has seen 400 ms of steady 5 V and both lines have been at 0 V for 500 ms. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
   went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
