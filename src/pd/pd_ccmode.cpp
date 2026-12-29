@@ -10,14 +10,14 @@ void DarkWait::begin(std::uint32_t now) {
     dark_ = dipped_ = false;
 }
 
-bool DarkWait::update(std::uint32_t now, std::int32_t vbus_mv, bool quick) {
+bool DarkWait::update(std::uint32_t now, std::int32_t vbus_mv, bool quick, std::uint32_t hold_ms) {
     if (vbus_mv >= 0 && vbus_mv < kVSafe0Mv) {
         dipped_ = true;
         if (!dark_) { dark_ = true; dark_ms_ = now; }
     } else {
         dark_ = false;
     }
-    const bool held = dark_ && now - dark_ms_ >= kDetachDarkHoldMs;
+    const bool held = dark_ && now - dark_ms_ >= hold_ms;
     if (!held && now - t0_ < (never_dark_ || quick ? kDetachQuickMs : kDetachDarkMs)) return false;
     if (!dipped_) never_dark_ = true;   // a source that kept its output up: later detaches do not wait long
     return true;

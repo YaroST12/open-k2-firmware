@@ -357,6 +357,10 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - D+/D- rows and the SCP exit restart (803c1b67, fdcebd3d): CUKTECH, OnePlus and Huawei 100W USB-A, Xiaomi bank, Baseus
     140W Medium with the SCP rows on.
   - No dark wait on a port without CC (f369d835, 4c31c018): any USB-A port, 3 s shorter per run.
+  - A plain detach ends after 100 ms of dark (ca42e93a): OnePlus 120W, CUKTECH C1 (its cable look), A120M, NOVOO RG100.
+  - No re-announce watch on a port without CC (89f038c8): X865.
+  - A deaf source's legacy exit ends after 1 s (00a42aa7): Baseus 140W Light with SCP on logs "no contract in 1000ms"; A120M 75
+    or more exits, Light (SCP at 5 V alone) and Medium, without a dark port.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
   2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
   the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink

@@ -237,6 +237,7 @@ struct EmkRetry {
 // stays in .bss with no constructor (one non-zero initialiser moves the whole object to .data).
 // Order by use: a load or store is 2 bytes instead of 4 for a byte below offset 32, a half-word below 64 and a word below
 // 128, so the members the code names most come first.
+inline constexpr std::uint8_t kHoldSrNack = 1, kHoldGscNack = 2, kHoldOther = 4;   // State::hold_tx: Soft_Reset / Get_Source_Cap with no GoodCRC, anything else
 struct State {
     std::uint8_t active_cc{};
     std::uint8_t pin_rd = 0;
@@ -366,6 +367,8 @@ struct State {
     // either. That is ambiguous, the message may have been delivered, so a caller that waits for an answer anyway (the
     // re-read) treats it as sent.
     bool tx_timed_out = false;
+    bool tx_nack = false;           // the last TX ended in RETRYFAIL: it went out and nobody acknowledged it (no timeout, no collision)
+    std::uint8_t hold_tx = 0;       // what the sink sent since unit_hold(): kHoldSrNack, kHoldGscNack, kHoldOther
     bool boot_notes_logged = false;        // poll(): the boot notes went to the log once the 3 s readback closed them
     bool rx_wait_on = false;        // rx_take(): a frame with CRC_CHK still clear is waiting, since rx_wait_ms
     std::uint8_t scan_id = 0;

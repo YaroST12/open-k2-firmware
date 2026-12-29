@@ -566,6 +566,9 @@ bool vdm_chain_active();
 // The Xiaomi chain, the list behind it and our Request on that list are over (Sink::chain_settled), and the line, SOP' too, has been quiet
 // for pd::kChainSettleMs: a question of ours needs no longer settle.
 bool chain_settled();
+// The source is deaf since unit_hold(false): neither our Soft_Reset nor the Get_Source_Cap 400 ms behind it got a GoodCRC (RETRYFAIL on
+// both; a timeout or a collision is no such proof), and no frame of its came.
+bool hold_unanswered();
 // The Motorola / Richtek question (Sink::set_vendor_free, core/survey.cpp drives it) and how this attach's went.
 void set_vendor_free(bool free, pd::vauth::End never);
 const pd::vauth::Chain& vendor_login();

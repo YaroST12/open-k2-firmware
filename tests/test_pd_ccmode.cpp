@@ -225,6 +225,8 @@ int main() {
         d.reset();
         d.begin(0);
         CHECK(!d.update(1500, 5000) && !d.never_dark());
+        d.begin(0);                                    // the caller's own hold (a plain charger-test unit)
+        CHECK(!d.update(150, 0, false, 100) && !d.update(249, 0, false, 100) && d.update(250, 0, false, 100) && !d.never_dark());
         d.begin(0);                                    // no reading (negative) is neither dark nor a dip
         CHECK(!d.update(400, -1) && !d.update(9999, -1) && d.update(10000, -1) && d.never_dark());
         d.reset();

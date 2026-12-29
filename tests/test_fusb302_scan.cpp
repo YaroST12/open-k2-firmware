@@ -10244,6 +10244,7 @@ void test_the_message_id_after_a_failed_send() {
 }
 
 // ---- the charger test hands the port back from a PD-silent unit with a Soft_Reset (unit_hold), Rd kept ----
+// hold_unanswered() below: proof that the source is deaf, not that it is slow.
 // Nobody has GoodCRC'd the charger's list for the whole unit, so it is sent again every 100 to 200 ms, three copies ~1.5 ms apart each
 // time. Soak 2026-12-24, 2 of 201 handovers: a copy got our GoodCRC as the Soft_Reset left.
 int hold_type(std::size_t i) { return i < g_rec.tx.size() ? (g_rec.tx[i].second[5] & 0x1F) | (((g_rec.tx[i].second[6] >> 4) & 7) ? 0x100 : 0) : -1; }
@@ -10331,6 +10332,33 @@ void test_a_soft_reset_the_chip_never_sent_gives_way_to_the_list() {
     CHECK_EQ(g_rec.tx.size() > n0 && g_rec.tx[n0].first - t0 <= 15u, true);
     hold_contract(5);
     chg_end();
+}
+
+// A source with its PD off acknowledges neither the Soft_Reset nor the Get_Source_Cap 400 ms on. A GoodCRC, a send that ended with neither
+// TXSENT nor RETRYFAIL (it may have arrived) and any frame of the source's say otherwise.
+void test_hold_unanswered_needs_two_unacknowledged_sends() {
+    enum Case { Deaf, Acked, TimedOut, SecondAcked };
+    for (const Case c : {Deaf, Acked, TimedOut, SecondAcked}) {
+        hold_world();
+        const std::size_t n0 = g_rec.tx.size();
+        const auto line = [](bool on) { g_auto_txsent = g_src.gcrc_rx = on; g_retryfail = !on; };
+        line(c == Acked);
+        if (c == TimedOut) g_retryfail = false;
+        fusb302::unit_hold(false);
+        CHECK_EQ(fusb302::hold_unanswered(), false);
+        hold_pass(300);
+        CHECK_EQ(hold_type(n0), int(pd::kCtlSoftReset));
+        CHECK_EQ(fusb302::hold_unanswered(), false);        // one is no proof
+        if (c == SecondAcked) line(true);
+        hold_pass(200);
+        CHECK_EQ(hold_type(n0 + 1), int(pd::kCtlGetSourceCap));
+        CHECK_EQ(fusb302::hold_unanswered(), c == Deaf);
+        line(true);
+        chg_send(pd::kDataSourceCap, g_chg.pdos);           // it talks after all
+        hold_pass(5);
+        CHECK_EQ(fusb302::hold_unanswered(), false);
+        chg_end();
+    }
 }
 
 // That copy was the last of the three: nothing follows it, and the Soft_Reset leaves once the resend can no longer come.
@@ -11007,7 +11035,7 @@ int main() {
     test_a_list_acked_before_our_soft_reset_is_answered_instead();
     test_a_list_that_ends_as_auto_crc_goes_on_waits_for_its_resend();
     test_a_soft_reset_the_chip_never_sent_gives_way_to_the_list();
-    test_the_soft_reset_waits_for_the_resend_only();
+    test_the_soft_reset_waits_for_the_resend_only(); test_hold_unanswered_needs_two_unacknowledged_sends();
     test_a_list_from_before_our_soft_reset_is_not_answered();
     test_the_message_id_after_a_soft_reset_nobody_acked();
     test_a_frame_still_arriving_under_a_stale_crc_flag_is_not_read();
