@@ -262,7 +262,7 @@ private:
     void wait_refused();                      // the start after a wait was refused: give the line back
     void wait_give_up_up();                   // a warm wait that ended refused while the source it disturbed is up: Ra off, Rd and contract kept
     bool cable_read_poll(std::uint32_t now);  // true = the window is over, the wait goes on
-    void cable_refused();
+    void cable_refused(bool unasked);
     void wait_restart(std::uint32_t now);
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
@@ -349,6 +349,7 @@ private:
     std::uint8_t seg_opts_ K2_BSS_ZERO;
     bool keyed_ K2_BSS_ZERO;               // id_ was taken again from the settled start list (the first settle window)
     bool reattach_ K2_BSS_ZERO;            // this START detached the charger itself to present the cable (status bit3)
+    bool cable_unasked_ K2_BSS_ZERO;       // the charger never asked the presented cable (cable_refused): Cable::unasked, until drop_cable
     std::uint8_t cable_why_ K2_BSS_ZERO;   // why the cable was not presented: emkra::Refuse 1..6, kCableWhyNotShown (status bits4-6)
     bool run_full_ K2_BSS_INIT(false);
     bool card_in_ K2_BSS_ZERO;             // Pending: the section's card is found or made (card_no_), the section comes next

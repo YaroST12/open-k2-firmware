@@ -1102,9 +1102,9 @@ void test_warm_start_gap_fallback_hard_reset() {
         s.cancel();
         finish(ui);
         CHECK_EQ(blob_cable(s), asks ? sc::kCableEpr : sc::kCableRefused);
+        CHECK_EQ(s.engine()->cable().unasked, !asks);   // the caps rules' caution (caps_rules cable_unasked)
         CHECK_EQ(g_stub.ra_on, false);
-        CHECK_EQ(emk_spoof::active(), false);
-    }
+        CHECK_EQ(emk_spoof::active(), false);    }
 }
 
 // A charger that read the presented cable keeps it until it reads the cable again (mixed soak 2026-12-10: UGREEN 65W kept 20 V 3.25 A and

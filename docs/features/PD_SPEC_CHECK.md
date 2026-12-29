@@ -7,7 +7,7 @@
 Updated 2026-12-13: prose pass
 Updated 2026-12-19: PD Spec runs alone (no "Then PD Spec" chain); the PPS and AVS sweeps live only here; page name Validate PD Spec
 Updated 2026-12-28: INA237 K2s capture single conversions, as the INA226
-Updated 2026-12-29: a missing PS_RDY counts on setup moves too; the settle is judged on a longer mean
+Updated 2026-12-29: a missing PS_RDY counts on setup moves too; the settle is judged on a longer mean; a caution when the charger never asks the cable
 
 PD Spec Check runs a no-load pass of spec checks over the attached PD charger.
 - It steps the charger through every pair of its fixed levels, up and down.
@@ -234,6 +234,7 @@ The weights are **provisional** (`kDefs` in
     - 3 A keeps assuming 3 A / 20 V when nothing was read.
     - Results stored before 2026-12-12 carry 3 A / 20 V for an unread Off cable and keep their verdicts.
   - A tool START on a charger that is already attached, with a spoof picked (not Off / 3 A), re-attaches through the Ra mode (the Rd and wait of a cold START). The charger then reads the presented cable fresh. A K2 powered by the charger starts as before, with the cable rules off.
+  - A charger that never asks the presented cable (no SOP' request after the re-attach gap and the one Hard Reset) runs as Off with the toast `Cable not asked. Run as Off`. When it needs the cable's rating (EPR capable, over 60 W, or an offer above 3 A) the caps row `pdp_fixed` carries the caution `cable never asked` (bit 512; `pdp_epr` when the fixed set fails). It is a note at every revision with no penalty, stored in the record as any finding, and `pd_spec.py` / `k2_remote pd-spec` add the line `CAUTION: The charger did not read the cable`. A simple charger (60 W at most, 3 A at most, no EPR) gets the toast only. It belongs to the Caps R3.2 family. A K2 powered by the charger does not re-attach and never sets it (user decision 2026-12-29).
   - A Ra mode that refuses (a live contract, no source), or a START that cannot present the spoof, runs with the cable rules off and records cable id 6 "refused". It stores the physical cable's e-marker with its current and voltage when the K2 read one, else 3 A / 20 V. The log says why (`[PDSPEC] cable not presented`).
   - The remote START is the device START: it goes through `start_waiting` (Ra re-attach, caps wait). While it waits, the status block reads Idle with flags bit 1 (a late refusal is in `start`), which `k2_remote`, `pd_spec.py` and the web page show as "waiting".
   - A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`) and its Ra claim. A spoof armed from Tools stays armed.

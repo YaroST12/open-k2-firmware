@@ -1785,6 +1785,7 @@ CapsRules Engine::caps_rules_now() {
     in.cable_ma = cable_.max_ma;
     in.cable_epr = cable_.epr();
     in.cable_unread = cable_.unread();
+    in.cable_unasked = cable_.unasked;
     in.rev = claim_rev(env_->source_revision(), header_claim(env_->caps().spec_rev), epr_caps_seen(in));
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
