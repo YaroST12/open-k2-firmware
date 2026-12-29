@@ -292,6 +292,7 @@ inline constexpr int kLegacyFlatMv = 20, kPdFlatMv = 20;
 inline constexpr uint32_t kPdFlatMs = 300;   // a PD row closes once it was this long in the band and flat (Runner::pd_proven)
 inline constexpr uint32_t kAttachTailMs = 100;   // the least of a Pd attach's 500 ms at vSafe5V that is left behind its last answer (Runner::attach_steady)
 inline constexpr uint32_t kPdBackMs = 150;   // vSafe5V between two PD rows once the 5 V contract's PS_RDY came (Runner::back_at_5v), else 500
+inline constexpr uint32_t kLastBackMs = 200;  // vSafe5V behind the run's last QC session (Runner::last_qc_back), else 500
 // A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
 // cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
 inline constexpr uint32_t kLegacyBaselineMinMs = 300;
@@ -1329,6 +1330,7 @@ private:
     uint32_t hold_ms() const;
     bool rel_dip_ K2_BSS_INIT(false);         // VBUS left vSafe5V again after the release had brought it there
     bool back_at_5v(const Input& in) const;
+    bool last_qc_back() const;
     bool pd_proven(const Step& s, const Input& in);
     bool legacy_proven(const Step& s, const Input& in) const;   // a D+/D- row's evidence is in before its full hold is over
     // The SVOOC ceiling stage: queued by finish() when the VOOC family was detected and the options asked for it, begun by next()

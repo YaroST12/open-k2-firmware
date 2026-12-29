@@ -1864,6 +1864,12 @@ bool Runner::back_at_5v(const Input& in) const {
            list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
            in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - phase_ms_) >= 0;   // not release_ms_: that one moves when the release is asked again
 }
+// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
+// that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
+bool Runner::last_qc_back() const {
+    return fc_owned_ && !pd_owned_ && !stopping_ && (unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus) && !lx_long_ && !rel_dip_ && !port_cut_ &&
+           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX && !switch_due();
+}
 // A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
 // kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that
 // ripples and one that sits on a plateau beside its level: they take the whole way (500 ms stable, then the hold). So do a row asked again,
@@ -3623,7 +3629,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
     if (stable_ && !safe5(in.vbus_mv)) rel_dip_ = true;
-    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs : (hot_ || pd_owned_) ? 500u : 0u;
+    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs :
+                          (hot_ || pd_owned_) ? last_qc_back() ? kLastBackMs : 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);
