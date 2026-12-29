@@ -740,18 +740,26 @@ TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(filter-out $(SUITE_MEM
 # tests). No archive member has a static constructor or overrides a weak symbol today; one that does must join them.
 # Object sets stay separate where the flags differ: lib (default), scan (-DK2_HOST_PINS).
 OBJ_DIR        = $(HOST_DIR)/obj
+# The plain host pass checks for undefined behaviour (the flags are below, UBSAN_FLAGS); HOST_UBSAN=0 builds without.
+HOST_UBSAN     ?= 1
+# make does not see a change of flags. Every host object depends on a stamp named after the compilers, the flags and the Makefile
+# lines that set host flags, so a new flag, a K2_ switch or a HOST_UBSAN flip rebuilds an existing directory. The other stamps go
+# when one is made: flipping back rebuilds as well.
+HOST_CFG      := $(HOST_CC) | $(HOST_CXX) | $(HOST_CFLAGS) | $(HOST_CXXFLAGS) | $(HOST_UBSAN)
+HOST_STAMP    := $(HOST_DIR)/.cfg-$(word 1,$(shell { printf '%s\n' '$(subst ','"'"',$(HOST_CFG))'; grep -E '^[^#]*(HOST_[A-Z0-9_]+|UBSAN_[A-Z]+|NET_FLAGS) *[+:?]?=' Makefile; } | md5sum))
+.NOTINTERMEDIATE: $(HOST_STAMP)
+$(HOST_STAMP):
+	@mkdir -p $(HOST_DIR) && rm -f $(HOST_DIR)/.cfg-* && touch $@
 LIB_OBJS       = $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(TEST_CXX_LIB)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(LFS_SRCS)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(QR_SRCS))
 # The QR generator is C as well, built the same way (its asserts off, as on the device).
 HOST_QR_CMD    = $(HOST_CC) -c -O0 -g -w -DNDEBUG -DK2_QR_SLIM -MMD -MP -I$(QR_DIR) $< -o $@
 # littlefs is third-party and the tests' slowest code (test_emlib lists and reads whole directories at capacity): -O2 there
 # (49 s instead of 90 s for test_fill_to_capacity before its churn cut); the firmware's own code stays -O0 for the sanitizers and debuggers.
-# make does not see a change of flags, so the third-party C objects live in their own set, ext (formerly lfs, built at -O0): an
-# existing object directory rebuilds them instead of keeping the old ones.
 HOST_LFS_CMD   = $(HOST_CC) -c -O2 -g -w -MMD -MP -I$(INC_DIR) -I$(LFS_DIR) -include k2/core/lfs_cfg.h $< -o $@
-$(OBJ_DIR)/ext/$(QR_DIR)/%.o: $(QR_DIR)/%.c
+$(OBJ_DIR)/ext/$(QR_DIR)/%.o: $(QR_DIR)/%.c $(HOST_STAMP)
 	@$(call RUN,HOST_QR_CMD)
 # littlefs is C: compiled with the host cc and linked into every test (a few unused functions are dropped).
-$(OBJ_DIR)/ext/%.o: %.c include/k2/core/lfs_cfg.h
+$(OBJ_DIR)/ext/%.o: %.c include/k2/core/lfs_cfg.h $(HOST_STAMP)
 	@$(call RUN,HOST_LFS_CMD)
 SCAN_TEST_LIB  = $(SRC_DIR)/drivers/fusb302.cpp $(SRC_DIR)/drivers/fusb302_cold.cpp $(SRC_DIR)/pd/pdtrace.cpp $(SRC_DIR)/pd/pdtrace_link.cpp $(SRC_DIR)/pd/pd.cpp $(SRC_DIR)/pd/pd_engine.cpp $(SRC_DIR)/pd/pd_ext.cpp $(SRC_DIR)/pd/pd_vdm.cpp $(SRC_DIR)/pd/usb_link.cpp $(SRC_DIR)/pd/pd_sink.cpp $(SRC_DIR)/pd/xiaomi_auth.cpp $(SRC_DIR)/pd/moto_auth.cpp $(SRC_DIR)/pd/vendor_auth.cpp $(SRC_DIR)/pd/pd_identify.cpp $(SRC_DIR)/pd/pd_probe.cpp $(SRC_DIR)/pd/pd_source.cpp $(SRC_DIR)/pd/apple_readout.cpp
 SCAN_TEST_LIB += $(SRC_DIR)/pd/pd_reread.cpp $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/core/strpack.cpp
@@ -769,24 +777,23 @@ SCAN_OBJS      = $(SCAN_PINNED:%.cpp=$(OBJ_DIR)/scan/%.o) $(patsubst %.cpp, $(OB
 
 HOST_CXX_CMD   = $(HOST_CXX) $(HOST_CXXFLAGS) -MMD -MP -c $< -o $@
 HOST_SCAN_CMD  = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -MMD -MP -c $< -o $@
-$(OBJ_DIR)/lib/%.o: %.cpp
+$(OBJ_DIR)/lib/%.o: %.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
-$(OBJ_DIR)/scan/%.o: %.cpp
+$(OBJ_DIR)/scan/%.o: %.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_SCAN_CMD)
-$(OBJ_DIR)/tests/%.o: tests/%.cpp
+$(OBJ_DIR)/tests/%.o: tests/%.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
 # The suite source: written when a member, the generator or the member list (this Makefile) changed.
 $(foreach s,$(SUITES),$(eval $(HOST_DIR)/gen/suite_$(s).cpp: $(SUITE_$(s):%=tests/%.cpp)))
 $(HOST_DIR)/gen/suite_%.cpp: tools/test_suites.py Makefile
 	@$(PYTHON) tools/test_suites.py $@ $(SUITE_$*)
-$(OBJ_DIR)/tests/suite_%.o: $(HOST_DIR)/gen/suite_%.cpp
+$(OBJ_DIR)/tests/suite_%.o: $(HOST_DIR)/gen/suite_%.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
 
 # The plain host pass checks for undefined behaviour in the logic sources and the suites that test them, and for out-of-range indexing
 # of std::array, std::span and std::string_view everywhere (_GLIBCXX_ASSERTIONS): a violation aborts the test. src/ui is most of the
 # compile work and little arithmetic, so it stays plain here; make gate's sanitizer pass instruments the whole tree with its own flags
 # (tools/static_check.sh, HOST_UBSAN=0).
-HOST_UBSAN     ?= 1
 ifeq ($(HOST_UBSAN),1)
 HOST_CXXFLAGS += -D_GLIBCXX_ASSERTIONS -Wl,--no-as-needed -lubsan
 UBSAN_FLAGS    = -fsanitize=undefined,float-divide-by-zero,float-cast-overflow -fno-sanitize=vptr -fno-sanitize-recover=all
@@ -842,7 +849,7 @@ WORLD_COMMON   = $(WORLD_CORE:%=$(OBJ_DIR)/world/$(SRC_DIR)/core/%.o) $(SCAN_PIN
 WORLD_COMMON  += $(patsubst %, $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/%.o, power_monitor accelerometer)
 WORLD_OBJS     = $(patsubst %, $(OBJ_DIR)/world/tests/%.o, test_world_replay world_sim ui_stubs) $(WORLD_COMMON)
 HOST_WORLD_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -MMD -MP -c $< -o $@
-$(OBJ_DIR)/world/%.o: %.cpp
+$(OBJ_DIR)/world/%.o: %.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_WORLD_CMD)
 $(HOST_DIR)/test_world_replay: $(WORLD_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/ui_stubs.o, $(LIB_PLAIN_OBJS)) $(LIB_A)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
@@ -852,7 +859,7 @@ $(HOST_DIR)/test_world_replay: $(WORLD_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/u
 # and ui_stubs' stand-ins for the trigger hooks (fctrig, shell_hw, link) that tests/world_svooc.cpp provides instead.
 WSVOOC_OBJS    = $(patsubst %, $(OBJ_DIR)/wsvooc/%.o, tests/test_world_svooc tests/world_svooc tests/world_sim tests/ui_stubs $(SRC_DIR)/fastcharge/svooc_trig) $(WORLD_COMMON)
 HOST_WSVOOC_CMD = $(HOST_CXX) $(HOST_CXXFLAGS) -DK2_HOST_PINS -DK2_WORLD_STUBS -DK2_WORLD_SVOOC -MMD -MP -c $< -o $@
-$(OBJ_DIR)/wsvooc/%.o: %.cpp
+$(OBJ_DIR)/wsvooc/%.o: %.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_WSVOOC_CMD)
 $(HOST_DIR)/test_world_svooc: $(WSVOOC_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/ui_stubs.o, $(LIB_PLAIN_OBJS)) $(LIB_A)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
@@ -863,7 +870,7 @@ $(HOST_DIR)/test_world_svooc: $(WSVOOC_OBJS) $(filter-out $(OBJ_DIR)/lib/tests/u
 OPPO_TESTS     = test_oppo_probe test_pd_sink_oppo
 OPPO_OBJS      = $(patsubst %.cpp, $(OBJ_DIR)/oppo/%.o, $(SRC_DIR)/pd/oppo_probe.cpp $(SRC_DIR)/pd/pd_sink.cpp)
 $(OBJ_DIR)/oppo/%.o: HOST_K2_OPPO_PROBE = 1
-$(OBJ_DIR)/oppo/%.o: %.cpp
+$(OBJ_DIR)/oppo/%.o: %.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
 $(OPPO_TESTS:%=$(HOST_DIR)/%): $(HOST_DIR)/%: $(OBJ_DIR)/oppo/tests/%.o $(OPPO_OBJS) $(LIB_PLAIN_OBJS) $(LIB_A)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
@@ -882,12 +889,12 @@ NETTEST_C      = $(LWIP_SRCS) $(TUSB_NET_SRCS)
 NETTEST_OBJS   = $(patsubst %.c, $(HOST_DIR)/nettest/%.o, $(NETTEST_C))
 NET_FLAGS      = -I$(LWIP_DIR)/include -I$(TUSB_NET_DIR) -isystem $(TUSB_DIR) -DCFG_TUSB_MCU=OPT_MCU_AT32F403A_407
 HOST_NETC_CMD  = $(HOST_CC) -c -O0 -g -w -MMD -MP -I$(INC_DIR) -I$(LWIP_DIR)/include -I$(TUSB_NET_DIR) $< -o $@
-$(HOST_DIR)/nettest/%.o: %.c include/lwipopts.h
+$(HOST_DIR)/nettest/%.o: %.c include/lwipopts.h $(HOST_STAMP)
 	@$(call RUN,HOST_NETC_CMD)
 $(OBJ_DIR)/tests/test_net_dhcp.o $(OBJ_DIR)/net/net.o: HOST_CXXFLAGS += $(NET_FLAGS)
-$(OBJ_DIR)/net/net.o: $(SRC_DIR)/net/net.cpp
+$(OBJ_DIR)/net/net.o: $(SRC_DIR)/net/net.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
-$(OBJ_DIR)/net/mode_ram.o: $(SRC_DIR)/drivers/mode_ram.cpp
+$(OBJ_DIR)/net/mode_ram.o: $(SRC_DIR)/drivers/mode_ram.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
 $(HOST_DIR)/test_net_dhcp: $(OBJ_DIR)/tests/test_net_dhcp.o $(OBJ_DIR)/net/net.o $(OBJ_DIR)/net/mode_ram.o $(NETTEST_OBJS)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -Wl,--wrap=udp_sendto -o $@
@@ -895,7 +902,7 @@ $(HOST_DIR)/test_net_dhcp: $(OBJ_DIR)/tests/test_net_dhcp.o $(OBJ_DIR)/net/net.o
 # The Black Box diagnosis as a host tool (tools/pd_trace.py diagnose runs it): the device's own analyser
 # (src/pd/diag.cpp) fed from a saved capture, so there is no second analyser in Python.
 BBDIAG_OBJS    = $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/pd/pdtrace_link.cpp $(SRC_DIR)/pd/pd.cpp $(SRC_DIR)/core/strpack.cpp)
-$(OBJ_DIR)/tools/%.o: tools/%.cpp
+$(OBJ_DIR)/tools/%.o: tools/%.cpp $(HOST_STAMP)
 	@$(call RUN,HOST_CXX_CMD)
 $(HOST_DIR)/bbdiag: $(OBJ_DIR)/tools/bbdiag.o $(BBDIAG_OBJS)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
@@ -926,6 +933,10 @@ $(RUN_DIR)/%.ok: $(HOST_DIR)/%
 # The littlefs suites run again on an unmapped RAM disk (K2_LFS_UNMAPPED=1): the read-callback path of the K2 littlefs patch
 # (third_party/littlefs/K2_PATCHES.md); the plain run is the mapped path, as on the K2.
 LFS_UNMAPPED_TESTS = test_fs test_fs_put test_fs_maint test_packstore test_charger_journal test_run_writes test_volume_budget test_report_card_store
+LFS_UNMAPPED_LOST = $(filter-out $(SUITE_MEMBERS),$(LFS_UNMAPPED_TESTS))
+ifneq ($(strip $(LFS_UNMAPPED_LOST)),)
+$(error LFS_UNMAPPED_TESTS: $(strip $(LFS_UNMAPPED_LOST)) in no SUITE_ list, so its unmapped run would be lost)
+endif
 LFS_UNMAPPED_SUITES = $(foreach s,$(SUITES),$(if $(filter $(LFS_UNMAPPED_TESTS),$(SUITE_$(s))),suite_$(s)))
 TEST_STAMPS   += $(patsubst %, $(RUN_DIR)/%.unmapped.ok, $(LFS_UNMAPPED_SUITES))
 $(RUN_DIR)/%.unmapped.ok: $(HOST_DIR)/%

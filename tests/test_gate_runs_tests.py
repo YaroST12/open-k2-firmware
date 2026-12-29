@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -131,6 +132,33 @@ class Tree(unittest.TestCase):
         allow, _ = check_quirk_guards.allowlist((ROOT / check_quirk_guards.ALLOW).read_text())
         problems = unrun(files, dry_run(), [(key, flags) for key, (flags, _) in allow.items()])
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+
+class HostBuild(unittest.TestCase):
+    """What the host build refuses to do without a word."""
+    def make(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("K2_", "HOST_", "MAKE", "MFLAGS"))}
+        return subprocess.run(["make", *args], cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+
+    def test_an_unmapped_test_outside_every_suite_stops_make(self):
+        r = self.make("-n", "test-run", "LFS_UNMAPPED_TESTS=test_fs test_gone")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("LFS_UNMAPPED_TESTS: test_gone in no SUITE_ list", r.stderr)
+
+    def test_a_change_of_flags_rebuilds_an_existing_object(self):
+        with tempfile.TemporaryDirectory() as d:
+            obj = Path(d) / "obj/lib/src/core/fmt.o"
+
+            def build(*flags):
+                before = obj.stat().st_mtime_ns if obj.exists() else 0
+                r = self.make(f"HOST_DIR={d}", str(obj), *flags)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return obj.stat().st_mtime_ns != before, b"__ubsan" in obj.read_bytes()
+            self.assertEqual(build(), (True, True))
+            self.assertEqual(build(), (False, True))
+            self.assertEqual(build("HOST_UBSAN=0"), (True, False))
+            self.assertEqual(build(), (True, True))
+            self.assertEqual(build("HOST_K2_SPECROWS=1"), (True, True))
 
 
 RUNS = """python3 tools/test_suites.py host-build/gen/suite_s.cpp test_in test_in2

@@ -24,7 +24,7 @@ The steps are listed at the top of `tools/gate.py`; `FULL_ONLY` there names the 
 
 The plain host pass is a sanitizer pass too: the logic sources (all of `src/` but `src/ui`) and the `core`, `pd`, `spec` and
 `ct` suites are built with UBSan, and everything with `_GLIBCXX_ASSERTIONS`. A finding aborts the test. `HOST_UBSAN=0` turns
-both off.
+both off. Host objects depend on a stamp of their flags, so a new flag or a `HOST_UBSAN` flip rebuilds an existing directory.
 
 ### Suites
 
