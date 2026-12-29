@@ -103,7 +103,7 @@ Reading make_reading(const Raw& avg) {
     return r;
 }
 
-std::uint32_t sample_period_ns(std::uint8_t code, std::uint32_t adc_hz) {
+K2_SIZE std::uint32_t sample_period_ns(std::uint8_t code, std::uint32_t adc_hz) {
     // Sample cycles x 2 (1.5, 7.5, 13.5, 28.5, 41.5, 55.5, 71.5, 239.5) so they stay integers.
     constexpr std::array<std::uint32_t, 8> kHalfCycles = {3, 15, 27, 57, 83, 111, 143, 479};
     if (adc_hz == 0) return 0;
@@ -124,7 +124,7 @@ std::uint32_t sample_period_ns(std::uint8_t code, std::uint32_t adc_hz) {
     return q;
 }
 
-Stats summarize(std::span<const std::uint16_t> samples) {
+K2_SIZE Stats summarize(std::span<const std::uint16_t> samples) {
     Stats s;
     if (samples.empty()) return s;
     s.min = s.max = samples[0];
