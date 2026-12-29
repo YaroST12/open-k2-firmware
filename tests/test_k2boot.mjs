@@ -142,7 +142,8 @@ test("Firmware.load auto-detects a raw .bin by its vector table", () => {
 
 function fakeLink() {
   const sent = [];
-  const link = new B.BootLink({ send: (f) => { sent.push(B.parseFrame(f)); } }, { timeoutMs: 50 });
+  // Every test here feeds its answer at once: the timeout is a hang guard, so a busy machine must not reach it (50 ms did).
+  const link = new B.BootLink({ send: (f) => { sent.push(B.parseFrame(f)); } }, { timeoutMs: 10000 });
   return { link, sent };
 }
 
