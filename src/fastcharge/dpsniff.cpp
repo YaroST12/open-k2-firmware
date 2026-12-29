@@ -4,6 +4,8 @@
 #include "k2/core/log.hpp"
 #include "k2/fastcharge/dpsniff.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <new>
 
 #include "k2/core/critical.hpp"
@@ -45,6 +47,7 @@ struct ModuleState {
     bool hook_owned{};
     edges::Session sess{};
     bool hook_recorded{};         // the recorder was armed for this claim
+    bool tail_held{};             // hook_tail() .. hook_tail_free(): the trigger may write the buffer's tail
     std::uint16_t storms{};       // since boot, monitor and sniff
     std::uint32_t arm_cycles{}, arm_us{};
     volatile unsigned mon_ev{};
@@ -71,6 +74,23 @@ vooc::Decoder& dec() {   // called from the edge ISR
 }
 
 
+
+// mode_ram's yield hook: another tenant wants the overlay (a transition capture). An idle sniffer gives it up, its last recording ends
+// there; never while the ISR may write the buffer (a capture, a stream, the trigger's hook) or the trigger still writes its wire in the
+// tail. The monitor decodes in place and holds none of it.
+bool yield_idle() {
+    if (g_st.live || g_st.sess.armed() || g_st.hook_owned || g_st.tail_held) return false;
+    ++g_st.buf_gen;
+    g_st.rec.reset();
+    g_st.status = Status{State::Idle, edges::End::Released, 0, false, g_st.status.stored, 0};
+    std::fill(std::begin(g_buf), std::end(g_buf), 0u);   // the next tenant expects the zeroed region
+    return mode_ram::release(mode_ram::Tenant::Sniff);
+}
+bool take_ram() {
+    if (!mode_ram::claim(mode_ram::Tenant::Sniff)) return false;
+    mode_ram::set_yield(yield_idle);
+    return true;
+}
 
 constexpr std::uint32_t kLines = (1u << 7) | (1u << 2);   // EXTI7 = PA7 (D+), EXTI2 = PB2 (D-)
 
@@ -167,7 +187,7 @@ void finish(edges::End why) {
 ArmResult arm() {
     if (g_st.hook_owned) return ArmResult::Busy;   // the SuperVOOC trigger drives D-
     if (g_st.status.state != State::Idle) return ArmResult::Ok;
-    if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
+    if (!take_ram()) {
         K2LOG("[SNIFF] refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
@@ -187,11 +207,12 @@ ArmResult arm() {
 
 ArmResult arm_stream() {
     if (g_st.hook_owned || g_st.status.state != State::Idle) return ArmResult::Busy;
-    if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
+    if (!take_ram()) {
         K2LOG("[SNIFF] refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
     g_st.buf_gen++;
+    g_st.rec.reset();   // the ring writes over the last recording
     g_st.ring.init(g_buf, kCapacity);
     g_st.stream_idx = 0;
     g_st.stream_bytes = 0;
@@ -211,8 +232,9 @@ ArmResult arm_stream() {
 
 ArmResult arm_synth(std::uint32_t rate) {
     if (g_st.hook_owned || g_st.status.state != State::Idle) return ArmResult::Busy;
-    if (!mode_ram::claim(mode_ram::Tenant::Sniff)) return ArmResult::NoRam;
+    if (!take_ram()) return ArmResult::NoRam;
     g_st.buf_gen++;
+    g_st.rec.reset();   // the ring writes over the last recording
     g_st.ring.init(g_buf, kCapacity);
     g_st.stream_idx = 0;
     g_st.stream_bytes = 0;
@@ -300,7 +322,7 @@ bool selftest() {
 
 ArmResult hook_claim() {
     if (g_st.hook_owned || g_st.sess.armed() || g_st.stream || g_st.mon) return ArmResult::Busy;
-    if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
+    if (!take_ram()) {
         K2LOG("[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
@@ -354,8 +376,10 @@ bool hook_storm() { return g_st.hook_storm; }
 std::uint32_t line_word() { return edges::pack(dpdm::cycles(), pins::dp_dm_sw2.read(), pins::sw_pa7.read()); }
 std::span<std::uint8_t> hook_tail(std::uint32_t& gen) {
     gen = g_st.buf_gen;
+    g_st.tail_held = true;
     return {reinterpret_cast<std::uint8_t*>(g_buf + kHookCapacity), kHookTailBytes};
 }
+void hook_tail_free() { g_st.tail_held = false; }
 std::uint32_t hook_buf_gen() { return g_st.buf_gen; }
 
 // ---- inline VOOC monitor ----

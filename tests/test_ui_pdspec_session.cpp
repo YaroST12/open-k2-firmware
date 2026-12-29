@@ -252,6 +252,24 @@ void test_capture_takes_over_only_what_nobody_waits_for() {
     CHECK_EQ(arms_with_recorder_held({State::Armed, false}), 0);            // someone else is recording
     CHECK_EQ(arms_with_recorder_held({State::Post, false}), 0);
 }
+// A refused capture turns every waveform check into "capture busy": the log names who holds the RAM, once a run (hardware 2026-12-29: the
+// sniffer kept it after a SuperVOOC step and nothing said so).
+void test_a_refused_capture_names_the_holder_once_a_run() {
+    fixture();   // arm() answers Busy
+    g_stub.ram_owner = mode_ram::Tenant::Sniff;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::string line = "[PDSPEC] capture refused (busy): shared RAM held by D+/D- sniffer";
+    for (int n = 1; n <= 2; ++n) {
+        g_stub.log_text.clear();
+        CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+        run(ui, 4000);   // several steps
+        s.cancel();
+        finish(ui);
+        const std::size_t at = g_stub.log_text.find(line);
+        CHECK_COND(at != std::string::npos && g_stub.log_text.find("capture refused", at + line.size()) == std::string::npos);
+    }
+}
 
 
 }  // namespace
@@ -2294,6 +2312,7 @@ int main() {
     test_a_changed_list_stops_with_the_record();
     test_the_run_asks_for_the_scedb();
     test_capture_takes_over_only_what_nobody_waits_for();
+    test_a_refused_capture_names_the_holder_once_a_run();
     test_start_alone_with_a_spoof_does_not_detach();
     test_unplug_mid_run_frees_the_line();
     test_wait_gives_up_and_the_start_byte_resets();

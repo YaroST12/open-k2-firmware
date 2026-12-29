@@ -17,6 +17,7 @@
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
+#include "k2/drivers/mode_ram.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
@@ -321,8 +322,13 @@ void PdSpecSession::forget_cable() {
 bool PdSpecSession::capture_start(std::uint32_t post_us) {
     capture_stop();
     transcap::release_unkept();
-    if (transcap::active()) return false;
-    if (transcap::arm() != transcap::ArmResult::Ok) return false;
+    const transcap::ArmResult r = transcap::active() ? transcap::ArmResult::Busy : transcap::arm();
+    if (r != transcap::ArmResult::Ok) {
+        if (!capture_refused_)   // once a run: every waveform check reads "capture busy" then
+            K2LOG("[PDSPEC] capture refused (%s): shared RAM held by %s\n", transcap::name(r), mode_ram::name(mode_ram::owner()));
+        capture_refused_ = true;
+        return false;
+    }
     captured_ = true;
     if (!transcap::trigger(transcap::Reason::Manual, post_us)) { capture_stop(); return false; }
     return true;
@@ -984,7 +990,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     report_card::hw::abandon(report_card::hw::Owner::Spec);   // the last run's save, if a write of it is under way
     save_ = Save::None;
     cancel_asked_ = false;
-    captured_ = false;
+    captured_ = capture_refused_ = false;
     rd_away_ = false;
     run_id_ = now_ms ? now_ms : 1;
     keyed_ = false;

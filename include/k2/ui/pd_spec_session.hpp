@@ -304,6 +304,7 @@ private:
     std::uint8_t unl_pass_ K2_BSS_ZERO;
     Save save_ K2_BSS_INIT(Save::None);
     Wake wake_ K2_BSS_INIT(Wake::None);
+    bool capture_refused_ K2_BSS_ZERO;    // capture_start was refused in this run (logged once)
     bool captured_ K2_BSS_INIT(false);     // the capture is ours (armed by capture_start, not yet stopped)
     bool rd_away_ K2_BSS_INIT(false);      // the detach gap is open (rd_off(true) without the matching rd_off(false))
     bool cancel_asked_ K2_BSS_INIT(false);

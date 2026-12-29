@@ -1157,6 +1157,7 @@
   "1160": "[HEAT] clear: mcu=%dC injected=%d\n",
   "1161": "[HEAT] clear: no MCU reading\n",
   "1162": "[HEAT] lab reading off\n",
-  "1163": "[HEAT] lab reading %d dC\n"
+  "1163": "[HEAT] lab reading %d dC\n",
+  "1164": "[PDSPEC] capture refused (%s): shared RAM held by %s\n"
  }
 }

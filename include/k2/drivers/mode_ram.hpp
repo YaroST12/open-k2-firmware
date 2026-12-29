@@ -7,10 +7,11 @@
 //                (selected by object file in link.ld; no source attribute needed). Empty when the
 //                firmware is built without K2_NET (the default), so the overlay is as big as .mode_sniff
 //   .mode_sniff  objects marked K2_MODE_RAM_SNIFF (the D+/D- edge buffer, claimed when a capture arms:
-//                refused while Net owns the region)
-//   .mode_trans  objects marked K2_MODE_RAM_TRANS (the transition-capture ring, k2/pd/transcap.hpp). Unlike the
-//                others this tenant gives the region back (release()), so a later sniff can take it; the
-//                region is zeroed on release. Net claims at boot, before it can ask.
+//                refused while Net owns the region). Idle again, it keeps the last recording readable and yields the region to
+//                the next tenant that asks (set_yield); live, or while the SuperVOOC trigger runs, it does not
+//   .mode_trans  objects marked K2_MODE_RAM_TRANS (the transition-capture ring, k2/pd/transcap.hpp). This tenant
+//                gives the region back when it is done (release()) and yields a finished capture nobody waits to write; the
+//                region is zeroed on release. Net claims at boot, before it can ask, and never gives it up.
 //
 // The region sits inside the range Reset_Handler zeroes, so the owner starts from zeroed memory.
 // Every tenant calls claim() before it touches its buffers; a second tenant is refused, which
@@ -18,12 +19,18 @@
 #pragma once
 #include <cstdint>
 
+#include "k2/core/strpack.hpp"
+
 #define K2_MODE_RAM_SNIFF __attribute__((section(".bss.mode_sniff")))
 #define K2_MODE_RAM_TRANS __attribute__((section(".bss.mode_trans")))
 
 namespace k2::mode_ram {
 
 enum class Tenant : std::uint8_t { None, Net, Sniff, Trans };
+constexpr const char* name(Tenant t) {   // for log lines
+    return strpack::names<"nobody", strpack::Of<Tenant::Net, "network">, strpack::Of<Tenant::Sniff, "D+/D- sniffer">,
+        strpack::Of<Tenant::Trans, "transition capture">>(t);
+}
 
 class Lease {
 public:
@@ -49,8 +56,8 @@ private:
 bool claim(Tenant t);
 // Releases `t`'s claim (the region is zeroed first); false when `t` does not own it.
 bool release(Tenant t);
-// A tenant that can give the region up on demand (Trans holding a capture nobody waits to write) registers how: claim() by another
-// tenant asks it first. release() clears it.
+// A tenant that can give the region up on demand (Trans holding a capture nobody waits to write, an idle Sniff) registers how after each
+// claim: claim() by another tenant asks it first. One slot, the owner's: release() clears it.
 void set_yield(bool (*fn)());
 // True when `t` could claim the region now; a yielding owner gives it up for this (svooc_trig asks before it takes the RAM).
 bool claimable(Tenant t);
