@@ -25,10 +25,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   (bfc1b4ba, verified 2026-12-23, UGREEN 65W: 8200 asked, 7903 measured). A QC3 sweep that stops below its top is now a
   caution like the floor, "top 13.6V, max 20V", not a fail, when no 9 V or 12 V row of the run failed (5867479c; host
   tests and ARM build only). A sweep that never moved, lost the source or could not reach a Class A level stays a fail.
-  UFCS sweeps are unchanged. **Check:** UGREEN 65W and a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
+  UFCS sweeps are unchanged. The 5 V row after such a sweep asked a session the engine had ended and read as a fail; it
+  now opens its own (90ef59b1; host tests only). **Check:** UGREEN 65W or a Baseus Blade H1 bank, Deep run with QC3: the QC3 sweep row is
   Caution, N.N the level the meter read last: "top N.NV, max 12V" (or "max 20V") on the K2, on Steps and on the saved
   card; "top N.NV (QC3 allows 12V)" (or 20V) in `k2_remote charger-test`, `k2_remote cards show` and the web dashboard.
-  The 9 V and 12 V rows read as before.
+  The 9 V and 12 V rows read as before, and the QC3 5 V row after the sweep passes.
 - **SCP above 5.55 V never followed** (2026-12-08). The 16-bit set now uses a multi-byte write `0x1B, 0xB8, 2, hi, lo`
   (b9b3600b, 9882d85c, 5485b928). Verified 2026-12-08 on the FH22 USB-A port: 10 V and 12 V 3/3, Deep run 25 pass / 0
   fail / 13 skip.

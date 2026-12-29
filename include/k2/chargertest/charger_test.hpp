@@ -377,7 +377,8 @@ inline constexpr uint32_t kLegacyExitHrMs = 5000, kLegacyExitGoneMs = 3000, kLeg
 [[gnu::noinline]] constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
 // InContract is no longer produced (stored cards of the old flow still carry it). Dark: the last legacy exit ended "no contract"
-// after a Hard Reset and no later attach came up (poll_legacy_exit); it replaces FellBack.
+// after a Hard Reset and no later attach came up (poll_legacy_exit); it covers the outcome before it (Runner::dark_), which a later
+// attach brings back.
 enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract, Dark };
 struct HandoverInfo { HandoverOutcome outcome = HandoverOutcome::NotTried; uint32_t ms = 0; };
 // The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover",
@@ -1108,7 +1109,8 @@ public:
     std::span<const Unit> unit_order() const { return {order_.data(), n_order_}; }
     Mode attach_mode() const { return mode_; }
     // The first Legacy attach of the run (report card): FellBack = quiet and steady at 5 V, StayedPd = blocked by PD.
-    HandoverInfo handover() const { return handover_; }
+    // Dark covers it while the charger is taken for dark.
+    HandoverInfo handover() const { return {dark_ ? HandoverOutcome::Dark : handover_.outcome, handover_.ms}; }
     Reason reason() const { return reason_; }
     uint32_t run_id() const { return run_id_; }
     uint32_t revision() const { return revision_; }
@@ -1228,7 +1230,7 @@ private:
     void begin_detach(const Input&);
     void end_detach(const Input&);
     void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
-    void still_alive();                              // an attach came up: drops a Dark handover outcome
+    void still_alive();                              // an attach came up: the charger is not dark, the earlier handover outcome stands
     void enter_baseline(const Input&, bool stable);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
@@ -1446,6 +1448,7 @@ private:
     K2_BSS_OBJ(HandoverInfo, handover_);
     // The units of the run in execution order (the rows are laid out in the same order) and the one running.
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
+    bool dark_ K2_BSS_INIT(false);           // the last legacy exit left the charger dark: handover() reads Dark until an attach comes up
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from

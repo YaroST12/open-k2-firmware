@@ -2076,9 +2076,12 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     // A Capped row is a ceiling the source accepted the contract up to: the levels after it prove their own things, so the chain
     // goes on like after a pass (and never skips them, below).
     const size_t to_plus = v == Verdict::Pass && unit_ == Unit::Qc3 ? qc3_mode_switch(in, true) : SIZE_MAX;
+    // A passed row may still have ended its session (a QC3 sweep that stopped short: the engine gave up and let the lines go). A retarget
+    // there is refused (Engine::set_target), so the next row goes through the release and opens a session of its own.
+    const bool live = s.group == Group::Pd || in.fc_held || in.fc_state == fc::State::Negotiating || in.fc_state == fc::State::Active;
     if (to_plus != SIZE_MAX) {
         ride_session(to_plus, Unit::Qc3Plus, in);
-    } else if ((v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
+    } else if (live && (v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
         steps_[index_ + 1].verdict == Verdict::Pending) {
         ++index_; request(in);
     } else {
@@ -2769,7 +2772,7 @@ void Runner::continue_legacy(Unit u, const Input& in) {
 void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
 void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
 // A later attach came up: the charger the last legacy exit took for dark is not.
-void Runner::still_alive() { if (handover_.outcome == HandoverOutcome::Dark) handover_.outcome = HandoverOutcome::FellBack; }
+void Runner::still_alive() { dark_ = false; }
 void Runner::enter_baseline(const Input& in, bool stable) { state_ = State::Baseline; stable_ = stable; phase_ms_ = in.now; }
 void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
@@ -2854,7 +2857,7 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     // A Hard Reset and still no contract: the charger stopped finishing transitions and its output stays dead after the Rd-off
     // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
     // port that cut itself: neither is reported.
-    if (!contract && hr && !gone) handover_.outcome = HandoverOutcome::Dark;
+    if (!contract && hr && !gone) dark_ = true;
     lx_ = false;
     end_detach(in);
 }
@@ -3244,7 +3247,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     }
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
-    handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
+    handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
