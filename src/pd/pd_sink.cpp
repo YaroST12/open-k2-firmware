@@ -1290,6 +1290,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
                 after_ps_rdy(now);
             } else if (st_.state == SinkState::Aborting && accepted_) {
                 after_ps_rdy(now);  // plan_ holds PDO 1
+                st_.back_at = now;
                 st_.held = false;
                 st_.result = abort_result_;
                 arm_verify(now);   // PS_RDY is a promise, VBUS is the proof

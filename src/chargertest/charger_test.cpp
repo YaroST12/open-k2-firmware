@@ -1846,12 +1846,14 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.mv == 5000) return held >= kLegacyHold5vMs && plat_mv_ && std::abs(int(plat_mv_) - from_mv_) <= 100 && row_hi_ - from_mv_ <= 100;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv);
 }
-// Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for, so kPdBackMs of steady vSafe5V is enough. A dip
-// after the first 5 V sample, a reset of either side, a list that changed, or no PS_RDY keeps the 500 ms; the EPR exit has its own waits.
+// Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
+// own), so kPdBackMs of steady vSafe5V is enough. A dip after the first 5 V sample, a reset of either side, a list that changed, or no
+// PS_RDY keeps the 500 ms. So do a 5 V row, whose way back moves nothing, and a release that left EPR mode: the SPR list came back in it
+// (hand_ms_) and a second 5 V contract follows.
 bool Runner::back_at_5v(const Input& in) const {
     return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
-           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && !in.pd.ps_rdy_inferred &&
-           in.pd.ps_rdy_at && int32_t(in.pd.ps_rdy_at - phase_ms_) >= 0;   // not release_ms_: that one moves when the release is asked again
+           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 && steps_[index_].mv != 5000 &&
+           in.pd.back_at && int32_t(in.pd.back_at - phase_ms_) >= 0 && int32_t(hand_ms_ - phase_ms_) < 0;   // not release_ms_: that one moves when the release is asked again
 }
 // A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
 // kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that

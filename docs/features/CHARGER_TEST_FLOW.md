@@ -67,8 +67,8 @@ another. The runner does this:
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
   PD-silent attach settled.
 - A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms; the one restart a charger makes within `kAccpRestartMs` (2 s) of the K2's release of an FCP or SCP session that set a level is not counted. PD rows hold 1000 ms from the band's stable start. A row at 5 V or more passes 300 ms in, without a hold, on its evidence (`Runner::pd_proven`): PS_RDY arrived, VBUS stayed within 20 mV for those 300 ms at a mean within 40 mV or 0.3 % of the request, the list is settled and the row was not asked again. It records that mean, and its capture ends there. An output that slews, ripples or sits beside its level takes the whole 1000 ms.
-- Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`). After a dip, a reset,
-  a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
+- Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`, the sink's `back_at` stamp). After a dip, a reset,
+  a list change, a 5 V row or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V

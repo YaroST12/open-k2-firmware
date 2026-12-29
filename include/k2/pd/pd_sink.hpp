@@ -309,6 +309,9 @@ struct SinkStatus {
     // with VBUS outside the band from these (Evidence::timing); nothing here changes a verdict.
     std::uint32_t accept_at = 0, ps_rdy_at = 0;
     bool ps_rdy_inferred = false;
+    // The PS_RDY of the last release's 5 V Request (a stamp like the two above, 0 = none since boot). Those two stay with the last level
+    // somebody asked for: the charger journal ages a contract by them and the charger test times a row's own exchange.
+    std::uint32_t back_at = 0;
     // The same events in microseconds (systick::micros(), wraps ~71 min; 0 = not known, a real stamp is stored with bit 0 set): the
     // last Request's TX_START (req_us), the Accept's and PS_RDY's RX interrupt edges (accept_us, ps_rdy_us; see pd_rxstamp.hpp). A
     // new Request clears the two answers. Diagnostics and scoring only, no decision reads them.
