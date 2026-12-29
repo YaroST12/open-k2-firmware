@@ -361,6 +361,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
+    in.chain_done = fusb302::chain_settled();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
     in.vendor_busy = fusb302::vendor_busy() || (survey::vendor_open() && fusb302::vendor_pending());
     // D+/D- free for the ceiling stage (only the release before it waits on this).

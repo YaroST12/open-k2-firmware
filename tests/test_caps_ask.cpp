@@ -93,6 +93,13 @@ void test_the_ask_waits_for_a_quiet_line() {
     CHECK_EQ(a.ripe(in), false);
     in.now = kCapsAskHoldMs;
     CHECK_EQ(a.ripe(in), true);   // never quiet: asked at the bound
+    CapsAsk b;                    // a vendor chain seen to its end needs no settle, but a Ready contract
+    b.begin(0);
+    CapsAsk::In c = at(10, 1, false);
+    c.chain_done = true;
+    CHECK_EQ(b.ripe(c), false);
+    c.ready = true;
+    CHECK_EQ(b.ripe(c), true);
     a.sent(Err::Busy, in);         // the Busy window runs from the first try, not from begin()
     CHECK_EQ(a.due(), true);
 }

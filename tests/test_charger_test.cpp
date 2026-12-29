@@ -10771,6 +10771,42 @@ static void test_cable_gated_read_after_the_contract_is_not_asked() {
     CHECK_EQ(r.evidence().num_pdos, 6);
 }
 // Both PD units (Pd, PdLow) re-attach and each asks once: the plan has the gated APDO in both units, nothing is withdrawn.
+// Behind a vendor chain seen to its end the ask leaves at once; one that went wrong, or that changed nothing on a source still under
+// 5 A, is asked again after the full settle and the run stays with that.
+static void test_the_ask_behind_a_finished_chain() {
+    uint32_t first[2] = {};
+    for (const bool done : {false, true}) {
+        Fake f; gated_fake(f, 1, true); f.in.chain_done = done; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        first[done] = first_request_ms(f, r);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, 2);                       // the question is never dropped
+        CHECK_EQ(r.evidence().num_pdos, 7);             // and the rows follow its answer
+        CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
+        CHECK_EQ(asks_note(r), 0u);
+    }
+    CHECK_EQ(first[0] - first[1] >= 700u, true);
+    {   // answered by a Hard Reset
+        Fake f; gated_fake(f, 4, true); f.in.chain_done = true; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, 2);
+        CHECK_EQ(f.ask_times[1] - f.ask_times[0] >= pd::kCapsAskSettleMs, true);
+        CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
+        CHECK_EQ(only_pass_or_skip(r), true);
+    }
+    for (const unsigned ma : {3000u, 5000u}) {   // the same list again: only a 5 A identity makes it suspect, and once per run
+        Fake f; gated_fake(f, 1, true); f.gated_list = f.first_list; f.in.chain_done = true;
+        f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = uint16_t(ma);
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, ma >= 5000 ? 3 : 2);
+    }
+}
 static void test_cable_gated_list_is_asked_at_every_pd_attach() {
     Fake f; gated_fake(f, 1, true); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
@@ -10910,7 +10946,7 @@ int main() {
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
-    test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();

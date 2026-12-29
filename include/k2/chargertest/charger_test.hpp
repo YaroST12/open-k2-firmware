@@ -564,6 +564,7 @@ struct Input {
     // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
     bool cable_read = false, cable_quiet = true;
+    bool chain_done = false;   // fusb302::chain_settled(): the vendor chain and the list behind it are over, the attach's ask need not wait
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
@@ -1477,6 +1478,8 @@ private:
     pd::CapsAsk ask_{};
 #endif
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
+    bool ask_early_ K2_BSS_INIT(false), ask_long_ K2_BSS_INIT(false);   // the ask went out behind the chain; such an ask went wrong in this run
+    uint32_t ask_sig_ K2_BSS_INIT(0), ask_hr_ K2_BSS_INIT(0);           // the list and the reset count when the attach's ask began
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)
     bool contract_wrong_ K2_BSS_INIT(false);   // latched in poll_attach: PS_RDY at PDO 1 was seen during this attach wait with VBUS outside vSafe5V

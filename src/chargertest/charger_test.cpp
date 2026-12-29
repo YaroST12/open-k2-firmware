@@ -2945,7 +2945,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
     if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
-        att_ = Att::Ask; ask_.begin(in.now);
+        att_ = Att::Ask; ask_.begin(in.now); ask_early_ = false; ask_sig_ = caps_sig(caps); ask_hr_ = link_resets(in.pd);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
@@ -2959,13 +2959,14 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
     enter_baseline(in, false);   // the usual 500 ms of vSafe5V, then the first row
 }
-// The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, 3 s bound; Busy retried 1 s; the answer
-// within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
+// The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
+// Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
 bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
-                            .quiet = in.cable_quiet};
+                            .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_};
     if (ask_.due()) {
         if (!ask_.ripe(a)) return false;
+        ask_early_ = a.chain_done;
         ask_.sent(env_.ask_caps(), a);
         if (ask_.active()) return false;
     } else if (ask_.poll(a) == pd::CapsAsk::End::None) {
@@ -2974,6 +2975,14 @@ bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     using E = pd::CapsAsk::End;
     const E e = ask_.end();
     if (e == E::Skipped) return true;
+    // An ask right behind the vendor chain that went wrong, or that brought the same list from a source still under the 5 A its cable
+    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps.
+    if (ask_early_ && (e != E::Fresh || link_resets(in.pd) != ask_hr_ ||
+                       (caps_sig(caps) == ask_sig_ && in.spoof_ma >= 5000 && caps_top_ma(caps) < 5000))) {
+        K2LOG("[CT] Get_Source_Cap after the chain: asked again after the full settle\n");
+        ask_long_ = true; ask_early_ = false; ask_.begin(in.now);
+        return false;
+    }
     if (e != E::Fresh && evidence_.caps_ask_miss < 255) ++evidence_.caps_ask_miss;
     K2LOG("[CT] Get_Source_Cap %s: %u PDOs\n", e == E::Fresh ? K2_P("answered") : e == E::Unanswered ? K2_P("unanswered") : K2_P("refused"),
           unsigned(caps.valid ? caps.num_pdos : 0));
@@ -3257,7 +3266,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
-    rp_restart_ = contract_wrong_ = one_wire_ = false; attach_max_mv_ = 0;
+    rp_restart_ = contract_wrong_ = one_wire_ = ask_long_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
