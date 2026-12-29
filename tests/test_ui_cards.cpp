@@ -189,6 +189,7 @@ static void test_text() {
     CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[0]), d)).c_str(), "Xiaomi");
     CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Fault), "Handover fault");
     CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Reboot), "Rebooted in the handover");
+    CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Dark), "Charger dark: unplug 3min");   // 25 chars: the Results best line's width
     for (const auto o : {ct::HandoverOutcome::NotTried, ct::HandoverOutcome::FellBack, ct::HandoverOutcome::StayedPd, ct::HandoverOutcome::InContract})
         CHECK_EQ(ct::handover_warning(o) == nullptr, true);
 }
@@ -916,10 +917,10 @@ static void test_card_head_warns_of_a_bad_handover() {
     const std::vector<ct::Step> steps = stepsfx::ugreen_deep(mi_unlock::kCodeFinished);
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 195000;
-    unsigned red[4] = {};
-    const ct::HandoverOutcome outs[4] = {ct::HandoverOutcome::FellBack, ct::HandoverOutcome::Fault, ct::HandoverOutcome::Reboot,
-                                         ct::HandoverOutcome::Reboot};
-    for (unsigned k = 0; k < 4; ++k) {
+    unsigned red[5] = {};
+    const ct::HandoverOutcome outs[5] = {ct::HandoverOutcome::FellBack, ct::HandoverOutcome::Fault, ct::HandoverOutcome::Reboot,
+                                         ct::HandoverOutcome::Reboot, ct::HandoverOutcome::Dark};
+    for (unsigned k = 0; k < 5; ++k) {
         g_stub = StubState();
         stub_cards_reset();
         rc::Card c = rc::build(steps, ct::Evidence{}, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},
@@ -938,9 +939,9 @@ static void test_card_head_warns_of_a_bad_handover() {
         CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
         for (int y = 40; y < 58; ++y)
             for (int x = 0; x < LCD_WIDTH; ++x) red[k] += g_panel[y * LCD_WIDTH + x] == kError;
-        if (dir && k == 2) {
+        if (dir && (k == 2 || k == 4)) {
             char path[4096];
-            std::snprintf(path, sizeof path, "%s/k2_cards_handover_reboot.panel", dir);
+            std::snprintf(path, sizeof path, "%s/k2_cards_handover_%s.panel", dir, k == 2 ? "reboot" : "dark");
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
         }
         while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
@@ -949,6 +950,7 @@ static void test_card_head_warns_of_a_bad_handover() {
     CHECK_EQ(red[1] > 20u, true);
     CHECK_EQ(red[2] > red[1], true);   // "Rebooted in the handover" is the longer line
     CHECK_EQ(red[3], red[2]);          // the same line over the PD SPEC card's header
+    CHECK_EQ(red[4] > 20u, true);      // the dark charger's line
     stub_cards_reset();
 }
 static void test_full_deep_card_reads_pd_first() {

@@ -376,10 +376,12 @@ inline constexpr uint32_t kLegacyExitMs = 3000;
 inline constexpr uint32_t kLegacyExitHrMs = 5000, kLegacyExitGoneMs = 3000, kLegacyExitCapMs = 12000;
 [[gnu::noinline]] constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
-// InContract is no longer produced (stored cards of the old flow still carry it).
-enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract };
+// InContract is no longer produced (stored cards of the old flow still carry it). Dark: the last legacy exit ended "no contract"
+// after a Hard Reset and no later attach came up (poll_legacy_exit); it replaces FellBack.
+enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract, Dark };
 struct HandoverInfo { HandoverOutcome outcome = HandoverOutcome::NotTried; uint32_t ms = 0; };
-// The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover";
+// The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover",
+// "Charger dark: unplug 3min";
 // nullptr for every other outcome (the outcome stays in the record and the shell).
 const char* handover_warning(HandoverOutcome);
 struct Options {
@@ -1226,6 +1228,7 @@ private:
     void begin_detach(const Input&);
     void end_detach(const Input&);
     void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
+    void still_alive();                              // an attach came up: drops a Dark handover outcome
     void enter_baseline(const Input&, bool stable);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);

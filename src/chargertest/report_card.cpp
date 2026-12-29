@@ -575,7 +575,7 @@ bool decode_card(std::span<const uint8_t> payload, Card& c) {
     Card d;
     for (auto& a : d.spread) a.fill(kSpreadNone);
     get_fields(p, d, kHead);
-    if (p[28] > uint8_t(ct::HandoverOutcome::InContract) || p[29] > uint8_t(ct::State::Attach) || p[30] >= kReasonCount || p[31] > kMaxRanges) return false;
+    if (p[28] > uint8_t(ct::HandoverOutcome::Dark) || p[29] > uint8_t(ct::State::Attach) || p[30] >= kReasonCount || p[31] > kMaxRanges) return false;
     d.handover = ct::HandoverOutcome(p[28]); d.state = ct::State(p[29]); d.reason = ct::Reason(p[30]);
     if (p[33] > kFormat) return false;
     d.format = p[33];

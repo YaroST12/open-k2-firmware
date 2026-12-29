@@ -62,6 +62,9 @@ def _group_key(s):
     return (s["protocol"], pos, step_label.is_hunt(s))
 
 
+DARK = "Charger went dark. Unplug it from the wall for 3 min"   # HandoverOutcome::Dark (report_card_json.cpp says the same)
+
+
 def _run_level(r):
     """The level the run ran at: ct_start's "level", else the page's selection.run_level (run_selected bits 28..29)."""
     return r.get("level") or (r.get("selection") or {}).get("run_level") or "medium"
@@ -273,6 +276,8 @@ def summarize(r):
            + (f" ({r['reason']})" if r.get("reason") not in (None, "none") else ""),
            "Scope: Light run, nothing asked above 5 V, no load" if _run_level(r) == "light" else
            "Scope: negotiation and measured voltage only, no load", ""]
+    if (r.get("selection") or {}).get("dark"):
+        out.insert(-1, DARK)
 
     prev_of = {id(s): steps[i - 1] if i else None for i, s in enumerate(steps)}
     groups, order = {}, []
@@ -489,7 +494,9 @@ def summarize_card(c):
            + (f" · same result x{c['times']}, last boot {c['last_boots']} uptime {c['last_uptime_s']} s" if c.get("times", 1) > 1 else "")
            + (f" · source rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 card field (report_card_json.cpp puts the same suffix here)
            + (f" · {c['level'].capitalize()} run" if c.get("level") else "")]   # the run's level, Light / Deep only (Medium has no key)
-    if c["handover"] != "not tried":
+    if c["handover"] == "dark":
+        out.append(DARK)
+    elif c["handover"] != "not tried":
         out.append(f"Handover: {c['handover']} after {c['handover_ms'] / 1000:g} s")
     out.append("")
     ranges = []   # the PD ranges stand under the PD line (the display order: USB PD first)

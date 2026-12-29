@@ -1538,11 +1538,12 @@ var K2Proto = (function () {
       draft = draft & 0x07FFFFFF;
       var runLevel = (runMask >>> 28) & 3;      // run bits 28..29: the level the run in hand ran at
       var dpdm = ["unknown", "open", "short"][runMask >>> 30];   // run bits 30..31: the D+/D- check of this attach (0 on older firmware; 3 is no word)
-      runMask = (runMask & 0x0FFFFFFF) >>> 0;
+      var dark = !!(runMask & 0x08000000);       // run bit 27: the charger went dark (no contract after a Hard Reset)
+      runMask = (runMask & 0x07FFFFFF) >>> 0;
       wire = p[23] & 3;
       if (dpdm === undefined || (runMask | draft) & ~TEST_ALL || level >= TEST_LEVELS.length || runLevel >= TEST_LEVELS.length || stage >= TEST_STAGES.length || (p[39] & 15) > 11)
         throw new FrameError("invalid charger-test selection or evidence");
-      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, scp_sweep: scpSweep, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
+      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, scp_sweep: scpSweep, dark: dark, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
                         run: TEST_ALGORITHMS.filter(function (_, i) { return runMask & (1 << i); }),
                         configured: TEST_ALGORITHMS.filter(function (_, i) { return draft & (1 << i); }) };
       out.stage = TEST_STAGES[stage];
@@ -8871,7 +8872,7 @@ var K2Report = (function () {
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
   // The header's warning for a handover that explains a bad run (charger_test::handover_warning); "" for every other outcome.
-  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover" };
+  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover", dark: "Charger dark: unplug 3min" };
   function handoverWarning(card) { return HANDOVER_WARNING[card && card.handover] || ""; }
   // The OPPO fact: the SVID, and that nothing was sent.
   var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";
@@ -10362,7 +10363,7 @@ var K2Card = (function () {
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
     "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
-  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"];
+  var HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark"];
   var VERDICT = ["none", "pass", "fail", "skip"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
     "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
@@ -11662,6 +11663,7 @@ var K2Card = (function () {
 
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
+    if (card.handover === "dark") run.push(row("Charger", "went dark. Unplug it from the wall for 3 min"));
     // The source's identity facts (no Notes panel since 2026-12-10): kept in the record view.
     if (card.oppo_svid) run.push(row("OPPO SVID", "listed (0x22D9, discovery only)"));
     if (card.scp_ma) run.push(row("SCP cap", (card.scp_ma / 1000) + " A"));
@@ -16795,7 +16797,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       r.steps = old.steps;
     S.chargerTest = r;
     ctPubPrep(r);
-    put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : ""));
+    put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : "") + (r.selection && r.selection.dark ? " / Charger dark: unplug 3min" : ""));
     kv($("ct-debug-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
       ["Wizard now", r.stage || "Unavailable in legacy firmware"],
@@ -17295,6 +17297,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var cur = il ? null : CT.rows[st.current];
     var head = "Run #" + st.run_id + " · step " + Math.min(st.current + 1, st.total) + " of " + st.total + " · " + st.state;
     if (v && v.run_elapsed_s) head += " · " + fmtSecs(v.run_elapsed_s);
+    if (st.selection && st.selection.dark) head += " · Charger dark: unplug 3min";
     put("ctr-headline", head);
     $("ctr-progress").max = st.total || 1; $("ctr-progress").value = Math.min(st.current, st.total);
     // a sweep row reads as the K2's Running view: the row's range (step_label) and its phase line ("Sweep 42%", runview::put_phase)

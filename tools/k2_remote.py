@@ -359,6 +359,7 @@ TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (
 TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the next run (charger_test::Level)
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
+TEST_DARK_BIT = 1 << 27        # run_selected bit 27 = the run's charger went dark (no contract after a Hard Reset)
 SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV); phone retired 2026-12-19 (refused, reads 100 mV)
 SWEEP_DEPTHS_OFFERED = ["200", "100", "20"]     # what charger-sweep-depth sets: coarse to fine
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
@@ -2373,11 +2374,12 @@ def decode_charger_test(p):
         draft_mask &= ~(TEST_SWEEP_BIT | TEST_AVS_SWEEP_BIT | TEST_LEVEL_MASK | TEST_SCP_SWEEP_BIT)
         run_level = (run_mask & TEST_LEVEL_MASK) >> TEST_LEVEL_SHIFT   # run bits 28..29: the level the run in hand ran at
         dpdm_bits = run_mask >> 30   # run bits 30..31: the D+/D- check of this attach (0 on older firmware; 3 is no word)
-        run_mask &= ~(TEST_LEVEL_MASK | 3 << 30)
+        dark = bool(run_mask & TEST_DARK_BIT)
+        run_mask &= ~(TEST_DARK_BIT | TEST_LEVEL_MASK | 3 << 30)
         if dpdm_bits == 3 or (run_mask | draft_mask) & ~TEST_ALL or level >= len(TEST_LEVELS) or run_level >= len(TEST_LEVELS) \
                 or stage >= len(TEST_STAGES) or p[39] & 15 > 11:
             raise FrameError("invalid charger-test selection or evidence")
-        out["selection"] = {"run_mask": run_mask, "configured_mask": draft_mask, "pps_sweep": sweep,
+        out["selection"] = {"run_mask": run_mask, "configured_mask": draft_mask, "pps_sweep": sweep, "dark": dark,
                             "avs_sweep": avs_sweep, "scp_sweep": scp_sweep, "level": TEST_LEVELS[level], "run_level": TEST_LEVELS[run_level],
                             "run": [a for i, a in enumerate(TEST_ALGORITHMS) if run_mask & (1 << i)],
                             "configured": [a for i, a in enumerate(TEST_ALGORITHMS) if draft_mask & (1 << i)]}

@@ -192,6 +192,19 @@ static void test_legacy_fixture_hex_decodes() {
     check_hex_fixture("tests/fixtures/report_card_sample_v0.hex", "tests/fixtures/report_card_sample_v0.json");
 }
 
+// A dark charger (the handover outcome Dark): "dark" in the JSON, what happened and what to do in the text.
+static void test_dark_charger_says_what_to_do() {
+    rc::Card c = sample();
+    c.handover = ct::HandoverOutcome::Dark; c.handover_ds = 15;
+    std::array<char, rc::kJsonMax> buf;
+    const size_t n = rc::render_json(c, buf);
+    CHECK_EQ(std::string(buf.data(), n).find("\"handover\":\"dark\"") != std::string::npos, true);
+    std::array<char, rc::kSummaryMax> sb;
+    const size_t m = rc::render_summary(c, std::span<char>(sb.data(), sb.size() - 1));
+    const std::string text(sb.data(), m);
+    CHECK_EQ(text.find("\nCharger went dark. Unplug it from the wall for 3 min\n") != std::string::npos, true);
+    CHECK_EQ(text.find("Handover:") == std::string::npos, true);
+}
 static void test_worst_case_fits() {
     rc::Card c = sample();
     rc::set_name(c, "12345678901234567890");
@@ -450,7 +463,7 @@ int main() {
     test_v4_hex_migrates_to_v5_json();
     test_fixture_hex_decodes_to_the_same_json();
     test_legacy_fixture_hex_decodes();
-    test_worst_case_fits();
+    test_dark_charger_says_what_to_do(); test_worst_case_fits();
     test_summary_text();
     test_summary_of_a_placeholder_vid();
     test_summary_folds_the_vooc_family();

@@ -199,6 +199,12 @@ def test_in_contract_handover_record_decodes():
     assert report_card.decode(bytes(rec))["handover"] == "in PD contract"
 
 
+def test_dark_charger_handover_record_decodes():
+    rec = bytearray(PAYLOAD)
+    rec[28] = 6
+    assert report_card.decode(bytes(rec))["handover"] == "dark"
+
+
 def test_handover_table_covers_the_enum():
     hdr = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "charger_test.hpp")
     enum = re.search(r"enum class HandoverOutcome[^{]*\{(.*?)\}", hdr, re.S).group(1)

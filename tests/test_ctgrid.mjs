@@ -688,7 +688,7 @@ test("the QC3 and UFCS deep sweeps mark their label like SCP: no chip, the sweep
   const floored = s.map((r, i) => (i === 4 ? { ...r, result: "pass", reason: "floor above QC3 min", target_mv: 5000, pdo: 12000 * 65536 + 5000 } : r));
   assert.equal(CtGrid.layout(floored, { fold: false }).find((l) => l.label === "QC3").mark, "partial");
   assert.equal(CtGrid.stepLabel({ protocol: "qc3", target_mv: 5000, detail: 0, sweep: true, raw_pdo: 12000 * 65536 + 5000 }), "QC3 5-12V");
-  // a QC3 sweep that stopped below its top (user 2026-12-29): a pass with "capped below target", a caution mark
+  // a QC3 sweep that stopped below its top: a pass with "capped below target", a caution mark
   const short = s.map((r, i) => (i === 4 ? { ...r, result: "pass", reason: "capped below target", target_mv: 9000, measured_mv: 8950 } : r));
   const ql = CtGrid.layout(short, { fold: false }).find((l) => l.label === "QC3");
   assert.equal(ql.mark, "partial");

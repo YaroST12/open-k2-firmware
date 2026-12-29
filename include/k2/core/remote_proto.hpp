@@ -117,7 +117,8 @@
 //                                    Opt-in schema 2: req 2 (metadata), or 2 start run_id revision.
 //                                    rsp the same first 15 bytes, schema=2, then run_selected(4; bits 28..29 = the
 //                                    level the run in hand ran at, as in draft_selected; bits 30..31 = the D+/D- check of
-//                                    the attach, 0 not read / 1 open / 2 short, always 0 on older firmware),
+//                                    the attach, 0 not read / 1 open / 2 short, always 0 on older firmware; bit 27 = the run's charger went
+//                                    dark: its last legacy exit got no contract after a Hard Reset),
 //                                    draft_selected(4; bit 31 = the PPS deep sweep on, bit 30 = the AVS deep sweep
 //                                    on, bits 28..29 = the level, 0 Medium / 1 Light / 2 Deep, bit 27 = the SCP deep
 //                                    sweep on - Options fields, not algorithm bits - they were always 0 before),
@@ -1199,12 +1200,14 @@ struct ChargerTestSnapshot {
     charger_test::Level level = charger_test::Level::Medium;   // the run in hand's level (wire: run_selected bits 28..29)
     uint8_t interlude = 0;           // charger_test::Interlude: what the K2 does between two rows (the screen's name, not index())
     ctsweep::Live sweep_live{};      // the sweep row in flight (Runner::sweep_live): the now record's range position and setpoint
+    bool dark = false;               // the run's charger went dark (HandoverOutcome::Dark; wire: run_selected bit 27)
 };
 inline ChargerTestSnapshot charger_test_snapshot(const charger_test::Runner& r,
                                                  uint32_t configured = charger_test::kAllAlgorithms, uint8_t stage = 0, uint8_t cursor = 0) {
     return {r.run_id(), r.revision(), static_cast<uint8_t>(r.state()),
             static_cast<uint8_t>(r.reason()), static_cast<uint8_t>(r.index()), r.steps(), r.evidence(), configured, stage, cursor,
-            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.sweep_live()};
+            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.sweep_live(),
+            r.handover().outcome == charger_test::HandoverOutcome::Dark};
 }
 constexpr uint8_t kChargerTestSchema = 1;
 constexpr size_t kChargerTestHeader = 15, kChargerTestRow = 16, kChargerTestPage = 2;

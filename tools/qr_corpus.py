@@ -82,7 +82,7 @@ REASONS = ["", "disabled", "not advertised", "over voltage cap", "not implemente
            "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"]
 STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
           "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"]
-HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"]
+HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract", "dark"]
 VERDICT = ["none", "pass", "fail", "skip"]
 GUARDS = ["unknown", "none", "cable", "direct"]
 EVIDENCE = {"rmdo": 1, "pps": 2, "epr_table": 4, "spr_avs": 8, "epr": 16}
