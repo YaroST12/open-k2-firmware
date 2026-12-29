@@ -6235,7 +6235,7 @@ def cmd_listen_attach(link, a):
     return d
 
 
-LEGACY_KNOBS = ["quiet_ms", "steady_ms", "first_wait_ms", "gap_ms", "hold_ms", "chain_level", "accp_exit"]   # charger_test::LegacyKnob order (chain_level: 0 off, 1 SCP rows share a session, 2 SCP joins FCP's session and QC3+ rides the QC3 session too; accp_exit: 0 FCP/SCP sessions end with the 0 V bus reset, 1 the 700 ms timeout exit)
+LEGACY_KNOBS = ["quiet_ms", "steady_ms", "first_wait_ms", "gap_ms", "hold_ms", "chain_level", "accp_exit", "sweep_early"]   # charger_test::LegacyKnob order (chain_level: 0 off, 1 SCP rows share a session, 2 SCP joins FCP's session and QC3+ rides the QC3 session too; accp_exit: 0 FCP/SCP sessions end with the 0 V bus reset, 1 the 700 ms timeout exit; sweep_early: 1 a UFCS/SCP/PD sweep point may close on 10 fresh conversions over 60 ms, 0 after 100 ms as always)
 
 
 def cmd_charger_legacy_tune(link, a):

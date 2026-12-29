@@ -644,10 +644,12 @@ void ChargerTestSession::pass(uint32_t now) {
     // The arm alone, and not the last run's drain (real erases): its files go in a pump a millisecond, not one a tick.
     if ((arm_ == 1 || arm_ == 2) && !prep_ && !arm_slow_) arm_step(now);
     // The Runner between the ticks, so a wait ends on the first reading that ends it, not up to 20 ms later: a fresh VBUS register
-    // read, once per conversion of the monitor (INA226 4.5 ms at 16 averages, INA228 8.2 ms). Not over a sliced paint, whose rows
-    // it reads; the display filter, the meters and the page keep the tick.
+    // read, once per conversion of the monitor (INA226 4.5 ms at 16 averages, INA228 8.2 ms); with the SweepEarly knob on, which counts
+    // conversions, never the same one twice. Not over a sliced paint, whose rows it reads; the display filter, the meters and the page
+    // keep the tick.
     if (arm_ || reattach_ || resume_pending_ || !runner_.busy() || ctx_.ui->painting() || !ctx_.pm_online ||
-        now - run_ms_ < (power::chip() == power::Chip::Ina228 ? 10u : 5u)) return;
+        now - run_ms_ < (power::chip() == power::Chip::Ina228 ? 10u
+                         : charger_test::legacy_tune(charger_test::LegacyKnob::SweepEarly) ? charger_test::kEarlyFreshMs : 5u)) return;
     int32_t mv;
     if (!power::fast_vbus_mv(mv) || mv < 0) return;
     ctx_.now = now;

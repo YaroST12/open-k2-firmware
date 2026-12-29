@@ -1116,6 +1116,20 @@ proof, a PD row's flat hold) hold the ticks' samples alone, at the ticks' spacin
 poll holds its own reading against the same band as those samples (`WalkSteady::tail_steady`, `now_mv`). A held START and
 the identity question count on ticks only.
 
+### Early sweep points (experiment, off by default)
+
+`k2_remote.py charger-legacy-tune sweep_early 1` (RAM only, 0 again at boot) lets a UFCS, SCP or PD sweep point close before its
+100 ms (`SweepEarly`): at least 10 conversions over at least 60 ms, all within 3 mV, the means of the first and second half at
+most 1 mV apart, and VBUS moved at least half the step that was asked (a source may grant a level before its output moves). The
+level is the mean of that window. Anything else takes the 100 ms path. The samples are the polls between the ticks, 6 ms apart
+with the knob on, so that no conversion of an INA226 or INA237 counts twice; an INA228 (10 ms polls) seldom has ten in time. A
+row's first point and QC3 points never close early (a QC3 point already takes the engine's own quiet time as its settle).
+
+Every sweep point logs one line, with the knob on or off:
+`[CT] point <asked> mV: <level> mV, window <ms> ms, <n> samples, early <0|1>, <ms> ms after the ask`.
+Host tests: `test_the_early_window_counts_fresh_flat_moved_samples`,
+`test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other`.
+
 ## Legacy entry when the source never gives up PD
 
 If a Legacy attach still sees caps or Hard Resets after the give-up limit, the runner retries once with a longer wait. If the

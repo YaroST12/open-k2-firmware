@@ -352,7 +352,7 @@ constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 10
 constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band (or sooner, legacy_proven)
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 2;
-constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2, 1};
+constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2, 1, 0};
 static_assert(kHoldFloorMs == kHoldMs, "a PD row's hold is its capture floor whatever the knob says");
 std::array<uint32_t, size_t(LegacyKnob::Count)> g_tune = kTuneDefault;
 uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
@@ -373,7 +373,7 @@ static_assert(kPdFlatMs * 1000 >= 2 * pdspec::kTailUs, "a row closed on its evid
 }  // namespace
 uint32_t legacy_tune(LegacyKnob k) { return k < LegacyKnob::Count ? g_tune[size_t(k)] : 0; }
 bool legacy_tune_set(uint8_t knob, uint32_t value) {
-    if (knob >= size_t(LegacyKnob::Count) || value > (knob == uint8_t(LegacyKnob::Chain) ? kChainMaxLevel : knob == uint8_t(LegacyKnob::AccpExit) ? 1u : kTuneMaxMs)) return false;
+    if (knob >= size_t(LegacyKnob::Count) || value > (knob == uint8_t(LegacyKnob::Chain) ? kChainMaxLevel : knob >= uint8_t(LegacyKnob::AccpExit) ? 1u : kTuneMaxMs)) return false;
     if (knob == uint8_t(LegacyKnob::HoldMs) && value < kHoldKnobMinMs) return false;
     g_tune[knob] = value;
     if (knob == uint8_t(LegacyKnob::AccpExit)) fc::accp_exit_set(uint8_t(value));
@@ -2216,6 +2216,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_lo_ = sweep_plan_.lo;
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
+    sw_early_.ask(0, 65535 * 2);   // the row's first point comes from any level: never early
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = sweep_refused_mv_ = 0;
     sweep_refining_ = sweep_refined_ = sweep_floor_ = sweep_scp_floor_ = false;
@@ -2230,6 +2231,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
 }
 // The Request of one sweep point (or step-back point) through the sink's single gate; the point is its own Accept / PS_RDY exchange (latch_row).
 void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
+    sw_early_.ask(in.vbus_mv, std::abs(int(mv) - int(sweep_mv_)));
     sweep_mv_ = uint16_t(mv);
     stable_ = false;
     phase_ms_ = in.now;
@@ -2259,6 +2261,13 @@ bool Runner::sweep_settled(const Input& in) const {
     const bool engine = in.fc_still && is_qc3_sweep(steps_[index_]) && stable_ms_ == in.now && in.now - phase_ms_ >= kSweepSettleMs;
     return (engine || in.now - stable_ms_ >= kSweepSettleMs) && walk_steady_.tail_steady(in.now, kSweepSettleMs, kWalkSteadyMv, in.vbus_mv);
 }
+// Its samples are the polls between two ticks, each a register read of its own (ChargerTestSession::pass paces them a conversion apart); a
+// tick's sample is up to a loop pass old, so it only has to agree.
+bool Runner::sweep_early(const Input& in, bool ready) {
+    if (!legacy_tune(LegacyKnob::SweepEarly) || is_qc3_sweep(steps_[index_])) return false;
+    if (!ready || (!between_ && !sw_early_.holds(in.vbus_mv))) { sw_early_.n = 0; return false; }
+    return between_ && sw_early_.add(in.now, in.vbus_mv) && sw_early_.done();
+}
 // One granted sweep point (Accept + PS_RDY at sweep_mv_, VBUS steady): record measured - setpoint (a point off the 100 mV cell grid is
 // only judged), then ask the next point of the depth's plan through the sink's single Request gate. A steady OUT-OF-BAND point is
 // recorded too, not a stop - the sweep stops only on a lost source (the row's failure paths in poll_impl: no PS_RDY, Reject, Hard
@@ -2271,7 +2280,12 @@ void Runner::sweep_point(const Input& in, const Step&) {
     const unsigned mv = sweep_mv_;
     // The point's level is the mean of the last kWalkSteadyWindowMs of samples (fed by poll_impl), not the one sample that closes it
     // (review item D: a source in burst mode swings every sample by tens of mV around a level it holds).
-    const int level = sweep_settled(in) ? walk_steady_.tail_mean(in.now, kSweepSettleMs, in.vbus_mv) : walk_steady_.mean(in.vbus_mv);
+    const bool early = sw_early_.done(), settled = sweep_settled(in);
+    const int level = early ? sw_early_.mean() : settled ? walk_steady_.tail_mean(in.now, kSweepSettleMs, in.vbus_mv) : walk_steady_.mean(in.vbus_mv);
+    uint32_t reach = sw_early_.last - sw_early_.since;
+    const unsigned samples = early ? sw_early_.n : walk_steady_.tail_count(in.now, settled ? kSweepSettleMs : kWalkSteadyWindowMs, reach);
+    K2LOG("[CT] point %u mV: %d mV, window %u ms, %u samples, early %u, %u ms after the ask\n", mv, level, unsigned(reach), samples,
+          unsigned(early), unsigned(in.now - phase_ms_));
     walk_steady_.clear();
     if (sweep_refining_) {
         sweep_ref_.feed(level);
@@ -3833,7 +3847,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         // own reading against it (tail_steady).
         if (!between_ && (ready || is_qc3_sweep(s))) walk_steady_.add(in.now, in.vbus_mv);
         const bool stable = stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u);
-        if (stable || (ready && is_sweep(s) && sweep_settled(in)) || legacy_proven(s, in)) {
+        if (stable || (is_sweep(s) && (sweep_early(in, ready) || (ready && sweep_settled(in)))) || legacy_proven(s, in)) {
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable ? stable_ms_ : in.now - hold_ms();   // proven early: the hold is over, one more sample in the band
             if (s.group == Group::Pd) env_.hold_begin(s, progcheck::kPostMs);   // a PD row's capture freezes here (the web reads it)
