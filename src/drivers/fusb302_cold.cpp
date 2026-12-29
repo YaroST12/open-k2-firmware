@@ -1903,13 +1903,15 @@ bool identify_start(bool confirmed) {
     return true;
 }
 
-bool probe_start() {
+bool probe_start(bool reuse) {
     if (g_st.active_cc == 0 || inline_now() || ident_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     if (ss != pd::SinkState::Idle && ss != pd::SinkState::Ready && ss != pd::SinkState::Failed) return false;
     g_st.probe_log_pending = true;
-    probe().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, systick::millis());
-    K2LOG("[PROBE] started\n");
+    const auto& e = g_st.engine;
+    const std::uint8_t known = reuse ? pd::known_steps(e.vdm, e.ext, e.caps, e.epr_info) : std::uint8_t(0);
+    probe().start(e.caps.valid ? e.caps.spec_rev : 2, systick::millis(), known, std::span(e.vdm.identity.vdos).first(e.vdm.identity.num_vdos));
+    K2LOG("[PROBE] started known=%u\n", unsigned(known));
     return true;
 }
 

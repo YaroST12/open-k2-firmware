@@ -462,7 +462,7 @@ void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos
 }
 [[gnu::noinline]] bool ChargerTestSession::probe_identity(bool on) {
     if (on) {
-        if (fusb302::probe_start()) return true;
+        if (fusb302::probe_start(runner_.start_answers_hold())) return true;
         K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");
         return false;   // ident_ stays NotAsked
     }

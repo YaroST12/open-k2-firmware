@@ -1133,6 +1133,8 @@ public:
     const Evidence& evidence() const { return evidence_; }
     size_t index() const { return index_; }
     bool probing() const { return probe_ == Probe::Closing || probe_ == Probe::Running || probe_ == Probe::Vendor; }   // the probe window (Baseline state)
+    // The probe still talks to the attach and the list START's own identity read saw: what that read answered need not be asked again.
+    bool start_answers_hold() const { return kept_; }
     bool vendor_window() const { return probe_ == Probe::Vendor && state_ == State::Baseline; }   // past the identity probe: the question may go
     Interlude interlude() const {
         return state_ == State::Ceiling ? Interlude::Ceiling : probing() ? Interlude::Probe : Interlude::None;
@@ -1332,6 +1334,7 @@ private:
     // START's attach for the first Pd unit: keep_ms_ = when its contract came (0 = none, or something changed since), attach_key_ = its
     // session, resets and list. keep_unit_ = begin_attach() goes on in it.
     uint32_t keep_ms_ K2_BSS_INIT(0), attach_key_ K2_BSS_INIT(0); bool keep_unit_ K2_BSS_INIT(false);
+    bool kept_ K2_BSS_INIT(false);   // the attach in hand is START's, with the list it had then
     uint32_t att5_ms_ K2_BSS_INIT(0);   // a Pd attach: vSafe5V without a break since the contract's PS_RDY, the same attach_key_ (0 = not yet)
     void attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap);
     int attach_max_mv_ K2_BSS_INIT(0);       // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)

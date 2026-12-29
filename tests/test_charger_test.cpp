@@ -583,7 +583,7 @@ struct Fake final : ct::Env {
         rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
     }
     void keep_attach() override { if (alive()) { ++keeps; seq.push_back('K'); } }   // START's attach goes on: the session, the list and the contract stay
-    int keeps = 0;
+    int keeps = 0; const ct::Runner* runner = nullptr; std::string reuse_log;
     void legacy_only(bool on) override { if (!on) { ++restores; handed = false; } }
     // The cable identity (Ra mode + spoof) of the run: the Runner asks for it on at a Pd-mode attach and off at a Legacy one. A
     // charger that goes PD-deaf to the D+/D- handshakes while the Ra mode is on (Baseus 70W, 2026-11-07) fails every Legacy
@@ -633,6 +633,7 @@ struct Fake final : ct::Env {
     int probe_mode = 0, probe_starts = 0, probe_stops = 0;
     uint32_t probe_at = 0, probe_answer_ms = 100, probe_stop_at = 0; bool probing = false;
     bool probe_identity(bool on) override {
+        if (on && runner) reuse_log.push_back(runner->start_answers_hold() ? 'k' : '-');
         if (on) { ++probe_starts; probe_at = in.now; probing = probe_mode != 0; return probe_mode != 0; }
         ++probe_stops; probe_stop_at = in.now; probing = false; return false;
     }
@@ -6580,7 +6581,7 @@ static void test_the_first_pd_unit_keeps_starts_attach() {
     for (const Case c : {Kept, NoStart, Dip, HardReset, Session, List, OneWire, LegacyFirst, Deep}) {
         Fake f; ct::Runner r(f);
         f.in.pd.state = pd::SinkState::Ready; f.in.pd.pos = 1; f.in.pd.mv = 5000;
-        f.in.start_ms = c == NoStart ? 0 : 900; f.in.one_wire = c == OneWire;
+        f.runner = &r; f.in.start_ms = c == NoStart ? 0 : 900; f.in.one_wire = c == OneWire;
         auto o = with_units(ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2), c == LegacyFirst ? std::initializer_list<ct::Unit>{ct::Unit::Qc2, ct::Unit::Pd}
                                                                                     : std::initializer_list<ct::Unit>{ct::Unit::Pd, ct::Unit::Qc2});
         if (c == Deep) o.level = ct::Level::Deep;
@@ -6595,6 +6596,7 @@ static void test_the_first_pd_unit_keeps_starts_attach() {
         CHECK_EQ(r.state(), ct::State::Done);
         CHECK_EQ(f.keeps, c == Kept ? 1 : 0);
         CHECK_EQ(f.seq.front(), c == Kept ? 'K' : 'D');
+        CHECK_EQ(f.reuse_log == (c == Kept ? "k" : "-"), true);   // START's identity answers serve the probe of that attach only
         CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Pass) > 0, true);
         CHECK_EQ(count_unit_verdict(r, ct::Unit::Qc2, ct::Verdict::Pass) > 0, true);
         CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Fail), 0u);

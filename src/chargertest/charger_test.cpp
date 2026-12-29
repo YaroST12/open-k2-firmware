@@ -2548,7 +2548,8 @@ void Runner::next(const Input& in) {
         }
         if (probe_ == Probe::Pending && mode_ == Mode::Pd && safe5(in.vbus_mv)) {
             // The first Pd unit is done, back at a settled 5 V: ask the charger who it is, bounded (a failure changes no row).
-            probe_ = Probe::Closing; enter_baseline(in, false); return;
+            // The release (or the Baseline of a unit with no row to run) has just watched the settle, so it goes at once.
+            probe_ = Probe::Closing; enter_baseline(in, !pre_ms_ && list_settled(in.now) && in.pd.state == pd::SinkState::Ready); stable_ms_ = in.now - 500; return;
         }
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
@@ -2799,6 +2800,7 @@ void Runner::begin_unit(Unit u, const Input& in) {
     // detach and an attach that end in the same place. The Deep cable check needs its own attaches.
     keep_unit_ = keep_ms_ && !detached_ && mode_ == Mode::Pd && !cable_due() && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1;
     if (detached_ || keep_unit_) begin_attach(in); else begin_detach(in);
+    kept_ = keep_unit_;
     keep_ms_ = 0; keep_unit_ = false;
 }
 // The next Legacy unit inside the same PD-silent attach: no detach, a gap for the D+/D- cleanup, then its first handshake.
@@ -2830,7 +2832,7 @@ void Runner::begin_detach(const Input& in) {
         return;
     }
     state_ = State::Detach; att_ms_ = in.now; sagged_ = stable_ = false; dark_wait_.begin(in.now);
-    attached_ = legacy_active_ = false;
+    attached_ = legacy_active_ = kept_ = false;
     env_.detach();
 }
 // A detach with nothing to wait for: the port keeps its output up whatever the K2's Rd does. The run's first one, on a port that had VBUS with
@@ -2923,6 +2925,7 @@ void Runner::attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t
     const uint32_t key = attach_key(in, caps);
     const bool up = caps.valid && safe5(in.vbus_mv);
     if (!up || key != attach_key_ || gap > 250) att5_ms_ = 0;
+    if (key != attach_key_) kept_ = false;
     attach_key_ = key;
     if (!att5_ms_ && up && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1) att5_ms_ = in.now ? in.now : 1;
 }
@@ -3326,7 +3329,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; dark_ = false; unit_ = Unit::Count; mode_ = Mode::Pd;
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
-    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = false; keep_ms_ = 0;
+    port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = false; keep_ms_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
@@ -3568,6 +3571,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     pre_ms_ = 0;
     if (probe_ == Probe::Closing) {
         if (in.pd.state == pd::SinkState::Ready) {
+            if (attach_key(in, caps) != attach_key_) kept_ = false;
             probe_ = env_.probe_identity(true) ? Probe::Running : Probe::Off;
             probe_ms_ = in.now;
             // in.probe_done was read before the start (an idle probe reads as done): judge it from the next poll on.

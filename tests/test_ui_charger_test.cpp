@@ -6063,8 +6063,11 @@ static void interludes_in_rotation(uint8_t rot) {
     g_stub.fc_start_hook = vooc_detects;
     auto last_req = g_stub.requests;
     unsigned framed = 0, il_ticks = 0;   // every tick of an interlude, settled or not: no level cell framed (UI_SYSTEM 5.13, no level is asked)
+    int probes = g_stub.probes; uint32_t probe_end = 0;   // the charger takes its time over the identity questions
     auto tick = [&](uint32_t t) {
         ui.tick(t);
+        if (g_stub.probes != probes) { probes = g_stub.probes; probe_end = t + 700; g_stub.probe.state = pd::ProbeState::Running; }
+        if (probe_end && t >= probe_end) { probe_end = 0; g_stub.probe.state = pd::ProbeState::Done; }
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
         const ct::Interlude il = ui.charger_test_results().interlude();
         if (!rot && (il == ct::Interlude::Probe || il == ct::Interlude::Ceiling) && ui.charger_test_stage() == kRunningStage) {

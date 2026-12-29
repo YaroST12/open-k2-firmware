@@ -455,7 +455,7 @@ bool identify_start(bool confirmed) {
     g_stub.identifies++; g_stub.last_confirmed = confirmed; return g_stub.identify_ok;
 }
 void identify_abort() {}
-bool probe_start() { g_stub.probes++; return g_stub.probe_ok; }
+bool probe_start(bool) { g_stub.probes++; return g_stub.probe_ok; }
 void probe_abort() {}
 const pd::ProbeStatus& probe_status() { return g_stub.probe; }
 const pd::ExtInfo& ext() { return g_stub.ext; }
