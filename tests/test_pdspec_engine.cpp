@@ -387,6 +387,7 @@ struct Sim final : Env {
             if (dip_due) { dip_due = false; dip_from = t + std::uint32_t(dip_after_ms); }
             ev = Ev::None;
         }
+        epr_tick();
         live_swap();
         // VBUS (an overshoot sits on top of the level for its while once the ramp is there).
         if (over_until && t >= over_until) { over_until = 0; v = vt; }
@@ -539,10 +540,17 @@ struct Sim final : Env {
     pd::Err request(const pd::Choice& ch) override {
         if (inl) return pd::Err::Inline;
         if (!s.attached || s.state != pd::SinkState::Ready || ev != Ev::None) return pd::Err::Busy;
+        if (ch.pos == 0 && epr_entry != EprEntry::None) {   // the EPR entry alone (Choice 0): the source's answer 20 ms later
+            ++epr_asks;
+            s.state = pd::SinkState::EprEntering;
+            epr_at = t + 20;
+            return pd::Err::Ok;
+        }
         if (ch.pos == 0 || ch.pos > c.num_pdos) return pd::Err::BadPos;
         if (std::uint32_t(level(ch)) > cap) return pd::Err::OverCap;
         ++requests;
         if (level(ch) > max_req_mv) max_req_mv = level(ch);
+        if (limits && level(ch) > lim_req_mv) lim_req_mv = level(ch);
         s.state = pd::SinkState::Requesting;
         s.req_us = (t * 1000) | 1;
         s.accept_us = s.ps_rdy_us = 0;
@@ -559,6 +567,38 @@ struct Sim final : Env {
         else ev = Ev::Accept;
         ev_at = t + std::uint32_t(ev == Ev::Wait ? 300 : accept_ms);
         return pd::Err::Ok;
+    }
+    // The cable limit's re-attach: limit_list = what the source offers over the K2's 3 A identity (empty = no identity can be shown).
+    enum class EprEntry { None, Refuse, Silent, HardReset, Grant, GrantStuck } epr_entry = EprEntry::None;
+    std::vector<pd::Pdo> limit_list;
+    bool limit_silent = false;   // the source never asks the identity
+    int limits = 0, epr_asks = 0;
+    std::int32_t lim_req_mv = 0;   // the highest level asked for from then on
+    std::uint32_t epr_at = 0;
+    bool limit_present() override {
+        ++limits;
+        CHECK_COND(rd_is_off);
+        if (limit_list.empty()) return false;
+        c.num_pdos = 0;
+        for (const pd::Pdo& p : limit_list) c.pdos[c.num_pdos++] = p;
+        return true;
+    }
+    bool limit_asked() override { return !limit_silent; }
+    void epr_tick() {
+        if (!epr_at || t < epr_at) return;
+        epr_at = 0;
+        if (s.state == pd::SinkState::EprWaitCaps) {   // the EPR list: the sink answers the pending release with 5 V and exits
+            if (epr_entry == EprEntry::Grant && want_release) s.epr_mode = false;
+            want_release = false;
+            s.state = pd::SinkState::Ready;
+            last_ka = t;
+            return;
+        }
+        s.epr_fail = epr_entry == EprEntry::Refuse ? 1 : 0;
+        if (epr_entry == EprEntry::HardReset) { ++s.source_hard_resets; start_reset(); return; }
+        if (epr_entry == EprEntry::Grant || epr_entry == EprEntry::GrantStuck) { s.epr_mode = true; s.state = pd::SinkState::EprWaitCaps; epr_at = t + 60; return; }
+        s.state = pd::SinkState::Idle;
+        s.result = epr_entry == EprEntry::Refuse ? pd::SinkResult::EprFailed : pd::SinkResult::Timeout;
     }
     void release() override {
         ++releases;
@@ -3708,8 +3748,10 @@ void v7_record_of_a_run() {
     m.c.num_pdos = 9;
     m.proof = true;
     m.fall = 20;
+    m.limit_list = {fixed(5000, true), fixed(9000), fixed(20000)};   // the 3 A cable's list, EPR refused: C60 passes with the reason
+    m.epr_entry = Sim::EprEntry::Refuse;
     Engine e(m);
-    CHECK_COND(e.start(0, kFamAll, kOptEprAvs) == StartResult::Ok);
+    CHECK_COND(e.start(0, kFamAll) == StartResult::Ok);
     drive(m, e);
     check_safe_end(m, e);
     specsec::ToolMeta meta;
@@ -4422,8 +4464,68 @@ void list_epochs() {
     }
 }
 
+// Check::CableLimit, the last stage of a run: a charger that can give more than a 3 A cable carries is offered one.
+void cable_limit_stage() {
+    const auto amps = [](pd::Pdo d, std::uint16_t ma) { d.max_ma = ma; d.raw = (d.raw & ~0x3FFu) | ma / 10u; d.max_mw = std::uint32_t(d.max_mv) * ma / 1000u; return d; };
+    const std::vector<pd::Pdo> held{fixed(5000, true), fixed(9000), fixed(20000)};
+    std::vector<pd::Pdo> over = held;
+    over[2] = amps(over[2], 5000);
+    using E = Sim::EprEntry;
+    struct Row {
+        const char* what; std::uint16_t fams; bool self, simple, unasked, silent; Cable cb; std::vector<pd::Pdo> list; E epr;
+        Skip skip; int bits, a, b, gaps;   // skip None: judged
+    };
+    const std::uint16_t caps = kFamNew | kFamCaps;
+    const Cable def{kCableEpr, 5000, 50000}, real{kCableOff, 3000, 20000}, saved{kCableVendor, 3000, 20000};
+    const Row rows[] = {
+        {"respects the cable", 0, false, false, false, false, def, held, E::Refuse, Skip::None, 0, 0, 1, 1},
+        {"refuses by silence", 0, false, false, false, false, def, held, E::Silent, Skip::None, 0, 0, kLimNoReply, 1},
+        {"refuses by a Hard Reset", 0, false, false, false, false, def, held, E::HardReset, Skip::None, 0, 0, kLimNoReply, 1},
+        {"no EPR over it", 0, false, false, false, false, def, {fixed(5000), fixed(9000), fixed(20000)}, E::Refuse, Skip::None, 0, 0, 0, 1},
+        {"still offers 5 A", 0, false, false, false, false, def, over, E::Refuse, Skip::None, kLimOffer, 3, 100, 1},
+        {"enters EPR", 0, false, false, false, false, def, held, E::Grant, Skip::None, kLimEpr, 0, 0, 1},
+        {"enters EPR, no exit", 0, false, false, false, false, def, held, E::GrantStuck, Skip::None, kLimEpr, 0, 0, 1},
+        {"never asks it", 0, false, false, false, true, def, over, E::Grant, Skip::NotAsked, 0, 0, 0, 1},
+        {"never asked the run's", 0, false, false, true, false, {kCableRefused, 0, 0, true}, over, E::Grant, Skip::NotAsked, 0, 0, 0, 0},
+        {"simple charger", 0, false, true, false, false, def, held, E::Refuse, Skip::SmallCharger, 0, 0, 0, 0},
+        {"self-powered", 0, true, false, false, false, def, held, E::Refuse, Skip::SelfPowered, 0, 0, 0, 0},
+        {"identity refused", 0, false, false, false, false, def, {}, E::Refuse, Skip::NotShown, 0, 0, 0, 1},
+        {"part of a run", caps, false, false, false, false, def, held, E::Refuse, Skip::NotSelected, 0, 0, 0, 0},
+        {"a 3 A cable presented", caps, false, false, false, false, saved, held, E::Refuse, Skip::None, kLimOffer, 3, 100, 0},
+        {"a real 3 A cable read", caps, false, false, false, false, real, held, E::Grant, Skip::None, kLimOffer | kLimEpr, 3, 100, 0},
+    };
+    for (const Row& r : rows) {
+        Sim m;
+        if (r.simple) m.list({fixed(5000), fixed(9000), fixed(20000)});
+        else m.list({fixed(5000, true), fixed(9000), over[2]});
+        m.self = r.self; m.cb = r.cb; m.limit_list = r.list; m.epr_entry = r.epr; m.limit_silent = r.silent;
+        Engine e(m);
+        CHECK_COND(e.start(0, r.fams) == StartResult::Ok);
+        drive(m, e);
+        const Agg& g = e.agg(Check::CableLimit);
+        const int before = g_failures;
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(!m.s.epr_mode);
+        CHECK_EQ(m.limits, r.gaps);
+        if (r.skip != Skip::None) {
+            CHECK_EQ(int(g.n), 0);
+            CHECK_EQ(int(g.skip), int(r.skip));
+        } else {
+            CHECK_EQ(int(g.n), 1);
+            CHECK_EQ(int(g.worst), r.bits); CHECK_EQ(int(g.a), r.a); CHECK_EQ(int(g.b), r.b);
+            CHECK_EQ(int(verdict(e, Check::CableLimit)), int(r.bits ? Verdict::Fail : Verdict::Pass));
+            CHECK_COND((e.score() >= 20) == (r.bits != 0));
+            CHECK_EQ(int(e.agg(Check::SourceReset).worst), 0);
+        }
+        if (r.gaps) CHECK_COND(m.lim_req_mv <= 5000);   // nothing above 5 V over the 3 A cable
+        if (g_failures != before) std::printf("  row: %s (limits %d, epr asks %d)\n", r.what, m.limits, m.epr_asks);
+    }
+}
+
 int main() {
     list_epochs();
+    cable_limit_stage();
     shape_clean_source();
     shape_gain_off();
     shape_coarse_dac();

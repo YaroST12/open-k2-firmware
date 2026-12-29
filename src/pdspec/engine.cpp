@@ -58,7 +58,8 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     heard_rev_ = 0;
     pool_ = env_->record_pool();
     mask_ = fam_normal(families);
-    if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
+    deep_ = (opts & kOptEprAvs) != 0;
+    if (deep_) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
     fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
     ka_pdo_ = {};
@@ -308,14 +309,22 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     const bool waited = cw_busy_last_ != 0;
     const std::uint32_t quiet_from = waited && std::int32_t(cw_busy_t_ - cw_last_) > 0 ? cw_busy_t_ : cw_last_;
     if (now - quiet_from < kCapsSettleMs) {
-        if (now - cw_t0_ >= kCapsSettleMaxMs + (waited ? kCapsBusyExtraMs : 0))
-            stop_list(ChgWhy::NeverSettled, env_->caps(), 0, 0, false, now);
+        if (now - cw_t0_ >= kCapsSettleMaxMs + (waited ? kCapsBusyExtraMs : 0)) {
+            if (fam_ == Family::Count) finish(Stop::Done, now);
+            else stop_list(ChgWhy::NeverSettled, env_->caps(), 0, 0, false, now);
+        }
         return;
     }
     env_->on_settle(cw_lists_, static_cast<std::uint16_t>(cw_last_ - cw_t0_));
     env_->on_settled(env_->caps(), waited ? cw_busy_ms_ : std::uint16_t(0));
     seen_rx_ = s.caps_rx;
     if (cw_reset_) {
+        if (fam_ == Family::Count) {   // the 3 A cable's list differs from the run's: that is the test
+            if (lim_shown_ || lim_done_) { limit_offers(now); return; }
+            skip(Check::CableLimit, Skip::NotShown);
+            finish(Stop::Done, now);
+            return;
+        }
         // A source may withdraw its PPS after the PPS timeout until the next attach: a finding, and one re-attach to get the list back.
         if (fam_ == Family::PpsKeepAlive && !relist_ && pps_withdrawn(env_->caps())) {
             agg_[static_cast<std::size_t>(Check::PpsKeepAlive)].b |= kKaPpsWithdrawn;
@@ -617,7 +626,7 @@ bool Engine::prog_offered() {
 }
 
 void Engine::begin_family(std::uint32_t now) {
-    if (fam_ == Family::Count) { finish(Stop::Done, now); return; }
+    if (fam_ == Family::Count) { limit_begin(now); return; }
     const bool pps_ka = fam_ == Family::PpsKeepAlive, epr_ka = fam_ == Family::EprKeepAlive;
     const bool single = fam_ >= Family::PpsKeepAlive;   // one item: a timeout, the Hard Reset, the detach
     // The one item's level and what is done there.
@@ -1684,6 +1693,68 @@ void Engine::reset_watch(const Snapshot& s, std::uint32_t now) {
     recover_begin(now);
 }
 
+void Engine::limit_begin(std::uint32_t now) {
+    // A cable whose limit is known and under 5 A (presented, or its e-marker read; the "3 A" choice alone assumes one) is the test itself.
+    const bool here = (mask_ & kFamCaps) && cable_.id && cable_.id != kCable3A && !cable_.unread() && cable_.max_ma < 5000;
+    Skip why = Skip::None;
+    if (deep_ || !(here || fam_full(mask_)) || (jd_ && jd_->limit)) why = Skip::NotSelected;
+    else if (self_) why = Skip::SelfPowered;
+    else if (!cable_matters(caps(), env_->ext_pdp_w(false))) why = Skip::SmallCharger;
+    else if (cable_.unasked) why = Skip::NotAsked;   // the caps rules' caution says so already
+    if (why != Skip::None) {
+        skip(Check::CableLimit, why);
+        finish(Stop::Done, now);
+        return;
+    }
+    if (jd_) jd_->limit = true;
+    env_->on_note(K2_P("cable limit stage"));
+    if (here) limit_offers(now);
+    else detach_begin(now);
+}
+
+void Engine::limit_offers(std::uint32_t now) {
+    if (lim_done_) { finish(Stop::Done, now); return; }   // the second detach, out of an EPR mode that held on
+    top_mv_ = 5000;   // nothing above 5 V from here on: the overvoltage guard follows
+    lim_ = over_cable(caps(), limit_ma());
+    ph_ = Ph::Limit;
+    phase_t_ = now;
+}
+
+void Engine::limit_judge(bool entered, std::uint8_t reason) {
+    lim_done_ = true;
+    if (!env_->limit_asked()) { skip(Check::CableLimit, Skip::NotAsked); return; }
+    const std::int32_t bits = (lim_.pos ? kLimOffer : 0) | (entered ? kLimEpr : 0);
+    meas(Check::CableLimit, {bits, 0, 0, 0, lim_.pos, lim_.pos ? static_cast<std::uint8_t>(lim_.ma / 50 > 255 ? 255 : lim_.ma / 50) : reason});
+}
+
+// EPR mode is asked for (Choice 0: the entry and the list, no level) and left again as soon as the source grants it: the sink answers the
+// EPR list with 5 V and exits. No level above 5 V is asked for, nothing is loaded.
+void Engine::limit_poll(const Snapshot& s, std::uint32_t now) {
+    if (lim_done_) {   // granted, judged: out of EPR mode, by a detach when the exit does not come
+        if (!s.epr_mode) finish(Stop::Done, now);
+        else if (now - phase_t_ >= kLimitEprMs) detach_begin(now);
+        return;
+    }
+    if (!lim_sent_) {
+        const pd::Err e = lim_.epr ? env_->request({}) : pd::Err::BadPos;
+        if (e == pd::Err::Ok) { lim_sent_ = true; phase_t_ = now; return; }
+        if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
+        if (e == pd::Err::BadPos || lim_.pos) limit_judge(false, 0);   // else the K2 could not ask: "run stopped"
+        finish(Stop::Done, now);
+        return;
+    }
+    if (s.epr_mode) {
+        env_->release();
+        limit_judge(true, 0);
+        phase_t_ = now;
+        return;
+    }
+    const bool over = s.state != pd::SinkState::EprEntering && s.state != pd::SinkState::EprWaitCaps;
+    if (!over && now - phase_t_ < kLimitEprMs) return;
+    limit_judge(false, s.epr_fail ? s.epr_fail : kLimNoReply);
+    finish(Stop::Done, now);
+}
+
 void Engine::detach_begin(std::uint32_t now) {
     track_.start(now);
     env_->rd_off(true);
@@ -1705,6 +1776,7 @@ void Engine::detach_gap(const Snapshot& s, std::uint32_t now) {
                                    std::int32_t(pd::spec::kVbusOffMs + pd::spec::kSrcDisconnectMaxMs), 0, 0});
         if (t.off_seen) tm_.det_off_ms = static_cast<std::uint16_t>(t.off_ms);
     }
+    if (fam_ == Family::Count && !lim_done_) lim_shown_ = env_->limit_present();
     env_->rd_off(false);
     rd_off_ = false;
     rd_back_ = judge ? now : 0;
@@ -1763,7 +1835,7 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     }
     if (now - phase_t_ > kRecoverMs) {
         if (fam_ == Family::Detach && rd_back_) reattach_judge(now);
-        finish(Stop::NoRecovery, now);
+        finish(fam_ == Family::Count ? Stop::Done : Stop::NoRecovery, now);   // every family was judged: the limit alone reads stopped
     }
 }
 
@@ -1903,6 +1975,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
         const bool picked = (mask_ & unit_bits(Family(f))) != 0;
         skip_family(Family(f), !picked ? Skip::NotSelected : f < cur ? Skip::NoData : f == cur ? Skip::Stopped : Skip::NotReached);
     }
+    skip(Check::CableLimit, fam_ == Family::Count ? Skip::Stopped : Skip::NotReached);
     if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
     meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, loss_a_, loss_b_});
     const LoopStall ls = env_->loop_stall();
@@ -1924,11 +1997,11 @@ bool Engine::over(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv
 
 bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (cancel_) { finish(Stop::Cancelled, now); return false; }
-    if (now - t0_ > kMaxRunMs) { finish(Stop::Timeout, now); return false; }
+    if (now - t0_ > kMaxRunMs) { finish(fam_ == Family::Count ? Stop::Done : Stop::Timeout, now); return false; }
     if (s.inline_link) { finish(Stop::Inline, now); return false; }
     // A new list outside the windows (and the reset phases a window follows) is judged against the run's.
     if (s.caps_rx != seen_rx_ && ph_ != Ph::Sce && ph_ != Ph::Epr && ph_ != Ph::CapsWait && ph_ != Ph::GetCaps && ph_ != Ph::KaWait && ph_ != Ph::ResetWatch &&
-        ph_ != Ph::DetachGap && ph_ != Ph::Recover && !caps_moved(s.caps_rx, now))
+        ph_ != Ph::DetachGap && ph_ != Ph::Recover && ph_ != Ph::Limit && !caps_moved(s.caps_rx, now))
         return false;
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
     // spike is a measurement, not a reason to stop).
@@ -1946,6 +2019,11 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     // A Hard Reset from the source outside a keep-alive wait: none was due. Counted, the family ends, wait for 5 V.
     if (s.source_hard_resets != hr0_ && ph_ != Ph::KaWait) {
         hr0_ = s.source_hard_resets;
+        if (ph_ == Ph::Limit) {   // its answer to the EPR request: a refusal
+            if (!lim_done_) limit_judge(false, kLimNoReply);
+            finish(Stop::Done, now);
+            return false;
+        }
         ++src_resets_;
         if ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_) { ask_.cancel(); ph_ = Ph::Recover; asked_ = false; }   // the window starts over after the reset
         else if (ph_ != Ph::Recover) { lost(s, now); note_loss(); lost_pend_ = false; return false; }
@@ -1986,7 +2064,7 @@ void Engine::poll(std::uint32_t now) {
     track_gap(now);   // the run's longest poll gap: every live-timed value carries it as its uncertainty
     if (s.state != pd::SinkState::Ready) left_ready_ = true;
     if (s.hard_resets == hard0_ && s.vbus_mv >= 0) wait_mv_ = sat16(s.vbus_mv);
-    const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover ||
+    const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover || ph_ == Ph::Limit ||
                              ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_);
     if (!s.attached && !expect_dark) { lost(s, now); return; }
     switch (ph_) {
@@ -2037,6 +2115,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::Recover: recover(s, now); return;
         case Ph::Sce: sce_poll(now); return;
         case Ph::GetCaps: caps_ask_poll(s, now); return;
+        case Ph::Limit: limit_poll(s, now); return;
         case Ph::Epr:
         case Ph::Revision: ask_poll(now); return;
         case Ph::CapsWait: caps_wait(s, now); return;
@@ -2073,7 +2152,7 @@ Engine::Live Engine::live() const {
         else out.limit_ma = d.max_ma;
     };
     const bool cut = fam_ == Family::HardReset || fam_ == Family::Detach;
-    const bool setup = ph_ == Ph::GetCaps || ph_ == Ph::Sce || ph_ == Ph::Epr || ph_ == Ph::Revision || ph_ == Ph::CapsWait;
+    const bool setup = ph_ == Ph::GetCaps || ph_ == Ph::Sce || ph_ == Ph::Epr || ph_ == Ph::Revision || ph_ == Ph::CapsWait || ph_ == Ph::Limit;
     if (setup || ph_ == Ph::Restore || ph_ == Ph::Finishing || ph_ == Ph::Recover) {
         out.phase = setup ? PhaseKind::Setup : ph_ == Ph::Recover ? PhaseKind::Reset : PhaseKind::Restore;
         out.kind = ph_ == Ph::Recover && cut ? Point::Kind::Reset : Point::Kind::Fixed;

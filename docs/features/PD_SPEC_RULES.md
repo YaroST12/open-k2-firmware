@@ -5,7 +5,7 @@ the section that states each one in every revision we have. Sources: R2.0 V1.3, 
 R3.2 V1.2, R3.3 V1.0 (with its ECNs). Our wording; the spec text stays out of the tree.
 
 Updated 2026-12-13: prose pass
-Updated 2026-12-29: the "cable never asked" caution (pdp_fixed / pdp_epr 512)
+Updated 2026-12-29: the "cable never asked" caution (pdp_fixed / pdp_epr 512); EPR offers over the cable fail in EPR mode only (pdp_epr 64)
 
 ## The claim
 
@@ -82,9 +82,24 @@ cable: hard. Bit 64 cable not read (no cable read, as pdp_fixed's 256): a note.
 | 128 | #V EPR barred: 36 V at a Max PDP up to 140 W, 48 V up to 180 W (SCE EPR PDP) | T10-9 note 4 | T3.5 | T3.6 | R3.1 | |
 | 4 | no 20V Prog in the EPR caps of a PPS source | - | 3.2.5.3 (6) | 3.2.5.3 (6) | R3.2 | |
 | 32 | EPR, 3A cable | | | 3.2.5.3 (5) | note | |
-| 64 | #A over cable | 10.2.3.3 | 3.2.5.3 | 3.2.5.3 | hard | |
+| 64 | #A over cable: an EPR offer over the cable's current, on the live EPR list only | 10.2.3.3 | 3.2.5.3 | 3.2.5.3 | hard | |
 | 256 | cable not read (no cable read, as pdp_fixed's 256; bit 32 is not set then) | | | | note | |
 | 512 | cable never asked, as pdp_fixed's 512: here only when that row holds a fail, so that it still shows | | | | note | |
+
+Bit 64 judges the live EPR list, that is, a source that entered EPR mode over the cable. The list a source sends to an EPR_Get_Source_Cap in
+SPR mode only informs: nothing in it can be requested, and the source reads the cable's EPR bits at the entry (R3.3 7.30.1.2, steps 5-12) and refuses
+there (Enter Failed 1). Such a list gets bit 32 at most. This is inferred: our spec references do not say whether that answer must follow
+the cable. A run stored before 2026-12-29 keeps its bit 64.
+
+## A cable under 5 A (Check cable_limit, C60)
+
+| value bit | finding | source |
+|---|---|---|
+| 1 | an SPR offer (fixed, PPS, SPR AVS) over the cable's current | 3.2.2, as pdp_fixed's 32 |
+| 2 | EPR mode entered over the cable | R3.3 7.30.1.2 steps 5-12: the source checks EPR capable, 50 V and 5 A first |
+
+Either is a fail at every revision, penalty 20. A refusal of any kind passes; b keeps the reason (Enter Failed's data byte, 0xFF = no answer, 0 = PDO 1
+flags no EPR). The stage: PD_SPEC_CHECK.md, "The 3 A cable".
 
 ## Not judged
 

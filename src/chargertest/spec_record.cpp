@@ -186,7 +186,7 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix) {
         const std::size_t at = r.o;
         const Cell c = read_cell(r, id, nullptr);
         if (static_cast<unsigned>(c.verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
-            static_cast<unsigned>(c.skip()) > static_cast<unsigned>(sc::Skip::NoSce))
+            static_cast<unsigned>(c.skip()) > static_cast<unsigned>(sc::kSkipLast))
             return false;
         if (id < sc::kChecks && row_measured(w[at])) {
             const std::uint16_t cols = row_cols(id, ix.kinds);

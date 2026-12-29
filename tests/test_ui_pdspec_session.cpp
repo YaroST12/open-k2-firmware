@@ -1193,6 +1193,48 @@ void test_end_forgets_the_presented_cable() {
     }
 }
 
+// The cable limit stage's hook (Check::CableLimit, tests/test_pdspec_engine.cpp has the stage): the K2's own 3 A / 20 V identity in place of
+// the run's cable. The result still names the run's cable, the end takes the identity off and detaches the charger that read it.
+void test_the_limit_identity_comes_and_goes() {
+    for (const std::uint8_t pick : {std::uint8_t(sc::kPickEpr), std::uint8_t(sc::kPickOff)}) {
+        warm_fixture();
+        g_stub.needs_gap = true; g_stub.clock = &g_now;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(pick);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, k2::pd::kRdOffGapMs + 4040);
+        CHECK_EQ(s.running(), true);
+        const std::uint8_t cable = s.engine()->cable().id;
+        const auto caps = g_stub.caps;
+        const auto sink = g_stub.sink;
+        g_stub.caps = {}; g_stub.sink = {};   // the engine calls it in its detach gap
+        CHECK_EQ(s.limit_present(), true);
+        g_stub.caps = caps; g_stub.sink = sink;
+        CHECK_EQ(g_stub.ra_on, true);
+        CHECK_EQ(emk_spoof::active(), true);
+        const emrec::Record r = emk_spoof::record();
+        std::uint32_t vdo = 0;
+        for (int i = 0; i < 4; ++i) vdo |= std::uint32_t(r[0x15 + 16 + i]) << (8 * i);
+        CHECK_EQ(vdo, (2u << 18) | (1u << 13) | (1u << 5));   // passive, 20 V, 3 A, USB 2.0, EPR bit clear
+        CHECK_EQ(s.limit_asked(), false);
+        g_stub.spoof_requests++;
+        CHECK_EQ(s.limit_asked(), true);
+        const int detaches = g_stub.cc_detaches;
+        s.cancel();
+        finish(ui);
+        CHECK_EQ(blob_cable(s), cable);
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(g_stub.ra_run, false);
+        CHECK_EQ(g_stub.force_line, 0);
+        CHECK_EQ(emk_spoof::active(), false);
+        CHECK_EQ(g_stub.cc_detaches, detaches + 1);   // forget_cable
+        run(ui, k2::pd::kRdOffGapMs + 100);
+        CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(g_stub.ra_on, false);
+    }
+}
+
 // BACK inside the gap: the Ra and the spoof go, the Rd stays off until the shared gap has run again and then a plain Rd (what `pd attach`
 // presents) is the source's way back: it is never left dark.
 void test_warm_start_back_inside_the_gap() {
@@ -2288,6 +2330,7 @@ int main() {
     test_warm_start_gap_fallback_hard_reset();
     test_warm_start_back_inside_the_gap();
     test_end_forgets_the_presented_cable();
+    test_the_limit_identity_comes_and_goes();
     test_warm_start_presents_the_cable();
     test_unlock_passes_present_in_turn();
     test_unlock_cancel_between_passes();

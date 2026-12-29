@@ -112,6 +112,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | C30 | `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
 | C40 | `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
 | C50 | `pdp_epr` | the EPR caps (the run asks for them when the source flags EPR) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
+| C60 | `cable_limit` | the offers and one EPR entry over a cable under 5 A, last in the run (see "The 3 A cable") | no SPR offer over the cable's current, EPR refused |
 | T10 | `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire. The 2 ms derives from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
 | T20 | `ps_rdy_time` | Accept to PS_RDY. A PS_RDY that never comes reads "never"; so does one on a setup move (nothing measured: a walk back to 5 V, a keep-alive or reset level, a probe) when VBUS stayed up and the source came back after the K2's Hard Reset. A programmable setup move fails its own P60 / A60 / E60 instead. A user stop, a pulled plug, an overvoltage stop, a list change and an output that went off (`pps-off-at-no-load`) are not counted here | tSrcTransReq: 325 ms SPR, 760 ms EPR |
 | T30 | `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
@@ -205,7 +206,7 @@ The weights are **provisional** (`kDefs` in
 | 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` `pps_stable` `avs_stable` `eavs_stable` `pps_range` `avs_range` `eavs_range` `pps_rdy_early` `avs_rdy_early` `eavs_rdy_early` |
 | 5 | `pps_keepalive` `epr_keepalive` `hr_safe0v` `detach_safe0v` |
 | 10 | `reattach` |
-| 20 | `source_reset` |
+| 20 | `source_reset` `cable_limit` |
 
 ## 1.4.0: families, cable, notes, result versions
 
@@ -523,6 +524,17 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
 - `pdp_epr`: `no 20V fixed` (a PPS source, or 100 W and up), `20V fixed want 5A` (100 W and up), `no 20V Prog` (a PPS source keeps
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
   EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
+
+**The 3 A cable** (`cable_limit`, C60, weight 20). A charger must hold its offers to the cable's rating and refuse EPR over a cable that is not EPR
+capable. The run's last stage checks both.
+- **The cable.** When the run's cable is under 5 A and known (a presented identity, or an e-marker read on this attach), it is judged as it is, also in a
+  `--families caps` run. Otherwise a run of every family detaches the charger once and presents the K2's own 3 A / 20 V identity. The run's end takes it off
+  and re-attaches plainly.
+- **Judged.** The settled SPR list. When PDO 1 flags EPR, one EPR entry: a refusal passes and its reason is kept, a grant fails and the K2 leaves EPR mode
+  at once. No level above 5 V is requested and nothing is loaded.
+- **Skipped.** `max 60W, 3A`: a simple charger. `self-powered`: the K2 cannot re-attach. `cable not asked`: the charger did not read the identity, never a
+  pass (the `cable never asked` caution stands for a run that already said so). `cable not shown`: the K2 could not present it. `not selected`: a part run
+  over another cable, and the charger test's Deep stage.
 
 **A cable that stops at 3 A** (`pdp_epr` `20V fixed want 5A` and the under-5 A branch of `AVS PDP want`): a 3 A cable limits the *Present* PDP to 60 W while the Max PDP stays (R3.2 3.2.2 item 2a, 3.2.3 item 4a; R3.3 the same). A 100 W source on it has no 5 A to offer, so the 5 A wants are not due.
 

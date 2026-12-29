@@ -1507,6 +1507,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -2191,7 +2211,7 @@
    "tally": {
     "fail": 15,
     "pass": 36,
-    "pending": 21,
+    "pending": 22,
     "skip": 0,
     "unverified": 0
    },
@@ -3710,6 +3730,26 @@
      "verdict": "pending",
      "weight": 0,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "cable_limit",
+     "kind": "max",
+     "label": "3A cable kept",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "count",
+     "verdict": "pending",
+     "weight": 20,
+     "worst": null
     }
    ],
    "claim": {
@@ -4402,7 +4442,7 @@
    "tally": {
     "fail": 51,
     "pass": 0,
-    "pending": 21,
+    "pending": 22,
     "skip": 0,
     "unverified": 0
    },
