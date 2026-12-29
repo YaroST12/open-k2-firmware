@@ -516,6 +516,7 @@ private:
     pd::Err request_pd(pd::Choice) K2_CT_ENV_OVERRIDE;
     fc::Fail request_fc(fc::Proto, int, bool, int) K2_CT_ENV_OVERRIDE;
     fc::Fail join_fc(fc::Proto, int, int) K2_CT_ENV_OVERRIDE;
+    bool fc_bias(bool) K2_CT_ENV_OVERRIDE;
     void fc_keep(bool) K2_CT_ENV_OVERRIDE;
     void release(bool) K2_CT_ENV_OVERRIDE;
     bool port_off() K2_CT_ENV_OVERRIDE;          // `pd detach` for the run's own failed release

@@ -1462,12 +1462,177 @@ static void qc3_join_needs_a_qc3_session() {
     c.run(e, 3000);
     CHECK(e.state() == State::Active);
     CHECK(e.join_qc3(Proto::Qc3Plus, 5000) != Fail::None);
+    e.stop();
+    CHECK(e.join_qc3(Proto::Qc3, 5000) != Fail::None);   // QC3 joins an Active QC2 session, never an ended one
     FakeCharger d;
     Engine f(d);
     f.start(Proto::Qc3, 5000, true);
     d.run(f, 4000);
     CHECK(f.join_qc3(Proto::Qc3, 9000) != Fail::None);   // same mode: a retarget, not a join
     CHECK(f.join_qc3(Proto::Qc2, 9000) != Fail::None);
+}
+// QC2 -> QC3 on one handshake: the output comes back to 5 V first, no D+/D- reset, no second 1.25 s, and never the 12 V code on the way.
+static void qc3_joins_a_live_qc2_session() {
+    for (const int from : {5000, 9000, 12000, 20000}) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc2, from, true) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == from);
+        const int resets = c.resets;
+        const std::uint32_t t0 = c.now;
+        c.continuous_at = 0;
+        CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+        CHECK(e.set_target(9000, true) == Fail::Busy);
+        CHECK(c.vbus_pending == 5000);
+        std::uint32_t at5 = 0;
+        for (int i = 0; i < 3000 && e.state() == State::Negotiating; i++) {
+            c.run(e, 1);
+            if (!at5 && c.vbus_mv() == 5000) at5 = c.now;
+        }
+        CHECK(e.state() == State::Active);
+        CHECK(c.continuous_at - at5 >= 200 && c.continuous_at - at5 <= 220);   // 200 ms of vSafe5V at D+ 0.6 V / D- 0 V
+        CHECK(c.now - t0 < 700);
+        CHECK(e.set_target(9000, true) == Fail::None);
+        c.run(e, 5000);
+        CHECK(e.state() == State::Active && c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
+        CHECK(c.resets == resets);
+    }
+    FakeCharger c;   // a slow unloaded fall is waited out in the session
+    c.qc2_delay_ms = 5000;
+    Engine e(c);
+    e.start(Proto::Qc2, 5000, true);
+    c.run(e, 9000);
+    c.vbus = 8000; c.vbus_pending = 8000; c.apply_at = 0;
+    CHECK(e.set_target(9000, true) == Fail::None);
+    c.vbus = c.vbus_pending = 9000;
+    c.run(e, 1);
+    CHECK(e.state() == State::Active);
+    CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+    c.run(e, 4900);
+    CHECK(e.state() == State::Negotiating && c.open && !c.continuous);
+    c.run(e, 1000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+}
+// A charger that ignores the first pulses of the joined session (they count only after a handshake of QC3's own) gets the full one,
+// 500 ms after the lines went to 0 V, before any verdict; one that ignores them there too fails as an own session does.
+static void qc3_join_that_moves_nothing_gets_the_full_handshake() {
+    for (const bool deaf : {false, true}) {
+        FakeCharger c;
+        Engine e(c);
+        e.start(Proto::Qc2, 9000, true);
+        c.run(e, 3000);
+        c.qc3_step_mv = 0;
+        CHECK(e.join_qc3(Proto::Qc3, 5000) == Fail::None);
+        c.run(e, 1500);
+        CHECK(e.state() == State::Active);          // 5 V sends no pulse: the QC2 handshake is its proof
+        CHECK(e.set_target(9000, true) == Fail::None);
+        std::uint32_t low = 0, up = 0;
+        for (int i = 0; i < 3000 && !up; i++) {
+            c.run(e, 1);
+            if (!low && c.dp == Drive::V0 && c.dm == Drive::V0) low = c.now;
+            if (low && c.dp == Drive::V0p6) up = c.now;
+        }
+        CHECK(low != 0 && up - low >= 500);
+        CHECK(!c.open);
+        if (!deaf) c.qc3_step_mv = 200;
+        c.run(e, 14500);
+        if (deaf) CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+        else CHECK(e.state() == State::Active && c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);
+    }
+    {   // no HVDCP answer left either: "no handshake", the word a session of its own ends with
+        FakeCharger c;
+        Engine e(c);
+        e.start(Proto::Qc2, 5000, true);
+        c.run(e, 3000);
+        c.qc3_step_mv = 0;
+        e.join_qc3(Proto::Qc3, 9000);
+        c.hvdcp = false;
+        c.run(e, 6000);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+    }
+}
+// The early D+ bias: the charger's 1.25 s runs before start(), D- goes to 0 V at the drop (never 0.6 / 0.6 V), start() goes on there.
+static void early_bias_runs_the_hvdcp_timer_before_the_start() {
+    for (const Proto p : {Proto::Fcp, Proto::Qc2, Proto::Qc3}) for (const int ahead : {300, 1100, 1600}) {
+        FakeCharger c;
+        c.accp_charger = p == Proto::Fcp;
+        c.regs[accp::kRegFcpCaps] = 1;
+        c.dpdm_rise_mv = 0;
+        Engine e(c);
+        CHECK(!e.early_bias(false));
+        CHECK(e.early_bias(true));
+        for (int i = 0; i < ahead; i += 50) {
+            CHECK(e.early_bias(false));
+            c.run(e, 50);
+            CHECK(e.state() == State::Idle);
+            CHECK(!(c.dp == Drive::V0p6 && c.dm == Drive::V0p6));
+            CHECK(!(c.open && c.dm == Drive::HiZ));
+        }
+        CHECK(c.open == (ahead == 1600));
+        CHECK(c.vbus_mv() == 5000);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.start(p, 5000, true) == Fail::None);
+        CHECK(!e.biased());
+        for (int i = 0; i < 4000 && e.state() == State::Negotiating; i++) c.run(e, 1);
+        CHECK(e.state() == State::Active);
+        CHECK(c.now - t0 <= 1500u - std::min(ahead, 1400) + 700u);
+        CHECK(c.resets == 0);
+    }
+}
+static void early_bias_lets_go() {
+    const auto biased = [](FakeCharger& c, Engine& e, int ms) {
+        CHECK(e.early_bias(true));
+        for (int i = 0; i < ms; i += 50) { e.early_bias(false); c.run(e, 50); }
+    };
+    {   // nobody asks any more
+        FakeCharger c; Engine e(c);
+        biased(c, e, 600);
+        CHECK(e.biased());
+        c.run(e, 400);
+        CHECK(!e.biased() && c.resets == 1);
+        CHECK(!e.early_bias(true));   // inside the re-detection hold
+    }
+    {   // a dip and a rise
+        for (const int mv : {4600, 5600}) {
+            FakeCharger c; Engine e(c);
+            biased(c, e, 600);
+            c.vbus = c.vbus_pending = mv;
+            c.run(e, 5);
+            CHECK(!e.biased() && c.resets == 1);
+        }
+    }
+    {   // a line that is no charger's short: D- does not follow D+
+        FakeCharger c; c.dm_fixed_mv = 0; Engine e(c);
+        biased(c, e, 600);
+        CHECK(!e.biased() && c.resets == 1);
+    }
+    {   // another protocol: the lines are released and the start waits for the hold
+        FakeCharger c; Engine e(c);
+        biased(c, e, 600);
+        CHECK(e.start(Proto::Vooc, 5000, true) == Fail::None);
+        CHECK(!e.biased() && c.resets == 1);
+        CHECK(e.vooc_tries() == 0);
+        c.run(e, 600);
+        CHECK(e.vooc_tries() == 1);
+    }
+    {   // a charger that never drops D-: the 2 s limit counts from the start
+        FakeCharger c; c.hvdcp = false; Engine e(c);
+        biased(c, e, 1500);
+        CHECK(e.biased());
+        CHECK(e.start(Proto::Qc2, 5000, true) == Fail::None);
+        c.run(e, 1950);
+        CHECK(e.state() == State::Negotiating);
+        c.run(e, 600);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+    }
+    {   // never beside a session, nor inline
+        FakeCharger c; Engine e(c);
+        e.start(Proto::Qc2, 5000, true);
+        CHECK(!e.early_bias(true));
+        FakeCharger d; d.inline_now = k2::link::Reason::PdContract; Engine g(d);
+        CHECK(!g.early_bias(true));
+    }
 }
 // Only a live FCP session is joined.
 static void scp_join_needs_a_live_fcp_session() {
@@ -2412,7 +2577,8 @@ static void vooc_silent_session_fits_the_derived_budget() {
         CHECK(e.start(p, 5000, false) == Fail::None);
         for (int n = 0; n < 20000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
         CHECK(e.state() == State::Failed && e.fail() == Fail::NoAnswer);
-        CHECK(c.now - t0 <= kVoocDetectMaxMs + 150);
+        CHECK(c.now - t0 <= 2 * kVoocQuietListenMs + kVoocRestMs + 150);   // still lines: the short listens
+        CHECK(c.wakes == kVoocTries);
         CHECK(c.now - t0 <= k2::charger_test::kCutStepBudgetMs);
     }
 }
@@ -2464,12 +2630,40 @@ static void silent_5v_steps_fit_the_cut_window() {
     }
 }
 
+// What ends a listen at 800 ms is a line that sat still: an ident at 700 ms is in, any D+ edge or frame before then (the all-ones one
+// too) and a known vendor keep the full 1.6 s after both wakes, so an adapter that clocks at 1.5 s is still heard.
+static void vooc_listen_is_short_only_on_still_lines() {
+    const auto run = [](FakeCharger& c, bool vendor) {
+        Engine e(c);
+        e.vooc_vendor(vendor);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.start(Proto::Vooc, 5000, false) == Fail::None);
+        for (int n = 0; n < 20000 && e.state() == State::Negotiating; ++n) c.run(e, 1);
+        return std::pair{c.now - t0, e.fail()};
+    };
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 700;
+        CHECK(run(c, false).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;   // still lines until 1.5 s: not waited for
+        CHECK(run(c, false).second == Fail::NoAnswer && c.wakes == 2); }
+    {   FakeCharger c; c.vooc_edge_ms = 780; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;
+        CHECK(run(c, false).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c; c.vooc_edge_ms = 780;   // activity, then nothing: both full listens
+        const auto [ms, why] = run(c, false);
+        CHECK(why == Fail::NoAnswer && ms >= kVoocDetectMaxMs && ms <= kVoocDetectMaxMs + 150); }
+    {   FakeCharger c; c.vooc_raw = {0x1FF};
+        const auto [ms, why] = run(c, false);
+        CHECK(why == Fail::NoAnswer && ms >= kVoocDetectMaxMs && ms <= kVoocDetectMaxMs + 150); }
+    {   FakeCharger c; c.vooc_cmds = {0xA8}; c.vooc_after_ms = 1500;
+        CHECK(run(c, true).second == Fail::Detected && c.wakes == 1); }
+    {   FakeCharger c;
+        CHECK(run(c, true).first >= kVoocDetectMaxMs && c.now <= k2::charger_test::kCutStepBudgetMs); }
+}
 static void vooc_silent_charger() {
     FakeCharger c;
     Engine e(c);
     CHECK(e.start(Proto::Vooc, 5000, false) == Fail::None);
-    c.run(e, 5000);   // 2 listens and the rest between them: silent is called only after both wakes
-    CHECK(e.state() == State::Negotiating);
+    c.run(e, 3500);   // 2 listens and the rest between them: silent is called only after both wakes
+    CHECK(e.state() == State::Negotiating && c.wakes == 2);
     c.run(e, 30000);
     CHECK(e.state() == State::Failed && e.fail() == Fail::NoAnswer);
     CHECK(c.resets == 1);
@@ -2833,6 +3027,10 @@ int main() {
     qc3_session_takes_qc3plus_and_back();
     qc3plus_no_response_holds_for_qc3b();
     qc3_join_needs_a_qc3_session();
+    qc3_joins_a_live_qc2_session();
+    early_bias_runs_the_hvdcp_timer_before_the_start();
+    early_bias_lets_go();
+    qc3_join_that_moves_nothing_gets_the_full_handshake();
     scp_join_keeps_the_readback_judging();
     scp_down_set_below_an_output_floor_is_not_taken();
     scp_slow_descent_is_not_a_floor();
@@ -2869,6 +3067,7 @@ int main() {
     legacy_5v_steps_fit_the_cut_window();
     silent_5v_steps_fit_the_cut_window();
     vooc_silent_charger();
+    vooc_listen_is_short_only_on_still_lines();
     vooc_wake_retries_until_the_adapter_clocks();
     vooc_wake_gives_up_after_the_last_try();
     vooc_silent_session_fits_the_derived_budget();

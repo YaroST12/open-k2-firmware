@@ -406,6 +406,7 @@ fc::Fail ChargerTestSession::request_fc(fc::Proto p, int mv, bool retarget, int 
     if (retarget) return fctrig::set_target(mv, true, ufcs_ma, p == fc::Proto::Scp ? ma : -1);
     // A PD-silent attach whose source is still announcing (quiet_ms below the caps' stale time) is not a contract; a load or a foreign sink still refuses.
     const bool silent_caps = ct::legacy_guard_override() && link::silent_caps_only_now();
+    fctrig::vooc_vendor(ct::bbk_vid(card_id_.vid) || fusb302::sink_status().oppo_svid);
     return fctrig::start(p, mv, true, silent_caps, ma, ufcs_ma);
 }
 fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
@@ -420,6 +421,7 @@ fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
     return fctrig::join_scp(mv, ma);
 }
 void ChargerTestSession::fc_keep(bool on) { fctrig::keep(on); }
+bool ChargerTestSession::fc_bias(bool begin) { return fctrig::early_bias(begin); }
 void ChargerTestSession::legacy_only(bool on) { fusb302::legacy_only(on); }
 void ChargerTestSession::pd_rescan() { fusb302::rescan(); }
 // One unit's ends (docs/features/CHARGER_TEST_FLOW.md): detach = Rd off, the 5 V default, VBUS dark; attach = Rd on as a fresh attach, the

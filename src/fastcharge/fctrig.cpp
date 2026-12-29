@@ -384,6 +384,7 @@ void HwEnv::log_ufcs_retry(const char* what, int try_no, std::span<const std::ui
     ufcs::hex(pending.first(std::min(ufcs::kHexChunk, pending.size())), h);
     K2LOG("[UFCS] retry t=%u %s try=%d pending=%d %s\n", u(systick::millis()), what, try_no, static_cast<int>(pending.size()), h);
 }
+void HwEnv::log_qc3_rejoin(int vbus_mv) { K2LOG("[FC] QC3 join: not taken at %d mV, full handshake\n", vbus_mv); }
 void HwEnv::reset_bus() { dpdm::start_reset(); }
 bool HwEnv::reset_busy() { return dpdm::reset_busy(); }
 void HwEnv::idle_bus() { dpdm::idle(); }
@@ -463,6 +464,7 @@ struct HwEnv final : fc::Env {
         if (fell_back) K2LOG("[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n", vbus_mv);
         else K2LOG("[FC] scp join: FCP session vbus=%dmV\n", vbus_mv);
     }
+    void log_qc3_rejoin(int vbus_mv) override { K2LOG("[FC] QC3 join: not taken at %d mV, full handshake\n", vbus_mv); }
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked) override {
         K2LOG("[FC] write 0x%02X = 0x%02X %s\n", reg, value, acked ? "ack" : K2_P("REFUSED"));
     }
@@ -734,6 +736,18 @@ Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma
 }
 
 void keep(bool on) { g_engine.keep(on); }
+
+bool early_bias(bool begin) {
+    if (begin && (g_scanner.running() || g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running())) return false;
+    const bool on = g_engine.early_bias(begin);
+    if (begin) {
+        if (on && dpdm::reset_busy()) dpdm::cancel_reset();
+        K2LOG("[FC] early D+ bias -> %d\n", on ? 1 : 0);
+    }
+    return on;
+}
+bool biased() { return g_engine.biased(); }
+void vooc_vendor(bool on) { g_engine.vooc_vendor(on); }
 
 Fail join_scp(int target_mv, int scp_ma) {
     const Fail f = g_engine.join_scp(target_mv, scp_ma);

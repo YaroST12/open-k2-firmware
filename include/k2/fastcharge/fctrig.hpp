@@ -38,6 +38,10 @@ Fail join_qc3(Proto p, int target_mv);
 #if K2_LAB
 Fail probe_qc35();   // the lab's QC3.5 tier query (fc::Engine::probe_qc35)
 #endif
+// The charger test's early D+ bias (Engine::early_bias); biased(): the lines carry it, though the state reads Idle.
+bool early_bias(bool begin);
+bool biased();
+void vooc_vendor(bool on);   // Engine::vooc_vendor
 void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
 // The link guard as the engine sees it: k2::link::inline_now(), except that the source's unanswered caps on the PD exit's own PD-silent
 // attach are no contract (link::silent_caps_only). A page that retargets a live session asks this, not link::inline_now().

@@ -56,7 +56,10 @@ another. The runner does this:
   RedetectHold guards the detection too. AFC has no wait of its own. The Review estimate counts a D+/D- row as its
   hold + 400 ms and a chained Legacy unit as its gap, not a detach and attach.
 - Chain level 2 (the `chain_level` knob, default) joins live sessions across units. The SCP unit starts on the FCP unit's
-  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3+ rows run in the QC3 session right after
+  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads). The QC3 unit starts on the QC2 unit's session when
+  QC2's last row passed: QC2 orders 5 V, D+ stays at 0.6 V, and after 200 ms at vSafe5V the continuous mode starts. A join
+  whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
+  verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
   The run order changes there; the Results order does not.
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
@@ -64,7 +67,11 @@ another. The runner does this:
   PD-silent attach settled.
 - A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob), or sooner on its evidence (`Runner::legacy_proven`): a 5 V row 100 ms after the handshake when VBUS never moved, a raised row after 250 ms when its last 100 ms lie within 20 mV. A port that cut its output in this run keeps the 500 ms. PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
-  (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
+  (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
+  5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V
+  at the charger's drop. A dip, a load, a PD frame or a D- that does not follow D+ releases the lines, and the unit opens its
+  handshake after the wait. No early bias on a retry attach, after the ceiling's Rd cycle, on a self-powered K2, or on a port that
+  went dark and still owes its DCP check. The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle. The 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
@@ -327,7 +334,8 @@ legacy row in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC, QC2 5 V
     VIVO 2.0 s, QC2 5 V 2.4 s, QC3 and QC3+ 5 V 3.6 s, UFCS 5 V 1.2 s. All fit. `test_fc_engine`, `test_fc_vivo` and `test_fc_ufcs`
     hold the silent worst cases (no handshake, handshake but no answer, no UFCS / VIVO reply, no Power_Ready) to the same budget.
   - The VOOC family (VOOC, SVOOC, SVOOC65) was the only one that did not fit (a silent session ran 10.5 s, 5.8 to 6.4 s per attempt
-    before a cut hit it). Its detection is now 2 tries, 1.6 s listen, 2.0 s rest = 5.2 s (`fc::kVoocDetectMaxMs`, tests
+    before a cut hit it). Its detection is now 2 tries, 2.0 s rest and a listen of 0.8 s on
+    still lines (3.6 s) or 1.6 s once D+ moved or the VID is OPPO / OnePlus / vivo (5.2 s, `fc::kVoocDetectMaxMs`, tests
     `tests/test_fc_engine.cpp`, `tests/test_charger_test.cpp`).
   - The exception is a class: any raised-target row the adapter never answers sits at 5 V until the row timeout (12 s, QC2 15 s),
     longer than one clean window. The SCP 10 V row is the one seen (a cut hit it at 46.4 s and the retry waited out the 12 s without

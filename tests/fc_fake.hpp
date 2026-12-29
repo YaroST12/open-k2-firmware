@@ -240,6 +240,7 @@ struct FakeCharger : k2::fc::Env {
         if (steps.size() == k2::fc::kVoocTrainSteps || steps.size() == k2::fc::kVoocBurstSteps) {
             ++wakes;
             vooc_wakes.emplace_back(steps.begin(), steps.end());
+            vooc_wake_ms = now;
         }
         for (const auto& s : steps) {
             ++played_steps; played_us += s.us;
@@ -354,8 +355,12 @@ struct FakeCharger : k2::fc::Env {
     std::vector<int> vooc_raw;
     std::size_t vooc_i = 0, vooc_raw_i = 0;
     std::uint32_t vooc_last_rx_ms = 0;   // fake clock of the last frame handed out
+    std::uint32_t vooc_wake_ms = 0, vooc_after_ms = 0;   // the last wake; the frames come this long after it
+    std::uint32_t vooc_edge_ms = 0;                      // D+ moves once (no frame) this long after each wake (0 = never)
+    std::uint32_t vooc_edged = UINT32_MAX;
     int vooc_rx(std::uint32_t) override {
-        if (wakes < vooc_wake_needed) return -1;
+        if (vooc_edge_ms && vooc_edged != vooc_wake_ms && now - vooc_wake_ms >= vooc_edge_ms) { vooc_edged = vooc_wake_ms; return k2::vooc::kEdges; }
+        if (wakes < vooc_wake_needed || now - vooc_wake_ms < vooc_after_ms) return -1;
         if (vooc_raw_i < vooc_raw.size()) { vooc_last_rx_ms = now; return vooc_raw[vooc_raw_i++]; }
         if (vooc_i >= vooc_cmds.size()) return -1;
         vooc_last_rx_ms = now;

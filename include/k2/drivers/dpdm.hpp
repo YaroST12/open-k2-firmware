@@ -147,7 +147,7 @@ int wait_dp(bool level, std::uint32_t timeout_us);
 // line, latched just before the next fall. Needs D+ in Listen and D- in RxPulldown. Both calls mask
 // interrupts for the frame (up to ~20 ms) and give the SysTick ticks back afterwards.
 //   rx_command: one adapter command, 9 bits (8 command bits + a trailing 0), or -1 when no frame
-//               started within first_timeout_us.
+//               started within first_timeout_us; vooc::kEdges (also negative) when D+ moved but no whole frame came.
 //   tx_reply:   the 9 bit phone reply, driven in the clock of the next frame (D- 50 us after each D+ rise);
 //               false when that clock did not come. D- returns to RxPulldown either way.
 int rx_command(std::uint32_t first_timeout_us);
