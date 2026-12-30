@@ -1181,6 +1181,10 @@ def step_selftest_variant():
     info.append(f"  selftest entry points: {len({n for v in entries.values() for n in v})} shipping functions called by "
                 f"{len(entries)} checks, {sum(map(len, faults.values()))} not in the shipping image as called")
     errs += [f"{check}: {n}: {why}" for check, v in faults.items() for n, why in v]
+    # The outliner leaves what the checks measure alone in both images; in the shipping one it knows it by tools/outline_keep.txt.
+    outline = ROOT / SELFTEST_BUILD / "outline" / "report.json"
+    unlisted = json.loads(outline.read_text())["unlisted"] if outline.exists() else []
+    errs += [f"{n}: a check reaches it, so tools/outline_keep.txt must list it (its header has the command)" for n in unlisted]
     # The deadline checks' cold closure at its pinned spot: their cycles move only when that code does.
     deadline = {c for c, k in perf_gate.load_baseline().get("classes", {}).items() if k == "deadline"}
     pin_info, pin_errs = check_selftest_pins(disasm, st_nm, map_text, deadline)

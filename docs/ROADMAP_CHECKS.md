@@ -73,6 +73,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** Baseus 140W with the EPR identity, Medium and Deep: the `replan ok` during the EPR entry names the full row count, no
   `wait-for-replan` behind it, all rows identical. A charger that refuses the entry, and a run stopped during the entry: the EPR
   rows read as before. A power cut in the 20 V row: the run resumes, enters EPR again and ends with the same rows.
+- **Shared pieces of cold code** (87205162, 57a4f013; host tests, the link's own check and the boot emulator only, not verified). The link moves
+  repeated cold code into `k2_outlined_*` pieces (-7.7 KB); deadline functions call `memset` directly again.
+  **Check:** `make perf-check` with the selftest image: `pd_codec` back near 30923 cycles (32149 with 319f9396), nothing else slower. With the
+  shipping image: `hw_smoke`, every page once, one Medium charger test and one PD Spec run with the rows as before, `debug loop` worst
+  pass unchanged.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names

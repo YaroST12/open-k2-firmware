@@ -79,7 +79,7 @@ SECTIONS
     INCLUDE zw_pins.ld
     /* K2_SELFTEST=1 window canaries (math_selftest.cpp ws_fast, rd_fast): the checks fail unless they run zero-wait */
     *(.text.hot.selftest_probe_ws .text.hot.selftest_probe_rd)
-    /* memset(p, 0, n)'s helper, made by the link's assembler (tools/asm_memzero.py): 6 B, on every deadline path memset is */
+    /* memset(p, 0, n)'s helper, made by the link's assembler (tools/asm_memzero.py): 6 B, called by the sampled code */
     *(.text.k2_memzero)
     /* UI fonts and 12x12 icon table (zero-wait reads speed up glyph decode and badge paints) */
     *(.rodata._ZN2k29kIconBitsE*)

@@ -374,9 +374,15 @@ LDFLAGS += -flifetime-dse=1
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
-# The link assembles through tools/ltoas/as (tools/asm_memzero.py): `movs r1, #0; bl memset` becomes `bl k2_memzero`. It
-# fails the link when it matches nothing.
+# The link assembles through tools/ltoas/as (tools/link_as.py): `movs r1, #0; bl memset` becomes `bl k2_memzero`
+# (tools/asm_memzero.py), then repeated sequences of cold code move into shared pieces (tools/asm_outline.py). Each pass fails
+# the link when it matches too little, and tools/outline_check.py proves the linked image against the compiler's own assembly.
+# K2_OUTLINE=0 leaves the pieces and the check out, for a bisect (give it its own BUILD_DIR).
 LDFLAGS += -B$(CURDIR)/tools/ltoas/
+K2_OUTLINE ?= 1
+OUTLINE_DIR = $(BUILD_DIR)/outline
+LINK_AS_DEPS = $(addprefix tools/,ltoas/as link_as.py asm_memzero.py asm_outline.py outline_keep.txt outline_check.py)
+LINK_ENV = $(if $(filter 1,$(K2_OUTLINE)),K2_OUTLINE_DIR=$(OUTLINE_DIR))
 
 # Hot acquisition / DSP / power-conversion objects compile at speed levels while UI pages stay at -Os
 # to preserve Flash budget: battery/dpsniff stay at -O2 (-O3 bloats dpsniff +9 KB), small integer hot
@@ -456,7 +462,7 @@ $(LOGDB_HDR): $(CXX_SRCS) $(wildcard $(INC_DIR)/*.hpp $(INC_DIR)/k2/*.hpp $(INC_
 # and linker setting (tools, CFLAGS, CXXFLAGS, LDFLAGS, -Werror, LTO); any flag edit or K2_WERROR /
 # EXTRA_*FLAGS change gives a new stamp, which deletes the old one and rebuilds and relinks everything.
 # Defined after the last global flag edit above; target-specific flags (version.o) are not part of it.
-CFG_FLAGS := $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS)
+CFG_FLAGS := $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS) | $(K2_OUTLINE)
 CFG_STAMP := $(BUILD_DIR)/.cfg-$(word 1,$(shell printf '%s' '$(subst ','"'"',$(CFG_FLAGS))' | md5sum))
 # A missing stamp must rebuild (.SECONDARY would otherwise treat it as an intermediate and skip it).
 .NOTINTERMEDIATE: $(CFG_STAMP)
@@ -535,7 +541,7 @@ ZW_PLACE = $(K2_HOT_BLOCK)
 # K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
 ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/ltoas/as tools/asm_memzero.py tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld $(LINK_AS_DEPS) tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	$(if $(wildcard $(PRIV_DIR)/moto_keys_priv.h),,$(warning moto_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Motorola auth keys))
 	@echo "  LD    $@"
@@ -551,14 +557,18 @@ endif
 	@# Link, place, relink until the placement is stable; a placement that no longer links (stale in an incremental dir,
 	@# or read from a link that had one) is dropped and the loop starts again from a link without it (tools/zw_link.py).
 	@$(PYTHON) tools/zw_link.py --target $@ --pins $(ZW_PINS_LD) --fill $(ZW_FILL_LD) \
-	  --link 'rm -f $(CG_DIR)/*.ci && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp' \
+	  --link 'rm -f $(CG_DIR)/*.ci && $(LINK_ENV) $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp' \
 	  --place '$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm && $(if $(K2_ZW_REF),$(OBJDUMP) -d $@.tmp > $(BUILD_DIR)/zw_place.dis &&) \
 	    $(PYTHON) tools/zw_place.py --list tools/zw_hot.txt \
 	    --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm --cg $(CG_DIR) --pins $(ZW_PINS_LD).new \
 	    --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm --dis $(BUILD_DIR)/zw_place.dis \
 	    --classes tools/perf_baseline.json)'
 else
-	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
+	@$(LINK_ENV) $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
+endif
+ifeq ($(K2_OUTLINE),1)
+	@$(PYTHON) tools/outline_check.py --input $(OUTLINE_DIR)/input.s --elf $@.tmp --map $(BUILD_DIR)/$(TARGET).map \
+	  --as-flags '$(ARCH_FLAGS)' --report $(OUTLINE_DIR)/report.json
 endif
 	@mv $@.tmp $@
 	@$(SIZE) $@
@@ -1077,7 +1087,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_TWIN_IMPORT=$(K2_TWIN_IMPORT) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_DIAG_CMDS=$(K2_DIAG_CMDS) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_TWIN_IMPORT=$(K2_TWIN_IMPORT) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_DIAG_CMDS=$(K2_DIAG_CMDS) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_OUTLINE=$(K2_OUTLINE) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.

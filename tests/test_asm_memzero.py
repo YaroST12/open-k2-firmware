@@ -56,8 +56,17 @@ class Rewrite(unittest.TestCase):
         self.assertEqual(n, 1)
         self.assertIn("\tbl\tk2_memzero\n\tbl\tmemset", out)
 
-    def test_the_inputs_of_a_command_line(self):
-        self.assertEqual(am.inputs(["-march=armv7e-m", "-meabi=5", "-o", "a.o", "in.s"]), [4])
+    def test_a_deadline_function_keeps_its_pair(self):
+        def func(name):
+            return (f"\t.type\t{name}, %function", f"{name}:", "\tmovs\tr1, #0", "\tbl\tmemset", "\tpop\t{r4, pc}",
+                    f"\t.size\t{name}, .-{name}")
+        text = asm(*func("_Z3pinv.constprop.0"), *func("_ZZ3pinvENKUlvE_clEv"), *func("_Z3hotv"), *func("_Z4coldv"))
+        keep = am.deadline(text, "P 0.0 44 _Z3pinv  # a pin\nH 9.0 44 _Z3hotv\n")
+        self.assertEqual(keep, {"_Z3pinv.constprop.0", "_ZZ3pinvENKUlvE_clEv"})
+        out, n = am.rewrite(text, keep)
+        self.assertEqual(n, 2)
+        self.assertEqual(out.count("\tmovs\tr1, #0\n\tbl\tmemset\n"), 2)
+        self.assertLess(out.rindex("\tbl\tmemset"), out.index("\tbl\tk2_memzero"))
 
 
 if __name__ == "__main__":
