@@ -645,9 +645,13 @@ remote::IdentifyResult Remote::identify_device(uint8_t op) {
 
 remote::RereadResult Remote::reread(uint8_t op, uint8_t mask) {
     remote::RereadResult r;
-    if (op == 1) {
+    if (op == remote::kRereadAnswers) {
+        r.read = {reinterpret_cast<const uint8_t *>(&fusb302::source_readout()), sizeof(pd::SourceReadout)};
+        return r;
+    }
+    if (op == 1 || op == remote::kRereadEvery) {
         K2LOG("[RMT] reread start mask=0x%02X\n", static_cast<unsigned>(mask));
-        if (!fusb302::reread_start(mask)) { r.status = remote::Status::Busy; return r; }
+        if (!fusb302::reread_start(mask, op == remote::kRereadEvery)) { r.status = remote::Status::Busy; return r; }
     } else if (op == 2) {   // stop a re-read and release the lab attach, whoever made it; Busy = a run or a far sink owns the line, nothing changed
         K2LOG("[RMT] reread abort\n");
         if (ui_.ports_busy() || !fusb302::reread_abort()) { r.status = remote::Status::Busy; return r; }

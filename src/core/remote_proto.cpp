@@ -1116,11 +1116,11 @@ constexpr uint8_t kOpWr = 1, kOpConfirm1 = 2;
 }  // namespace
 
 Status validate_reread(std::span<const uint8_t> p) {
-    static constexpr uint8_t kT[] = {9, 1,1,0, 2,2,0, 1,1,0, 2,2,0, 2,2,0, 2,2,0, 2,2,0, 1,1,0, 2,2,0};
+    static constexpr uint8_t kT[] = {11, 1,1,0, 2,2,0, 1,1,0, 2,2,0, 2,2,0, 2,2,0, 2,2,0, 1,1,0, 2,2,0, 2,2,0, 2,2,0};
     const Status st = validate_ops(p, kT);
     if (st != Status::Ok || p.size() < 2) return st;
-    static constexpr uint8_t kMin[] = {0, 1, 0, 0, 0, 0, 0, 0, 1};
-    static constexpr uint8_t kMax[] = {0, kRereadMaxMask, 0, kSinkCapExtMaxMode, 2, 1, 2, 0, 255};
+    static constexpr uint8_t kMin[] = {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1};
+    static constexpr uint8_t kMax[] = {0, kRereadMaxMask, 0, kSinkCapExtMaxMode, 2, 1, 2, 0, 255, 1, kRereadMaxMask};
     return (p[1] < kMin[p[0]] || p[1] > kMax[p[0]]) ? Status::BadArg : Status::Ok;
 }
 
