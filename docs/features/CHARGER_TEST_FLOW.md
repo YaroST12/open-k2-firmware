@@ -62,6 +62,9 @@ another. The runner does this:
   whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
   verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
+  When QC2's 20 V row held 12 V ("Class A"), QC3 asks its 20 V level from its own 12 V row (`Runner::asks_top`): the top shows there, and the
+  9 V and 5 V rows follow on the same session. A 20 V ask that is cut is asked again in its old place, behind QC3+; a first row on the way
+  down that fails is asked again in a session of its own (`Runner::top_undo`).
   The run order changes there; the Results order does not.
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a

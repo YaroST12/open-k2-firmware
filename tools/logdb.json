@@ -1172,6 +1172,7 @@
   "1175": "[CT] point %u mV: %d mV, window %u ms, %u samples, early %u, %u ms after the ask\n",
   "1176": "[CT] early UFCS: no reply, asked again in %dms\n",
   "1177": "[CT] early EPR entry: result %u, asked again after the whole wait\n",
-  "1178": "[CT] PD back in the legacy exit: no last PD attach\n"
+  "1178": "[CT] PD back in the legacy exit: no last PD attach\n",
+  "1179": "[CT] QC3 20V early: row %u asked again\n"
  }
 }

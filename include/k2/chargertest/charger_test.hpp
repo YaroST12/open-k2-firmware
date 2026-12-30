@@ -1321,6 +1321,8 @@ private:
     size_t fcp_hands_over(const Input&) const;
     bool skip_absent_pd(const Input&);
     bool qc3b_waits() const;
+    bool asks_top(const Input&) const;
+    bool top_undo(const Input&, Verdict, Reason);
     size_t qc3_mode_switch(const Input&, bool passed) const;
     void ride_session(size_t i, Unit u, const Input& in);
     void join_scp_unit(size_t i, const Input&);
@@ -1510,6 +1512,7 @@ private:
     uint32_t a_band_ms_ K2_BSS_INIT(0);
     uint32_t top_ms_ K2_BSS_INIT(0);     // the QC3 climb: up pulses unanswered at top_mv_ since (kClassATopMs; 0 = not at a top)
     uint16_t top_mv_ K2_BSS_INIT(0);
+    enum class Top : uint8_t { None, Asked, Back } top_ K2_BSS_INIT(Top::None);   // the QC3 20 V row runs from the 12 V row (asks_top); Back: the first row behind it
     uint16_t climb_mv_ K2_BSS_INIT(0);   // that row's last VBUS while the engine was still at it: the top of its climb (0 = no sample)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together

@@ -1137,6 +1137,13 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     if (proto_ == Proto::Scp) scp_ma_ = new_ma;
     prev_mv_ = guard_mv();
     entry_mv_ = std::max(0, env_.vbus_mv());
+    // A new level under a 12 V top whose up pulses of the last ask moved nothing: they are no pulses on their way, the way down starts here.
+    if (proto_ == Proto::Qc3 && qc3_cmd_n_ > 0 && target_mv_ > kQc3ClassAMaxMv && target_mv < entry_mv_ && entry_mv_ >= kQc3ClassABandMv &&
+        std::abs(entry_mv_ - qc3_base_mv_) < 2 * kQc3MoveMv) {
+        qc3_pending_mv_ = qc3_cmd_n_ = 0;
+        qc3_base_mv_ = qc3_seen_mv_ = entry_mv_;
+        due_ms_ = now;
+    }
     qc3_nomove_ = qc3_dead_ = 0;
     scp_still_ms_ = 0;
     change_ms_ = now;
