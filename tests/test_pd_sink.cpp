@@ -2091,6 +2091,19 @@ int main() {
         CHECK_EQ(r.sink.status().epr_left, true);   // our own exit, until a new entry, the source's exit or a reset
         CHECK_EQ(r.sink.status().held, false);
         CHECK_EQ(r.sink.status().mv, 5000);
+        // The SPR list that follows our exit gets a second 5 V Request. Its PS_RDY is stamped as a Request's own (ps_rdy_at), not as the release's.
+        const std::uint32_t back = r.sink.status().back_at;
+        r.run(10); r.caps = make_caps(false); r.data(kDataSourceCap, (5000u / 50) << 10 | 300);        CHECK_EQ(r.last_type(), kDataRequest);
+        CHECK_EQ(r.last_rdo() >> 28, 1u);
+        r.run(10); r.ctl(kCtlAccept);
+        CHECK_EQ(r.sink.status().ps_rdy_at, 0u);
+        r.run(50); r.ctl(kCtlPsRdy);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(r.sink.status().ps_rdy_at, r.now);
+        CHECK_EQ(r.sink.status().back_at, back);
+        CHECK_EQ(int(r.sink.status().pos), 1);
+        CHECK_EQ(r.sink.status().epr_left, true);
+        r.caps = make_caps(true);
         r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
         r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
         r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);

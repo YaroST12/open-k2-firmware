@@ -288,6 +288,19 @@ struct Fake final : ct::Env {
                 return pd::Err::Ok;
             }
         }
+        if (c.pos >= 1 && c.pos < 8 && !in.pd.epr_mode && (exited || exit_left)) {
+            if (exited) exit_times.push_back(in.now);
+            exited = false; exit_left = !exit_asks.empty();
+            const RowEntry e = exit_left ? exit_asks.front() : RowEntry::Ok;
+            if (exit_left) exit_asks.erase(exit_asks.begin());
+            if (e == RowEntry::Refused) { reject_times.push_back(in.now); in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Rejected; exited = exit_left = true; return pd::Err::Ok; }
+            if (e != RowEntry::Ok) {   // no Accept: the sink sends a Hard Reset itself; or the source sends one
+                reset_at = in.now + (e == RowEntry::Silent ? 500 : 30); in.pd.held = true; in.pd.state = pd::SinkState::Requesting; in.pd.result = pd::SinkResult::None;
+                exited = exit_left = true;
+                return pd::Err::Ok;
+            }
+            exit_left = false;
+        }
         if (c.pos == 0) {
             if (epr_refuse) {
                 in.pd.state = pd::SinkState::Failed; in.pd.result = pd::SinkResult::EprFailed; in.pd.epr_fail = epr_refuse_code;
@@ -435,10 +448,11 @@ struct Fake final : ct::Env {
         if (!pd && reannounce_ms && handed) { chatter_from = in.now + reannounce_after_ms; chatter_until = chatter_from + reannounce_ms; ++reannounces; }
         if (!release_ok || latched) return;
         in.vbus_mv = 5000;
-        if (pd && in.pd.epr_mode && spr_caps.valid) caps = spr_caps;
+        if (pd && in.pd.epr_mode && spr_caps.valid) { if (exit_list_ms) exit_list_at = in.now + exit_list_ms; else caps = spr_caps; }
         if (pd && release_ps_rdy && in.pd.held) in.pd.back_at = in.now;   // once: a repeated release sends nothing
+        if (pd && in.pd.epr_mode) { exit_rdy_at = exit_rdy_ms && !exit_list_ms ? in.now + exit_rdy_ms : 0; exited = true; }
         if (pd && in.pd.epr_mode) in.pd.epr_left = !source_exits;
-        if (pd) { in.pd.held = in.pd.epr_mode = false; in.pd.state = pd::SinkState::Ready; in.pd.mv = 5000; }
+        if (pd) { in.pd.held = in.pd.epr_mode = false; in.pd.state = exit_rdy_at ? pd::SinkState::Requesting : pd::SinkState::Ready; in.pd.mv = 5000; }
         if (pd && release_auto_hold) { in.pd.held = in.pd.auto_hold = true; in.pd.pos = 1; }
         else in.fc_state = fc::State::Idle;
     }
@@ -502,6 +516,10 @@ struct Fake final : ct::Env {
     std::vector<std::pair<ct::Phase, size_t>> phases;
     std::vector<std::pair<size_t, uint8_t>> attempts;   // journaled loss counters (step index, count)
     bool release_ps_rdy = false;   // the source answers the release's 5 V Request with a PS_RDY of its own
+    // Behind our EPR exit the source gives its SPR list again; its PS_RDY for the sink's answer comes exit_rdy_ms after the release (0 = never).
+    // exit_list_ms: the list itself comes that late (the PS_RDY then counts from it).
+    // exit_asks: the scripted answers to the first SPR Request behind each exit, one per Request; past the end each is taken.
+    uint32_t exit_rdy_ms = 0, exit_rdy_at = 0, exit_list_ms = 0, exit_list_at = 0; bool exited = false, exit_left = false; std::vector<RowEntry> exit_asks; std::vector<uint32_t> exit_times;
     std::vector<uint32_t> posts;   // the capture's post window of every PD hold
     void hold_begin(const ct::Step&, uint32_t post_ms) override { posts.push_back(post_ms); }
     void phase(ct::Phase p, size_t i) override { if (!alive()) return; phases.push_back({p, i}); if (jr && rn) jr->phase(p, rn->steps(), i); }
@@ -840,6 +858,8 @@ struct Fake final : ct::Env {
                 in.pd.mv = 5000; in.pd.pos = 1; in.pd.held = false;
             }
             if (reset_at && in.now >= reset_at) { reset_at = 0; source_hard_reset(); }
+            if (exit_list_at && in.now >= exit_list_at) { exit_list_at = 0; caps = spr_caps; exit_rdy_at = in.now + exit_rdy_ms; in.pd.state = pd::SinkState::Requesting; }
+            if (exit_rdy_at && in.now >= exit_rdy_at) { exit_rdy_at = 0; if (in.pd.state == pd::SinkState::Requesting && !in.pd.held) { in.pd.state = pd::SinkState::Ready; in.pd.ps_rdy_at = in.now; in.pd.pos = 1; } }
             if (entry_end_at && in.now >= entry_end_at) {   // the sink goes Idle, the 5 V contract stands
                 entry_end_at = 0; in.pd.state = pd::SinkState::Idle; in.pd.held = false;
                 in.pd.result = entry_silent ? pd::SinkResult::Timeout : pd::SinkResult::EprFailed; in.pd.epr_fail = entry_silent ? 0 : 4;
@@ -2571,6 +2591,61 @@ static void test_an_early_epr_entry_that_fails_leaves_no_trace() {
             }
             for (size_t n = 1; n < gaps.size(); ++n) CHECK_EQ(gaps[n] >= (n == 1 ? c.wait - 40 : 460u), true);
         }
+        CHECK_EQ(rows[0].size(), rows[1].size());
+        for (size_t n = 0; n < std::min(rows[0].size(), rows[1].size()); ++n) {
+            const ct::Step &a = rows[0][n], &b = rows[1][n];
+            CHECK_EQ(a.mv, b.mv); CHECK_EQ(int(a.verdict), int(b.verdict)); CHECK_EQ(int(a.reason), int(b.reason));
+            CHECK_EQ(a.detail, b.detail); CHECK_EQ(a.tries, b.tries); CHECK_EQ(a.ma, b.ma); CHECK_EQ(a.measured_mv, b.measured_mv);
+        }
+    }
+}
+// Behind our own EPR exit the first PS_RDY proves nothing (the source has yet to give its SPR list again); the PS_RDY of the contract on that list lets the
+// next row ask kPdBackMs behind it. An ask refused, unanswered or reset on is made once more behind the whole wait, leaves nothing on its row,
+// and every later row behind an exit has the whole wait. Without the second PS_RDY, with a dip or with another list: the whole wait, as before.
+static void test_the_way_back_behind_an_epr_exit() {
+    using E = Fake::RowEntry;
+    enum Ev { Rdy, NoRdy, Dip, List, Late };
+    struct Case { Ev ev; std::vector<E> early, full; uint32_t second; };   // second: the least wait of the second ask (0 = no miss)
+    const Case cases[] = {
+        {Rdy, {}, {}, 0}, {NoRdy, {}, {}, 0}, {Dip, {}, {}, 0}, {List, {}, {}, 0}, {Late, {}, {}, 0},   // Late: the list comes 200 ms behind the exit's own PS_RDY
+        {Rdy, {E::Refused}, {}, 500}, {Rdy, {E::Silent}, {}, 500}, {Rdy, {E::Reset}, {}, 500},
+        {Rdy, {E::Refused, E::Refused, E::Refused}, {E::Refused, E::Refused}, 500},   // for good: the maximum, then 1 A
+        {Rdy, {E::Reset, E::Reset}, {E::Reset}, 500}, {Rdy, {E::Reset, E::Reset, E::Reset}, {E::Reset, E::Reset}, 500},
+    };
+    constexpr uint32_t kRdy = 80;
+    for (const Case& c : cases) {
+        std::vector<ct::Step> rows[2];
+        for (const int full : {0, 1}) {
+            if (full && c.ev != Rdy) continue;
+            Fake f = epr_run_fake(); f.step_ms = 20; f.release_ps_rdy = true; f.exit_rdy_ms = full || c.ev == NoRdy ? 0 : kRdy;
+            f.entry_resets_base = 1;   // the settle behind it makes the SPR list a known one (Runner::known_return) before the first exit
+            if (c.ev == Late) { f.exit_list_ms = 200; f.pd_slew_ms = 1500; }   // rows long enough for the EPR list to be a settled one
+            f.exit_asks = full ? c.full : c.early;
+            ct::Runner r(f);
+            CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Epr) | ct::bit(A::Pps) | ct::bit(A::EprAvs)}, f.in, true), ct::Reason::None);
+            std::vector<uint32_t> gaps; uint32_t back = 0; size_t seen = 0; bool was = false; int shake = 0;
+            for (unsigned n = 0; n < 900000 && r.state() != ct::State::Done; n += 20) {
+                if (was && !f.in.pd.epr_mode && f.exited && c.ev == Dip) shake = 6;
+                if (was && !f.in.pd.epr_mode && f.exited && c.ev == List) f.caps.pdos[4] = pd::decode_pdo(f.caps.pdos[4].raw ^ 2);
+                was = f.in.pd.epr_mode;
+                if (shake && --shake == 1) f.in.vbus_mv = 4600; else if (shake == 0 && f.in.vbus_mv == 4600) f.in.vbus_mv = 5000;
+                const bool low = pd::is_vsafe5(f.in.vbus_mv) && !f.in.pd.held && !f.in.pd.epr_mode;
+                if (!low) back = 0; else if (!back) back = f.in.now;
+                const uint32_t b = back;   // the source's 5 V, before its PS_RDY
+                f.tick(r, 20);
+                if (f.exit_times.size() > seen) { seen = f.exit_times.size(); gaps.push_back(b ? f.exit_times.back() - b : 0); }
+            }
+            CHECK_EQ(r.state(), ct::State::Done);
+            rows[full].assign(r.steps().begin(), r.steps().end());
+            CHECK_EQ(gaps.size() >= 2, true);
+            if (gaps.size() < 2) continue;
+            if (c.ev == Late) { for (const uint32_t g : gaps) CHECK_EQ(g >= 200 + kRdy + ct::kPdBackMs - 40 && g <= 200 + kRdy + ct::kPdBackMs + 60, true); continue; }
+            if (full || c.ev != Rdy) { for (const uint32_t g : gaps) CHECK_EQ(g >= 460, true); continue; }
+            CHECK_EQ(gaps[0] >= kRdy + ct::kPdBackMs - 40 && gaps[0] <= kRdy + ct::kPdBackMs + 60, true);
+            for (size_t n = 1; n < gaps.size(); ++n)
+                CHECK_EQ(c.second ? gaps[n] >= 460 : gaps[n] <= kRdy + ct::kPdBackMs + 60, true);
+        }
+        if (c.ev != Rdy) continue;
         CHECK_EQ(rows[0].size(), rows[1].size());
         for (size_t n = 0; n < std::min(rows[0].size(), rows[1].size()); ++n) {
             const ct::Step &a = rows[0][n], &b = rows[1][n];
@@ -12343,7 +12418,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

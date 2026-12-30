@@ -70,9 +70,12 @@ another. The runner does this:
 - Behind the run's last QC session VBUS settles at 5 V for 200 ms (`Runner::last_qc_back`), not 500: no unit follows. An attach that set an FCP or
   SCP level, a cut or a dip keeps the 500 ms.
 - Between two SPR PD rows VBUS settles at 5 V for 150 ms once the PS_RDY of the 5 V contract arrived (`Runner::back_at_5v`, the sink's `back_at` stamp). After a dip, a reset,
-  a list change or without that PS_RDY it is 500 ms. The EPR exit and the list settle have their own waits.
-- An EPR row behind an SPR PD row enters after the same 150 ms on the same evidence. If the source refuses that entry, does not answer or resets, the try leaves nothing on the row: it enters again after 500 ms
-  at 5 V (after a reset: the usual 2 s settle), that result counts with its usual retries, and every later entry of the run waits 500 ms (`Runner::epr_early_`, log line `[CT] early EPR entry`).
+  a list change or without that PS_RDY it is 500 ms. The list settle has its own wait.
+- Behind our own EPR exit the source gives its SPR list again and the sink answers it with a second 5 V Request. The next row asks 150 ms behind that Request's PS_RDY; the exit's
+  own PS_RDY does not count. A list the attach has not held for 1.5 s, or no second PS_RDY, keeps the longer wait. A row above 5 V that needs the changed plan on flash first still waits for
+  the journal, which writes 600 ms behind the last PS_RDY at the earliest (`kAfterContractMs`).
+- An EPR row behind an SPR PD row enters after the same 150 ms on the same evidence. If the source refuses an early entry, or an early ask behind an EPR exit, does not answer or resets, the try leaves nothing on the row: it is asked again after 500 ms
+  at 5 V (an entry after a reset: the usual 2 s settle), that result counts with its usual retries, and every later entry and ask behind an exit of the run waits 500 ms (`Runner::pd_early_`, log line `[CT] early PD ask`).
   Behind a fixed 5 V row the release asks for no new contract, so there is no PS_RDY and the wait stays 500 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady

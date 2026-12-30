@@ -1859,14 +1859,19 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.mv == 5000 && s.group != Group::Qc3 && ((s.group != Group::Ufcs && s.group != Group::Scp) || pd::is_vsafe5(from_mv_))) return false;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv, in.vbus_mv);
 }
-// Behind an SPR PD row, in front of another PD row (an EPR one too, see epr_early_): the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
-// own), so kPdBackMs of steady vSafe5V is enough. A dip after the first 5 V sample, a reset of either side, a list that changed, or no
-// PS_RDY keeps the 500 ms. So does a release that left EPR mode: the SPR list came back in it (hand_ms_) and a second
-// 5 V contract follows. A 5 V PPS row is no exception: the stamp is PDO 1's contract and VBUS never moved.
-bool Runner::back_at_5v(const Input& in) const {
-    return pd_owned_ && !fc_owned_ && !rel_dip_ && index_ < count_ && !is_epr(steps_[index_].algorithm) && link_resets(in.pd) == resets_ &&
-           list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 &&
-           in.pd.back_at && int32_t(in.pd.back_at - phase_ms_) >= 0 && int32_t(hand_ms_ - phase_ms_) < 0;   // not release_ms_: that one moves when the release is asked again
+// In front of another PD row: is the 5 V a contract the source said PS_RDY for? Then kPdBackMs of steady vSafe5V is enough, else 500 ms.
+// Spr: behind an SPR row, the release's own PS_RDY (SinkStatus::back_at; ps_rdy_at is the row's own). A 5 V PPS row is no exception: the stamp is
+// PDO 1's contract and VBUS never moved.
+// Exit: the release left EPR mode. Its own PS_RDY came before the Exit and proves nothing here; the source gave its SPR list again (hand_ms_), the sink
+// answered it with a second 5 V Request, and that one's PS_RDY counts.
+// A dip after the first 5 V sample, a reset of either side, a list that changed by itself and an EPR list still in hand keep the 500 ms.
+Runner::Back5v Runner::back_at_5v(const Input& in) const {
+    const auto& pd = in.pd;
+    if (!pd_owned_ || fc_owned_ || rel_dip_ || index_ >= count_ || link_resets(pd) != resets_ || !list_settled(in.now) ||
+        pd.state != pd::SinkState::Ready || pd.mv != 5000 || pd.epr_mode || hand_epr_) return Back5v::No;
+    const auto since = [](uint32_t at, uint32_t from) { return at && int32_t(at - from) >= 0; };
+    if (int32_t(hand_ms_ - phase_ms_) >= 0) return pd.epr_left && since(pd.ps_rdy_at, hand_ms_) ? Back5v::Exit : Back5v::No;
+    return !is_epr(steps_[index_].algorithm) && since(pd.back_at, phase_ms_) ? Back5v::Spr : Back5v::No;   // not release_ms_: that one moves when the release is asked again
 }
 // The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
 // that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
@@ -2759,17 +2764,21 @@ bool Runner::can_retry(const Step& s) const {
     K2LOG("[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n", unsigned(index_), int(in.vbus_mv), unsigned(in.session),
           unsigned(session_), unsigned(link_resets(in.pd)), unsigned(resets_), unsigned(pd::user_hold(in.pd)), unsigned(in.pd.mv));
 }
-// The early entry failed without a reset (EPR_Mode Enter_Failed, or no answer in the sink's own time): the row goes back to Pending, the sink asks
-// for 5 V again and the row enters once more behind the whole wait.
-bool Runner::epr_early_missed(const Input& in) {
-    if (epr_early_ != EprEarly::Trying || !is_epr(steps_[index_].algorithm)) return false;
+void Runner::pd_early_off(const Input& in) {
+    pd_early_ = PdEarly::Off;
+    K2LOG("[CT] early PD ask, row %u: result %u, asked again after the whole wait\n", unsigned(index_), unsigned(in.pd.result));
+}
+// The early ask failed without a reset (refused, or no answer in the sink's own time): the row goes back to Pending, the sink goes back to 5 V and the
+// row is asked once more behind the whole wait.
+bool Runner::pd_early_missed(const Input& in) {
+    if (pd_early_ != PdEarly::Trying || steps_[index_].group != Group::Pd) return false;
+    using R = pd::SinkResult;
+    const bool epr = is_epr(steps_[index_].algorithm);
     const auto r = in.pd.result;
-    if (r != pd::SinkResult::EprFailed && r != pd::SinkResult::Timeout && r != pd::SinkResult::TxFailed) {
-        if (in.pd.epr_mode && (in.pd.state == pd::SinkState::Transition || in.pd.state == pd::SinkState::Ready)) epr_early_ = EprEarly::Free;   // entered
-        return false;
-    }
-    epr_early_ = EprEarly::Off;
-    K2LOG("[CT] early EPR entry: result %u, asked again after the whole wait\n", unsigned(r));
+    if (row_ready(in, steps_[index_]) || (epr && in.pd.epr_mode && in.pd.state == pd::SinkState::Ready)) { pd_early_ = PdEarly::Free; return false; }   // a Reject in EPR mode is about the level
+    if (r != R::EprFailed && r != R::Timeout && r != R::TxFailed && (epr || (r != R::Rejected && r != R::WaitExhausted))) return false;
+    pd_early_off(in);
+    if (r == R::Rejected) settle_until_ = in.now + kRejectSettleMs;   // as behind any Reject
     steps_[index_].verdict = Verdict::Pending;
     release(in, false);
     return true;
@@ -2779,9 +2788,9 @@ void Runner::retry_pd_row(const Input& in, bool lost) {
     pd_retry_ = index_; ++retries_; end_probe();
     const auto algo = steps_[index_].algorithm;
     settle_ms_ = is_epr(algo) ? kEprSettleMs + kEprSettleStepMs * (retries_ - 1u) : 0;
-    if (epr_early_ == EprEarly::Trying && is_epr(algo)) {   // the early entry's reset: the settle of a first retry, but none counted
-        epr_early_ = EprEarly::Off; retries_ = 0; lost = true;
-        K2LOG("[CT] early EPR entry: result %u, asked again after the whole wait\n", unsigned(in.pd.result));
+    if (pd_early_ == PdEarly::Trying) {   // the early ask's reset: the settle of a first retry (500 ms for an SPR row), but none counted
+        pd_early_off(in); pd_retry_ = SIZE_MAX; retries_ = 0; lost = true;
+        settle_ms_ = std::max<uint32_t>(settle_ms_, 500u);
     }
     if (low_programmable(steps_[index_])) cut_index_ = index_;
     Step& s = steps_[index_];
@@ -3545,7 +3554,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = one_wire_ = ask_again_ = ask_long_ = false; attach_max_mv_ = 0;
     forget_lists();
-    list_tracking_ = flight_restart_ = wd_wait_ = false; epr_early_ = EprEarly::Free;
+    list_tracking_ = flight_restart_ = wd_wait_ = false; pd_early_ = PdEarly::Free;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
 }
@@ -3725,19 +3734,20 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
         epr_next = pd_next && is_epr(steps_[i].algorithm);
-        pd_next = pd_next && (!epr_next || epr_early_ != EprEarly::Off);
     }
+    const Back5v back = pd_next ? back_at_5v(in) : Back5v::No;
+    const bool netted = back != Back5v::No && (epr_next || back != Back5v::Spr);   // asked with a safety net (pd_early_)
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
     if (stable_ && !safe5(in.vbus_mv)) rel_dip_ = true;
-    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : pd_next && back_at_5v(in) ? kPdBackMs :
+    const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : back != Back5v::No && !(netted && pd_early_ == PdEarly::Off) ? kPdBackMs :
                           (hot_ || pd_owned_) ? last_qc_back() ? kLastBackMs : 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);
         pd_owned_ = fc_owned_ = recover_ = false; cut_index_ = SIZE_MAX; settle_ms_ = 0;
-        if (epr_early_ != EprEarly::Off) epr_early_ = epr_next && need == kPdBackMs && in.now - stable_ms_ < 500 ? EprEarly::Trying : EprEarly::Free;
+        if (pd_early_ != PdEarly::Off) pd_early_ = netted && need == kPdBackMs && in.now - stable_ms_ < 500 ? PdEarly::Trying : PdEarly::Free;
         if (stopping_) stop_run(State::Stopped);
         else next(in);
     }
@@ -3860,7 +3870,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         fail_and_recover(in, Verdict::Fail, Reason::HardReset, 0, true);
         return;
     }
-    if (!between_ && epr_early_missed(in)) return;
+    if (!between_ && pd_early_missed(in)) return;
     // A Reject of the maximum is no verdict: the row is asked once more at 1 A, after the settle a source wants behind a Reject.
     if (s.group == Group::Pd && in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Rejected && asks_maximum(s) &&
         can_retry(s)) {
