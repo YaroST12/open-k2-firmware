@@ -12251,6 +12251,52 @@ static void test_the_chains_own_answered_ask_is_the_attachs() {
     CHECK_EQ(first[NoAnswer] - first[Own] >= pd::kChainSettleMs, true);
     CHECK_EQ(first[AskedBeforeRead], first[NoAnswer]);
 }
+// Behind the chain's own answer the EPR entry comes 0.3 s earlier, 1.3 s into the SPR list (Baseus 140W, 2026-12-30). That list came twice, before the
+// chain and as the answer, so the K2's own EPR exit still brings back a known one: the next row goes out as fast as with the second ask. A list
+// the chain changed was heard once, one that differs after the exit is new: both settle in full.
+static void test_the_chains_answer_keeps_the_list_known_behind_an_epr_exit() {
+    enum { Asked, Own, ChainChanged, ExitDiffers, Cases };
+    uint32_t held[Cases] = {}, wait[Cases] = {};
+    for (int k = 0; k < Cases; ++k) {
+        Fake f = epr_run_fake(); f.step_ms = 20; f.release_ps_rdy = true; f.exit_rdy_ms = 80; f.info_mode = 1; f.info_list = f.epr_caps;
+        f.in.cable_read = true; f.in.cable_quiet = false; f.ask_mode = 1; f.ask_answer_ms = 20; f.ask_req_ms = 60;
+        f.in.spoof_on = true; f.in.spoof_mv = 50000; f.in.spoof_ma = 5000; f.in.cable_observed = false;
+        f.caps.pdos[3] = pd::decode_pdo(((20000u / 50) << 10) | 500);   // the list has all a 5 A cable allows
+        f.first_list = f.gated_list = f.epr_caps = f.info_list = f.caps;
+        for (pd::SourceCaps* c : {&f.epr_caps, &f.info_list}) { c->epr = true; c->num_pdos = 8; c->pdos[7] = pd::decode_pdo((560u << 10) | 500); }
+        const pd::SourceCaps last = f.first_list;
+        if (k == ChainChanged) f.first_list.pdos[1] = pd::decode_pdo((180u << 10) | 200);
+        pd::XiaomiTrace xm; xm.authed_at = 1; f.in.xm = &xm;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Pd3Fixed) | ct::bit(A::Epr), {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+        uint32_t list = 0, entry = 0, back = 0; bool was = false;
+        for (unsigned n = 0; n < 300000 && r.state() != ct::State::Done; n += 20) {
+            const uint32_t up = f.rd_on && f.back_done ? f.in.now - f.rd_on_at - f.back_ms : 0;
+            if (up >= 560 && up < 580) { xm.authed_at = f.in.now; if (k == ChainChanged) { f.caps = last; f.caps.active_cc = 1; } }
+            f.in.chain_answered = k != Asked && up >= 640;
+            f.in.chain_done = up >= 640 + pd::kChainSettleMs;
+            if (!list && up) list = f.in.now - up;
+            if (!entry && f.in.pd.epr_mode) entry = f.in.now;
+            if (was && !f.in.pd.epr_mode && f.exited && !back) {
+                back = f.in.now;
+                if (k == ExitDiffers) f.caps.pdos[1] = pd::decode_pdo((180u << 10) | 200);
+            }
+            was = f.in.pd.epr_mode;
+            f.tick(r, 20);
+            if (back && !wait[k] && !f.exit_times.empty()) wait[k] = f.exit_times[0] - back;
+        }
+        held[k] = entry - list;
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, k == Asked ? 1 : 0);
+        CHECK_EQ(only_pass_or_skip(r), true);
+        std::printf("[known list] case %d: SPR list %u ms before the entry, next request %u ms behind the exit\n", k, unsigned(held[k]), unsigned(wait[k]));
+    }
+    CHECK_EQ(held[Asked] >= ct::kListSettleMs && held[Own] < ct::kListSettleMs, true);   // the case at hand
+    CHECK_EQ(wait[Own], wait[Asked]);
+    CHECK_EQ(wait[Own] <= 80 + ct::kPdBackMs + 60, true);
+    CHECK_EQ(wait[ChainChanged] >= ct::kListSettleMs, true);
+    CHECK_EQ(wait[ExitDiffers] >= ct::kListSettleMs, true);
+}
 // The Deep cable check's 3 A read brings the same list again, as it must. A list at 3 A has all that cable allows and is not asked again; one
 // under it is, as is one after a Hard Reset. The 5 A read and the attaches after it still ask right behind the chain. The same list under
 // the 5 A read is the suspect case, and the whole run asks late from there.
@@ -12456,7 +12502,7 @@ int main() {
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
-    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_chains_own_answered_ask_is_the_attachs(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_chains_own_answered_ask_is_the_attachs(); test_the_chains_answer_keeps_the_list_known_behind_an_epr_exit(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();

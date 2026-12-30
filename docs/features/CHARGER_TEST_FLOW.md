@@ -914,7 +914,8 @@ Restart rules for a mid-run re-announce (user decision 2026-11-09):
   that arrives inside the window restarts it. The sink's single-Request gate still applies. One exception (`Runner::known_return`):
   a list this attach has held for the full 1500 ms (counted from START's contract when the first unit keeps START's attach) and that
   comes back because the K2 itself left or entered EPR mode, or the entry's EPR list when it equals, word for word, the one the source
-  gave in SPR mode right before the entry. A list that
+  gave in SPR mode right before the entry, or the SPR list it gave both before its Xiaomi chain and as the answer to the chain's own
+  Get_Source_Cap (then the attach asks no second time and may reach the entry before the 1500 ms). A list that
   differs, changes by itself, follows a reset or the source's own exit, or belongs to an unfinished Xiaomi chain settles in full.
 - The row in flight is restarted at its new slot and current word once the list has settled (the restart is not a try:
   `tries` counts only source failures). A row not offered ends `Withdrawn`, then releases to 5 V through the sink gate.
