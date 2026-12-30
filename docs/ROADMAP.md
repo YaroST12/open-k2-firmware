@@ -89,6 +89,10 @@ Rules:
 
 ## Current bugs
 
+- **PD_REREAD ops 1 and 10 have no check for a running charger test or tool** (2026-12-30, read in `Remote::reread` and
+  `fusb302::reread_start`, not reproduced). `remote_proto.hpp` says Busy during a charger test; only op 2 looks at `ports_busy()`. A start
+  between two steps would put questions into the run. The web page asks the K2 for its running job first; `k2_remote.py` does not.
+  **Left:** the same check in ops 1 and 10, with a host test.
 - **The `K2_LAB=1` image does not fit** 2026-12-30, main be5e88fe: 4372 B over (`make gate K2_LAB=1` and `make hard-gate` fail on it). The shell and the
   lab words cost about 25 KB, so by the sizes 1.4.3-649 was too big for it already. **Left:** leave Device twins out of that image, as the
   self-test image does.
@@ -240,9 +244,16 @@ Rules:
   - A Medium or Deep charger test and `k2_remote source-info --read` also ask Get_Battery_Cap and Get_Battery_Status (first battery, only when the
     charger reports one), Get_Country_Codes and Get_Country_Info (first code).
   - `k2_remote source-info` [`--json`] shows each question as answered, no answer, not supported, rejected or not asked.
-  **Left:** the pages (Charger header "45W, up to 65W" with a DPS badge, a Limit row, Details, Log, the pop-up when the charger cuts its power, the
-  web page). Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
+  - Web Charger page, "Charger answers" (2026-12-30, k2/msg-web; built, not verified on a real K2): power now and maximum, DPS yes / no / not
+    reported, what limits it; then every PD and UFCS question with its outcome, fields and raw bytes. ASK AGAIN has the K2 ask everything
+    (off while a sink is inline or the K2 is asking, refused while a test or tool runs, each with the reason). The page reads the K2 when the attach or an
+    answer changes (three requests), never on a timer; with the firmware log off it can miss an Alert's new Status: READ ANSWERS reads it.
+    Not on the page, no remote command carries them: PPS_Status, Manufacturer_Info, the source's Revision, the raw extended capabilities.
+  **Left:** the K2's pages (Charger header "45W, up to 65W" with a DPS badge, a Limit row, Details, Log, the pop-up when the charger
+  cuts its power). Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
   **Check:** Anker A120M (DPS, 65 W to 45 W), Baseus 140W, UGREEN 65W, a PD 2.0 charger, a power bank with a battery count.
+  Web: open Charger with the A120M attached: Power not supported, Status "Limited by the cable's current" (gone with the 5 A spoof), the same
+  as `source-info` and `ufcs info`; ASK AGAIN keeps the contract; inline the button is off; a charger test on the page's own poll is not slower.
   Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
   charger-test STARTs without `Hard reset received`, and under a load that heats it one `[PD] Alert from the source` line with one
   `[PD] Status` behind it and `limited_by` set. Light, Medium and Deep before and after on one charger: the same rows, verdicts and levels.
@@ -255,7 +266,7 @@ Rules:
   **Check:** Baseus FH22 or 140W, then a second UFCS brand: Light, Medium and Deep give the same rows, order and verdicts as the build before;
   `ufcs info` after each; Source_Information within 100 mV of the meter; Deep ends the unit with `exit acked`, VBUS stays at 5 V and the QC2
   unit behind it passes; no `link reset or lost ... after` line. `fc trigger ufcs --volts 5`, then `ufcs info --more`: the session holds.
-  **Left:** the pages and the web view (a separate step). Get_Cable_Info goes to the source's address; the reference names the cable chip.
+  The web Charger page shows them (see the entry above). **Left:** the K2's pages. Get_Cable_Info goes to the source's address; the reference names the cable chip.
 - **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
   recognises the load by its 5 ohm and shows `Cable 91mOhm V55 G36` (total, VBUS leg, GND leg) in the Result row; after the
   button the value stays 8 s in grey under `Last`. The same from `k2_remote.py cable-r` and the web Lines page. No menu,
