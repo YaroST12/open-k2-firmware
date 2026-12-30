@@ -16,6 +16,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     QC3 only), keep their 20 V rows.
   - The QC3 row back at 5 V (4418d41c) and the single last pulse (0d1ced1b): Baseus 140W, OnePlus 120W USB-A (slow fall),
     Huawei 100W (214 mV steps, two single pulses as before).
+  - The first QC3 pulse at the ask ("perf(fc): send a QC3 step's first pulse at the ask", host tests only): Baseus 140W, Deep: the `[QC3]` line
+    of each sweep point 0 to 2 ms behind `QC3 negotiating` (18 ms before), about 145 ms a point, all rows and points as before. The OnePlus
+    120W USB-A (slow fall), the Huawei 100W and the UGREEN 65W (8.0 / 8.1 V toggle) pass their QC3 rows.
   - D+ bias in the Baseline behind UFCS (28bb632b): a charger with UFCS and QC, 10 Medium runs without a failed QC2 5 V row.
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.

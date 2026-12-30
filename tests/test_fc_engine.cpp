@@ -616,6 +616,52 @@ static void qc3_known_step_sends_all_but_the_last_pulse_at_once() {
     }
 }
 
+// A new target from a still level sends its first pulse on the next pass, wherever the ask falls in the loop's 20 ms poll. The gaps behind it are
+// the loop's own. Not still, no short cut: a retarget while a pulse is out, or behind a move of VBUS less than 100 ms old, waits for the poll.
+static void qc3_first_pulse_goes_out_at_the_ask() {
+    for (std::uint32_t phase = 0; phase < 20; ++phase) {
+        FakeCharger c; c.qc3_delay_ms = 20; c.slew_mv_per_s = 20000;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 6400, true) == Fail::None);
+        c.run(e, 6000 + phase);
+        for (const int target : {6600, 9000, 6400}) {
+            CHECK(e.state() == State::Active && e.qc3_still());
+            c.qc3_batches.clear();
+            const std::uint32_t t0 = c.now;
+            CHECK(e.set_target(target, true) == Fail::None);
+            c.run(e, 4000 + phase);
+            CHECK(!c.qc3_batches.empty());
+            if (c.qc3_batches.empty()) return;
+            CHECK(c.qc3_batches[0].t - t0 <= 2);
+            CHECK(c.qc3_batches[0].pending == 0);
+            for (std::size_t i = 1; i < c.qc3_batches.size(); ++i) CHECK(c.qc3_batches[i].t - c.qc3_batches[i - 1].t >= 20);
+        }
+    }
+    unsigned out = 0, moved = 0;   // the latest first pulse over the phases of the poll
+    for (std::uint32_t phase = 0; phase < 20; ++phase) {
+        for (const bool pulse : {true, false}) {
+            FakeCharger c; c.qc3_delay_ms = 20; c.slew_mv_per_s = 20000;
+            Engine e(c);
+            CHECK(e.start(Proto::Qc3, 6400, true) == Fail::None);
+            c.run(e, 6000);
+            CHECK(e.state() == State::Active);
+            c.qc3_batches.clear();
+            if (pulse) { CHECK(e.set_target(9000, true) == Fail::None); c.run(e, 45 + phase); }   // the climb is under way
+            else { c.vbus = c.vbus_pending = c.vbus_mv() + 100; c.run(e, 40 + phase); CHECK(e.state() == State::Active && !e.qc3_still()); }
+            const std::size_t had = c.qc3_batches.size();
+            const std::uint32_t t0 = c.now, last = had ? c.qc3_batches.back().t : 0;
+            CHECK(e.set_target(12000, true) == Fail::None);
+            c.run(e, 1000);
+            CHECK(c.qc3_batches.size() > had);
+            if (c.qc3_batches.size() <= had) return;
+            const std::uint32_t t = c.qc3_batches[had].t;
+            if (pulse) { CHECK(t - last >= 20); out = std::max(out, unsigned(t - t0)); }
+            else moved = std::max(moved, unsigned(t - t0));
+        }
+    }
+    CHECK(out > 2); CHECK(moved > 2);
+}
+
 // Open-loop bound: a level the expected pulse count cannot explain aborts the row.
 static void qc3_open_loop_bound_aborts_a_runaway() {
     FakeCharger c;
@@ -848,8 +894,8 @@ static void qc3_fast_fall_is_not_paced() {
         Engine e(c);
         const int t = down_ms(c, e, 12000, 5000);
         CHECK(e.state() == State::Active);
-        CHECK(c.pulses_down == 35);   // both figures are those of the unpaced loop
-        CHECK(t == (fall ? 790 : 630));
+        CHECK(c.pulses_down == 35);   // this one and the time are those of the unpaced loop
+        CHECK(t == (fall ? 781 : 621));   // without the wait for the poll at the ask, 9 ms in this phase
     }
 }
 // QC3+ keeps its own rule (user 2026-12-15, Q2 a): no floor is named in a QC3+ session.
@@ -3365,7 +3411,7 @@ int main() {
     qc3plus_toggling_level_counts_as_arrived();
     qc3_wide_swing_is_not_a_level();
     qc3_last_steps_are_single_pulses();
-    qc3_known_step_sends_all_but_the_last_pulse_at_once();
+    qc3_known_step_sends_all_but_the_last_pulse_at_once(); qc3_first_pulse_goes_out_at_the_ask();
     qc3_open_loop_bound_aborts_a_runaway();
     qc3plus_without_response_is_no_response();
     qc3plus_dead_batches_wait_shorter_after_the_first();

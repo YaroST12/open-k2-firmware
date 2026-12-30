@@ -25,7 +25,7 @@ constexpr std::uint32_t kScpRbLateMs = 200, kScpRbRetryMs = 50;   // SCP set rea
 constexpr int kScpRbMoveMv = 10;                                  // least VBUS move that counts for a small step
 constexpr std::uint32_t kQc3JoinSettleMs = 8000;   // QC2 back to 5 V on a QC3 join: an unloaded output falls slowly (the Runner's own release wait)
 constexpr std::uint32_t kQc3TransitionMs = 12000;
-constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
+constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop; a new target from a still level does not wait for it (set_target)
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
 constexpr std::uint32_t kQc3PlusDeadMs = 300;   // ... and this for a QC3+ batch after one that moved nothing, VBUS still at the entry level
 constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
@@ -1125,6 +1125,9 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     const Fail f = validate(proto_, target_mv, confirmed);
     if (f != Fail::None) return f;
     const std::uint32_t now = env_.now_ms();
+    // An Active QC3 output, no pulse and no move for kQc3StableQuietMs and nothing outstanding: the loop's next pass sends the first pulse,
+    // not the poll up to kQc3GapMs away that the last idle pass set.
+    if (state_ == State::Active && qc3_still() && qc3_cmd_n_ == 0 && qc3_pending_mv_ == 0) due_ms_ = now;
     // A level above the 8-bit register's reach that moved VBUS 300 mV or more with the two-byte write acked and its set read back: this
     // adapter follows that write, the later levels send it alone.
     if (scp_short_ == Short::Off && state_ == State::Active && scp_wide_ && rb_match_ && target_mv_ > accp::kScpMaxMv8 &&
