@@ -89,6 +89,7 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(GridRowBuf);
     ZERO(charger_test::DeepChecks);
     ZERO(qrview::Look);
+    ZERO(kelvin::Meter);
     ZERO(qrview::Plan);
     ZERO(report_card::Context);
     ZERO(report_card::deep::MiSection);
