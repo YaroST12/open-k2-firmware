@@ -294,7 +294,8 @@ Rules:
   UFCS unit's rows are done and the source is back at 5 V, before the exit. Medium: the four information ones. Deep: all six. Light: none.
   A session held by hand or by `fc trigger` asks nothing by itself: `k2_remote.py ufcs info --ask` (the four), `--more` (all). 20 ms of quiet
   before each. One `[UFCS]` line per answer; `k2_remote.py --json ufcs info` tells answered, accepted, refused, no-answer, cut and not-asked
-  apart. Time added: Medium 0.17 s answered or refused, 0.44 s silent; Deep 0.24 to 1.25 s (host model).
+  apart. A run that ends (stop, load, loop) asks nothing more and sends the Exit at once (d92c5f72). A question in the air at a session's end
+  is closed as cut; answers of an earlier charger are not given out (a831c437). Time added: Medium 0.17 s answered or refused, 0.44 s silent; Deep 0.24 to 1.25 s (host model).
   **Hardware, Anker A120M, 2026-12-30, the build that asked during the rows:** about 34 sessions, one Light run lost its UFCS row: 1 ms
   behind our ACK of Source_Information we sent Get_Device_Info; the source ACKed it, sent `AA460903AD` three times (its last message again
   without length and payload, CRC good), then Soft_Reset. The K2 ended the session at once as "no response" and cut VBUS for 1.4 s: a fault

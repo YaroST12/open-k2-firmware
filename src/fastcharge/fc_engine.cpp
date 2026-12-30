@@ -1380,7 +1380,8 @@ void Engine::stop_now() {
 // The UART (if it holds the lines) let go, both lines to 0 V, the release stamped for the next session's re-detection hold.
 void Engine::release_bus() {
     held_ = accp_quiet_ = uleave_ = false;
-    uq_ = uq_last_ = 0;   // a question still in the air stays "pending" in caps()
+    if (uq_ && caps_.msgs.state[uq_ - 1u] == ufcs::Answer::Pending) ufcs_answered(uq_ - 1, ufcs::Answer::Cut, 0, {});   // still in the air
+    uq_ = uq_last_ = 0;
     pre_ = Pre::Off;
     if (uopen_) { uopen_ = false; env_.ufcs_open_cancel(); }
     if (uart_up_) { uart_up_ = false; env_.ufcs_close(); }

@@ -96,6 +96,21 @@ static void test_ask_order() {
     CHECK_EQ(ufcs::next_ask(ufcs::Answers{}, 0), -1);
     CHECK_EQ(ufcs::next_ask(r, ufcs::kAsks), ufcs::kAskWatchdog);
 }
+// The reply of the shell's read: the last session's answers, or only that they were another charger's.
+static void test_info_reply() {
+    ufcs::Answers q;
+    q.state[0] = ufcs::Answer::Answered;
+    q.raw[5] = 77;
+    std::array<std::uint8_t, 60> b{};
+    b.fill(0xEE);
+    CHECK_EQ(ufcs::info_reply(b, &q, true), 1 + sizeof q);
+    CHECK(b[0] == 1 && b[1] == 2 && b[1 + 18 + 5] == 77);
+    CHECK_EQ(ufcs::info_reply(b, &q, false), 1 + sizeof q);
+    CHECK(b[0] == 0 && b[1] == 2);
+    CHECK_EQ(ufcs::info_reply(b, nullptr, false), 1 + sizeof q);
+    CHECK_EQ(int(b[0]), 2);
+    CHECK(std::all_of(b.begin() + 1, b.begin() + 1 + sizeof q, [](std::uint8_t v) { return v == 0; }) && b[1 + sizeof q] == 0xEE);
+}
 static void test_ask_data() {
     std::array<std::uint8_t, ufcs::kAskDataMax> a{}, b{};
     CHECK_EQ(ufcs::ask_data(ufcs::kAskWatchdog, 5, a), 2u);
@@ -139,6 +154,7 @@ static void test_record() {
 
 int main() {
     test_units();
+    test_info_reply();
     test_clamp();
     test_watchdog();
     test_source_info();

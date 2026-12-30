@@ -1994,10 +1994,10 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
 
 // How each question ended, one row per question that was asked.
 [[gnu::noinline]] void asked_rows(Rows &R, const ufcs::Answers *u) {
-    enum : uint8_t { kAnswered, kNoAnswer, kUnsupported, kRefused, kAsking };
+    enum : uint8_t { kAnswered, kNoAnswer, kUnsupported, kRefused, kAsking, kCut };
     const auto row = [&](const char *key, unsigned how) {
-        static constexpr const char *kWord[5] = {K2_P("answered"), K2_P("no answer"), K2_P("not supported"), K2_P("refused"), K2_P("asking...")};
-        static constexpr uint16_t kInk[5] = {kOk, kCaution, kFaint, kFaint, kFocus};
+        static constexpr const char *kWord[6] = {K2_P("answered"), K2_P("no answer"), K2_P("not supported"), K2_P("refused"), K2_P("asking..."), K2_P("cut")};
+        static constexpr uint16_t kInk[6] = {kOk, kCaution, kFaint, kFaint, kFocus, kFaint};
         R.add(key, kInk[how]).put(kWord[how]);
     };
     static constexpr const char *kPd[pd::kAskCount] = {K2_P("Power"), K2_P("Status"), K2_P("Bat cap"), K2_P("Battery"), K2_P("Country"), K2_P("Ctry")};
@@ -2010,7 +2010,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
     for (unsigned i = 0; i < ufcs::kAsks; i++) {
         const ufcs::Answer a = u->state[i];
         if (a == ufcs::Answer::NotAsked) continue;
-        row(kUf[i], a == ufcs::Answer::Pending ? kAsking : a == ufcs::Answer::Silent ? kNoAnswer
+        row(kUf[i], a == ufcs::Answer::Pending ? kAsking : a == ufcs::Answer::Cut ? kCut : a == ufcs::Answer::Silent ? kNoAnswer
                   : a != ufcs::Answer::Refused ? kAnswered : u->reason[i] == ufcs::kRefuseUnsupported ? kUnsupported : kRefused);
     }
 }

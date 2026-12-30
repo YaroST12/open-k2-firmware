@@ -147,6 +147,7 @@ void log_ufcs_answer(int a, const ufcs::Answers& q) {
     const auto i = static_cast<std::size_t>(a);
     const char* const name = ufcs::ask_name(a);
     if (q.state[i] == ufcs::Answer::Silent) return K2LOG("[UFCS] %s: no answer\n", name);
+    if (q.state[i] == ufcs::Answer::Cut) return K2LOG("[UFCS] %s: cut, the session ended first\n", name);
     if (q.state[i] == ufcs::Answer::Accepted) return K2LOG("[UFCS] %s: accepted\n", name);
     if (q.state[i] == ufcs::Answer::Refused) return K2LOG("[UFCS] %s: refused, %s (%d)\n", name, ufcs::refuse_name(q.reason[i]), int(q.reason[i]));
     if (a == ufcs::kAskVerify) return K2LOG("[UFCS] %s: answered, not checked\n", name);

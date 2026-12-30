@@ -1905,7 +1905,7 @@ var K2Proto = (function () {
     return out;
   }
   var UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info", "config_watchdog", "verify_request"];
-  var UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted"];
+  var UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted", "cut"];
   var UFCS_REFUSE = ["reserved", "not recognised", "not supported", "busy", "out of range", "other"];
   var UFCS_SLOTS = [[0, 8], [8, 8], [16, 10], [26, 4], [30, 0], [30, 0]];   // offset and size of each payload; 0: none kept
   var UFCS_FAULTS = ["OVP (2022)", "UVP (2022)", "OCP (2022)", "SCP (2022)", "port OTP (2022)", "internal or battery OTP (2022)", "CC OVP", "D- OVP", "D+ OVP",
@@ -1928,7 +1928,8 @@ var K2Proto = (function () {
   function decodeUfcsInfo(p) {
     var n = UFCS_ASKS.length;
     need(p, 1 + 3 * n + 30, "ufcs info");
-    var live = !!p[0], out = { live: live };
+    var live = p[0] === 1, out = { live: live };
+    if (p[0] === 2) out.other_charger = true;   // the last session was with another charger: the K2 sends nothing of it
     UFCS_ASKS.forEach(function (what, i) {
       var st = name(UFCS_ANSWERS, p[1 + i]), q = { status: st === "pending" && !live ? "cut" : st }, code = p[1 + n + i], at = 1 + 3 * n + UFCS_SLOTS[i][0], size = UFCS_SLOTS[i][1];
       if (st === "refused") { q.reason_code = code; q.reason = UFCS_REFUSE[code] || "reserved"; }
@@ -1941,9 +1942,9 @@ var K2Proto = (function () {
     });
     return out;
   }
-  // The K2's log lines that come with a new answer (tools/logdb.json, append-only ids; test_charger_answers.mjs checks their texts):
-  // the page reads the answers when one goes by instead of polling them. "pd", "ufcs" or "".
-  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199] };
+  // The K2's log lines that come with a new answer (41: a fast-charge session begins or ends; tools/logdb.json, append-only ids;
+  // test_charger_answers.mjs checks their texts): the page reads the answers when one goes by instead of polling them. "pd", "ufcs" or "".
+  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [41, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199, 1201] };
   function answerLog(line) {
     var m = /^msg#(\d+)\b/.exec(line), id = m ? Number(m[1]) : 0;
     return ANSWER_LOGS.pd.indexOf(id) >= 0 ? "pd" : ANSWER_LOGS.ufcs.indexOf(id) >= 0 ? "ufcs" : "";
@@ -6957,7 +6958,8 @@ var K2Kit = (function () {
       out.pd = { note: pd.alerts ? (pd.alerts === 255 ? "255 or more" : pd.alerts) + (pd.alerts === 1 ? " alert" : " alerts") + (pd.last_alert.length ? ", the last: " + pd.last_alert.join(", ") : "") : "no alerts",
         rows: ANS_PD.map(function (a) { var q = pd.questions[a[0]]; return { id: a[0], name: a[1], msg: a[2], said: q.result, tone: q.result === "answered" ? "ok" : "", fields: pdFields(a[0], q), raw: q.raw || "" }; }) };
     }
-    if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "no session yet",
+    if (ufcs && ufcs.other_charger) out.ufcs = { note: "not asked yet, the last session was with another charger", rows: [] };
+    else if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "not asked yet",
       rows: ANS_UFCS.map(function (a) {
         var q = ufcs[a[0]], yes = q.status === "answered" || q.status === "accepted";
         return { id: a[0], name: a[1], msg: a[2], said: q.status === "refused" ? "refused, " + q.reason : ANS_SAID[q.status] || q.status, tone: yes ? "ok" : "", fields: ufcsFieldsText(a[0], q), raw: q.raw || "" };
@@ -14773,7 +14775,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.lastEnergy = st.energy_mwh;
     K2Kit.sessionAdd(S.sess, st);
     var key = st.pd_valid + "/" + st.num_pdos + "/" + st.spec_rev + "/" + st.active_cc;
-    if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; ansMark("pd"); if (!st.pd_valid && K.ansPd) K.ansPd = null; }
+    if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; ansMark("pd"); ansMark("ufcs"); if (!st.pd_valid && K.ansPd) K.ansPd = null; }
     if (S.surveyOn && !(st.survey && st.survey.running)) ansMark("pd");   // the attach's questions are through
     S.surveyOn = !!(st.survey && st.survey.running);
     var sv = st.survey;   // the K2's own "Reading charger n/m" (a 57-byte state; older firmware: null, no bar)
@@ -16152,8 +16154,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // ---- the charger's answers (K2Kit.chargerAnswers): read from the K2 when the attach or an answer changes, never on a timer --------
   // A change is a new attach or list (showState), the end of the K2's own questions, an answer's log line, a contract or run event. The
-  // read waits until ANS_SETTLE_MS after the last one, so a burst of answers costs one read. A live UFCS session answers in its
-  // keep-alive gaps: up to ANS_TRIES looks, a second apart.
+  // read waits until ANS_SETTLE_MS after the last one, so a burst of answers costs one read. A UFCS question still in the air: up to
+  // ANS_TRIES looks, a second apart.
   var ANS_SETTLE_MS = 1000, ANS_TRIES = 5;
   var ASK_BUSY = { "test-running": "a charger test is running", "fc-release": "a fast-charge session is ending", "qc-trigger": "a fast-charge session is running", "epr": "EPR is being entered",
     "pd-request": "a PD request is running", "em-scan": "the cable is being read", "identify": "Identify is running", "twin-run": "a twin is running", "pd-stress": "PD Stress is running",
@@ -16172,7 +16174,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (pd && k.ansPd !== false) { k.ansDirty.pd = 0; r = await S.k2.sourceInfo(); if (S.gen !== gen) return; k.ansPd = r || false; }
     if (ufcs && k.ansUf !== false) {
       k.ansDirty.ufcs = 0; r = await S.k2.ufcsInfo(); if (S.gen !== gen) return; k.ansUf = r || false;
-      if (r && r.live && k.ansTries < ANS_TRIES && P.UFCS_ASKS.slice(0, 4).some(function (n) { return r[n].status === "pending" || r[n].status === "not-asked"; })) { k.ansTries++; k.ansDirty.ufcs = Date.now(); }
+      if (r && k.ansTries < ANS_TRIES && P.UFCS_ASKS.some(function (n) { return r[n].status === "pending"; })) { k.ansTries++; k.ansDirty.ufcs = Date.now(); }
     }
     kitPaint();
   }
@@ -16191,7 +16193,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("c-ans", KK.sectionHeadHtml("Charger answers", "what it said when asked") + (m.pd ? "" : '<div class="k-hint">' + (pd === false ? "This firmware keeps no PD answers" : S.st && S.st.pd_valid ? "Reading..." : "No PD charger attached") + "</div>") + KK.answersHtml(m) +
       actsHtml([acell("askagain", "ASK AGAIN", why || false), acell("readanswers", "READ ANSWERS")]) + '<div class="k-pad"><div class="k-note">' +
       KK.esc(why ? why + "." : "Ask again sends every USB PD question to the charger. Read answers sends nothing. Battery and country questions are asked only here or by a Medium or Deep charger test.") +
-      ' UFCS answers come from a UFCS session. The latest PD messages are on the <a href="#log">Log page</a>.</div></div>');
+      ' UFCS answers come from a Medium or Deep charger test. The latest PD messages are on the <a href="#log">Log page</a>.</div></div>');
   }
   function paintCable() {
     var e = K.em;

@@ -2804,8 +2804,15 @@ void Runner::skip_legacy_units(Reason r) { skip_rows(kLegacyUnits, r); }
     return n;
 }
 int Runner::ufcs_asks() const {
-    if (stopping_ || (level() != Level::Medium && level() != Level::Deep) || count_rows(bit(Unit::Ufcs), bit(Verdict::Pending) | bit(Verdict::Running))) return 0;
+    if (stopping_ || reason_ != Reason::None || (level() != Level::Medium && level() != Level::Deep) || count_rows(bit(Unit::Ufcs), bit(Verdict::Pending) | bit(Verdict::Running))) return 0;
     return level() == Level::Deep ? ufcs::kAsks : ufcs::kAsksInfo;
+}
+// The run ends while it lets go of a session. The last UFCS questions may still be going out: a second release sends the Exit now
+// (ufcs_asks() is 0). Never for another session: an fc release restarts the D+/D- reset hold.
+void Runner::stop_releasing(const Input& in, Reason r) {
+    const bool asking = !stopping_ && in.fc_exiting && in.fc_state == fc::State::Active;
+    stopping_ = true; reason_ = r; skip_pending(r);
+    if (asking) env_.release(false);
 }
 bool Runner::legacy_row_ran() const { return count_rows(kLegacyUnits, bit(Verdict::Pass) | bit(Verdict::Fail)); }
 bool Runner::unit_row_ran() const { return count_rows(bit(unit_), bit(Verdict::Pass) | bit(Verdict::Fail)); }
@@ -3465,7 +3472,7 @@ void Runner::cancel(const Input& in) {
         release(in, true);
         return;
     }
-    if (state_ == State::Releasing) { cut_wait_ = race_wait_ = false; stopping_ = true; skip_pending(reason_); return; }
+    if (state_ == State::Releasing) { cut_wait_ = race_wait_ = false; stop_releasing(in, reason_); return; }
     if (state_ == State::Detach || state_ == State::Attach) { stop_run(State::Stopped, Reason::None, true); return; }
     if (index_ < count_ && steps_[index_].verdict == Verdict::Running) {   // never judged: a stop is no failure of the source
         auto& s = steps_[index_];
@@ -3846,7 +3853,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     const Reason changed = dropped && pd_owned_ ? Reason::Lost : in.loop_lock ? Reason::Loop :
         in.inline_load ? Reason::Inline : in.fake ? Reason::Fake :
         in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor : Reason::None;
-    if (changed != Reason::None) { stopping_ = true; reason_ = changed; skip_pending(changed); }
+    if (changed != Reason::None) stop_releasing(in, changed);
     // Offers that changed or PD that showed up end the unit's rows, not the run.
     else if (!stopping_) {
         const Reason unit_stop = offers_changed ? Reason::CapsChanged :
