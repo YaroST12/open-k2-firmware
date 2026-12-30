@@ -187,7 +187,17 @@ CMD_GUARD = 0x5F          # power guard: fuse / charge limiter / bench supply (k
 CMD_BATTERY = 0x58        # battery efficiency recorder: status / start / end / next / finish / config / list / read / continue (k2/battery)
 BATTERY_CHUNK = 48        # battery::wire::kChunk
 # ---- end Loop probe constants ----
-UFCS_STATUS, UFCS_GET, UFCS_SET, UFCS_RESET, UFCS_PROBE, UFCS_STOP, UFCS_READ = range(7)
+UFCS_STATUS, UFCS_GET, UFCS_SET, UFCS_RESET, UFCS_PROBE, UFCS_STOP, UFCS_READ, UFCS_INFO = range(8)
+# The session's information questions (k2::ufcs::Answers, include/k2/fastcharge/ufcs.hpp), in wire order.
+UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info"]
+UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer"]
+UFCS_REFUSE = {1: "not recognised", 2: "not supported", 3: "busy", 4: "out of range", 5: "other"}   # table 24
+UFCS_SLOTS = [(0, 8), (8, 8), (16, 10), (26, 4)]   # (offset, size) of the four payloads in the reply's raw bytes
+# Error_Information bits (table 22): 8..6 since 2024, the others only in the 2022 list.
+UFCS_FAULTS = {14: "watchdog overflow (2022)", 13: "CRC output shutoff (2022)", 12: "input power lost (2022)",
+               11: "leakage over 300 mA (2022)", 10: "input UVP (2022)", 9: "input OVP (2022)", 8: "D+ OVP", 7: "D- OVP",
+               6: "CC OVP", 5: "internal or battery OTP (2022)", 4: "port OTP (2022)", 3: "SCP (2022)", 2: "OCP (2022)",
+               1: "UVP (2022)", 0: "OVP (2022)"}
 UFCS_CHUNK = 48
 # Same order and ranges as k2::ufcs::kFields (include/k2/fastcharge/ufcs_tune.hpp); tests/test_k2_remote_ufcs.py checks the sync.
 UFCS_FIELDS = [
@@ -5484,7 +5494,60 @@ def decode_ufcs_blob(b):
     return r
 
 
+def _ufcs_fields(name, b):
+    """The decoded fields of an information payload, {} when its length has no layout (reference 4.2)."""
+    w = lambda o: b[o] << 8 | b[o + 1]
+    temp = lambda v: v - 50 if v else None
+    if name == "source_info" and len(b) == 8:
+        return {"output_mv": w(4) * 10, "output_ma": w(6) * 10, "internal_temp_c": temp(b[2]), "port_temp_c": temp(b[3]),
+                "sink_info_period_ms": (b[1] & 0xF) * 100}
+    if name == "device_info" and len(b) == 8:
+        return {"vendor_id": w(0), "vendor_defined_id": w(2), "hw_version": w(4), "sw_version": w(6)}
+    if name == "cable_info" and len(b) == 10:
+        return {"vendor_id": w(0), "vendor_defined_id": w(2), "impedance_mohm": w(4), "max_mv": w(6) * 10, "max_ma": w(8) * 10}
+    if name == "cable_info" and len(b) == 8:   # the 2022 layout
+        return {"impedance_mohm": w(4), "max_mv": b[6] * 1000, "max_ma": b[7] * 1000}
+    if name == "error_info" and len(b) == 4:
+        bits = w(0) << 16 | w(2)
+        return {"bits": bits, "faults": [UFCS_FAULTS.get(i, f"reserved bit {i}") for i in range(32) if bits >> i & 1]}
+    return {}
+
+
+def decode_ufcs_info(p):
+    """live(1), then per question state and Refuse reason, the four payload lengths and their bytes."""
+    n = len(UFCS_ASKS)
+    _need(p, 1 + 2 * n + 4 + 30, "ufcs info")
+    live = bool(p[0])
+    out = {"live": live}
+    for i, name in enumerate(UFCS_ASKS):
+        status = _name_of(UFCS_ANSWERS, p[1 + i])
+        q = {"status": "cut" if status == "pending" and not live else status}
+        if status == "refused":
+            code = p[1 + n + i]
+            q.update(reason_code=code, reason=UFCS_REFUSE.get(code, "reserved"))
+        if status == "answered" and i < len(UFCS_SLOTS):
+            off, size = UFCS_SLOTS[i]
+            raw = bytes(p[5 + 2 * n + off:5 + 2 * n + off + min(p[1 + 2 * n + i], size)])
+            q["raw"] = raw.hex()
+            q.update(_ufcs_fields(name, raw))
+        out[name] = q
+    return out
+
+
+def ufcs_info(link):
+    return decode_ufcs_info(link.call(CMD_UFCS, bytes([UFCS_INFO])).payload)
+
+
 def render_ufcs(r):
+    if "ufcs_info" in r:
+        x = r["ufcs_info"]
+        lines = ["UFCS session running" if x["live"] else "no UFCS session running (answers of the last one)"]
+        for name in UFCS_ASKS:
+            q = dict(x[name])
+            status = q.pop("status")
+            tail = " ".join(f"{k}={v}" for k, v in q.items() if k != "reason_code")
+            lines.append(f"{name}: {status}" + (f" {tail}" if tail else ""))
+        return "\n".join(lines)
     if "ufcs" in r:
         s = r["ufcs"]
         return (f"ufcs probe {s['state']}, verdict {s['verdict']}, class {s['class']}, last start {s['start']}, "
@@ -5521,6 +5584,8 @@ def cmd_ufcs(link, a):
         return {"ufcs": decode_ufcs_status(link.call(CMD_UFCS, bytes([op])).payload)}
     if c == "result":
         return {"ufcs_result": decode_ufcs_blob(ufcs_read_blob(link))}
+    if c == "info":
+        return {"ufcs_info": ufcs_info(link)}
     raise SystemExit("unknown ufcs command")
 
 
@@ -8552,6 +8617,7 @@ def build_parser():
     sus.add_parser("probe", help="start the probe (5 V only, refused inline or off 5 V); read it with `ufcs result`")
     sus.add_parser("stop", help="abort a running probe and release the lines")
     sus.add_parser("result", help="the last probe: handshake timings, UART errors, every TX frame and RX byte")
+    sus.add_parser("info", help="what the last UFCS session's information questions brought (source, device, cable, error)")
     spl = sub.add_parser("pd-limit", help="PD limiter, inline only: remove/clamp higher Fixed/PPS/SPR-AVS offers "
                          "to <watts> (5..100) or per-tech --fixed/--pps/--avs limits; 'off' ends it (an inline Hard Reset when the sink "
                          "still holds the forged list: the sink renegotiates, a K2 powered from that VBUS reboots); 'status' reads")

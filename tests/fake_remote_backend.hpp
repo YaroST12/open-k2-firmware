@@ -415,6 +415,13 @@ struct Fake {
         for (; n < out.size() && off + n < ufcs_blob.size(); n++) out[n] = ufcs_blob[off + n];
         return n;
     }
+    std::vector<uint8_t> ufcs_answers;   // the info op's reply
+    size_t ufcs_msgs(std::span<uint8_t> out) {
+        calls++;
+        size_t n = 0;
+        for (; n < out.size() && n < ufcs_answers.size(); n++) out[n] = ufcs_answers[n];
+        return n;
+    }
     // PD Stress (Cmd::PdStress): a canned status block and result blob; the start options and stops are recorded
     PdStressInfo ps_info{};
     std::vector<uint8_t> ps_blob;

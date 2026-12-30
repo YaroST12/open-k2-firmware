@@ -452,6 +452,9 @@
 //                                    op 6 read, args off(2): rsp off(2) total(2) n(1) data(n), n <= kUfcsChunk (48). The result blob
 //                                      (layout in k2/fastcharge/ufcs_probe.hpp: header with verdict, handshake timings, counts, errors, then the
 //                                      TX/RX event log), valid at any time and frozen once the probe is done. BadArg for off > total.
+//                                    op 7 info: rsp live(1) + ufcs::Answers (k2/fastcharge/ufcs.hpp): what the last UFCS session's
+//                                      information questions brought, per question state, Refuse reason and raw payload. live = that session
+//                                      still runs (a "pending" question of a finished one stays unanswered). Sends nothing.
 //   0x53 QRTEST      req op(1) [args]  rsp per op
 //                                    The QR scan-test rig (k2/ui/ui_qrtest.hpp): a full-screen test QR on the panel for
 //                                    phone-camera scan checks. It only draws (read-only for the ports); it needs no confirm.
@@ -1105,7 +1108,8 @@ constexpr uint8_t kLabListen = 2;
 constexpr uint8_t kLabTune = 3;
 
 // UFCS op codes (first payload byte of Cmd::Ufcs); the read reply header is off(2) total(2) n(1).
-constexpr uint8_t kUfcsStatus = 0, kUfcsGet = 1, kUfcsSet = 2, kUfcsReset = 3, kUfcsProbe = 4, kUfcsStop = 5, kUfcsRead = 6;
+constexpr uint8_t kUfcsStatus = 0, kUfcsGet = 1, kUfcsSet = 2, kUfcsReset = 3, kUfcsProbe = 4, kUfcsStop = 5, kUfcsRead = 6,
+                  kUfcsInfo = 7;
 constexpr size_t kUfcsChunk = 48, kUfcsFieldBytes = 17;
 static_assert(5 + kUfcsChunk <= kMaxRspPayload);
 static_assert(kUfcsFieldBytes <= kMaxRspPayload);
@@ -2209,6 +2213,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.ufcs_set(u8, std::uint32_t{}) } -> std::same_as<Status>;         // field, value (range checked); Busy while a probe runs
     { b.ufcs_op(u8) } -> std::same_as<Status>;                           // kUfcsReset / kUfcsProbe / kUfcsStop
     { b.ufcs_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // blob bytes from off, returns how many
+    { b.ufcs_msgs(std::span<uint8_t>{}) } -> std::same_as<size_t>;                // live(1) + ufcs::Answers
     { b.pdstress_info() } -> std::same_as<PdStressInfo>;                  // PD Stress status block
     { b.loopprobe_len() } -> std::same_as<uint16_t>;                      // bytes of the stored loop probe file, 0 = none
     { b.loopprobe_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // file bytes from off, returns how many
@@ -3062,6 +3067,9 @@ template <Backend B>
             if (p[0] == kUfcsGet && p.size() != 2) return kErrBadLen;
             if (p[1] >= ufcs::kFieldCount) return kErrBadArg;
             return static_cast<int32_t>(encode_ufcs_field(q.span(), p[1], backend.ufcs_get(p[1])));
+        case kUfcsInfo:
+            if (p.size() != 1) return kErrBadLen;
+            return static_cast<int32_t>(backend.ufcs_msgs(q.span()));
         case kUfcsRead:
             if (p.size() != 3) return kErrBadLen;
             return chunk_read({q.buf, rd16(&p[1]), backend.ufcs_info().blob_len, 0, kUfcsChunk},

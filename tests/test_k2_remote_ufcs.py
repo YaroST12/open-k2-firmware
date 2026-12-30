@@ -75,6 +75,49 @@ class Decode(unittest.TestCase):
             kr.decode_ufcs_blob(b"\x01\x02")
 
 
+def info_reply(live, states, reasons=None, payloads=None):
+    """The info op's reply: live, state[n], reason[n], len[4], the four payloads in their slots."""
+    n = len(kr.UFCS_ASKS)
+    states = list(states) + [0] * (n - len(states))
+    reasons = list(reasons or []) + [0] * (n - len(reasons or []))
+    lens, raw = [0] * 4, bytearray(30)
+    for i, b in (payloads or {}).items():
+        off, size = kr.UFCS_SLOTS[i]
+        lens[i] = min(len(b), size)
+        raw[off:off + lens[i]] = b[:size]
+    return bytes([live] + states + reasons + lens) + bytes(raw)
+
+
+class Info(unittest.TestCase):
+    def test_every_field_of_an_answer(self):   # the same vectors as tests/test_ufcs.cpp
+        p = info_reply(1, [2, 2, 2, 2], payloads={
+            0: bytes([0, 3, 75, 0, 3, 0x84, 0, 0xFA]), 1: bytes([0x2C, 0x99, 0, 7, 1, 2, 3, 4]),
+            2: bytes([0x12, 0x34, 0, 1, 0, 0xC8, 7, 0xD0, 1, 0xF4]), 3: bytes([0, 0, 1, 0x40])})
+        r = kr.decode_ufcs_info(p)
+        self.assertEqual(r["source_info"], {"status": "answered", "raw": "00034b00038400fa", "output_mv": 9000, "output_ma": 2500,
+                                            "internal_temp_c": 25, "port_temp_c": None, "sink_info_period_ms": 300})
+        self.assertEqual((r["device_info"]["vendor_id"], r["device_info"]["sw_version"]), (0x2C99, 0x0304))
+        self.assertEqual((r["cable_info"]["impedance_mohm"], r["cable_info"]["max_mv"], r["cable_info"]["max_ma"]), (200, 20000, 5000))
+        self.assertEqual(r["error_info"]["faults"], ["CC OVP", "D+ OVP"])
+
+    def test_refused_silent_and_cut_are_told_apart(self):
+        r = kr.decode_ufcs_info(info_reply(0, [3, 4, 1, 0], reasons=[2]))
+        self.assertEqual(r["source_info"], {"status": "refused", "reason_code": 2, "reason": "not supported"})
+        self.assertEqual([r[n]["status"] for n in kr.UFCS_ASKS[1:]], ["no-answer", "cut", "not-asked"])
+        self.assertEqual(kr.decode_ufcs_info(info_reply(1, [1]))["source_info"]["status"], "pending")
+        text = kr.render_ufcs({"ufcs_info": r})
+        self.assertIn("source_info: refused reason=not supported", text)
+
+    def test_unknown_length_keeps_the_raw_bytes(self):
+        r = kr.decode_ufcs_info(info_reply(1, [2], payloads={0: b"\x01\x02"}))
+        self.assertEqual(r["source_info"], {"status": "answered", "raw": "0102"})
+
+    def test_sync_with_the_firmware_header(self):
+        src = (ROOT / "include/k2/fastcharge/ufcs.hpp").read_text()
+        slots = re.findall(r"\{0, kCtlGet\w+, kData\w+, (\d+), (\d+)\}", src)
+        self.assertEqual([(int(a), int(b)) for a, b in slots], kr.UFCS_SLOTS)
+
+
 class Calls(unittest.TestCase):
     def test_set_sends_field_index_and_le_value(self):
         link = FakeLink()

@@ -1923,6 +1923,12 @@ static void test_ufcs() {
     check_bytes(r, kRspHeader, {96, 0, 100, 0, 4, 97, 98, 99, 100});
     CHECK_EQ(run(f, request(0x52, 17, {6, 100, 0}), r), 1);
     check_header(r, 0x52, 17, Status::Ok, 5);
+    // info: the backend's answers as they are, no argument
+    f.ufcs_answers.assign(43, 7);
+    CHECK_EQ(run(f, request(0x52, 18, {7}), r), 1);
+    check_header(r, 0x52, 18, Status::Ok, 43);
+    CHECK_EQ(run(f, request(0x52, 19, {7, 1}), r), 1);
+    check_header(r, 0x52, 19, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x52, 18, {6, 101, 0}), r), 1);
     check_header(r, 0x52, 18, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x52, 19, {6, 0}), r), 1);
