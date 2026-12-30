@@ -409,8 +409,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     Medium, "Class A: no 20V" as before. JT-P18 USB-A and the Blade H1 bank still pass QC2 20 V.
   - The 150 ms behind a 5 V PPS row too ("perf(chargertest): 150 ms at 5 V behind a 5 V PPS row"): Baseus 140W Medium, about 150 ms
     from its 5 V PS_RDY to the next Trigger; the row behind it passes.
-  - A deaf source's legacy exit ends after 1 s (00a42aa7): Baseus 140W Light with SCP on logs "no contract in 1000ms"; A120M 75
-    or more exits, Light (SCP at 5 V alone) and Medium, without a dark port.
+  - A deaf source's legacy exit ends after 0.5 s ("perf(chargertest): leave a deaf source's legacy exit after 0.5 s"): Baseus 140W
+    Light and Medium with SCP on log "no contract in 500ms" and the next attach gets its list as before; A120M 75 or more
+    exits, Light (SCP at 5 V alone) and Medium, without a dark port.
 - **Anker A120M (Anker Nano 65W, VID 0x2717, PID 0) goes dark after a charger-test run and does not wake**
   2026-12-20/21: VBUS stays 0 to 13 mV for hours; recovery is AC off 2 to 3 min or a long rest. An SCP exit restarts
   the port and about 1 in 20 to 25 restarts never finishes (Accept without PS_RDY); not preventable from the sink
