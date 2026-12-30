@@ -463,6 +463,23 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-kv2 { font-size: 14px; }
 }
 
+/* What the charger answered: question, outcome, then the decoded fields and the raw bytes */
+.k-ans-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 12px; border-top: 1px solid var(--k-rule); background: var(--k-bg2); font-size: 12px; color: var(--k-dim); }
+.k-ans { display: grid; grid-template-columns: 180px 190px minmax(0, 1fr); gap: 4px 12px; padding: 8px 12px; border-top: 1px solid var(--k-rule); font-size: 14px; }
+.k-ans-q small { display: block; font-size: 12px; color: var(--k-dim); }
+.k-ans-q b { font-weight: 600; }
+.k-ans-s { color: var(--k-dim); }
+.k-ans-ok { color: var(--k-ok); } .k-ans-caution { color: var(--k-caution); }
+.k-ans-f { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.k-ans-f i { font-style: normal; color: var(--k-dim); }
+#c-ans .k-note a { color: var(--k-focus); }
+.k-ans-f code { flex-basis: 100%; font: 12px var(--k-font); color: var(--k-dim); overflow-wrap: anywhere; }
+@container (max-width: 699px) {
+  .k-ans { grid-template-columns: minmax(0, 1fr) auto; }
+  .k-ans-s { text-align: right; }
+  .k-ans-f { grid-column: 1 / -1; }
+}
+
 /* Busy: one loading indicator for the whole dashboard (k2kit.js busyView). The host carries k-bz + a place; the bar is its ::after,
    so a repaint of the host's content never restarts the sweep. k-bz-on shows it (250 ms after the request, held 300 ms), k-bz-det
    fills it to --k-bz-p (what the K2 reports), k-bz-err turns it amber (a stall), k-bz-still and prefers-reduced-motion stop the
@@ -976,6 +993,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec" id="chg-info" aria-label="Source identity"></section>
     <section class="k-sec" id="chg-acts" aria-label="Charger actions"></section>
     <section class="k-sec k-span" id="c-pd" aria-label="Offers"><div id="chg-offers"></div></section>
+    <section class="k-sec k-span" id="c-ans" aria-label="Charger answers" hidden></section>
     <section class="k-sec k-span" id="c-pd-det" aria-label="Offer details">
       <details class="k-det" open><summary>Offer details: flags, raw words, caps rules</summary><div id="rd-offers"></div></details>
     </section>
@@ -1258,7 +1276,7 @@ var K2Proto = (function () {
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, GUARD: 0x5F, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
-              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
+              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_REREAD: 0x47, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
               STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
@@ -1828,6 +1846,107 @@ var K2Proto = (function () {
     return { login: VENDOR_LOGINS[p[0] >> 4] || "", valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
              vid: v.getUint16(2, true), pid: v.getUint16(4, true), bcd: v.getUint16(6, true), svids: svids,
              vendor: cstr(nul < 0 ? rest : rest.subarray(0, nul)), model: nul < 0 ? "" : cstr(rest.subarray(nul + 1)) };
+  }
+
+  // ---- What the charger answered: PD (pd::SourceReadout, PD_REREAD op 9) and UFCS (ufcs::Answers, UFCS op 7) ----------------------
+  // The rules and keys of tools/source_info.py and k2_remote.py decode_ufcs_info; tests/fixtures/charger_answers.txt holds the vectors
+  // all pass. null = the charger did not say (a zero temperature byte, a short block), never a value.
+  var REREAD_ANSWERS = 9, REREAD_EVERY = 10, REREAD_MASK = 15, REREAD_FOLLOW_MS = 14000, UFCS_INFO = 7;
+  var ASKED = ["not asked", "no answer", "not supported", "rejected"];   // pd::Asked
+  var ALERTS = [[2, "battery status"], [4, "over current"], [8, "over temperature"], [16, "operating condition"], [32, "input change"], [64, "over voltage"], [128, "extended"]];
+  var SRC_LIMITS = [[2, "cable current"], [4, "other ports"], [8, "external power"], [16, "event flags"], [32, "temperature"]];
+  var SRC_EVENTS = [[2, "over current"], [4, "over temperature"], [8, "over voltage"], [16, "current limit mode"]];
+  function le16(d, at) { return d[at] | d[at + 1] << 8; }
+  function be16(d, at) { return d[at] << 8 | d[at + 1]; }
+  function hexText(d) { return Array.prototype.map.call(d, function (x) { return (x + 256).toString(16).slice(1); }).join(""); }
+  function bitWords(v, table) { return table.filter(function (r) { return v & r[0]; }).map(function (r) { return r[1]; }); }
+  function whOf(v) { return v === 0xFFFF ? null : v / 10; }   // 0.1 Wh steps
+  function codeText(d) { return Array.prototype.map.call(d, function (c) { return c >= 0x20 && c < 0x7F ? String.fromCharCode(c) : "?"; }).join(""); }
+  // pd::AskQ / pd::kAskSlots: name, offset, room, decoder
+  var ASK_SLOTS = [
+    ["source_info", 0, 8, function (d) {   // without the second data object the DPS flag and the guaranteed power are unknown, not "no"
+      if (d.length < 4) return {};
+      var o = { max_w: d[2], present_w: d[1], reported_w: d[0], port: d[3] & 128 ? "guaranteed" : "managed", dps: null, max_pdp_w: null, guaranteed_w: null };
+      if (d.length >= 8) { var w = dv(d).getUint32(4, true); o.dps = !!(w >>> 30 & 1); o.max_pdp_w = (w >>> 9 & 0x1FF) / 2; o.guaranteed_w = (w & 0x1FF) / 2; }
+      return o;
+    }],
+    ["status", 8, 7, function (d) {
+      if (d.length < 5) return {};
+      return { temp_c: d[0] || null, supply: ["internal", "external DC", null, "external AC"][d[1] >> 1 & 3], on_battery: !!(d[1] & 8), internal_non_battery: !!(d[1] & 16),
+               batteries_in_use: d[1] & 8 ? d[2] : 0, events: bitWords(d[3], SRC_EVENTS), temperature: [null, "normal", "warning", "over temperature"][d[4] >> 1 & 3],
+               limited_by: d.length > 5 ? bitWords(d[5], SRC_LIMITS) : null,
+               power_state: d.length > 6 ? [null, "S0", "modern standby", "S3", "S4", "S5", "G3", null][d[6] & 7] : null };
+    }],
+    ["battery_cap", 15, 9, function (d) {
+      return d.length < 9 ? {} : { vid: le16(d, 0), pid: le16(d, 2), design_wh: whOf(le16(d, 4)), last_full_wh: whOf(le16(d, 6)), invalid_ref: !!(d[8] & 1) };
+    }],
+    ["battery_status", 24, 4, function (d) {
+      if (d.length < 4) return {};
+      var here = !!(d[1] & 2);
+      return { invalid_ref: !!(d[1] & 1), present: here, state: here ? ["charging", "discharging", "idle", null][d[1] >> 2 & 3] : null, charge_wh: whOf(le16(d, 2)) };
+    }],
+    ["country_codes", 28, 26, function (d) {
+      var n = d.length >= 2 ? Math.min(d[0], 12, d.length - 2 >> 1) : 0, codes = [];
+      for (var i = 0; i < n; i++) codes.push(codeText(d.subarray(2 + 2 * i, 4 + 2 * i)));
+      return { codes: codes };
+    }],
+    ["country_info", 54, 16, function (d) {   // the first 12 bytes of up to 22: cut = the kept room is full, so there may be more
+      return d.length < 4 ? {} : { code: codeText(d.subarray(0, 2)), data: hexText(d.subarray(4)), cut: d.length === 16 };
+    }]
+  ];
+  var READOUT_LEN = 2 * ASK_SLOTS.length + 2 + 70;
+  function decodeSourceInfo(p) {
+    need(p, READOUT_LEN, "source info");
+    var n = ASK_SLOTS.length, out = { alerts: p[2 * n + 1], last_alert: bitWords(p[2 * n], ALERTS), questions: {} };
+    ASK_SLOTS.forEach(function (s, i) {
+      var at = 2 * n + 2 + s[1], d = p.slice(at, at + Math.min(p[n + i], s[2]));
+      out.questions[s[0]] = d.length ? Object.assign({ result: "answered", raw: hexText(d) }, s[3](d)) : { result: ASKED[p[i]] || "?" + p[i] };
+    });
+    return out;
+  }
+  var UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info", "config_watchdog", "verify_request"];
+  var UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted"];
+  var UFCS_REFUSE = ["reserved", "not recognised", "not supported", "busy", "out of range", "other"];
+  var UFCS_SLOTS = [[0, 8], [8, 8], [16, 10], [26, 4], [30, 0], [30, 0]];   // offset and size of each payload; 0: none kept
+  var UFCS_FAULTS = ["OVP (2022)", "UVP (2022)", "OCP (2022)", "SCP (2022)", "port OTP (2022)", "internal or battery OTP (2022)", "CC OVP", "D- OVP", "D+ OVP",
+    "input OVP (2022)", "input UVP (2022)", "leakage over 300 mA (2022)", "input power lost (2022)", "CRC output shutoff (2022)", "watchdog overflow (2022)"];
+  function ufcsFields(what, b) {   // {} when the length has no layout
+    var temp = function (v) { return v ? v - 50 : null; };
+    if (what === "source_info" && b.length === 8)
+      return { output_mv: be16(b, 4) * 10, output_ma: be16(b, 6) * 10, internal_temp_c: temp(b[2]), port_temp_c: temp(b[3]), sink_info_period_ms: (b[1] & 15) * 100 };
+    if (what === "device_info" && b.length === 8) return { vendor_id: be16(b, 0), vendor_defined_id: be16(b, 2), hw_version: be16(b, 4), sw_version: be16(b, 6) };
+    if (what === "cable_info" && b.length === 10)
+      return { vendor_id: be16(b, 0), vendor_defined_id: be16(b, 2), impedance_mohm: be16(b, 4), max_mv: be16(b, 6) * 10, max_ma: be16(b, 8) * 10 };
+    if (what === "cable_info" && b.length === 8) return { impedance_mohm: be16(b, 4), max_mv: b[6] * 1000, max_ma: b[7] * 1000 };   // the 2022 layout
+    if (what === "error_info" && b.length === 4) {
+      var bits = dv(b).getUint32(0, false), f = [];
+      for (var i = 0; i < 32; i++) if (bits >>> i & 1) f.push(UFCS_FAULTS[i] || "reserved bit " + i);
+      return { bits: bits, faults: f };
+    }
+    return {};
+  }
+  function decodeUfcsInfo(p) {
+    var n = UFCS_ASKS.length;
+    need(p, 1 + 3 * n + 30, "ufcs info");
+    var live = !!p[0], out = { live: live };
+    UFCS_ASKS.forEach(function (what, i) {
+      var st = name(UFCS_ANSWERS, p[1 + i]), q = { status: st === "pending" && !live ? "cut" : st }, code = p[1 + n + i], at = 1 + 3 * n + UFCS_SLOTS[i][0], size = UFCS_SLOTS[i][1];
+      if (st === "refused") { q.reason_code = code; q.reason = UFCS_REFUSE[code] || "reserved"; }
+      if (st === "answered" && size) {
+        var raw = p.slice(at, at + Math.min(p[1 + 2 * n + i], size));
+        q.raw = hexText(raw);
+        Object.assign(q, ufcsFields(what, raw));
+      }
+      out[what] = q;
+    });
+    return out;
+  }
+  // The K2's log lines that come with a new answer (tools/logdb.json, append-only ids; test_charger_answers.mjs checks their texts):
+  // the page reads the answers when one goes by instead of polling them. "pd", "ufcs" or "".
+  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199] };
+  function answerLog(line) {
+    var m = /^msg#(\d+)\b/.exec(line), id = m ? Number(m[1]) : 0;
+    return ANSWER_LOGS.pd.indexOf(id) >= 0 ? "pd" : ANSWER_LOGS.ufcs.indexOf(id) >= 0 ? "ufcs" : "";
   }
 
   // ---- USB_LINK (0x46): the classified link and, on request byte 1, the mode and product VDOs. Mirrors k2_remote.py. ----
@@ -3541,6 +3660,27 @@ var K2Proto = (function () {
   K2Remote.prototype.linkReset = async function (confirm) {
     var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
     return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
+  };
+  // The answers the K2 holds; both reads send nothing to the charger. null on a firmware without them.
+  function olderNull(e) { if (e instanceof RemoteError && [STATUS.UNKNOWN_CMD, STATUS.BAD_LENGTH, STATUS.BAD_ARG].indexOf(e.status) >= 0) return null; throw e; }
+  K2Remote.prototype.sourceInfo = async function () {
+    try {
+      var a = (await this.link.call(CMD.PD_REREAD, [REREAD_ANSWERS, 0])).payload, b = (await this.link.call(CMD.PD_REREAD, [REREAD_ANSWERS, 1])).payload;
+      var p = new Uint8Array(a.length + b.length);
+      p.set(a); p.set(b, a.length);
+      return decodeSourceInfo(p);
+    } catch (e) { return olderNull(e); }
+  };
+  K2Remote.prototype.ufcsInfo = async function () {
+    try { return decodeUfcsInfo((await this.link.call(CMD.UFCS, [UFCS_INFO])).payload); } catch (e) { return olderNull(e); }
+  };
+  // Has the K2 ask the charger every question again (it attaches at 5 V first when there is no contract) and follows the run.
+  // Resolves {state: "done" | "aborted" | "running" (still on after the wait), attach_failed}; a refusal rejects with Busy.
+  K2Remote.prototype.askAgain = async function (sleepMs) {
+    var self = this, read = async function (req) { var p = (await self.link.call(CMD.PD_REREAD, req)).payload; need(p, 9, "pd reread"); return p; };
+    var p = await read([REREAD_EVERY, REREAD_MASK]), end = Date.now() + REREAD_FOLLOW_MS;
+    while (p[0] === 1 && Date.now() < end) { await sleep(sleepMs === undefined ? 250 : sleepMs); p = await read([0]); }
+    return { state: name(["idle", "running", "done", "aborted"], p[0]), attach_failed: !!(p[8] & 4) };
   };
   // Ask for 5A/EPR offers (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
   // the offers read after it).
@@ -5789,7 +5929,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodeSourceInfo: decodeSourceInfo, decodeUfcsInfo: decodeUfcsInfo, answerLog: answerLog, ANSWER_LOGS: ANSWER_LOGS, UFCS_ASKS: UFCS_ASKS, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
@@ -6751,6 +6891,91 @@ var K2Kit = (function () {
     }).join("") + "</div>";
   }
 
+  // ---- what the charger answered (K2Proto.decodeSourceInfo, decodeUfcsInfo) in plain words ---------------------------------------
+  // {summary: [{label, value, tone?}], pd, ufcs: {note, rows: [{name, msg, said, tone, fields: [[label, value]], raw}]} | null}. A field the
+  // charger left out has no entry: nothing stands in for a value it did not send.
+  var ANS_PD = [["source_info", "Power", "Get_Source_Info"], ["status", "Status", "Get_Status"], ["battery_cap", "Battery capacity", "Get_Battery_Cap"],
+    ["battery_status", "Battery status", "Get_Battery_Status"], ["country_codes", "Country codes", "Get_Country_Codes"], ["country_info", "Country information", "Get_Country_Info"]];
+  var ANS_UFCS = [["source_info", "Output", "Get_Source_Info"], ["device_info", "Device", "Get_Device_Info"], ["cable_info", "Cable", "Get_Cable_Info"],
+    ["error_info", "Faults", "Get_Error_Info"], ["config_watchdog", "Watchdog time", "Config_Watchdog"], ["verify_request", "Authentication", "Verify_Request"]];
+  var ANS_LIMITS = { "cable current": "the cable's current", "other ports": "the load on other ports", "external power": "its own power supply", "event flags": "a reported event", "temperature": "temperature" };
+  var ANS_SAID = { "not-asked": "not asked", "pending": "waiting", "no-answer": "no answer", "cut": "cut, the session ended first" };
+  function ansField(out, label, v) { if (v !== null && v !== undefined && v !== "") out.push([label, String(v)]); }
+  function ansUnit(v, unit) { return v === null || v === undefined ? null : v + " " + unit; }
+  function hex4(v) { return (v + 0x10000).toString(16).slice(1).toUpperCase(); }
+  function limitText(l) { return l.map(function (x) { return ANS_LIMITS[x] || x; }).join(", "); }
+  function pdFields(what, q) {
+    var f = [];
+    if (what === "source_info" && q.max_w !== undefined) {
+      ansField(f, "Power now", ansUnit(q.present_w, "W")); ansField(f, "Maximum", ansUnit(q.max_pdp_w === null ? q.max_w : q.max_pdp_w, "W"));
+      ansField(f, "Always available", ansUnit(q.guaranteed_w, "W")); ansField(f, "Reported", ansUnit(q.reported_w, "W"));
+      ansField(f, "Port", q.port === "guaranteed" ? "keeps its power" : "may share its power"); ansField(f, "DPS", q.dps === null ? null : q.dps ? "yes" : "no");
+    } else if (what === "status" && q.events) {
+      ansField(f, "Temperature", ansUnit(q.temp_c, "C")); ansField(f, "Temperature state", q.temperature);
+      // "internal" alone is a clear input byte: it names no source
+      ansField(f, "Runs on", [q.supply === "internal" ? "" : q.supply, q.on_battery ? "battery" : "", q.internal_non_battery ? "internal supply" : ""].filter(Boolean).join(", "));
+      ansField(f, "Batteries in use", q.batteries_in_use ? [0, 1, 2, 3, 4, 5, 6, 7].filter(function (i) { return q.batteries_in_use >> i & 1; }).map(function (i) { return i < 4 ? "fixed " + (i + 1) : "slot " + (i - 3); }).join(", ") : null);
+      ansField(f, "Events", q.events.join(", ") || "none"); ansField(f, "Limited by", q.limited_by && (limitText(q.limited_by) || "nothing"));
+      ansField(f, "Power state", q.power_state);
+    } else if (what === "battery_cap" && q.vid !== undefined) {
+      if (q.invalid_ref) ansField(f, "Battery", "no such battery");
+      ansField(f, "VID:PID", realVid(q.vid) ? hex4(q.vid) + ":" + hex4(q.pid) : null);
+      ansField(f, "Design", ansUnit(q.design_wh, "Wh")); ansField(f, "Last full charge", ansUnit(q.last_full_wh, "Wh"));
+    } else if (what === "battery_status" && q.present !== undefined) {
+      ansField(f, "Battery", q.invalid_ref ? "no such battery" : q.present ? "present" : "not present"); ansField(f, "State", q.state); ansField(f, "Charge", ansUnit(q.charge_wh, "Wh"));
+    } else if (what === "country_codes" && q.codes) ansField(f, "Codes", q.codes.join(", ") || "none");
+    else if (what === "country_info" && q.code) { ansField(f, "Country", q.code); ansField(f, "Data", q.data ? q.data.length / 2 + " bytes" + (q.cut ? ", the first ones" : "") : null); }
+    return f;
+  }
+  function ufcsFieldsText(what, q) {
+    var f = [];
+    if (what === "source_info" && q.output_mv !== undefined) {
+      ansField(f, "Voltage", (q.output_mv / 1000).toFixed(2) + " V"); ansField(f, "Current", (q.output_ma / 1000).toFixed(2) + " A");
+      ansField(f, "Temperature inside", ansUnit(q.internal_temp_c, "C")); ansField(f, "Temperature at the port", ansUnit(q.port_temp_c, "C"));
+      ansField(f, "Wants sink data every", q.sink_info_period_ms ? q.sink_info_period_ms + " ms" : null);
+    } else if (what === "device_info" && q.vendor_id !== undefined) {
+      ansField(f, "Vendor", q.vendor_id ? hex4(q.vendor_id) : null); ansField(f, "Device", q.vendor_defined_id ? hex4(q.vendor_defined_id) : null);
+      ansField(f, "Hardware", q.hw_version ? hex4(q.hw_version) : null); ansField(f, "Software", q.sw_version ? hex4(q.sw_version) : null);
+    } else if (what === "cable_info" && q.impedance_mohm !== undefined) {
+      ansField(f, "Vendor", q.vendor_id ? hex4(q.vendor_id) : null); ansField(f, "Cable", q.vendor_defined_id ? hex4(q.vendor_defined_id) : null);
+      ansField(f, "Resistance", q.impedance_mohm ? q.impedance_mohm + " mOhm" : null); ansField(f, "Maximum", [q.max_mv ? lvl(q.max_mv) + " V" : "", q.max_ma ? lvl(q.max_ma) + " A" : ""].filter(Boolean).join(" "));
+    } else if (what === "error_info" && q.faults) ansField(f, "Faults", q.faults.join(", ") || "none");
+    return f;
+  }
+  function chargerAnswers(pd, ufcs) {
+    var sum = [], out = { summary: sum, pd: null, ufcs: null };
+    if (pd) {
+      var s = pd.questions.source_info, st = pd.questions.status;
+      if (s.max_w) {
+        var max = s.max_pdp_w === null ? s.max_w : s.max_pdp_w, cut = s.present_w > 0 && s.present_w < Math.floor(max);
+        sum.push({ label: "Power", value: cut ? s.present_w + " W now, up to " + max + " W" : s.present_w ? max + " W" : "up to " + max + " W", tone: cut ? "caution" : "" });
+      }
+      if (s.result !== "not asked") sum.push({ label: "DPS", value: s.dps === true ? "yes" : s.dps === false ? "no" : "not reported" });
+      if (st.limited_by && st.limited_by.length) sum.push({ label: "Limited by", value: limitText(st.limited_by), tone: "caution" });
+      if (st.temperature === "warning" || st.temperature === "over temperature")
+        sum.push({ label: "Temperature", value: (st.temp_c ? st.temp_c + " C, " : "") + (st.temperature === "warning" ? "warning" : "too hot"), tone: "caution" });
+      out.pd = { note: pd.alerts ? (pd.alerts === 255 ? "255 or more" : pd.alerts) + (pd.alerts === 1 ? " alert" : " alerts") + (pd.last_alert.length ? ", the last: " + pd.last_alert.join(", ") : "") : "no alerts",
+        rows: ANS_PD.map(function (a) { var q = pd.questions[a[0]]; return { id: a[0], name: a[1], msg: a[2], said: q.result, tone: q.result === "answered" ? "ok" : "", fields: pdFields(a[0], q), raw: q.raw || "" }; }) };
+    }
+    if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "no session yet",
+      rows: ANS_UFCS.map(function (a) {
+        var q = ufcs[a[0]], yes = q.status === "answered" || q.status === "accepted";
+        return { id: a[0], name: a[1], msg: a[2], said: q.status === "refused" ? "refused, " + q.reason : ANS_SAID[q.status] || q.status, tone: yes ? "ok" : "", fields: ufcsFieldsText(a[0], q), raw: q.raw || "" };
+      }) };
+    return out;
+  }
+  function answersHtml(m) {
+    var group = function (title, g) {
+      return g ? '<div class="k-ans-h"><span>' + esc(title) + "</span><span>" + esc(g.note) + "</span></div>" + g.rows.map(function (r) {
+        return '<div class="k-ans" data-ans="' + esc(r.id) + '"><div class="k-ans-q"><b>' + esc(r.name) + "</b><small>" + esc(r.msg) + '</small></div><div class="k-ans-s' + (r.tone ? " k-ans-" + r.tone : "") + '">' + esc(r.said) + "</div>" +
+          (r.fields.length || r.raw ? '<div class="k-ans-f">' + r.fields.map(function (f) { return "<span><i>" + esc(f[0]) + "</i> " + esc(f[1]) + "</span>"; }).join("") +
+            (r.raw ? '<code title="The bytes as they came">' + esc(r.raw.replace(/(..)(?=.)/g, "$1 ")) + "</code>" : "") + "</div>" : "") + "</div>";
+      }).join("") : "";
+    };
+    return (m.summary.length ? kvHtml(m.summary.map(function (r) { return { label: r.label, html: r.tone ? '<span class="k-ans-' + esc(r.tone) + '">' + esc(r.value) + "</span>" : esc(r.value) }; })) : "") +
+      group("USB PD", m.pd) + group("UFCS", m.ufcs);
+  }
+
   // ---- Busy: the one loading indicator (a sweeping bar, a filled n/m bar, amber on a stall) ------------------------------------
   // State {n, t0, on, done, total, text, err}: n is the ref count; the bar shows BUSY_DELAY_MS after the first begin (a fast reply never
   // flickers it) and, once shown, holds BUSY_MIN_MS. The clock is an argument; the page owns the timers (busyNextMs says when to look).
@@ -6829,7 +7054,7 @@ var K2Kit = (function () {
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle, TEST_NAMES: TEST_NAMES,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
-    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml, chargerAnswers: chargerAnswers, answersHtml: answersHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, TWIN_PROG_WORDS: TWIN_PROG_WORDS, TWIN_AVS_LATE: TWIN_AVS_LATE, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
     offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, linkCable: linkCable,
@@ -14525,7 +14750,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       logPartial += text;
       var parts = logPartial.split("\n");
       logPartial = parts.pop();
-      parts.forEach(function (ln) { ln = ln.replace(/\r$/, ""); var st = P.parseLogStats(ln); addLine(ln, st && st.kind === "fault" ? "fault" : ""); if (st) takeStats(st); });
+      parts.forEach(function (ln) { ln = ln.replace(/\r$/, ""); var an = P.answerLog(ln); if (an) ansMark(an); var st = P.parseLogStats(ln); addLine(ln, st && st.kind === "fault" ? "fault" : ""); if (st) takeStats(st); });
     }
     while (box.childNodes.length > 600) box.removeChild(box.firstChild);
     if ($("log-follow").checked) box.scrollTop = box.scrollHeight;
@@ -14548,7 +14773,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.lastEnergy = st.energy_mwh;
     K2Kit.sessionAdd(S.sess, st);
     var key = st.pd_valid + "/" + st.num_pdos + "/" + st.spec_rev + "/" + st.active_cc;
-    if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; }
+    if (key !== S.pdoKey) { S.pdoKey = key; S.pdoDirty = true; ansMark("pd"); if (!st.pd_valid && K.ansPd) K.ansPd = null; }
+    if (S.surveyOn && !(st.survey && st.survey.running)) ansMark("pd");   // the attach's questions are through
+    S.surveyOn = !!(st.survey && st.survey.running);
     var sv = st.survey;   // the K2's own "Reading charger n/m" (a 57-byte state; older firmware: null, no bar)
     bzOp("survey", !!(sv && sv.running), sv ? sv.resolved : 0, sv ? sv.planned : 0, "Reading charger");
     var lk = st.link;
@@ -14769,7 +14996,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
              bat: null, batRec: undefined, batKey: "", batOk: null,
              learn: null, learnSweep: false, unmatched: null, cr: null,
              match: null, matchOk: null, session: null, sessOk: null, power: null, settings: null, setOk: null, setArm: null, diag: null, boot: null, bootOk: null,
-             gd: null, gdOk: null };
+             gd: null, gdOk: null,
+             ansPd: null, ansUf: null, ansDirty: { pd: 1, ufcs: 1 }, ansTries: 0 };   // ansPd, ansUf: false = this firmware has none; ansDirty: when it last changed, 0 = read
   }
   var K = kitNew();
   K2Dash.install(P);   // the report views (tools/web/k2dash.js): card, PD Spec, offers, Saved results, step curves
@@ -14797,12 +15025,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var BZ = { g: K2Kit.busyNew(), act: K2Kit.busyNew(), actId: "", sec: {}, btn: {}, btnSec: {}, seen: {}, empty: {}, timer: 0 };
   // feed (a refresh, an op the page follows) -> the sections it fills
   var BZ_SECS = { pdos: ["c-pd", "hm-offers", "c-pd-fake"], cables: ["c-cable", "c-saved"], library: ["c-cards"], spoof: ["c-saved"], match: ["sink-info"],
-    ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
+    ans: ["c-ans"], ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
     sess: ["nb-live"], mem: ["c-memory"], spec: ["c-spec"], bb: ["c-bb"], msg: ["c-pdmsg"], trig: ["c-pdtrig"], fc: ["c-fc", "c-fcdet"],
     ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
     "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"], "op:survey": ["chg-info", "lk-chg"] };
   // guarded() labels -> feed; one that is not here (ping, lease, log) shows only on the masthead line
-  var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "library": "library", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
+  var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "library": "library", "spoof": "spoof", "match": "match", "charger answers": "ans", "identity": "ident", "twins": "twins",
     "PD limit": "lim", "battery": "bat", "settings": "settings", "display": "set", "session": "sess", "memory": "mem", "PD Spec": "spec",
     "black box": "bb", "PD messages": "msg", "PD status": "trig", "fast charge": "fc", "charger test": "ct", "adc raw": "adc" };
   // a feed's static empty box, which says "Reading..." while its first read is out
@@ -15183,6 +15411,27 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { S.pdoDirty = false; await secLoad("pdos", readPdos); return "Offers read."; } },
+    // Both read what the K2 holds or let the K2 ask; the page itself never writes to the charger.
+    readanswers: { arm: false, what: function () { return "read the answers the K2 holds"; },
+      run: async function () { await readAnswers(true, true); return "Answers read. The charger was not asked."; } },
+    askagain: { arm: false, what: function () { return "ask the charger every question again"; },
+      run: async function () {
+        var gen = S.gen, why = askRefusal(), ss = null, r;
+        if (why) throw new RangeError(why);
+        // the K2's own job, by name: a charger test or a tool must not get questions between its steps
+        try { ss = await S.k2.stateSession(); } catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
+        if (ss && ASK_BUSY[ss.busy]) throw new RangeError("Not asked: " + ASK_BUSY[ss.busy] + ". Try again after it.");
+        try { r = await S.k2.askAgain(); }
+        catch (e) {
+          if (e instanceof P.RemoteError && e.status === P.STATUS.BUSY) throw new RangeError("The K2 refused to ask: its PD link is busy or detached, or a sink is attached.");
+          throw e;
+        }
+        if (S.gen !== gen || !S.k2) return "";
+        await readAnswers(true, false);
+        if (r.attach_failed) throw new RangeError("No PD contract came, so nothing was asked.");
+        if (r.state === "aborted") throw new RangeError("The K2 stopped before the last question.");
+        return r.state === "running" ? "The K2 is still asking. New answers show here." : "The charger was asked every question again.";
+      } },
     energyreset: { arm: true, what: function () { return "clear the energy counter"; },
       run: async function () { await S.k2.action("energy-reset"); S.timerStart = Date.now(); S.lastEnergy = null; S.sess = K2Kit.sessionNew(); return "Energy counter cleared."; } },
     clearchart: { arm: false, what: function () { return "clear the chart"; },
@@ -15895,10 +16144,54 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Source caps", html: KK.capsHtml(p) || dimHtml("none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.filter(function (x) { return !(x.raw === 0 && !x.max_mv); }).length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
+    paintAnswers();
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (cab !== "free" ? actsHtml([acell("eprread", "ASK FOR 5A/EPR OFFERS")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
       { label: KK.TEST_NAMES.chg, href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: KK.TEST_NAMES.spec, href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
+  }
+  // ---- the charger's answers (K2Kit.chargerAnswers): read from the K2 when the attach or an answer changes, never on a timer --------
+  // A change is a new attach or list (showState), the end of the K2's own questions, an answer's log line, a contract or run event. The
+  // read waits until ANS_SETTLE_MS after the last one, so a burst of answers costs one read. A live UFCS session answers in its
+  // keep-alive gaps: up to ANS_TRIES looks, a second apart.
+  var ANS_SETTLE_MS = 1000, ANS_TRIES = 5;
+  var ASK_BUSY = { "test-running": "a charger test is running", "fc-release": "a fast-charge session is ending", "qc-trigger": "a fast-charge session is running", "epr": "EPR is being entered",
+    "pd-request": "a PD request is running", "em-scan": "the cable is being read", "identify": "Identify is running", "twin-run": "a twin is running", "pd-stress": "PD Stress is running",
+    "loop-probe": "the loop probe is running", "pd-spec": "PD Spec is running" };
+  function askRefusal() {
+    if (linkInline()) return "A sink is attached through the K2, which only listens then";
+    return S.surveyOn ? "The K2 is asking the charger now" : "";
+  }
+  function ansMark(what) { K.ansDirty[what] = Date.now(); if (what === "ufcs") K.ansTries = 0; }
+  function ansDue() {
+    var d = K.ansDirty, now = Date.now(), due = function (t) { return t > 0 && now - t >= ANS_SETTLE_MS; };
+    return !S.surveyOn && (due(d.pd) || due(d.ufcs));
+  }
+  async function readAnswers(pd, ufcs) {
+    var gen = S.gen, k = K, r;
+    if (pd && k.ansPd !== false) { k.ansDirty.pd = 0; r = await S.k2.sourceInfo(); if (S.gen !== gen) return; k.ansPd = r || false; }
+    if (ufcs && k.ansUf !== false) {
+      k.ansDirty.ufcs = 0; r = await S.k2.ufcsInfo(); if (S.gen !== gen) return; k.ansUf = r || false;
+      if (r && r.live && k.ansTries < ANS_TRIES && P.UFCS_ASKS.slice(0, 4).some(function (n) { return r[n].status === "pending" || r[n].status === "not-asked"; })) { k.ansTries++; k.ansDirty.ufcs = Date.now(); }
+    }
+    kitPaint();
+  }
+  function refreshAnswers() {
+    var d = K.ansDirty, pd = d.pd, uf = d.ufcs;
+    d.pd = d.ufcs = 0;
+    return guarded("charger answers", async function () {
+      try { await readAnswers(pd > 0, uf > 0); }
+      catch (e) { if (pd) d.pd = d.pd || Date.now(); if (uf) d.ufcs = d.ufcs || Date.now(); throw e; }   // read again, a second later
+    }, true);
+  }
+  function paintAnswers() {
+    var pd = K.ansPd, m = KK.chargerAnswers(pd && S.st && S.st.pd_valid ? pd : null, K.ansUf || null), why = askRefusal();
+    $("c-ans").hidden = !pd && !K.ansUf;
+    if ($("c-ans").hidden) return;
+    setHtml("c-ans", KK.sectionHeadHtml("Charger answers", "what it said when asked") + (m.pd ? "" : '<div class="k-hint">' + (pd === false ? "This firmware keeps no PD answers" : S.st && S.st.pd_valid ? "Reading..." : "No PD charger attached") + "</div>") + KK.answersHtml(m) +
+      actsHtml([acell("askagain", "ASK AGAIN", why || false), acell("readanswers", "READ ANSWERS")]) + '<div class="k-pad"><div class="k-note">' +
+      KK.esc(why ? why + "." : "Ask again sends every USB PD question to the charger. Read answers sends nothing. Battery and country questions are asked only here or by a Medium or Deep charger test.") +
+      ' UFCS answers come from a UFCS session. The latest PD messages are on the <a href="#log">Log page</a>.</div></div>');
   }
   function paintCable() {
     var e = K.em;
@@ -17503,7 +17796,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     Array.prototype.forEach.call(document.querySelectorAll(".needs-link"), function (b) { b.disabled = !on; });
   }
   function resetView() {
-    S.samples = []; S.st = null; S.kelvin = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
+    S.samples = []; S.st = null; S.surveyOn = false; S.kelvin = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
     S.chargerTest = null; $("ct-results").className = "empty"; $("ct-results").textContent = "No run yet. Start one above, or with the K2's own wizard."; delete $("ct-results").dataset.sig;
     $("ct-debug-kv").textContent = $("ct-evidence").textContent = "";
@@ -17545,6 +17838,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function pageChanged(e) {
     var b = e.bits;
     if (b.cards || b.cables || b.resync) S.emDirty = true;   // a contract or cable change sets it from the state already (showState)
+    if (b.contract || b.run || b.resync) ansMark("pd");
+    if (b.run || b.resync) ansMark("ufcs");
     if (b.contract || b.resync) { S.pdoDirty = true; ["trig", "match", "ident", "fc"].forEach(function (k) { S.due[k] = 0; }); }
     if (b.twins || b.resync) S.due.twins = 0;
     if (b.settings || b.resync) S.due.power = 0;
@@ -17555,6 +17850,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var steps = [
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
       [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || (!S.events && isDue("kcab", EVERY.kcab))), refreshCables],   // events on: only on its bits
+      [S.route === "charger" && ansDue(), refreshAnswers],
       [CABLE_ROUTES.indexOf(S.route) >= 0 && (K.libDirty || !K.libRead), refreshLibrary],
       [["home", "link", "sink"].indexOf(S.route) >= 0 && K.matchOk !== false && isDue("match", EVERY.match), refreshMatch],
       [S.route === "cable" && K.spoof && K.spoof.active && isDue("spoof", EVERY.spoof), refreshSpoof],

@@ -941,6 +941,91 @@ var K2Kit = (function () {
     }).join("") + "</div>";
   }
 
+  // ---- what the charger answered (K2Proto.decodeSourceInfo, decodeUfcsInfo) in plain words ---------------------------------------
+  // {summary: [{label, value, tone?}], pd, ufcs: {note, rows: [{name, msg, said, tone, fields: [[label, value]], raw}]} | null}. A field the
+  // charger left out has no entry: nothing stands in for a value it did not send.
+  var ANS_PD = [["source_info", "Power", "Get_Source_Info"], ["status", "Status", "Get_Status"], ["battery_cap", "Battery capacity", "Get_Battery_Cap"],
+    ["battery_status", "Battery status", "Get_Battery_Status"], ["country_codes", "Country codes", "Get_Country_Codes"], ["country_info", "Country information", "Get_Country_Info"]];
+  var ANS_UFCS = [["source_info", "Output", "Get_Source_Info"], ["device_info", "Device", "Get_Device_Info"], ["cable_info", "Cable", "Get_Cable_Info"],
+    ["error_info", "Faults", "Get_Error_Info"], ["config_watchdog", "Watchdog time", "Config_Watchdog"], ["verify_request", "Authentication", "Verify_Request"]];
+  var ANS_LIMITS = { "cable current": "the cable's current", "other ports": "the load on other ports", "external power": "its own power supply", "event flags": "a reported event", "temperature": "temperature" };
+  var ANS_SAID = { "not-asked": "not asked", "pending": "waiting", "no-answer": "no answer", "cut": "cut, the session ended first" };
+  function ansField(out, label, v) { if (v !== null && v !== undefined && v !== "") out.push([label, String(v)]); }
+  function ansUnit(v, unit) { return v === null || v === undefined ? null : v + " " + unit; }
+  function hex4(v) { return (v + 0x10000).toString(16).slice(1).toUpperCase(); }
+  function limitText(l) { return l.map(function (x) { return ANS_LIMITS[x] || x; }).join(", "); }
+  function pdFields(what, q) {
+    var f = [];
+    if (what === "source_info" && q.max_w !== undefined) {
+      ansField(f, "Power now", ansUnit(q.present_w, "W")); ansField(f, "Maximum", ansUnit(q.max_pdp_w === null ? q.max_w : q.max_pdp_w, "W"));
+      ansField(f, "Always available", ansUnit(q.guaranteed_w, "W")); ansField(f, "Reported", ansUnit(q.reported_w, "W"));
+      ansField(f, "Port", q.port === "guaranteed" ? "keeps its power" : "may share its power"); ansField(f, "DPS", q.dps === null ? null : q.dps ? "yes" : "no");
+    } else if (what === "status" && q.events) {
+      ansField(f, "Temperature", ansUnit(q.temp_c, "C")); ansField(f, "Temperature state", q.temperature);
+      // "internal" alone is a clear input byte: it names no source
+      ansField(f, "Runs on", [q.supply === "internal" ? "" : q.supply, q.on_battery ? "battery" : "", q.internal_non_battery ? "internal supply" : ""].filter(Boolean).join(", "));
+      ansField(f, "Batteries in use", q.batteries_in_use ? [0, 1, 2, 3, 4, 5, 6, 7].filter(function (i) { return q.batteries_in_use >> i & 1; }).map(function (i) { return i < 4 ? "fixed " + (i + 1) : "slot " + (i - 3); }).join(", ") : null);
+      ansField(f, "Events", q.events.join(", ") || "none"); ansField(f, "Limited by", q.limited_by && (limitText(q.limited_by) || "nothing"));
+      ansField(f, "Power state", q.power_state);
+    } else if (what === "battery_cap" && q.vid !== undefined) {
+      if (q.invalid_ref) ansField(f, "Battery", "no such battery");
+      ansField(f, "VID:PID", realVid(q.vid) ? hex4(q.vid) + ":" + hex4(q.pid) : null);
+      ansField(f, "Design", ansUnit(q.design_wh, "Wh")); ansField(f, "Last full charge", ansUnit(q.last_full_wh, "Wh"));
+    } else if (what === "battery_status" && q.present !== undefined) {
+      ansField(f, "Battery", q.invalid_ref ? "no such battery" : q.present ? "present" : "not present"); ansField(f, "State", q.state); ansField(f, "Charge", ansUnit(q.charge_wh, "Wh"));
+    } else if (what === "country_codes" && q.codes) ansField(f, "Codes", q.codes.join(", ") || "none");
+    else if (what === "country_info" && q.code) { ansField(f, "Country", q.code); ansField(f, "Data", q.data ? q.data.length / 2 + " bytes" + (q.cut ? ", the first ones" : "") : null); }
+    return f;
+  }
+  function ufcsFieldsText(what, q) {
+    var f = [];
+    if (what === "source_info" && q.output_mv !== undefined) {
+      ansField(f, "Voltage", (q.output_mv / 1000).toFixed(2) + " V"); ansField(f, "Current", (q.output_ma / 1000).toFixed(2) + " A");
+      ansField(f, "Temperature inside", ansUnit(q.internal_temp_c, "C")); ansField(f, "Temperature at the port", ansUnit(q.port_temp_c, "C"));
+      ansField(f, "Wants sink data every", q.sink_info_period_ms ? q.sink_info_period_ms + " ms" : null);
+    } else if (what === "device_info" && q.vendor_id !== undefined) {
+      ansField(f, "Vendor", q.vendor_id ? hex4(q.vendor_id) : null); ansField(f, "Device", q.vendor_defined_id ? hex4(q.vendor_defined_id) : null);
+      ansField(f, "Hardware", q.hw_version ? hex4(q.hw_version) : null); ansField(f, "Software", q.sw_version ? hex4(q.sw_version) : null);
+    } else if (what === "cable_info" && q.impedance_mohm !== undefined) {
+      ansField(f, "Vendor", q.vendor_id ? hex4(q.vendor_id) : null); ansField(f, "Cable", q.vendor_defined_id ? hex4(q.vendor_defined_id) : null);
+      ansField(f, "Resistance", q.impedance_mohm ? q.impedance_mohm + " mOhm" : null); ansField(f, "Maximum", [q.max_mv ? lvl(q.max_mv) + " V" : "", q.max_ma ? lvl(q.max_ma) + " A" : ""].filter(Boolean).join(" "));
+    } else if (what === "error_info" && q.faults) ansField(f, "Faults", q.faults.join(", ") || "none");
+    return f;
+  }
+  function chargerAnswers(pd, ufcs) {
+    var sum = [], out = { summary: sum, pd: null, ufcs: null };
+    if (pd) {
+      var s = pd.questions.source_info, st = pd.questions.status;
+      if (s.max_w) {
+        var max = s.max_pdp_w === null ? s.max_w : s.max_pdp_w, cut = s.present_w > 0 && s.present_w < Math.floor(max);
+        sum.push({ label: "Power", value: cut ? s.present_w + " W now, up to " + max + " W" : s.present_w ? max + " W" : "up to " + max + " W", tone: cut ? "caution" : "" });
+      }
+      if (s.result !== "not asked") sum.push({ label: "DPS", value: s.dps === true ? "yes" : s.dps === false ? "no" : "not reported" });
+      if (st.limited_by && st.limited_by.length) sum.push({ label: "Limited by", value: limitText(st.limited_by), tone: "caution" });
+      if (st.temperature === "warning" || st.temperature === "over temperature")
+        sum.push({ label: "Temperature", value: (st.temp_c ? st.temp_c + " C, " : "") + (st.temperature === "warning" ? "warning" : "too hot"), tone: "caution" });
+      out.pd = { note: pd.alerts ? (pd.alerts === 255 ? "255 or more" : pd.alerts) + (pd.alerts === 1 ? " alert" : " alerts") + (pd.last_alert.length ? ", the last: " + pd.last_alert.join(", ") : "") : "no alerts",
+        rows: ANS_PD.map(function (a) { var q = pd.questions[a[0]]; return { id: a[0], name: a[1], msg: a[2], said: q.result, tone: q.result === "answered" ? "ok" : "", fields: pdFields(a[0], q), raw: q.raw || "" }; }) };
+    }
+    if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "no session yet",
+      rows: ANS_UFCS.map(function (a) {
+        var q = ufcs[a[0]], yes = q.status === "answered" || q.status === "accepted";
+        return { id: a[0], name: a[1], msg: a[2], said: q.status === "refused" ? "refused, " + q.reason : ANS_SAID[q.status] || q.status, tone: yes ? "ok" : "", fields: ufcsFieldsText(a[0], q), raw: q.raw || "" };
+      }) };
+    return out;
+  }
+  function answersHtml(m) {
+    var group = function (title, g) {
+      return g ? '<div class="k-ans-h"><span>' + esc(title) + "</span><span>" + esc(g.note) + "</span></div>" + g.rows.map(function (r) {
+        return '<div class="k-ans" data-ans="' + esc(r.id) + '"><div class="k-ans-q"><b>' + esc(r.name) + "</b><small>" + esc(r.msg) + '</small></div><div class="k-ans-s' + (r.tone ? " k-ans-" + r.tone : "") + '">' + esc(r.said) + "</div>" +
+          (r.fields.length || r.raw ? '<div class="k-ans-f">' + r.fields.map(function (f) { return "<span><i>" + esc(f[0]) + "</i> " + esc(f[1]) + "</span>"; }).join("") +
+            (r.raw ? '<code title="The bytes as they came">' + esc(r.raw.replace(/(..)(?=.)/g, "$1 ")) + "</code>" : "") + "</div>" : "") + "</div>";
+      }).join("") : "";
+    };
+    return (m.summary.length ? kvHtml(m.summary.map(function (r) { return { label: r.label, html: r.tone ? '<span class="k-ans-' + esc(r.tone) + '">' + esc(r.value) + "</span>" : esc(r.value) }; })) : "") +
+      group("USB PD", m.pd) + group("UFCS", m.ufcs);
+  }
+
   // ---- Busy: the one loading indicator (a sweeping bar, a filled n/m bar, amber on a stall) ------------------------------------
   // State {n, t0, on, done, total, text, err}: n is the ref count; the bar shows BUSY_DELAY_MS after the first begin (a fast reply never
   // flickers it) and, once shown, holds BUSY_MIN_MS. The clock is an argument; the page owns the timers (busyNextMs says when to look).
@@ -1019,7 +1104,7 @@ var K2Kit = (function () {
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle, TEST_NAMES: TEST_NAMES,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
-    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
+    sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml, chargerAnswers: chargerAnswers, answersHtml: answersHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, TWIN_PROG_WORDS: TWIN_PROG_WORDS, TWIN_AVS_LATE: TWIN_AVS_LATE, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
     offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, linkCable: linkCable,

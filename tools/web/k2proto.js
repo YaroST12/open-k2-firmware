@@ -13,7 +13,7 @@ var K2Proto = (function () {
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, GUARD: 0x5F, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
-              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
+              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_REREAD: 0x47, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
               STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
@@ -583,6 +583,107 @@ var K2Proto = (function () {
     return { login: VENDOR_LOGINS[p[0] >> 4] || "", valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
              vid: v.getUint16(2, true), pid: v.getUint16(4, true), bcd: v.getUint16(6, true), svids: svids,
              vendor: cstr(nul < 0 ? rest : rest.subarray(0, nul)), model: nul < 0 ? "" : cstr(rest.subarray(nul + 1)) };
+  }
+
+  // ---- What the charger answered: PD (pd::SourceReadout, PD_REREAD op 9) and UFCS (ufcs::Answers, UFCS op 7) ----------------------
+  // The rules and keys of tools/source_info.py and k2_remote.py decode_ufcs_info; tests/fixtures/charger_answers.txt holds the vectors
+  // all pass. null = the charger did not say (a zero temperature byte, a short block), never a value.
+  var REREAD_ANSWERS = 9, REREAD_EVERY = 10, REREAD_MASK = 15, REREAD_FOLLOW_MS = 14000, UFCS_INFO = 7;
+  var ASKED = ["not asked", "no answer", "not supported", "rejected"];   // pd::Asked
+  var ALERTS = [[2, "battery status"], [4, "over current"], [8, "over temperature"], [16, "operating condition"], [32, "input change"], [64, "over voltage"], [128, "extended"]];
+  var SRC_LIMITS = [[2, "cable current"], [4, "other ports"], [8, "external power"], [16, "event flags"], [32, "temperature"]];
+  var SRC_EVENTS = [[2, "over current"], [4, "over temperature"], [8, "over voltage"], [16, "current limit mode"]];
+  function le16(d, at) { return d[at] | d[at + 1] << 8; }
+  function be16(d, at) { return d[at] << 8 | d[at + 1]; }
+  function hexText(d) { return Array.prototype.map.call(d, function (x) { return (x + 256).toString(16).slice(1); }).join(""); }
+  function bitWords(v, table) { return table.filter(function (r) { return v & r[0]; }).map(function (r) { return r[1]; }); }
+  function whOf(v) { return v === 0xFFFF ? null : v / 10; }   // 0.1 Wh steps
+  function codeText(d) { return Array.prototype.map.call(d, function (c) { return c >= 0x20 && c < 0x7F ? String.fromCharCode(c) : "?"; }).join(""); }
+  // pd::AskQ / pd::kAskSlots: name, offset, room, decoder
+  var ASK_SLOTS = [
+    ["source_info", 0, 8, function (d) {   // without the second data object the DPS flag and the guaranteed power are unknown, not "no"
+      if (d.length < 4) return {};
+      var o = { max_w: d[2], present_w: d[1], reported_w: d[0], port: d[3] & 128 ? "guaranteed" : "managed", dps: null, max_pdp_w: null, guaranteed_w: null };
+      if (d.length >= 8) { var w = dv(d).getUint32(4, true); o.dps = !!(w >>> 30 & 1); o.max_pdp_w = (w >>> 9 & 0x1FF) / 2; o.guaranteed_w = (w & 0x1FF) / 2; }
+      return o;
+    }],
+    ["status", 8, 7, function (d) {
+      if (d.length < 5) return {};
+      return { temp_c: d[0] || null, supply: ["internal", "external DC", null, "external AC"][d[1] >> 1 & 3], on_battery: !!(d[1] & 8), internal_non_battery: !!(d[1] & 16),
+               batteries_in_use: d[1] & 8 ? d[2] : 0, events: bitWords(d[3], SRC_EVENTS), temperature: [null, "normal", "warning", "over temperature"][d[4] >> 1 & 3],
+               limited_by: d.length > 5 ? bitWords(d[5], SRC_LIMITS) : null,
+               power_state: d.length > 6 ? [null, "S0", "modern standby", "S3", "S4", "S5", "G3", null][d[6] & 7] : null };
+    }],
+    ["battery_cap", 15, 9, function (d) {
+      return d.length < 9 ? {} : { vid: le16(d, 0), pid: le16(d, 2), design_wh: whOf(le16(d, 4)), last_full_wh: whOf(le16(d, 6)), invalid_ref: !!(d[8] & 1) };
+    }],
+    ["battery_status", 24, 4, function (d) {
+      if (d.length < 4) return {};
+      var here = !!(d[1] & 2);
+      return { invalid_ref: !!(d[1] & 1), present: here, state: here ? ["charging", "discharging", "idle", null][d[1] >> 2 & 3] : null, charge_wh: whOf(le16(d, 2)) };
+    }],
+    ["country_codes", 28, 26, function (d) {
+      var n = d.length >= 2 ? Math.min(d[0], 12, d.length - 2 >> 1) : 0, codes = [];
+      for (var i = 0; i < n; i++) codes.push(codeText(d.subarray(2 + 2 * i, 4 + 2 * i)));
+      return { codes: codes };
+    }],
+    ["country_info", 54, 16, function (d) {   // the first 12 bytes of up to 22: cut = the kept room is full, so there may be more
+      return d.length < 4 ? {} : { code: codeText(d.subarray(0, 2)), data: hexText(d.subarray(4)), cut: d.length === 16 };
+    }]
+  ];
+  var READOUT_LEN = 2 * ASK_SLOTS.length + 2 + 70;
+  function decodeSourceInfo(p) {
+    need(p, READOUT_LEN, "source info");
+    var n = ASK_SLOTS.length, out = { alerts: p[2 * n + 1], last_alert: bitWords(p[2 * n], ALERTS), questions: {} };
+    ASK_SLOTS.forEach(function (s, i) {
+      var at = 2 * n + 2 + s[1], d = p.slice(at, at + Math.min(p[n + i], s[2]));
+      out.questions[s[0]] = d.length ? Object.assign({ result: "answered", raw: hexText(d) }, s[3](d)) : { result: ASKED[p[i]] || "?" + p[i] };
+    });
+    return out;
+  }
+  var UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info", "config_watchdog", "verify_request"];
+  var UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted"];
+  var UFCS_REFUSE = ["reserved", "not recognised", "not supported", "busy", "out of range", "other"];
+  var UFCS_SLOTS = [[0, 8], [8, 8], [16, 10], [26, 4], [30, 0], [30, 0]];   // offset and size of each payload; 0: none kept
+  var UFCS_FAULTS = ["OVP (2022)", "UVP (2022)", "OCP (2022)", "SCP (2022)", "port OTP (2022)", "internal or battery OTP (2022)", "CC OVP", "D- OVP", "D+ OVP",
+    "input OVP (2022)", "input UVP (2022)", "leakage over 300 mA (2022)", "input power lost (2022)", "CRC output shutoff (2022)", "watchdog overflow (2022)"];
+  function ufcsFields(what, b) {   // {} when the length has no layout
+    var temp = function (v) { return v ? v - 50 : null; };
+    if (what === "source_info" && b.length === 8)
+      return { output_mv: be16(b, 4) * 10, output_ma: be16(b, 6) * 10, internal_temp_c: temp(b[2]), port_temp_c: temp(b[3]), sink_info_period_ms: (b[1] & 15) * 100 };
+    if (what === "device_info" && b.length === 8) return { vendor_id: be16(b, 0), vendor_defined_id: be16(b, 2), hw_version: be16(b, 4), sw_version: be16(b, 6) };
+    if (what === "cable_info" && b.length === 10)
+      return { vendor_id: be16(b, 0), vendor_defined_id: be16(b, 2), impedance_mohm: be16(b, 4), max_mv: be16(b, 6) * 10, max_ma: be16(b, 8) * 10 };
+    if (what === "cable_info" && b.length === 8) return { impedance_mohm: be16(b, 4), max_mv: b[6] * 1000, max_ma: b[7] * 1000 };   // the 2022 layout
+    if (what === "error_info" && b.length === 4) {
+      var bits = dv(b).getUint32(0, false), f = [];
+      for (var i = 0; i < 32; i++) if (bits >>> i & 1) f.push(UFCS_FAULTS[i] || "reserved bit " + i);
+      return { bits: bits, faults: f };
+    }
+    return {};
+  }
+  function decodeUfcsInfo(p) {
+    var n = UFCS_ASKS.length;
+    need(p, 1 + 3 * n + 30, "ufcs info");
+    var live = !!p[0], out = { live: live };
+    UFCS_ASKS.forEach(function (what, i) {
+      var st = name(UFCS_ANSWERS, p[1 + i]), q = { status: st === "pending" && !live ? "cut" : st }, code = p[1 + n + i], at = 1 + 3 * n + UFCS_SLOTS[i][0], size = UFCS_SLOTS[i][1];
+      if (st === "refused") { q.reason_code = code; q.reason = UFCS_REFUSE[code] || "reserved"; }
+      if (st === "answered" && size) {
+        var raw = p.slice(at, at + Math.min(p[1 + 2 * n + i], size));
+        q.raw = hexText(raw);
+        Object.assign(q, ufcsFields(what, raw));
+      }
+      out[what] = q;
+    });
+    return out;
+  }
+  // The K2's log lines that come with a new answer (tools/logdb.json, append-only ids; test_charger_answers.mjs checks their texts):
+  // the page reads the answers when one goes by instead of polling them. "pd", "ufcs" or "".
+  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199] };
+  function answerLog(line) {
+    var m = /^msg#(\d+)\b/.exec(line), id = m ? Number(m[1]) : 0;
+    return ANSWER_LOGS.pd.indexOf(id) >= 0 ? "pd" : ANSWER_LOGS.ufcs.indexOf(id) >= 0 ? "ufcs" : "";
   }
 
   // ---- USB_LINK (0x46): the classified link and, on request byte 1, the mode and product VDOs. Mirrors k2_remote.py. ----
@@ -2296,6 +2397,27 @@ var K2Proto = (function () {
   K2Remote.prototype.linkReset = async function (confirm) {
     var p = (await this.link.call(CMD.ACTION, confirm ? [8, 1] : [8], { timeoutMs: ACTION_TIMEOUT_MS })).payload;
     return p.length ? name(LINK_RESET_RESULTS, p[0]) : "rescanning";
+  };
+  // The answers the K2 holds; both reads send nothing to the charger. null on a firmware without them.
+  function olderNull(e) { if (e instanceof RemoteError && [STATUS.UNKNOWN_CMD, STATUS.BAD_LENGTH, STATUS.BAD_ARG].indexOf(e.status) >= 0) return null; throw e; }
+  K2Remote.prototype.sourceInfo = async function () {
+    try {
+      var a = (await this.link.call(CMD.PD_REREAD, [REREAD_ANSWERS, 0])).payload, b = (await this.link.call(CMD.PD_REREAD, [REREAD_ANSWERS, 1])).payload;
+      var p = new Uint8Array(a.length + b.length);
+      p.set(a); p.set(b, a.length);
+      return decodeSourceInfo(p);
+    } catch (e) { return olderNull(e); }
+  };
+  K2Remote.prototype.ufcsInfo = async function () {
+    try { return decodeUfcsInfo((await this.link.call(CMD.UFCS, [UFCS_INFO])).payload); } catch (e) { return olderNull(e); }
+  };
+  // Has the K2 ask the charger every question again (it attaches at 5 V first when there is no contract) and follows the run.
+  // Resolves {state: "done" | "aborted" | "running" (still on after the wait), attach_failed}; a refusal rejects with Busy.
+  K2Remote.prototype.askAgain = async function (sleepMs) {
+    var self = this, read = async function (req) { var p = (await self.link.call(CMD.PD_REREAD, req)).payload; need(p, 9, "pd reread"); return p; };
+    var p = await read([REREAD_EVERY, REREAD_MASK]), end = Date.now() + REREAD_FOLLOW_MS;
+    while (p[0] === 1 && Date.now() < end) { await sleep(sleepMs === undefined ? 250 : sleepMs); p = await read([0]); }
+    return { state: name(["idle", "running", "done", "aborted"], p[0]), attach_failed: !!(p[8] & 4) };
   };
   // Ask for 5A/EPR offers (ACTION 9): the K2 presents its EPR 50V 5A identity by a re-attach; resolves the start word (the outcome is
   // the offers read after it).
@@ -4544,7 +4666,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodeSourceInfo: decodeSourceInfo, decodeUfcsInfo: decodeUfcsInfo, answerLog: answerLog, ANSWER_LOGS: ANSWER_LOGS, UFCS_ASKS: UFCS_ASKS, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,

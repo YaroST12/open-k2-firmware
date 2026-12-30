@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """Serve tools/web/k2.html and relay its frames to a K2 the relay holds, for headless Chrome QA (tools/web_qa_real.mjs).
 
-    python3 tools/k2_web_relay.py [--port 8766] [--fake]
+    python3 tools/k2_web_relay.py [--port 8766] [--fake [--answers a120m]]
     then open http://127.0.0.1:8766/?relay
 
 The relay opens the K2 like k2_remote.py (hidraw, or the WebUSB vendor pipe) and holds the device lock for the whole
@@ -253,10 +253,10 @@ def make_handler(relay, html_path, port_ref):
     return H
 
 
-def open_device(fake, path):
+def open_device(fake, path, answers=None):
     if fake:
         import k2_fake_wire
-        return k2_fake_wire.FakeK2(), "fake", None
+        return k2_fake_wire.FakeK2(answers=answers), "fake", None
     import k2_lock
     import k2_remote
     k2_lock.acquire()   # held for the whole session; the transport's own acquire re-enters it
@@ -272,6 +272,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8766, help="0 picks a free port (default 8766)")
     ap.add_argument("--fake", action="store_true", help="answer from tools/k2_fake_wire.py; never opens a K2")
+    ap.add_argument("--answers", help="--fake: what its charger answered, a name of tests/fixtures/charger_answers.txt (PD,UFCS for two)")
     ap.add_argument("--path", help="hidraw path or usb:<bus>:<addr> (default: the first K2)")
     ap.add_argument("--html", default=str(ROOT / "tools/web/k2.html"))
     import k2_select
@@ -282,7 +283,7 @@ def main(argv=None):
         if rc:
             return rc
     try:
-        dev, device, lock = open_device(a.fake, a.path)
+        dev, device, lock = open_device(a.fake, a.path, a.answers)
     except Exception as e:
         print(f"relay: cannot open the K2: {e}", file=sys.stderr)
         return 2
