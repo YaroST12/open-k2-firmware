@@ -1183,6 +1183,8 @@
   "1186": "[UFCS] Cable_Information: vendor %04x id %04x, %d mohm, %d mV %d mA\n",
   "1187": "[UFCS] Error_Information: fault bits %08x\n",
   "1188": "[UFCS] %s: %d bytes, no layout for that length: %s\n",
-  "1189": "[UFCS] link reset or lost %u ms after %s\n"
+  "1189": "[UFCS] link reset or lost %u ms after %s\n",
+  "1190": "[UFCS] %s: accepted\n",
+  "1191": "[UFCS] %s: answered, not checked\n"
  }
 }

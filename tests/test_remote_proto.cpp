@@ -1927,7 +1927,17 @@ static void test_ufcs() {
     f.ufcs_answers.assign(43, 7);
     CHECK_EQ(run(f, request(0x52, 18, {7}), r), 1);
     check_header(r, 0x52, 18, Status::Ok, 43);
+    const size_t ops = f.ufcs_ops.size();
+    CHECK_EQ(run(f, request(0x52, 19, {7, 1}), r), 1);   // the rest is asked first
+    check_header(r, 0x52, 19, Status::Ok, 43);
+    CHECK_EQ(f.ufcs_ops.size(), ops + 1); CHECK_EQ(f.ufcs_ops.back(), kUfcsInfo);
+    f.ufcs_busy = Status::Busy;
     CHECK_EQ(run(f, request(0x52, 19, {7, 1}), r), 1);
+    check_header(r, 0x52, 19, Status::Busy, 0);
+    f.ufcs_busy = Status::Ok;
+    CHECK_EQ(run(f, request(0x52, 19, {7, 2}), r), 1);
+    check_header(r, 0x52, 19, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x52, 19, {7, 1, 1}), r), 1);
     check_header(r, 0x52, 19, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x52, 18, {6, 101, 0}), r), 1);
     check_header(r, 0x52, 18, Status::BadArg, 0);

@@ -147,7 +147,9 @@ void log_ufcs_answer(int a, const ufcs::Answers& q) {
     const auto i = static_cast<std::size_t>(a);
     const char* const name = ufcs::ask_name(a);
     if (q.state[i] == ufcs::Answer::Silent) return K2LOG("[UFCS] %s: no answer\n", name);
+    if (q.state[i] == ufcs::Answer::Accepted) return K2LOG("[UFCS] %s: accepted\n", name);
     if (q.state[i] == ufcs::Answer::Refused) return K2LOG("[UFCS] %s: refused, %s (%d)\n", name, ufcs::refuse_name(q.reason[i]), int(q.reason[i]));
+    if (a == ufcs::kAskVerify) return K2LOG("[UFCS] %s: answered, not checked\n", name);
     const auto p = q.payload(a);
     if (ufcs::SourceInfo v; a == ufcs::kAskSource && ufcs::decode_source_info(p, v))
         K2LOG("[UFCS] Source_Information: %d mV %d mA, internal %d C, port %d C (-50 = not given), sink info period %d ms\n",
@@ -401,6 +403,7 @@ void HwEnv::log_ufcs_frame(const ufcs::Frame& f) {
 void HwEnv::log_ufcs_busy_retry(std::uint32_t ms) { K2LOG("[UFCS] busy: Request again in %u ms\n", u(ms)); }
 void HwEnv::log_ufcs_info(int ask, const ufcs::Answers& q) { log_ufcs_answer(ask, q); }
 void HwEnv::log_ufcs_after(int ask, std::uint32_t ms) { log_ufcs_lost(ask, ms); }
+std::uint32_t HwEnv::entropy() { return dpdm::cycles(); }
 void HwEnv::log_ufcs_exit(bool acked, std::uint32_t ms, int vbus_mv) {
     K2LOG("[UFCS] exit %s after %u ms vbus=%d\n", acked ? K2_P("acked") : K2_P("unanswered"), u(ms), vbus_mv);
 }
@@ -864,7 +867,9 @@ const ufcs::ProbeResult& ufcs_probe_result() { return g_prober.result(); }
 bool svooc_running() { return svooc_trig::running(); }
 bool ufcs_exiting() { return g_engine.exiting(); }
 
-void stop() {
+bool ufcs_more() { return g_engine.ufcs_more(); }
+
+void stop(bool ufcs_ask) {
     svooc_trig::stop();   // first: stop answering and let D- go
     g_st.refused = Fail::None;
     if (g_st.exit.active()) {   // stopped inside the PD exit: nothing was triggered, the line goes passive now
@@ -874,7 +879,7 @@ void stop() {
     }
     g_prober.stop();
     g_scanner.abort();
-    g_engine.stop();
+    g_engine.stop(ufcs_ask);
     K2LOG("[FC] stop: reset to 5V\n");
 }
 

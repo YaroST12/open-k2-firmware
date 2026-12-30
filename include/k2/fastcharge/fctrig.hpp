@@ -42,7 +42,8 @@ Fail probe_qc35();   // the lab's QC3.5 tier query (fc::Engine::probe_qc35)
 bool early_bias(bool begin);
 bool biased();
 void vooc_vendor(bool on);   // Engine::vooc_vendor
-void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
+void stop(bool ufcs_ask = false);   // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle. ufcs_ask: Engine::stop(true)
+bool ufcs_more();                   // Engine::ufcs_more()
 // The link guard as the engine sees it: k2::link::inline_now(), except that the source's unanswered caps on the PD exit's own PD-silent
 // attach are no contract (link::silent_caps_only). A page that retargets a live session asks this, not link::inline_now().
 link::Reason guard_reason();

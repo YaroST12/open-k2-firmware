@@ -90,6 +90,20 @@ static void test_ask_order() {
     CHECK_EQ(ufcs::next_ask(q), ufcs::kAskCable);
     for (auto& s : q.state) s = ufcs::Answer::Silent;
     CHECK_EQ(ufcs::next_ask(q), -1);
+    ufcs::Answers r;                                             // the extra ones only when asked for, behind the four
+    for (int i = 0; i < ufcs::kAsksInfo; i++) r.state[std::size_t(i)] = ufcs::Answer::Refused;
+    CHECK_EQ(ufcs::next_ask(r), -1);
+    CHECK_EQ(ufcs::next_ask(r, ufcs::kAsks), ufcs::kAskWatchdog);
+}
+static void test_ask_data() {
+    std::array<std::uint8_t, ufcs::kAskDataMax> a{}, b{};
+    CHECK_EQ(ufcs::ask_data(ufcs::kAskWatchdog, 5, a), 2u);
+    CHECK_EQ(a[0] << 8 | a[1], 1000);                            // never shorter than the default
+    CHECK_EQ(ufcs::ask_data(ufcs::kAskVerify, 5, b), 17u);
+    a = {};
+    CHECK_EQ(ufcs::ask_data(ufcs::kAskVerify, 6, a), 17u);
+    CHECK_EQ(a[0], 0); CHECK_EQ(b[0], 0);
+    CHECK(a != b);                                               // another seed, another value
 }
 static void test_ask_matching() {
     ufcs::Answers q;
@@ -102,6 +116,12 @@ static void test_ask_matching() {
     CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetSourceInfo, 2}), ufcs::kAskSource);
     CHECK_EQ(ufcs::ask_of_refusal(q, {0, 1, ufcs::kDataRequest, 4}), -1);   // a Request's refusal is never a question's
     CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetOutputCap, 2}), -1);
+    q.state[ufcs::kAskWatchdog] = q.state[ufcs::kAskVerify] = ufcs::Answer::Pending;
+    CHECK_EQ(ufcs::ask_of_reply(q, 0), -1);                      // a Config_Watchdog has no data answer
+    CHECK_EQ(ufcs::ask_of_reply(q, ufcs::kDataVerifyResponse), ufcs::kAskVerify);
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 1, ufcs::kDataConfigWatchdog, 2}), ufcs::kAskWatchdog);
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 1, ufcs::kDataVerifyRequest, 2}), ufcs::kAskVerify);
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetDeviceInfo, 2}), -1);   // the same number as a control message: another one
 }
 static void test_record() {
     ufcs::Answers q;
@@ -113,7 +133,7 @@ static void test_record() {
     ufcs::record(q, ufcs::kAskError, ufcs::Answer::Refused, ufcs::kRefuseUnsupported, {});
     CHECK_EQ(q.reason[ufcs::kAskError], ufcs::kRefuseUnsupported);
     CHECK_EQ(q.payload(ufcs::kAskError).size(), 0u);
-    static_assert(sizeof(ufcs::Answers) == 42);   // the shell readout's wire form
+    static_assert(sizeof(ufcs::Answers) == 48);   // the shell readout's wire form
 }
 
 int main() {
@@ -125,6 +145,7 @@ int main() {
     test_cable_info();
     test_error_info();
     test_ask_order();
+    test_ask_data();
     test_ask_matching();
     test_record();
     return test_report("test_ufcs");

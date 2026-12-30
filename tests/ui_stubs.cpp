@@ -1283,7 +1283,7 @@ Fail set_target(int mv, bool confirmed, int, int) {
     if (!g_stub.fc_retarget_fail) g_stub.fc_target_mv = mv;
     return static_cast<Fail>(g_stub.fc_retarget_fail);
 }
-void stop() {
+void stop(bool) {
     g_stub.fc_stops++;
     g_stub.fc_state = int(State::Idle); g_stub.fc_scanning = false;
     if (g_stub.reader_scanner) g_stub.reader_scanner->abort();

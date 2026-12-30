@@ -76,11 +76,11 @@ class Decode(unittest.TestCase):
 
 
 def info_reply(live, states, reasons=None, payloads=None):
-    """The info op's reply: live, state[n], reason[n], len[4], the four payloads in their slots."""
+    """The info op's reply: live, state[n], reason[n], len[n], the payloads in their slots."""
     n = len(kr.UFCS_ASKS)
     states = list(states) + [0] * (n - len(states))
     reasons = list(reasons or []) + [0] * (n - len(reasons or []))
-    lens, raw = [0] * 4, bytearray(30)
+    lens, raw = [0] * n, bytearray(30)
     for i, b in (payloads or {}).items():
         off, size = kr.UFCS_SLOTS[i]
         lens[i] = min(len(b), size)
@@ -103,7 +103,7 @@ class Info(unittest.TestCase):
     def test_refused_silent_and_cut_are_told_apart(self):
         r = kr.decode_ufcs_info(info_reply(0, [3, 4, 1, 0], reasons=[2]))
         self.assertEqual(r["source_info"], {"status": "refused", "reason_code": 2, "reason": "not supported"})
-        self.assertEqual([r[n]["status"] for n in kr.UFCS_ASKS[1:]], ["no-answer", "cut", "not-asked"])
+        self.assertEqual([r[n]["status"] for n in kr.UFCS_ASKS[1:4]], ["no-answer", "cut", "not-asked"])
         self.assertEqual(kr.decode_ufcs_info(info_reply(1, [1]))["source_info"]["status"], "pending")
         text = kr.render_ufcs({"ufcs_info": r})
         self.assertIn("source_info: refused reason=not supported", text)
@@ -112,9 +112,25 @@ class Info(unittest.TestCase):
         r = kr.decode_ufcs_info(info_reply(1, [2], payloads={0: b"\x01\x02"}))
         self.assertEqual(r["source_info"], {"status": "answered", "raw": "0102"})
 
+    def test_the_extra_questions(self):
+        r = kr.decode_ufcs_info(info_reply(0, [2, 2, 2, 2, 5, 2]))
+        self.assertEqual((r["config_watchdog"], r["verify_request"]), ({"status": "accepted"}, {"status": "answered"}))
+
+    def test_more_asks_once_and_waits_for_the_rest(self):
+        replies = [info_reply(1, [2, 2, 2, 2, 0, 0]), info_reply(1, [2, 2, 2, 2, 5, 5]), info_reply(1, [2, 2, 2, 2, 5, 2])]
+        sent = []
+
+        class Link:
+            def call(self, cmd, payload=b"", **kw):
+                sent.append(bytes(payload))
+                return type("R", (), {"payload": replies[len(sent) - 1]})()
+
+        self.assertEqual(kr.ufcs_info(Link(), more=True)["verify_request"]["status"], "answered")
+        self.assertEqual(sent, [bytes([7, 1]), bytes([7]), bytes([7])])
+
     def test_sync_with_the_firmware_header(self):
         src = (ROOT / "include/k2/fastcharge/ufcs.hpp").read_text()
-        slots = re.findall(r"\{0, kCtlGet\w+, kData\w+, (\d+), (\d+)\}", src)
+        slots = re.findall(r"\{\d+, k(?:Ctl|Data)\w+, (?:kData\w+|0), (\d+), (\d+)\}", src)
         self.assertEqual([(int(a), int(b)) for a, b in slots], kr.UFCS_SLOTS)
 
 

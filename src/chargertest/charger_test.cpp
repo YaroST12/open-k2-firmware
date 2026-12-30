@@ -3773,6 +3773,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 
 [[gnu::noinline]] void Runner::poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap,
                                               bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait) {
+    // A Deep run's UFCS session still asks its last questions (Engine::stop(true)): the release counts from its end.
+    if (in.fc_exiting && in.fc_state == fc::State::Active) phase_ms_ = own_rel_ms_ = in.now;
     // A non-PD source that browned out (a bank asked for a level it does not have) comes back on its own:
     // wait for vSafe5V instead of ending the run. A PD contract that vanished still stops it.
     // pattern budget-reannounce-mid-run: the sink verifies the 5 V release against VBUS and, as the last resort, sends a

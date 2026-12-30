@@ -452,9 +452,10 @@
 //                                    op 6 read, args off(2): rsp off(2) total(2) n(1) data(n), n <= kUfcsChunk (48). The result blob
 //                                      (layout in k2/fastcharge/ufcs_probe.hpp: header with verdict, handshake timings, counts, errors, then the
 //                                      TX/RX event log), valid at any time and frozen once the probe is done. BadArg for off > total.
-//                                    op 7 info: rsp live(1) + ufcs::Answers (k2/fastcharge/ufcs.hpp): what the last UFCS session's
+//                                    op 7 info [more(1)]: rsp live(1) + ufcs::Answers (k2/fastcharge/ufcs.hpp): what the last UFCS session's
 //                                      information questions brought, per question state, Refuse reason and raw payload. live = that session
-//                                      still runs (a "pending" question of a finished one stays unanswered). Sends nothing.
+//                                      still runs (a "pending" question of a finished one stays unanswered). Sends nothing without `more`; more = 1 has the
+//                                      live session ask Config_Watchdog and Verify_Request too, once (Busy without one, or in a test).
 //   0x53 QRTEST      req op(1) [args]  rsp per op
 //                                    The QR scan-test rig (k2/ui/ui_qrtest.hpp): a full-screen test QR on the panel for
 //                                    phone-camera scan checks. It only draws (read-only for the ports); it needs no confirm.
@@ -3068,7 +3069,11 @@ template <Backend B>
             if (p[1] >= ufcs::kFieldCount) return kErrBadArg;
             return static_cast<int32_t>(encode_ufcs_field(q.span(), p[1], backend.ufcs_get(p[1])));
         case kUfcsInfo:
-            if (p.size() != 1) return kErrBadLen;
+            if (p.size() > 2) return kErrBadLen;
+            if (p.size() == 2) {
+                if (p[1] != 1) return kErrBadArg;
+                if (const Status st = backend.ufcs_op(kUfcsInfo); st != Status::Ok) return rsp_err(st);
+            }
             return static_cast<int32_t>(backend.ufcs_msgs(q.span()));
         case kUfcsRead:
             if (p.size() != 3) return kErrBadLen;
