@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// What the Charger and Cable tabs keep after the driver forgets it. Same charger = the same SPR offers (PDO positions 1..7);
-// the EPR PDOs belong to the charger whose SPR offers they were read with. Same cable = the same Discover Identity words.
-// New data replaces the held only when its content differs, so a sleeping charger, a dropped Rd or a detach changes nothing.
+// What the Charger and Cable tabs keep after the driver forgets it: the list the charger offers now, once it has held still, more
+// power or less. The EPR PDOs stand beside the SPR offers (PDO positions 1..7) they were read with, and only beside those.
+// Same cable = the same Discover Identity words. New data replaces the held only when its content differs, so a sleeping
+// charger, a dropped Rd or a detach changes nothing.
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -23,23 +24,6 @@ inline constexpr std::uint32_t kOfferSettleMs = 800;
 inline constexpr std::uint32_t kRebalanceGraceMs = 2500;
 inline constexpr std::uint32_t kEprCoalesceMs = 600;
 inline constexpr std::uint32_t kPdo1VolatileMask = 1u << 25;   // Dual-Role Data bit toggled between pre/post-auth lists
-
-// Maximum power (mW) advertised across a SourceCaps list (32-bit safe, no 64-bit arithmetic).
-inline std::uint32_t max_caps_mw(const SourceCaps &c) {
-    if (!c.valid) return 0;
-    std::uint32_t best = 0;
-    const std::size_t n = std::min<std::size_t>(c.num_pdos, kMaxPdos);
-    for (std::size_t i = 0; i < n; i++) {
-        const Pdo &p = c.pdos[i];
-        std::uint32_t mw = p.max_mw;
-        if (mw == 0 && p.max_mv > 0 && p.max_ma > 0)
-            mw = std::uint32_t(p.max_mv) * p.max_ma / 1000u;
-        if (mw == 0 && p.type == PdoType::Unknown && p.raw != 0)
-            mw = decode_pdo(p.raw).max_mw;
-        if (mw > best) best = mw;
-    }
-    return best;
-}
 
 // The PDOs of a and b are the same offers. Not the message header (its id changes every message) or the receive counter.
 inline bool offers_same(const SourceCaps &a, const SourceCaps &b) {
@@ -81,126 +65,94 @@ class HeldOffers {
 public:
     // `live`: the source's current caps, `epr_live`: its EPR list (valid only when it was read). Call on every pass.
     void capture(const SourceCaps &live, const SourceCaps &epr_live) {
-        if (live.valid && live.num_pdos > 0) {
-            if (!caps_.valid || !spr_same(caps_, live)) epr_n_ = 0;   // another charger, or a renegotiation: its EPR list is not ours
-            if (!offers_same(caps_, live)) caps_ = live;
-            if (source_ == OfferSource::None) source_ = OfferSource::Sniffed;
-        }
-        capture_epr(epr_live);
+        if (live.valid && live.num_pdos > 0) commit(live);
+        capture_epr(live, epr_live);
     }
 
-    // Time-aware, anti-flicker, high-water-mark capture.
+    // Time-aware: another list is held once it has stood for kOfferSettleMs (at once from a probe, or as the first one with no
+    // device inline). A gap without caps or a list replaced sooner changes nothing.
     void capture_settled(const SourceCaps &live, const SourceCaps &epr_live,
                          std::uint32_t now_ms, bool inline_mode, bool probed = false, bool epr_pending = false) {
-        if (!live.valid || live.num_pdos == 0) {
-            pending_valid_ = false;
-            pending_committed_ = false;
-            capture_epr(epr_live);
-            return;
-        }
-        last_live_ms_ = now_ms;
-        had_live_ = true;
-        if (probed) {
-            if (!caps_.valid || !spr_same(caps_, live)) epr_n_ = 0;
-            if (!offers_same(caps_, live)) caps_ = live;
-            source_ = OfferSource::Probed;
-            live_mw_ = 0;
-            pending_valid_ = false;
-            pending_committed_ = false;
-            capture_epr(epr_live);
-            return;
-        }
-        if (!inline_mode && !caps_.valid) {
-            if (epr_pending && !(epr_live.valid && epr_live.num_pdos > 0)) {
-                if (!pending_valid_ || !offers_same(pending_, live)) {
-                    pending_ = live;
-                    pending_since_ = now_ms;
-                    pending_valid_ = true;
-                    pending_committed_ = false;
-                    capture_epr(epr_live);
-                    return;
-                }
-                if (static_cast<std::uint32_t>(now_ms - pending_since_) < kEprCoalesceMs) {
-                    capture_epr(epr_live);
-                    return;
-                }
-            }
-            epr_n_ = 0;
-            caps_ = live;
-            source_ = OfferSource::Sniffed;
-            live_mw_ = 0;
-            pending_valid_ = false;
-            pending_committed_ = false;
-            capture_epr(epr_live);
-            return;
-        }
-        if (!pending_valid_ || !offers_same(pending_, live)) {
-            pending_ = live;
-            pending_since_ = now_ms;
-            pending_valid_ = true;
-            pending_committed_ = false;
-        } else if (!pending_committed_ &&
-                   static_cast<std::uint32_t>(now_ms - pending_since_) >= kOfferSettleMs) {
-            pending_committed_ = true;
-            const std::uint32_t cand_mw = max_caps_mw(pending_);
-            const std::uint32_t cur_mw = max_caps_mw(caps_);
-            if (caps_.valid && cur_mw > 0 && cand_mw > 0 && cand_mw < cur_mw) {
-                live_mw_ = cand_mw;
-            } else {
-                if (!caps_.valid || !spr_same(caps_, pending_)) epr_n_ = 0;
-                if (!offers_same(caps_, pending_)) caps_ = pending_;
-                live_mw_ = 0;
-                if (source_ == OfferSource::None) source_ = OfferSource::Sniffed;
-            }
-        }
-        capture_epr(epr_live);
+        settle(live, now_ms, inline_mode, probed, epr_pending && !(epr_live.valid && epr_live.num_pdos > 0));
+        capture_epr(live, epr_live);
     }
 
     bool in_rebalance_grace(std::uint32_t now_ms) const {
         return caps_.valid && had_live_ && static_cast<std::uint32_t>(now_ms - last_live_ms_) < kRebalanceGraceMs;
     }
 
-    // The sink's own vendor chain got the source to send another list: `was`, the words of the one it replaced, is
-    // then no peak to keep, however much more power it offered. A list the source throttles to is still held against.
-    void superseded(std::span<const std::uint32_t> was, const SourceCaps &live) {
-        SourceCaps old;
-        old.num_pdos = static_cast<std::uint8_t>(std::min<std::size_t>(was.size(), kSprPdos));
-        for (std::size_t i = 0; i < old.num_pdos; i++) old.pdos[i].raw = was[i];
-        if (old.num_pdos && caps_.valid && live.valid && spr_same(caps_, old) && !spr_same(live, old)) clear();
-    }
-
     const SourceCaps &caps() const { return caps_; }
-    std::span<const std::uint32_t> epr() const { return {epr_, epr_n_}; }
+    // The EPR list read beside the offers held now; empty while the charger offers others (a power cut), back when they are.
+    [[gnu::noinline]] std::span<const std::uint32_t> epr() const {
+        for (std::size_t i = 0; i < kSprPdos; i++)
+            if (epr_of_[i] != spr_word(caps_, i)) return {};
+        return {epr_, epr_n_};
+    }
     OfferSource source() const { return source_; }
     void mark_probed() { if (caps_.valid) source_ = OfferSource::Probed; }
-    std::uint32_t live_mw() const { return live_mw_; }
-    bool throttled() const { return caps_.valid && live_mw_ > 0 && live_mw_ < max_caps_mw(caps_); }
     void clear() { *this = {}; }
 
 private:
-    void capture_epr(const SourceCaps &epr_live) {
-        if (epr_live.valid && epr_live.num_pdos > 0) {
-            std::uint32_t raw[kMaxPdos];
-            const std::size_t n = std::min<std::size_t>(epr_live.num_pdos, kMaxPdos);
-            for (std::size_t i = 0; i < n; i++) raw[i] = epr_live.pdos[i].raw;
-            if (n != epr_n_ || !std::equal(raw, raw + n, epr_)) {
-                std::copy(raw, raw + n, epr_);
-                epr_n_ = static_cast<std::uint8_t>(n);
-            }
+    static std::uint32_t spr_word(const SourceCaps &c, std::size_t i) {
+        return i >= c.num_pdos ? 0u : i ? c.pdos[i].raw : c.pdos[0].raw & ~kPdo1VolatileMask;
+    }
+
+    void settle(const SourceCaps &live, std::uint32_t now_ms, bool inline_mode, bool probed, bool epr_pending) {
+        if (!live.valid || live.num_pdos == 0) {
+            pending_valid_ = false;
+            return;
+        }
+        last_live_ms_ = now_ms;
+        had_live_ = true;
+        const bool first = !inline_mode && !caps_.valid;
+        if (probed || (first && !epr_pending)) {
+            commit(live);
+            if (probed) source_ = OfferSource::Probed;
+            pending_valid_ = false;
+            return;
+        }
+        if (!pending_valid_ || !offers_same(pending_, live)) {
+            pending_ = live;
+            pending_since_ = now_ms;
+            pending_valid_ = true;
+        } else if (static_cast<std::uint32_t>(now_ms - pending_since_) >= (first ? kEprCoalesceMs : kOfferSettleMs)) {
+            commit(pending_);
         }
     }
 
-    SourceCaps caps_{};
-    std::uint32_t epr_[kMaxPdos]{};
-    std::uint8_t epr_n_ = 0;
+    void commit(const SourceCaps &c) {
+        if (source_ == OfferSource::None) source_ = OfferSource::Sniffed;
+        if (offers_same(caps_, c)) return;
+        if (caps_.num_pdos > kSprPdos && epr().empty()) keep_epr(caps_, caps_);   // EPR mode is over: its list stays beside the SPR one
+        caps_ = c;
+    }
+
+    // The driver keeps its list for the whole attach, so only a new message (or its next chunk) is looked at: it was read beside
+    // the offers of this moment.
+    void capture_epr(const SourceCaps &live, const SourceCaps &epr_live) {
+        const std::uint32_t seen = epr_live.valid ? epr_live.rx_count << 8 | epr_live.num_pdos : 0u;
+        if (seen == epr_seen_) return;
+        epr_seen_ = seen;
+        if (epr_live.valid && epr_live.num_pdos > 0) keep_epr(epr_live, live.valid ? live : caps_);
+    }
+
+    [[gnu::noinline]] void keep_epr(const SourceCaps &list, const SourceCaps &beside) {
+        epr_n_ = static_cast<std::uint8_t>(std::min<std::size_t>(list.num_pdos, kMaxPdos));
+        for (std::size_t i = 0; i < epr_n_; i++) epr_[i] = list.pdos[i].raw;
+        for (std::size_t i = 0; i < kSprPdos; i++) epr_of_[i] = spr_word(beside, i);
+    }
+
     OfferSource source_ = OfferSource::None;
-    std::uint32_t live_mw_ = 0;
-    SourceCaps pending_{};
+    std::uint8_t epr_n_ = 0;
+    bool pending_valid_ = false;
+    bool had_live_ = false;
     std::uint32_t pending_since_ = 0;
     std::uint32_t last_live_ms_ = 0;
-    bool pending_valid_ = false;
-    bool pending_committed_ = false;
-    bool had_live_ = false;
+    std::uint32_t epr_seen_ = 0;           // the driver's EPR list last looked at
+    std::uint32_t epr_[kMaxPdos]{};
+    std::uint32_t epr_of_[kSprPdos]{};     // the SPR offers it was read beside
+    SourceCaps caps_{};
+    SourceCaps pending_{};
 };
 
 // The same cable: the same ID header, certification, product and cable VDO words (not the answer's bookkeeping).

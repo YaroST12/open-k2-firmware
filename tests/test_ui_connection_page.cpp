@@ -966,7 +966,7 @@ static void test_cable_full_rows() {
 }
 
 // The remote's held EPR list (Remote::debug_epr_info) is the one the Offers page shows after the live list is gone:
-// an SPR-mode EPR list held as words, or a run's EPR caps held as the high-water list.
+// an SPR-mode EPR list held as words, or a run's EPR caps.
 static void test_held_epr_list_outlives_the_live_one() {
     Ui &ui = fresh_ui();
     make_inline(ui, 56000);
@@ -996,8 +996,8 @@ static void test_held_epr_list_outlives_the_live_one() {
     held::reset();
 }
 
-// The Charger tab keeps the high-water-mark offers after the charger goes quiet (VBUS off, Rd dropped) or throttles
-// to a lower power offer (marking offer_throttled), and replaces them only for a higher/equal-power list after 800 ms.
+// The Charger tab keeps the offers after the charger goes quiet (VBUS off, Rd dropped), and follows another list, of less power or
+// more, after 800 ms.
 static void test_charger_tab_keeps_the_offers() {
     Ui &ui = fresh_ui();
     make_inline(ui, 56000);
@@ -1014,7 +1014,6 @@ static void test_charger_tab_keeps_the_offers() {
     const int rows = cp(ui).result_rows();
     CHECK(rows >= 3);
     CHECK_EQ(held::shown_caps().num_pdos, 3);
-    CHECK_EQ(held::offer_throttled(), false);
     const pd::SourceCaps three = g_stub.caps;
     g_stub.caps = {};                                  // the driver's list is gone: the charger sleeps
     g_stub.pm.vbus_mv = 0;
@@ -1025,32 +1024,28 @@ static void test_charger_tab_keeps_the_offers() {
     g_stub.pm.vbus_mv = 5000;
     show(ui, 0, t);
     CHECK_EQ(cp(ui).result_rows(), rows);
-    g_stub.caps.num_pdos = 2;                          // throttle to lower power (27 W < 55 W): high-water-mark keeps 55 W
+    g_stub.caps.num_pdos = 2;                          // lower power (27 W < 55 W)
     g_stub.caps.raw_header = 0x1581; g_stub.caps.rx_count++;
     show(ui, 0, t);
-    CHECK_EQ(held::shown_caps().num_pdos, 3);
-    CHECK_EQ(held::offer_throttled(), true);
-    CHECK_EQ(held::live_offer_mw(), 27000u);
-    g_stub.caps = three;                               // upgrade to higher power (100 W > 55 W): replaces held after 800 ms
+    CHECK_EQ(held::shown_caps().num_pdos, 2);
+    g_stub.caps = three;                               // higher power (100 W > 55 W)
     g_stub.caps.num_pdos = 4;
     g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 20000, 20000, 5000, 0, 100000};
     g_stub.caps.raw_header = 0x1781; g_stub.caps.rx_count++;
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().num_pdos, 4);
-    CHECK_EQ(held::offer_throttled(), false);
     g_stub.caps = {};
     g_stub.pm.vbus_mv = 0;
     show(ui, 0, t);
     CHECK(held::showing_held());
-    CHECK_EQ(held::shown_caps().num_pdos, 4);          // the new high-water-mark list is held now
+    CHECK_EQ(held::shown_caps().num_pdos, 4);          // the new list is held now
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif
     g_stub.caps = {};
 }
 
-// A source that answers the sink's vendor chain with another list, one of less power: that list is what it offers now, so
-// the one from before the chain is no peak to keep.
+// A source that answers the sink's vendor chain with another list, one of less power: that list is what it offers now.
 static void test_charger_tab_shows_the_list_after_the_vendor_chain() {
     Ui &ui = fresh_ui();
     g_stub.pm_online = true;
@@ -1077,13 +1072,10 @@ static void test_charger_tab_shows_the_list_after_the_vendor_chain() {
     g_stub.xm.relisted = true;
     show(ui, 0, t);
     CHECK_EQ(held::shown_caps().pdos[2].raw, after[2]);
-    CHECK_EQ(held::offer_throttled(), false);
-    // A later, smaller list of the same attach is a throttle again: the peak is the list after the chain.
-    g_stub.caps.num_pdos = 2;
+    g_stub.caps.num_pdos = 2;                            // and a later, smaller one
     g_stub.caps.pdos[1] = pd::decode_pdo(0x0004B12Cu);   // 15 V 3 A
     show(ui, 0, t);
-    CHECK_EQ(held::shown_caps().num_pdos, 3);
-    CHECK_EQ(held::offer_throttled(), true);
+    CHECK_EQ(held::shown_caps().num_pdos, 2);
     g_stub.caps = {};
     g_stub.xm = {};
 }
@@ -4576,9 +4568,9 @@ static int count_px(int y0, int y1, int x0, int x1, uint16_t col) {
     return n;
 }
 
-// Track 2B: Overview shows no provenance letter (data and remote keep it), PEAK chip, bottleneck Cable highlight,
+// Track 2B: Overview shows no provenance letter (data and remote keep it), a lowered list, bottleneck Cable highlight,
 // and the Cable Spec rows (no Res. row since the cable resistance meter went in 1.4).
-static void test_overview_provenance_throttled_and_bottleneck() {
+static void test_overview_provenance_lowered_and_bottleneck() {
     Ui &ui = fresh_ui();
     make_inline(ui, 50000);
     g_stub.pm_online = true;
@@ -4610,15 +4602,13 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     CHECK_EQ(count_px(sec_y(2), sec_y(2) + kit::kSecHeadH, kOppRailThickness, kOppRailThickness + 208, kOkT), 0);   // the heading
     CHECK(count_px(sec_y(2), sec_y(3), kOppRailThickness + 40, kOppRailThickness + 208, kDim) > 0);   // its watts
 
-    // Throttle charger from 140W down to 60W and settle > 800 ms -> PEAK / offer_throttled().
+    // The charger goes from 140W down to 60W and settles > 800 ms: the 60W list, with no chip for what it once offered.
     g_stub.caps.num_pdos = 2;
     g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 20000, 20000, 3000, 0, 60000};
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
     settle(ui, t);
-    CHECK_EQ(held::offer_throttled(), true);
-    CHECK_EQ(held::live_offer_mw(), 60000u);
-    // PEAK is an exception chip and stays (the tag line's right slot).
-    CHECK(count_px(sec_y(0), sec_y(0) + kit::kSecHeadH, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
+    CHECK_EQ(held::shown_caps().num_pdos, 2);
+    CHECK_EQ(count_px(sec_y(0), sec_y(0) + kit::kSecHeadH, kOppRailThickness, kOppRailThickness + 208, kOkT), 0);
 
     // Cable Spec view.
     ui.goto_page(kConnTabAlias + 1, t += 100);
@@ -6669,6 +6659,149 @@ static void test_the_chargers_answers() {
     g_stub.ext = {}; g_stub.asked = {}; g_stub.fc_caps = {}; g_stub.vdm = {}; g_stub.caps = {}; g_stub.pd_seen_attach = false;
 }
 
+static void offer_words(std::initializer_list<uint32_t> raws) {
+    const uint32_t rx = g_stub.caps.rx_count;
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.raw_header = 0x6181; g_stub.caps.rx_count = rx + 1;
+    for (uint32_t w : raws) g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
+}
+
+// A charger that lowers its offers under a laptop (UGREEN 65W, 2026-12-30, raw words of the real cut; the EPR one is made up from
+// the Baseus 140W): the rows, the header and the match follow the list offered now after its settle time, and come back with it.
+static void test_a_power_cut_moves_the_offers() {
+    for (const bool epr : {false, true}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        g_stub.epr_info_caps = {};
+        g_stub.survey = {};
+        make_inline(ui, t);
+        t += 300;
+        g_stub.pm_online = true; g_stub.pd_seen_attach = true;
+        set_id(g_stub.vdm, 0x291A, 0x0001, "ANKER");
+        const auto offer = [&](bool cut) {
+            if (epr) offer_words({0x0A81912C, 0x0002D12C, 0x0004B12C, cut ? 0x0006412Cu : 0x000641F4u, 0xC8DC3264, cut ? 0xC9A4323Cu : 0xC9A43264u});
+            else offer_words({0x0801912C, 0x0002D12C, 0x0004B12C, cut ? 0x001640FAu : 0x00164145u, 0xC8DC325A, cut ? 0xC9A4322Fu : 0xC9A4323Cu});
+            const uint16_t ma = g_stub.caps.pdos[3].max_ma;
+            g_stub.contract = {};
+            g_stub.contract.valid = g_stub.contract.ready = true; g_stub.contract.pos = 4; g_stub.contract.requests = 1;
+            g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = ma;
+        };
+        offer(false);
+        if (epr) {   // read beside the full list; the driver keeps it for the whole attach
+            g_stub.epr_info_caps = g_stub.caps;
+            g_stub.epr_info_caps.epr = true; g_stub.epr_info_caps.num_pdos = 9; g_stub.epr_info_caps.rx_count = 1;
+            g_stub.epr_info_caps.pdos[7] = pd::decode_pdo(0x0008C1F4);
+            g_stub.epr_info_caps.pdos[8] = pd::decode_pdo(0xD230968C);
+            pd::SvCtx c;
+            c.contract = c.epr_capable = true;
+            g_stub.survey.start(c, t);
+            g_stub.survey.set(pd::SvField::EprList, pd::SvOutcome::Answered);
+            g_stub.survey.abandon();
+        }
+        ui.goto_page(kConnTabAlias, t += 100);
+        for (int i = 0; i < 60; i++) ui.tick(t += 100);
+        const auto look = [&](const char *name) {
+            trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+            for (int page = 0; page < 2; page++)
+                for (int r = 0; r < rotations(); r++) {
+                    ui.set_rotation(r, t += 100);
+                    if (page) ui.goto_page(kConnTabAlias, t += 100);
+                    else ui.open_place(bench::Place::Charger, t += 100);
+                    settle(ui, t);
+                    for (int i = 0; i < 40; i++) ui.tick(t += 100);   // the pop-up is over
+                    g_drawn.clear();
+                    const_cast<ConnectionPage &>(cp(ui)).invalidate();
+                    settle(ui, t);
+                    char n[64];
+                    std::snprintf(n, sizeof n, "k2_offers%s_%s_%s_rot%d", epr ? "_epr" : "", page ? "page" : "link", name, r);
+                    dump_panel(n);
+                    if (std::getenv("K2_SHOW") && !r) std::printf("--- %s\n%s", n, g_drawn.c_str());
+                }
+            ui.set_rotation(0, t += 100);
+            settle(ui, t);
+            trunc::set_text_hook(nullptr);
+        };
+        std::array<uint32_t, pd::kMaxPdos> words{};
+        for (const char *name : {"before", "during", "after"}) {
+            const bool cut = name[0] == 'd';
+            if (name[0] != 'b') {
+                offer(cut);
+                for (int i = 0; i < 7; i++) ui.tick(t += 100);
+                CHECK_EQ(held::shown_caps().pdos[3].max_ma, cut ? (epr ? 5000 : 3250) : epr ? 3000 : 2500);   // not settled yet
+            }
+            look(name);
+            const uint16_t ma = epr ? (cut ? 3000 : 5000) : cut ? 2500 : 3250;
+            CHECK_EQ(held::shown_caps().pdos[3].max_ma, ma);
+            const MatchResult m = match_live(ui.link());
+            CHECK_EQ(m.have_ma, ma);
+            CHECK_EQ(m.src_max_mw, epr ? (cut ? 63000u : 105000u) : cut ? 50000u : 65000u);
+            CHECK_EQ(m.gone, 0);
+            CHECK_EQ(held::held_epr(words), epr && !cut ? 9u : 0u);
+            CHECK_EQ(drawn("28V"), epr && !cut);
+            CHECK_EQ(drawn("not asked"), epr && cut);   // the EPR list was read beside other offers
+            CHECK_EQ(drawn(", up to \n"), cut);
+            CHECK_EQ(drawn("PEAK"), false);
+        }
+        g_stub.epr_info_caps = {}; g_stub.survey = {}; g_stub.vdm = {}; g_stub.caps = {}; g_stub.contract = {}; g_stub.pd_seen_attach = false;
+        held::reset();
+    }
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+}
+
+// Fewer offers than before are fewer rows: the match keeps the missing ones as gone, the page does not list them.
+static void test_a_shorter_list_drops_its_rows() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 20000;
+    attach_charger(ui, t);
+    offer_words({0x0801912C, 0x0002D12C, 0x0004B12C, 0x00164145});
+    ui.goto_page(kConnTabAlias, t += 100);
+    settle(ui, t);
+    offer_words({0x0801912C, 0x0002D12C});
+    settle(ui, t);
+    g_drawn.clear();
+    trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+    const_cast<ConnectionPage &>(cp(ui)).invalidate();
+    settle(ui, t);
+    trunc::set_text_hook(nullptr);
+    CHECK(drawn("5/9V"));
+    CHECK(drawn("2 offers"));
+    CHECK(!drawn("20V"));
+    const MatchResult m = match_live(ui.link());
+    CHECK_EQ(m.gone, 2);
+    CHECK_EQ(m.src_max_mw, 27000u);
+    g_stub.caps = {}; g_stub.pd_seen_attach = false;
+    held::reset();
+}
+
+// A list with 3 A at most says the cable may hold it, on the K2's own contract (CABLE 3A) as inline (3A?). Not when the same charger
+// offered more on this attach: that is its power cut.
+static void test_a_power_cut_is_not_the_cable() {
+    for (const bool in_use : {false, true})
+        for (const bool cut : {false, true}) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 20000;
+            if (in_use) { make_inline(ui, t); t += 300; g_stub.pm_online = true; g_stub.pd_seen_attach = true; }
+            else attach_charger(ui, t);
+            offer_words({0x0A81912C, 0x0002D12C, cut ? 0x000641F4u : 0x0006412Cu});
+            for (int i = 0; i < 60; i++) ui.tick(t += 100);
+            offer_words({0x0A81912C, 0x0002D12C, 0x0006412C});
+            ui.open_place(bench::Place::Charger, t += 100);
+            for (int i = 0; i < 40; i++) ui.tick(t += 100);
+            CHECK_EQ(ui.power_cut().watts(), cut ? 60u : 0u);
+            g_drawn.clear();
+            trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+            const_cast<ConnectionPage &>(cp(ui)).invalidate();
+            settle(ui, t);
+            trunc::set_text_hook(nullptr);
+            CHECK(drawn("60W"));
+            CHECK_EQ(drawn(in_use ? "3A?" : "CABLE 3A"), !cut);
+            g_stub.caps = {}; g_stub.pd_seen_attach = false;
+            held::reset();
+        }
+}
+
 // DPS costs no other chip its place: the header with a contract, PPS or AVS, and with EPR.
 static void test_dps_beside_the_contract() {
     enum { Pps, Avs, Epr, Kinds };
@@ -6823,7 +6956,7 @@ int main() {
     test_device_scroll_toast_stays_on_top();
     test_overview_3slice_focus_and_navigation();
     test_reset_link_actions_standalone_inline_selfpowered();
-    test_overview_provenance_throttled_and_bottleneck();
+    test_overview_provenance_lowered_and_bottleneck();
     test_cable_limit_in_contract_kind();
     test_inline_sink_is_not_the_k2_with_boot_pin_latched();
     test_inline_overview_power_fields_and_w_hero_slices();
@@ -7422,6 +7555,9 @@ int main() {
 #endif
     }
     test_the_chargers_answers();
+    test_a_power_cut_moves_the_offers();
+    test_a_shorter_list_drops_its_rows();
+    test_a_power_cut_is_not_the_cable();
     test_dps_beside_the_contract();
     return test_report("test_ui_connection_page");
 }

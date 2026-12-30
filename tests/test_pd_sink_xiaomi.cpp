@@ -1212,12 +1212,9 @@ static void test_a_chain_that_never_authenticates_still_records_the_list_it_repl
     CHECK_EQ(t.authed, false);
     CHECK_EQ(t.reannounced, false);
     CHECK_EQ(replaced_is(t, kBeforeChain), true);
-    // The held store on the record: the first list was never a peak to keep, the 55 W one takes over.
-    held.superseded(t.replaced(), r.caps);
+    // The held store follows it, although it offers less.
     for (int i = 0; i < 4; i++) held.capture_settled(r.caps, SourceCaps{}, r.now += 300, false);
-    CHECK_EQ(max_caps_mw(held.caps()), 60000u);
     CHECK_EQ(held.caps().pdos[4].raw, kAfterChain[4]);
-    CHECK_EQ(held.throttled(), false);
 }
 
 static void test_a_list_change_without_the_chain_is_no_replacement() {

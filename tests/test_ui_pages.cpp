@@ -3411,8 +3411,8 @@ static void test_held_offers_survive_own_reattach() {
 }
 
 // Inside a run every unit re-attach is a new driver session (hardware 2026-12-23: a PD + SCP run lost the EPR list). The charger is
-// the same one: its offers and EPR words stay, also when the plain attach of a legacy unit's exit lists lower currents. A list of
-// another shape is another charger.
+// the same one: its EPR words are kept through them. While the plain attach of a legacy unit's exit lists lower currents they are not
+// shown (they were read beside the other offers), and the run's cable brings them back. A list of another shape is another charger.
 static void test_held_epr_survives_a_runs_reattaches() {
     held::reset();
     g_stub.session = 7;
@@ -3433,7 +3433,7 @@ static void test_held_epr_survives_a_runs_reattaches() {
         if (plain)
             for (int i = 0; i < 6; i++) { g_stub.caps.pdos[i].max_mw /= 2; g_stub.caps.pdos[i].raw ^= 1; }
         for (int i = 0; i < 20; i++) held::poll(now += 200, false);
-        CHECK_EQ(int(held::held_epr(epr)), 9);
+        CHECK_EQ(int(held::held_epr(epr)), plain ? 0 : 9);
     }
     g_stub.caps = {};
     g_stub.session++;
