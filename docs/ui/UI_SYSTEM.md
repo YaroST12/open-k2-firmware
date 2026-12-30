@@ -98,6 +98,8 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   it gives less, `CABLE 3A`, `3A?` and the 5A / EPR ask do not show, except when the charger names the cable.
   - The EPR rows stand beside the SPR offers they were read with. While the charger offers others, the EPR row says `not asked`, and
     the badge, the offer count and the watts leave the EPR list out. It comes back with its SPR offers.
+  - A lower list that follows a change of the K2's own cable identity (spoof or Ra, on or off: a charger test's attach behind a legacy
+    unit) is no power cut: the EPR rows stay beside it.
 - Battery (`Tools > Other > Battery`) is `BatteryPage`, Log is `DiagnosisPage::as_place`, K2 is `SettingsPage`. Battery, Log, K2 and the Meter
   faces have no actions, so they only scroll when entered.
 - A tool page opened from a place or `7 TOOLS` pops back to that page. Back from a tool over Lines exits to the

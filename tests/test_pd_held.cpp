@@ -355,6 +355,21 @@ void test_the_epr_list_follows_its_spr_offers() {
     CHECK_EQ(h.epr().size(), 8u);
     CHECK_EQ(h.epr()[7], 0x0008C1F4u);
 
+    h.own_cable_changed();            // the K2 took its 5 A identity off: the lower list is no cut
+    hold(cut, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+    hold(full, epr);                  // more under the same identity: other offers again
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(cut, epr);
+    h.own_cable_changed();
+    hold(cut, epr);                   // an identity that changed nothing is used up: what comes next is the charger's doing
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(cut, epr);
+    h.own_cable_changed();
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+
     SourceCaps again = caps({0x0A81912C, 0x0002D12C, 0x0006412C, 0, 0, 0, 0, 0x0008C12C}, true);   // asked again during a cut
     again.rx_count = 2;
     hold(cut, epr);

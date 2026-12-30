@@ -6,6 +6,7 @@
 
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/systick.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/pd_held.hpp"
 #include "k2/pd/pd_source.hpp"
 
@@ -14,6 +15,7 @@ namespace {
 struct State {
     bool verify = false;   // a run re-attached: the next list says whether it is still the held charger
     std::uint32_t session = 0;
+    std::uint32_t own_cable = 0;   // the cable identity the K2 showed the charger behind the last live list
     pd::HeldCable cable;
     pd::HeldOffers held;
 };
@@ -33,6 +35,11 @@ void poll(std::uint32_t now_ms, bool inline_mode, bool probed) {
         if (g_st.verify && live.valid && live.num_pdos > 0) {
             g_st.verify = false;
             if (!pd::same_charger(g_st.held.caps(), live)) g_st.held.clear();
+        }
+        const std::uint32_t own_cable = emk_spoof::generation() << 1 | std::uint32_t(fusb302::ra_active());
+        if (live.valid && live.num_pdos > 0 && own_cable != g_st.own_cable) {
+            g_st.own_cable = own_cable;
+            g_st.held.own_cable_changed();
         }
         const bool epr_pending = live.valid && live.num_pdos > 0 && ((live.pdos[0].raw >> 23) & 1u) != 0 &&
                                  !(epr_live.valid && epr_live.num_pdos > 0);

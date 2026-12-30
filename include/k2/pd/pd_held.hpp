@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // What the Charger and Cable tabs keep after the driver forgets it: the list the charger offers now, once it has held still, more
-// power or less. The EPR PDOs stand beside the SPR offers (PDO positions 1..7) they were read with, and only beside those.
+// power or less. The EPR PDOs stand beside the SPR offers (PDO positions 1..7) they were read with, and only beside those or what
+// the same charger lists for another cable identity of the K2's own.
 // Same cable = the same Discover Identity words. New data replaces the held only when its content differs, so a sleeping
 // charger, a dropped Rd or a detach changes nothing.
 #pragma once
@@ -90,6 +91,9 @@ public:
     }
     OfferSource source() const { return source_; }
     void mark_probed() { if (caps_.valid) source_ = OfferSource::Probed; }
+    // The K2 changed the cable identity it shows (its spoof, its Ra): what the next settled list has less is no power cut. The
+    // EPR offers now shown stay beside it. (Baseus 140W: the same EPR words beside its 3 A and its 5 A list.)
+    void own_cable_changed() { own_cable_ = true; }
     void clear() { *this = {}; }
 
 private:
@@ -122,8 +126,11 @@ private:
 
     void commit(const SourceCaps &c) {
         if (source_ == OfferSource::None) source_ = OfferSource::Sniffed;
+        const bool own_cable = own_cable_;
+        own_cable_ = false;
         if (offers_same(caps_, c)) return;
         if (caps_.num_pdos > kSprPdos && epr().empty()) keep_epr(caps_, caps_);   // EPR mode is over: its list stays beside the SPR one
+        if (own_cable && !epr().empty()) stand_beside(c);
         caps_ = c;
     }
 
@@ -139,13 +146,17 @@ private:
     [[gnu::noinline]] void keep_epr(const SourceCaps &list, const SourceCaps &beside) {
         epr_n_ = static_cast<std::uint8_t>(std::min<std::size_t>(list.num_pdos, kMaxPdos));
         for (std::size_t i = 0; i < epr_n_; i++) epr_[i] = list.pdos[i].raw;
-        for (std::size_t i = 0; i < kSprPdos; i++) epr_of_[i] = spr_word(beside, i);
+        stand_beside(beside);
+    }
+    void stand_beside(const SourceCaps &c) {
+        for (std::size_t i = 0; i < kSprPdos; i++) epr_of_[i] = spr_word(c, i);
     }
 
     OfferSource source_ = OfferSource::None;
     std::uint8_t epr_n_ = 0;
     bool pending_valid_ = false;
     bool had_live_ = false;
+    bool own_cable_ = false;               // own_cable_changed() since the last settled list
     std::uint32_t pending_since_ = 0;
     std::uint32_t last_live_ms_ = 0;
     std::uint32_t epr_seen_ = 0;           // the driver's EPR list last looked at

@@ -6750,6 +6750,52 @@ static void test_a_power_cut_moves_the_offers() {
 #endif
 }
 
+// A charger test on the Baseus 140W (raw words of its 5 A, 3 A and EPR lists): the EPR list is read under the K2's 5 A identity, then the
+// run's last attach, behind a legacy unit, goes without it and lists 3 A. The charger cut nothing: Link keeps the EPR row after the run.
+// The same lower list under the same identity is a power cut.
+static void test_the_epr_row_outlives_a_run() {
+    for (const bool plain : {true, false}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        g_stub.survey = {};
+        g_stub.ra_on = true;
+        attach_charger(ui, t);
+        const auto offer = [](bool five) {
+            offer_words({0x0A81912C, 0x0002D12C, 0x0004B12C, five ? 0x000641F4u : 0x0006412Cu, five ? 0xC8DC3264u : 0xC8DC323Cu,
+                         five ? 0xC9A43264u : 0xC9A4323Cu});
+        };
+        const auto wait = [&] { for (int i = 0; i < 15; i++) held::poll(t += 100, false); };
+        offer(true);
+        g_stub.epr_info_caps = g_stub.caps;
+        g_stub.epr_info_caps.epr = true; g_stub.epr_info_caps.num_pdos = 9; g_stub.epr_info_caps.rx_count = 1;
+        g_stub.epr_info_caps.pdos[7] = pd::decode_pdo(0x0008C1F4);
+        g_stub.epr_info_caps.pdos[8] = pd::decode_pdo(0xD230968C);
+        wait();
+        g_stub.caps = {}; g_stub.epr_info_caps = {};   // the unit's Rd-off, then the attach of the legacy unit
+        g_stub.session++;
+        g_stub.ra_on = !plain;
+        held::attach_edge(false, true, true);
+        offer(false);
+        wait();
+        g_stub.caps = {}; g_stub.ra_on = false;        // the run is over: Rd off, no attach follows
+        g_stub.pm.vbus_mv = 0;
+        ui.goto_page(kConnTabAlias, t += 100);
+        settle(ui, t);
+        g_drawn.clear();
+        trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+        const_cast<ConnectionPage &>(cp(ui)).invalidate();
+        settle(ui, t);
+        trunc::set_text_hook(nullptr);
+        dump_panel(plain ? "k2_epr_after_run" : "k2_epr_after_run_cut");
+        if (std::getenv("K2_SHOW")) std::printf("--- after a run, %s\n%s", plain ? "plain attach" : "cut", g_drawn.c_str());
+        CHECK_EQ(held::shown_caps().pdos[3].max_ma, 3000);
+        CHECK_EQ(drawn("28V"), plain);
+        CHECK_EQ(drawn("not asked\nEPR"), !plain);
+        g_stub.session = 0; g_stub.pd_seen_attach = false;
+        held::reset();
+    }
+}
+
 // Fewer offers than before are fewer rows: the match keeps the missing ones as gone, the page does not list them.
 static void test_a_shorter_list_drops_its_rows() {
     Ui &ui = fresh_ui();
@@ -7556,6 +7602,7 @@ int main() {
     }
     test_the_chargers_answers();
     test_a_power_cut_moves_the_offers();
+    test_the_epr_row_outlives_a_run();
     test_a_shorter_list_drops_its_rows();
     test_a_power_cut_is_not_the_cable();
     test_dps_beside_the_contract();

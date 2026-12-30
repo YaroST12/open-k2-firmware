@@ -3411,8 +3411,9 @@ static void test_held_offers_survive_own_reattach() {
 }
 
 // Inside a run every unit re-attach is a new driver session (hardware 2026-12-23: a PD + SCP run lost the EPR list). The charger is
-// the same one: its EPR words are kept through them. While the plain attach of a legacy unit's exit lists lower currents they are not
-// shown (they were read beside the other offers), and the run's cable brings them back. A list of another shape is another charger.
+// the same one: its EPR words are kept through them, beside the lower currents of a legacy unit's plain attach too (the K2 took its own
+// cable identity off, the charger cut nothing). Lower currents under the same identity are a power cut. A list of another shape is
+// another charger.
 static void test_held_epr_survives_a_runs_reattaches() {
     held::reset();
     g_stub.session = 7;
@@ -3425,16 +3426,28 @@ static void test_held_epr_survives_a_runs_reattaches() {
     std::array<uint32_t, pd::kMaxPdos> epr{};
     CHECK_EQ(int(held::held_epr(epr)), 9);
     uint32_t now = 1000;
-    for (const bool plain : {true, false}) {   // the legacy exit's plain attach (lower currents), then the run's cable again
+    const auto reattach = [&](bool ra, bool lower) {
         g_stub.caps = {}; g_stub.epr_info_caps = {};
         g_stub.session++;
+        g_stub.ra_on = ra;
         held::attach_edge(false, true, true);
         fill_pdos(6);
-        if (plain)
+        if (lower)
             for (int i = 0; i < 6; i++) { g_stub.caps.pdos[i].max_mw /= 2; g_stub.caps.pdos[i].raw ^= 1; }
         for (int i = 0; i < 20; i++) held::poll(now += 200, false);
-        CHECK_EQ(int(held::held_epr(epr)), plain ? 0 : 9);
-    }
+        return int(held::held_epr(epr));
+    };
+    CHECK_EQ(reattach(true, false), 9);
+    CHECK_EQ(reattach(false, true), 9);    // the legacy exit's plain attach
+    CHECK_EQ(reattach(true, false), 9);    // the run's cable again
+    CHECK_EQ(reattach(true, true), 0);     // the same cable and less: a power cut
+    CHECK_EQ(reattach(true, false), 9);
+    CHECK_EQ(reattach(false, true), 9);
+    fill_pdos(6);
+    for (int i = 0; i < 6; i++) g_stub.caps.pdos[i].raw ^= 2;   // cut again inside that attach
+    for (int i = 0; i < 20; i++) held::poll(now += 200, false);
+    CHECK_EQ(int(held::held_epr(epr)), 0);
+    g_stub.ra_on = false;
     g_stub.caps = {};
     g_stub.session++;
     held::attach_edge(false, true, true);
