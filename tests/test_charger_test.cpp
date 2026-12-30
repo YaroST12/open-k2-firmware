@@ -11751,6 +11751,33 @@ static void test_the_retry_wait_is_bounded() {
     CHECK_EQ(f.race_hits >= 2, true);
     CHECK_EQ(f.in.now - t0 < 120000, true);
 }
+// A port that restarts under a row and announces its list only seconds after VBUS is back (Baseus 140W, 2026-12-30: 3.0 s): the row's
+// retry is running by then and the announcement spoils it. It is asked once more after the quiet. Without a frame in the retry the
+// failure is the charger's answer and stays.
+static void test_a_cut_retry_spoiled_by_a_late_announcement_is_asked_again() {
+    for (const bool announce : {true, false}) {
+        Fake f; ct::Runner r(f); race_fast(); g_stub.log_text.clear();
+        f.cut_on_requests = {1}; f.cut_delay_ms = 0;   // before the output rises
+        const auto o = with_units(ct::bit(A::Afc), {ct::Unit::Afc});
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.fc_requests == 1; }, 200000), true);
+        f.in.fc_state = fc::State::Negotiating; f.in.vbus_mv = 5000;
+        CHECK_EQ(run_until(f, r, [&] { return f.fc_requests == 2; }, 200000), true);
+        CHECK_EQ(f.cuts_seen, 1);
+        const uint32_t asked = f.in.now;
+        if (announce) { f.chatter_from = asked; f.chatter_until = asked + 300; }
+        f.in.fc_state = fc::State::Negotiating; f.in.vbus_mv = 5000;
+        f.tick(r, 200);
+        f.in.fc_state = fc::State::Failed; f.in.fc_fail = fc::Fail::NoBand; f.in.vbus_mv = 5000;
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
+        CHECK_EQ(log_count("[CT] legacy retry AFC after voltage not reached\n"), announce ? 1u : 0u);
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Afc, ct::Verdict::Fail), announce ? 0u : 1u);
+        if (announce) {
+            CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Pass);
+            CHECK_EQ(f.fc_times.size() >= 3 && f.fc_times[2] >= asked + ct::kLegacyQuietMs, true);
+        }
+    }
+}
 // The IQ4's next step: the source's answer to the release, then its own output cut after the same or the next row (the restart pattern
 // above). The waits do not stack (each is bounded by kRestartSettleMs on its own and the later one restarts nothing), no row is read
 // as PD active, the guard is never asked early, and the units after it (SCP rows, AFC) still run.
@@ -12743,6 +12770,7 @@ int main() {
     test_a_quiet_source_is_watched_once_per_attach(); test_pd_traffic_before_the_release_still_skips_the_unit(); test_endless_reannounce_after_a_release_is_bounded(); test_quiet_zero_reaches_the_charger_through_the_attach_announcement(); test_load_during_the_reannounce_wait_stops_the_run(); test_reannounce_then_output_restart_on_the_same_unit(); test_a_reannounce_as_long_as_the_attach_flood_is_waited_out();
     test_a_first_step_spoiled_by_the_announcement_is_asked_again_after_quiet(); test_a_silent_qc2_first_step_in_the_announcement_is_not_retried(); test_a_real_no_answer_is_not_retried(); test_a_quiet_start_is_not_retried();
     test_a_load_at_the_refusal_ends_the_run_before_the_retry(); test_the_retry_wait_is_bounded();
+    test_a_cut_retry_spoiled_by_a_late_announcement_is_asked_again();
     test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait(); test_scp_set_not_taken_is_a_skip_not_a_fail();
     test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power(); test_scp_sweep_untaken_point_mid_range_is_no_floor(); test_scp_sweep_floor_above_the_5v_split();
     test_scp_sweep_over_an_output_floor_passes_with_untaken_points();

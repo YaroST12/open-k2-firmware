@@ -1595,7 +1595,8 @@ private:
     // pattern legacy-start-races-announcement: a unit that started inside the source's announcement (PD quiet under kLegacyQuietMs at its
     // first fast-charge request) asks its first step once more after real quiet when it fails with a race-type reason (race_hold).
     // race_seen_ = the unit's first request was made, race_idx_ its row, race_tried_ = the one retry is used, race_wait_ = the retry's
-    // Releasing wait (for kLegacyQuietMs of quiet, at most kRestartSettleMs from race_ms_).
+    // Releasing wait (for kLegacyQuietMs of quiet, at most kRestartSettleMs from race_ms_). A row asked again after a cut has the same
+    // retry when the restarted port's announcement lands in it.
     bool race_seen_ K2_BSS_INIT(false), race_fast_ K2_BSS_INIT(false), race_tried_ K2_BSS_INIT(false);
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }

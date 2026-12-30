@@ -2036,12 +2036,16 @@ void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
 // is asked once more after real quiet; the row goes back to Pending and waits in Releasing (race_wait_), where a load behind the K2 still
 // ends the run. A handshake that got nothing back (NoHandshake) is the charger's own answer: 14 of 14 such retries failed again on the
 // soak and cost 8-11 s on a DCP-short PD port (coordinator decision 2026-12-08). "Unsupported" / "no response" alike.
+// So is a row asked again after a port cut whose handshake a PD frame landed in: the restarted port announced later than
+// kRestartCapsMs (Baseus 140W 2026-12-30: 3.0 s after VBUS, in the middle of the AFC pings).
 bool Runner::race_hold(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if (lines_open_cause(in)) return false;   // open lines: the retry cannot hear anything either
-    if (v != Verdict::Fail || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||
+    const bool late = cut_tries_ && cut_retry_idx_ == index_ && in.pd_quiet_ms < in.now - phase_ms_ && in.vbus_mv < kCutNoAboveMv;
+    if (v != Verdict::Fail || (r != Reason::Request && !(late && r == Reason::Voltage)) || race_tried_ || race_wait_ || cut_wait_ ||
+        !(late || (race_fast_ && index_ == race_idx_)) || index_ >= count_ ||
         mode_ != Mode::Legacy || pd_owned_ || stopping_ || !silent_ || in.inline_load || steps_[index_].group == Group::Pd) return false;
     const auto why = static_cast<fc::Fail>(detail);
-    if (why != fc::Fail::Inline) return false;
+    if (why != fc::Fail::Inline && !late) return false;
     race_tried_ = true; race_wait_ = true; race_ms_ = in.now;
     K2LOG("[CT] legacy retry %s after %s\n", name(unit_), fc::name(why));
     steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
