@@ -192,7 +192,7 @@ UFCS_STATUS, UFCS_GET, UFCS_SET, UFCS_RESET, UFCS_PROBE, UFCS_STOP, UFCS_READ, U
 # The session's information questions (k2::ufcs::Answers, include/k2/fastcharge/ufcs.hpp), in wire order.
 UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info", "config_watchdog", "verify_request"]
 UFCS_ASKS_INFO = 4   # the first of them: the information questions (ufcs::kAsksInfo)
-UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted"]
+UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted", "cut"]
 UFCS_REFUSE = {1: "not recognised", 2: "not supported", 3: "busy", 4: "out of range", 5: "other"}   # table 24
 UFCS_SLOTS = [(0, 8), (8, 8), (16, 10), (26, 4), (30, 0), (30, 0)]   # (offset, size) of each payload in the reply's raw bytes; 0: none kept
 # Error_Information bits (table 22): 8..6 since 2024, the others only in the 2022 list.
@@ -5533,11 +5533,13 @@ def _ufcs_fields(name, b):
 
 
 def decode_ufcs_info(p):
-    """live(1), then per question state, Refuse reason and payload length, and the payload bytes."""
+    """live(1: 0 over, 1 running, 2 the last session was with another charger and nothing of it follows), then per question state, Refuse reason and payload length, and the payload bytes."""
     n = len(UFCS_ASKS)
     _need(p, 1 + 3 * n + 30, "ufcs info")
-    live = bool(p[0])
+    live = p[0] == 1
     out = {"live": live}
+    if p[0] == 2:
+        out["other_charger"] = True
     for i, name in enumerate(UFCS_ASKS):
         status = _name_of(UFCS_ANSWERS, p[1 + i])
         q = {"status": "cut" if status == "pending" and not live else status}
@@ -5568,7 +5570,10 @@ def ufcs_info(link, ask=0, timeout=3.0):
 def render_ufcs(r):
     if "ufcs_info" in r:
         x = r["ufcs_info"]
-        lines = ["UFCS session running" if x["live"] else "no UFCS session running (answers of the last one)"]
+        if x.get("other_charger"):
+            return "no UFCS session with this charger yet (the last one was with another charger, its answers are not shown)"
+        asked = any(x[name]["status"] != "not-asked" for name in UFCS_ASKS)
+        lines = ["UFCS session running" if x["live"] else "no UFCS session running (" + ("answers of the last one)" if asked else "nothing asked yet)")]
         for name in UFCS_ASKS:
             q = dict(x[name])
             status = q.pop("status")

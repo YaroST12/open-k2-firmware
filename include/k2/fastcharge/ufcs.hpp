@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <span>
 
 #include "k2/core/bss_zero.hpp"
@@ -404,8 +405,9 @@ constexpr const char* ask_name(int a) {
         strpack::Of<kAskWatchdog + 1, "Config_Watchdog">, strpack::Of<kAskVerify + 1, "Verify_Request">>(static_cast<std::uint8_t>(a + 1));
 }
 
-// Accepted: an Accept came. All a Config_Watchdog gets; a Verify_Request left at it got no Verify_Response.
-enum class Answer : std::uint8_t { NotAsked, Pending, Answered, Refused, Silent, Accepted };
+// Accepted: an Accept came. All a Config_Watchdog gets; a Verify_Request left at it got no Verify_Response. Cut: the K2 ended the session
+// before the answer or its time. Pending is only a live session's.
+enum class Answer : std::uint8_t { NotAsked, Pending, Answered, Refused, Silent, Accepted, Cut };
 
 // What the session's questions brought. All bytes: the shell readout sends it as it is (tools/k2_remote.py).
 struct Answers {
@@ -417,6 +419,14 @@ struct Answers {
         return {raw.data() + kAskDefs[static_cast<std::size_t>(a)].off, len[static_cast<std::size_t>(a)]};
     }
 };
+
+// The info op's reply: live (0 no, 1 the session runs, 2 the last session was with another charger: nothing of it goes out), Answers.
+inline std::size_t info_reply(std::span<std::uint8_t> out, const Answers* q, bool live) {
+    out[0] = q ? live : 2;
+    if (q) std::memcpy(out.data() + 1, q, sizeof *q);
+    else std::memset(out.data() + 1, 0, sizeof *q);
+    return 1 + sizeof *q;
+}
 
 // The next of the first `n` questions not sent yet, -1 when none is left.
 constexpr int next_ask(const Answers& q, int n) {

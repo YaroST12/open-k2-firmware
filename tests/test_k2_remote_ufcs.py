@@ -108,6 +108,14 @@ class Info(unittest.TestCase):
         text = kr.render_ufcs({"ufcs_info": r})
         self.assertIn("source_info: refused reason=not supported", text)
 
+    def test_nothing_asked_and_another_charger_in_plain_words(self):
+        text = lambda live, *s: kr.render_ufcs({"ufcs_info": kr.decode_ufcs_info(info_reply(live, list(s)))})
+        self.assertIn("nothing asked yet", text(0))
+        self.assertIn("answers of the last one", text(0, 4))
+        self.assertEqual(text(2), "no UFCS session with this charger yet (the last one was with another charger, its answers are not shown)")
+        self.assertIn("device_info: cut", text(0, 2, 6))
+        self.assertIn("UFCS session running", text(1))
+
     def test_unknown_length_keeps_the_raw_bytes(self):
         r = kr.decode_ufcs_info(info_reply(1, [2], payloads={0: b"\x01\x02"}))
         self.assertEqual(r["source_info"], {"status": "answered", "raw": "0102"})

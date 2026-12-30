@@ -63,6 +63,31 @@ test("reads when the attach or an answer changes, not on a timer; a sink inline 
     // inline: the button is off and the page says why
     await setState(1, 4, 0);
     await page.until('document.querySelector("#c-ans [data-act=askagain]").disabled && ' + has("/A sink is attached through the K2, which only listens then/"), 8000, "inline");
+    // a live UFCS session that asks nothing is read once; its end is one more read, and nothing says it still runs
+    const ufcs = async (v) => page.eval("__fake.answers.ufcs = " + JSON.stringify(vectors.ufcs[v].hex)), at = async () => (await reads())[1];
+    assert.ok(await page.eval(has("/UFCS answers come from a Medium or Deep charger test/")), "where they come from");
+    let u = await at();
+    await ufcs("live_nothing_asked");
+    await page.eval("__fake.link.onLog('msg#41 9 2 5010 5000 0\\n')");
+    await page.until(has("/session running/"), 8000, "a session");
+    await sleep(2500);
+    assert.equal(await at(), u + 1, "nothing is on its way");
+    await ufcs("a120m");
+    await page.eval("__fake.link.onLog('msg#41 9 0 5010 0 0\\n')");
+    await page.until(has("/from the last session/") + " && !" + has("/session running/"), 8000, "the session's end");
+    assert.equal(await at(), u + 2);
+    // a question in the air: looked at again until it is answered
+    await ufcs("running");
+    await page.eval("__fake.link.onLog('msg#41 9 2 5010 5000 0\\n')");
+    await page.until("__fake.ansReads.ufcs >= " + (u + 5), 8000, "looks again");
+    await ufcs("a120m");
+    await page.until(has("/5.15 V/"), 8000, "answered");
+    // another charger: the K2 gives no answers of the one before, and the page asks it again
+    await ufcs("other_charger");
+    await setState(0, 0, 0);
+    await page.until(has("/No PD charger attached/"), 8000, "the first one is gone");
+    await setState(1, 0, 0);
+    await page.until(has("/the last session was with another charger/") + " && !" + has("/5.15 V/"), 8000, "another charger");
     // unplugged: the last charger's PD answers go
     await setState(0, 0, 0);
     await page.until(has("/No PD charger attached/") + " && !" + has("/45 W/"), 8000, "detached");

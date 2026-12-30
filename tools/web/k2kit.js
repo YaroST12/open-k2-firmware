@@ -1007,7 +1007,8 @@ var K2Kit = (function () {
       out.pd = { note: pd.alerts ? (pd.alerts === 255 ? "255 or more" : pd.alerts) + (pd.alerts === 1 ? " alert" : " alerts") + (pd.last_alert.length ? ", the last: " + pd.last_alert.join(", ") : "") : "no alerts",
         rows: ANS_PD.map(function (a) { var q = pd.questions[a[0]]; return { id: a[0], name: a[1], msg: a[2], said: q.result, tone: q.result === "answered" ? "ok" : "", fields: pdFields(a[0], q), raw: q.raw || "" }; }) };
     }
-    if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "no session yet",
+    if (ufcs && ufcs.other_charger) out.ufcs = { note: "not asked yet, the last session was with another charger", rows: [] };
+    else if (ufcs) out.ufcs = { note: ufcs.live ? "session running" : ANS_UFCS.some(function (a) { return ufcs[a[0]].status !== "not-asked"; }) ? "from the last session" : "not asked yet",
       rows: ANS_UFCS.map(function (a) {
         var q = ufcs[a[0]], yes = q.status === "answered" || q.status === "accepted";
         return { id: a[0], name: a[1], msg: a[2], said: q.status === "refused" ? "refused, " + q.reason : ANS_SAID[q.status] || q.status, tone: yes ? "ok" : "", fields: ufcsFieldsText(a[0], q), raw: q.raw || "" };

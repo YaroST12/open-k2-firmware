@@ -456,8 +456,8 @@
 //                                      (layout in k2/fastcharge/ufcs_probe.hpp: header with verdict, handshake timings, counts, errors, then the
 //                                      TX/RX event log), valid at any time and frozen once the probe is done. BadArg for off > total.
 //                                    op 7 info [ask(1)]: rsp live(1) + ufcs::Answers (k2/fastcharge/ufcs.hpp): what the last UFCS session's
-//                                      information questions brought, per question state, Refuse reason and raw payload. live = that session
-//                                      still runs (a "pending" question of a finished one stays unanswered). Sends nothing without `ask`; ask = n has the
+//                                      information questions brought, per question state, Refuse reason and raw payload. live: 0 = that session
+//                                      is over, 1 = it runs, 2 = it was with another charger (no answers follow). Sends nothing without `ask`; ask = n has the
 //                                      live session ask the first n questions, each once: 4 = the information ones, 6 = all (Busy without a
 //                                      session, in a test, or behind a link reset).
 //   0x53 QRTEST      req op(1) [args]  rsp per op

@@ -6573,6 +6573,7 @@ static void test_the_chargers_answers() {
             g_stub.asked.keep(uint16_t(pd::make_header(pd::kExtCountryCodes, 5, 2, true) | 0x100), cc);
         }
         if (st == Details || st == Log) answers_ufcs();
+        if (st == Log) g_stub.fc_caps.msgs.state[ufcs::kAskVerify] = ufcs::Answer::Cut;
         if (st == Log) {
             answers_info(65, 65, false);
             g_stub.asked.ask = {pd::Asked::NoAnswer, pd::Asked::NoAnswer, pd::Asked::No, pd::Asked::No, pd::Asked::NotSupported, pd::Asked::No};
@@ -6625,7 +6626,7 @@ static void test_the_chargers_answers() {
                     if (!drawn(s)) std::printf("details: no \"%s\"\n", s);
                     CHECK(drawn(s));
                 }
-            if (r == 0 && st == Log) { CHECK(drawn("answered")); CHECK(drawn("not supported")); CHECK(drawn("no answer")); CHECK(drawn("UF wdog")); CHECK(!drawn("UF auth")); }
+            if (r == 0 && st == Log) { CHECK(drawn("answered")); CHECK(drawn("not supported")); CHECK(drawn("no answer")); CHECK(drawn("UF wdog")); CHECK(drawn("UF auth")); CHECK(drawn("cut")); CHECK(!drawn("asking...")); }
         }
         ui.set_rotation(0, t += 100);
         if (st == Hot) {   // the power is back: the row and the header go, no second pop-up
@@ -6646,7 +6647,9 @@ static void test_the_chargers_answers() {
             CHECK(ui.ufcs_answers() != nullptr);
             g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.caps = {}; g_stub.pd_seen_attach = false;
             for (int i = 0; i < 40; i++) ui.tick(t += 100);
+            g_stub.fc_caps.msgs.state = {ufcs::Answer::Cut};   // a session that ended on its first question
             attach_charger(ui, t);
+            for (int i = 0; i < 5; i++) ui.tick(t += 100);
             CHECK(ui.ufcs_answers() == nullptr);
             g_stub.fc_caps.msgs = {};
             ui.tick(t += 100);

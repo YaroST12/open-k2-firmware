@@ -1886,11 +1886,8 @@ size_t Remote::ufcs_read(uint16_t off, std::span<uint8_t> out) {
 
 size_t Remote::ufcs_msgs(std::span<uint8_t> out) {
     const fctrig::Status s = fctrig::status();
-    const ufcs::Answers &q = fctrig::caps().msgs;
-    static_assert(1 + sizeof q <= remote::kMaxRspPayload);
-    out[0] = s.proto == fc::Proto::Ufcs && (s.state == fc::State::Active || s.state == fc::State::Negotiating);
-    std::memcpy(out.data() + 1, &q, sizeof q);
-    return 1 + sizeof q;
+    static_assert(1 + sizeof(ufcs::Answers) <= remote::kMaxRspPayload);
+    return ufcs::info_reply(out, ui_.ufcs_answers(), s.proto == fc::Proto::Ufcs && (s.state == fc::State::Active || s.state == fc::State::Negotiating));
 }
 
 // ---- PD Stress ----

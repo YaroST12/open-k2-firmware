@@ -1194,6 +1194,7 @@
   "1197": "[UFCS] link reset or lost %u ms after %s\n",
   "1198": "[UFCS] %s: accepted\n",
   "1199": "[UFCS] %s: answered, not checked\n",
-  "1200": "[PD] charger power %s: now %uW (0 = not told) of %uW, reason %u (0 none given 1 hot 2 shared 3 low input 4 cable)\n"
+  "1200": "[PD] charger power %s: now %uW (0 = not told) of %uW, reason %u (0 none given 1 hot 2 shared 3 low input 4 cable)\n",
+  "1201": "[UFCS] %s: cut, the session ended first\n"
  }
 }

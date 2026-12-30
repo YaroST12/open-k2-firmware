@@ -54,7 +54,11 @@ test("the other outcomes: cut, accepted, waiting, bytes with no layout", () => {
   assert.deepEqual(view(null, "all_answered").ufcs.rows.map((r) => r.said), ["answered", "answered", "answered", "answered", "accepted", "answered"]);
   const run = view(null, "running").ufcs;
   assert.deepEqual([run.note, row(run, "device_info").said, row(run, "source_info").fields, row(run, "source_info").raw], ["session running", "waiting", [], "0102"]);
-  assert.equal(view(null, "nothing_asked").ufcs.note, "no session yet");
+  assert.equal(view(null, "nothing_asked").ufcs.note, "not asked yet");   // a session may have run: by itself it asks nothing
+  assert.equal(view(null, "live_nothing_asked").ufcs.note, "session running");
+  assert.equal(row(view(null, "cut_by_the_k2").ufcs, "device_info").said, "cut, the session ended first");
+  const other = view(null, "other_charger").ufcs;
+  assert.deepEqual([other.note, other.rows], ["not asked yet, the last session was with another charger", []]);
 });
 
 test("markup: every question has a row, the raw bytes are spaced, text from the wire is escaped", () => {
@@ -94,11 +98,13 @@ test("ask again: op 10 with the CLI's steps, then the run followed to its end", 
 
 test("the log lines that mean a new answer are the firmware's", () => {
   const db = JSON.parse(readFileSync(new URL("../tools/logdb.json", import.meta.url), "utf8")), texts = db.messages;
-  const want = { pd: /^\[PD\] (Status|Battery_Cap|Battery_Status|Country_Codes|Country_Info|Source_Info|question|Alert)\b/, ufcs: /^\[UFCS\] (%s: |\w+_Information: )/ };
+  const want = { pd: /^\[PD\] (Status|Battery_Cap|Battery_Status|Country_Codes|Country_Info|Source_Info|question|Alert)\b/, ufcs: /^\[UFCS\] (%s: |\w+_Information: )|^\[FC\] %s %s vbus=/ };
   for (const kind of ["pd", "ufcs"]) for (const id of P.ANSWER_LOGS[kind]) {
     assert.match(texts[id], want[kind], String(id));
     assert.equal(P.answerLog("msg#" + id + " 1 2"), kind);
   }
+  for (const id of Object.keys(texts)) if (/^\[UFCS\] %s: /.test(texts[id])) assert.ok(P.ANSWER_LOGS.ufcs.includes(Number(id)), id + " " + texts[id]);
+  assert.equal(P.answerLog("msg#41 9 0 5000 0 0"), "ufcs", "a session's start and end");
   assert.equal(P.answerLog("msg#11 0"), "");
   assert.equal(P.answerLog("a line with msg#1187"), "");
 });

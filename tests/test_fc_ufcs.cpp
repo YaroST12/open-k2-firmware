@@ -1349,6 +1349,29 @@ static void last_questions_let_go() {
     }
 }
 
+// A session that ends with a question in the air closes it as cut: by a stop, a guard or stop_now(). A source
+// that dies on one has not answered it.
+static void a_question_in_the_air_is_cut() {
+    for (const int how : {0, 1, 2, 3}) {
+        FakeUfcs c;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 800);
+        CHECK(e.ufcs_questions(uf::kAsksInfo));
+        c.run_until(e, [&] { return !c.sent(false, uf::kCtlGetDeviceInfo).empty(); }, 300);
+        CHECK(e.caps().msgs.state[uf::kAskDevice] == uf::Answer::Pending);
+        if (how == 0) e.stop();
+        if (how == 1) c.ceiling = 4000;   // a guard
+        if (how == 2) e.stop_now();
+        if (how == 3) c.answers = false;
+        c.run(e, 1000);
+        CHECK(e.state() != State::Active && !e.exiting());
+        CHECK(e.caps().msgs.state[uf::kAskDevice] == (how == 3 ? uf::Answer::Silent : uf::Answer::Cut));
+        CHECK(e.caps().msgs.state[uf::kAskCable] == uf::Answer::NotAsked);
+        CHECK(c.info_logs.back().ask == uf::kAskDevice && c.info_logs.size() == 2);   // the web reads again on that line
+    }
+}
+
 // The shell's read: the live session asks in its gaps and holds its level; no session, no question.
 static void questions_in_a_live_session() {
     FakeUfcs c;
@@ -1458,6 +1481,7 @@ int main() {
     last_questions(uf::kAsks, 0, uf::Answer::Silent, uf::Answer::Silent, 360, 700);
     last_questions(uf::kAsks, 3, uf::Answer::Accepted, uf::Answer::Accepted, 1200, 1700);
     last_questions_let_go();
+    a_question_in_the_air_is_cut();
     questions_in_a_live_session();
     a120m_replay();
     std::printf("test_fc_ufcs: %d checks, %d failed\n", g_checks, g_failed);
