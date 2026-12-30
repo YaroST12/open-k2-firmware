@@ -39,6 +39,7 @@ struct FakeUfcs : FakeCharger {
     int nack_msgs = 0;                 // answers the next N messages with NCK
     int overshoot_mv = 0;              // extra volts delivered on a Request (misbehaving source)
     std::uint32_t ack_ms = 1, resp_ms = 5, power_ms = 100;   // the source's own timing
+    std::uint32_t tx_ms = 0;           // what sending a frame takes of the sink's clock (a real 5-byte frame: ~0.5 ms, its log line more)
     int info = 0;                      // the questions: 0 ACKed and no answer, 1 answered, 2 refused (unsupported), 3 a Verify_Request only accepted
     std::uint32_t verify_ms = 300;     // Accept to Verify_Response
     // Baseus FH22 charger (hardware log): 3.40-5.50 V 1.00-3.00 A and 5.50-11.00 V 1.00-4.00 A, 50 mA steps.
@@ -212,6 +213,7 @@ struct FakeUfcs : FakeCharger {
         uf::Frame f;
         std::size_t used = 0;
         if (uf::decode(tx, f, used) != uf::Parse::Ok) return false;
+        now += tx_ms;
         wire.push_back({now, {tx.begin(), tx.end()}});
         if (loopback || opens <= false_passes) rxq.insert(rxq.end(), tx.begin(), tx.end());
         if (!f.data && f.cmd == uf::kCtlAck) {
@@ -886,6 +888,21 @@ static void soft_reset_from_source() {
     CHECK(c.id_errors == 0 && c.resets == 0);
 }
 
+// The same on a clock that moves while the ACK goes out, as a real one does (Anker A120M, 2026-12-30: the session ended "no response"
+// at once, its opener never sent, and the output was cut).
+static void soft_reset_on_a_moving_clock() {
+    FakeUfcs c;
+    c.tx_ms = 1;
+    Engine e(c);
+    CHECK(e.start(Proto::Ufcs, 5000, true) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active);
+    c.src_soft_reset();
+    c.run(e, 400);
+    CHECK(e.state() == State::Active && e.fail() == Fail::None);
+    CHECK(c.requests.size() == 2 && c.hw_resets == 0 && c.resets == 0);
+}
+
 // The source drops the pending Power_Ready and restarts the session: what a real source does with a Soft_Reset.
 static void src_reset_session(FakeUfcs& c) {
     c.evs.clear();
@@ -1331,6 +1348,7 @@ int main() {
     identical_retries_in_one_read();
     extra_polls_are_harmless();
     soft_reset_from_source();
+    soft_reset_on_a_moving_clock();
     soft_reset_in_power_wait();
     soft_reset_twice_is_bounded();
     unsupported_requests_are_refused();

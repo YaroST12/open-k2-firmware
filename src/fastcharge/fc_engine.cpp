@@ -734,6 +734,8 @@ void Engine::ufcs_poll(std::uint32_t now) {
         if (phase_ == Phase::Off) return;
     }
 
+    now = env_.now_ms();   // the frames above took time: a wait begun in them must not lie ahead of it
+
     // Our own opener back and nothing else by its first retransmit: the pair is still shorted, its pull-up raised D+ once D- was
     // released and the handshake only looked answered. A failed attempt like the others: again, ufcs::kHsAttempts in all. The last
     // one keeps its listen window.
