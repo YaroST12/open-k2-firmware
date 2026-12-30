@@ -277,7 +277,11 @@ Rules:
   no reset: 20 V 3.25 A to 2.5 A, PPS 21 V 3 A to 2.35 A, the rest as before; Accept 12 ms and PS_RDY 60 ms after it. The header showed `50W, up to 65W`.
   The laptop went on at 2.63 to 2.77 A on its 2.5 A contract, Home flagged it as over. Its dock left the USB bus 40 ms after the PS_RDY, so the log line and the
   pop-up have no recorded proof. The Anker A120M: 22 minutes at 51 W, no cut.
-  **Check:** a PD 2.0 charger, a power bank with a battery count; the pop-up and its log line at a cut; the power coming back.
+  **Check:** a PD 2.0 charger, a power bank with a battery count; the pop-up and its log line at a cut; the power
+  coming back while the K2 saw the cut on the same attach.
+  **The same evening, the K2 alone on the still warm UGREEN:** Source_Info max 65, present 50, the page `50W, up to 65W`, `DPS`, `Power 50W of 65W`. It had held
+  50 W for the 17 minutes at 55 W after the cut. About 7 minutes after the laptop came off it sent a new list by itself (20 V 3 A, PPS 21 V 3 A, no Alert), then
+  Source_Info present 65; the header went to `63W`. No "back" line: this attach began with the cut, so it saw no fall.
   Web: open Charger with the A120M attached: Power not supported, Status "Limited by the cable's current" (gone with the 5 A spoof), the same
   as `source-info` and `ufcs info`; ASK AGAIN keeps the contract; inline the button is off; a charger test on the page's own poll is not slower.
   Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
