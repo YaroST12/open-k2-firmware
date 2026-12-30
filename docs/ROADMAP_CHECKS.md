@@ -16,7 +16,16 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     QC3 only), keep their 20 V rows.
   - The QC3 row back at 5 V (4418d41c) and the single last pulse (0d1ced1b): Baseus 140W, OnePlus 120W USB-A (slow fall),
     Huawei 100W (214 mV steps, two single pulses as before).
+  - The UFCS and SCP rows back at 5 V ("perf(chargertest): a UFCS or SCP row back at 5 V closes early", host tests only): Baseus 140W, Deep, and
+    a Huawei or Samsung charger with SCP: the last 5 V row passes about 0.27 s behind its `active` line (0.5 s before) at the same level, then
+    `[UFCS] exit acked` / `ACCP exit` as before and the next unit starts. The FH22 (its exit once cut VBUS): VBUS stays at 5 V.
+  - The first QC3 pulse at the ask ("perf(fc): send a QC3 step's first pulse at the ask", host tests only): Baseus 140W, Deep: the `[QC3]` line
+    of each sweep point 0 to 2 ms behind `QC3 negotiating` (18 ms before), about 145 ms a point, all rows and points as before. The OnePlus
+    120W USB-A (slow fall), the Huawei 100W and the UGREEN 65W (8.0 / 8.1 V toggle) pass their QC3 rows.
   - D+ bias in the Baseline behind UFCS (28bb632b): a charger with UFCS and QC, 10 Medium runs without a failed QC2 5 V row.
+  - EPR entry 150 ms behind the 5 V PS_RDY ("perf(chargertest): enter EPR 150 ms behind the 5 V contract", host tests only): Baseus 140W, Deep: the EPR AVS row behind
+    the 5 V PPS row sends its entry about 0.15 s behind the PS_RDY (0.5 s before), the EPR rows pass at the same levels and no `[CT] early EPR entry` line
+    appears. Any other EPR charger at hand: same rows; with that line, the next entry comes 0.5 s (after a reset 2 s) behind 5 V and the row shows no retry.
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.
   - 200 ms at 5 V behind the last QC session (19e574e4): a charger with PD and QC logs the 5 V contract of the
