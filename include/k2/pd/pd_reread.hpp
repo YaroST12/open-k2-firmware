@@ -54,7 +54,7 @@ struct RereadLink {
     // re-announces its list ~0.2 s after the chain's last exchange and Hard Resets when a message of ours is on the wire then
     // (scan START, Anker A120M, 2026-12-20). Answer waits and the run's budget keep counting.
     bool hold = false;
-    // The source's chain, the list behind it and our Request on that list are over (Sink::chain_settled, the line quiet): the settle
+    // The source's chain, the list behind it and our Request on that list are over (Sink::chain_settled with the line quiet, or chain_answered): the settle
     // ends now. Never set for a source without a chain: a second list may still come (0.35-0.5 s after PS_RDY on several chargers).
     bool settled = false;
 };
