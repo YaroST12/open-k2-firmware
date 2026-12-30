@@ -44,6 +44,10 @@ void Engine::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
     const bool ext = (header >> 15) & 1;
     const std::uint8_t type = header & 0x1F;
     asked.keep(header, payload);
+    if (ext && type == kExtStatus && (header & 0x100) && !++status_rx) status_rx = 1;
+    // A dual-role sink's own offers (the source sent it Get_Source_Cap) never replace the source's list. Only then the role bit
+    // decides: a source that leaves it clear in its first list is still read.
+    if (caps.valid && (caps.raw_header & ~header & 0x100) && type == (ext ? kExtEprSourceCaps : 0x01) && ((header >> 12) & 7) > 0) return;
     if (!ext && type == 0x01 && ((header >> 12) & 7) > 0) {
         if (is_noise_frame(header, payload)) return;
         decode_source_caps(caps, header, payload, cc);
@@ -136,6 +140,7 @@ void Engine::reset_source() {
     sink_vdm = {};
     ext = {};
     asked = {};
+    status_rx = 0;
     mfr_target_batt = false;
     usb.on_source_reset();   // the cable's facts go with reset_cable()
     contract = {};

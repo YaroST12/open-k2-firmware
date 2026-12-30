@@ -12,10 +12,10 @@ constexpr unsigned kLimCable = 0x02, kLimPorts = 0x04, kLimInput = 0x08, kLimTem
 constexpr unsigned kLimSource = kLimPorts | kLimInput | kLimTemp;
 constexpr std::uint8_t kAlertOtp = 0x08;
 
-// The best fixed level in watts.
+// The best fixed level in watts, 0 without a whole list (an EPR one whose later chunk was missed ends in its SPR half).
 std::uint8_t fixed_w(const SourceCaps& c) {
     std::uint32_t best = 0;
-    if (c.valid)
+    if (c.valid && !c.epr_partial)
         for (std::size_t i = 0; i < c.num_pdos && i < kMaxPdos; i++)
             if (c.pdos[i].type == PdoType::Fixed) best = std::max(best, std::uint32_t(c.pdos[i].max_mv) * c.pdos[i].max_ma);
     return std::uint8_t(std::min<std::uint32_t>((best + 500000u) / 1000000u, 255u));
@@ -43,31 +43,42 @@ unsigned PowerCut::step(const PowerCutIn& in) {
         if (in.asked.alert & kAlertOtp) { hot_ = true; hot_at_ = in.now; }
     }
     if (hot_ && !fell_ && in.now - hot_at_ >= kAlertMs) hot_ = false;
-    const std::uint16_t sig = std::uint16_t(in.status.valid | in.status.temp_status << 1 | in.status.power_status << 8);
-    if (sig != status_sig_) { status_sig_ = sig; old_status_ = false; hot_ = false; }
-    unsigned bits = old_status_ || !in.status.valid ? 0u : in.status.power_status;
+    Status st;   // the charger's own: inline the device may be asked for its Status too
+    parse_status(in.asked.answer(kAskStatus), st);
+    if (in.status_rx != status_rx_) {   // the same bytes again are news too
+        status_rx_ = in.status_rx;
+        old_status_ = false;
+        if (st.temp_status == 1) hot_ = false;
+    }
+    if (old_status_) st = {};
+    unsigned bits = st.power_status;
 
-    std::uint8_t v[3] = {si.present_w, fixed_w(in.caps), std::uint8_t(!in.status.valid ? 0 : bits & kLimSource ? 1 : 2)};
+    std::uint8_t v[3] = {si.present_w, fixed_w(in.caps), std::uint8_t(!in.status_rx ? 0 : bits & kLimSource ? 1 : 2)};
     unsigned low = 0;   // the sources that tell of a cut
     for (unsigned i = 0; i < 3; i++) {
         const unsigned x = v[i];
-        if (x && x != now_[i]) {
-            if (!base_[i]) { held_ = true; hold_at_ = in.now; }   // the first of the attach
-            else if (x > now_[i] && i != kBits) {
-                if (i == kList && x > now_[kInfo]) old_info_ = true;   // offers more than Source_Info told
-                if (!held_ || now_[i] < base_[i]) {                    // the power came back: what was read before is history
+        if (x && x != raw_[i]) {
+            // The first list of the attach starts the hold. The first Status or Source_Info does not: a K2 that only listens hears
+            // it when the device asks because of the cut.
+            if (i == kList && !base_[i]) { held_ = true; hold_at_ = in.now; }
+            else if (x > raw_[i] && base_[i] && i != kBits) {
+                if (i == kList && x > raw_[kInfo]) old_info_ = true;   // offers more than Source_Info told
+                if (x >= base_[i] && (!held_ || raw_[i] < base_[i])) {   // all of the power is back: what was read before is history
                     old_status_ = true;
                     hot_ = false;
+                    st = {};
                     bits = 0;
                     if (v[kBits]) v[kBits] = 2;
                 }
             }
             if (i == kInfo) old_info_ = false;
-            now_[i] = std::uint8_t(x);
+            raw_[i] = std::uint8_t(x);
             at_[i] = in.now;
             if (held_ || x > base_[i]) base_[i] = std::uint8_t(x);
         }
-        if (now_[i] < base_[i] && in.now - at_[i] >= (i == kBits ? kNoWattsMs : kSettleMs)) low |= 1u << i;
+        // A rise counts at once, a fall when it stays: until then the level before it stands.
+        if (raw_[i] > now_[i] || in.now - at_[i] >= (i == kBits ? kNoWattsMs : kSettleMs)) now_[i] = raw_[i];
+        if (now_[i] < base_[i]) low |= 1u << i;
     }
     if (old_info_) low &= ~(1u << kInfo);
 
@@ -80,7 +91,7 @@ unsigned PowerCut::step(const PowerCutIn& in) {
 
     why_ = LimitWhy::None;
     if (w || (bits & kLimSource)) {
-        if (hot_ || (bits & kLimTemp) || (!old_status_ && in.status.valid && in.status.temp_status >= 2)) why_ = LimitWhy::Hot;
+        if (hot_ || (bits & kLimTemp) || st.temp_status >= 2) why_ = LimitWhy::Hot;
         else if (bits & kLimPorts) why_ = LimitWhy::Shared;
         else if (bits & kLimInput) why_ = LimitWhy::Input;
     }

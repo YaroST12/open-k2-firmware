@@ -265,12 +265,13 @@ Rules:
   `[PD] Status` behind it and `limited_by` set. Light, Medium and Deep before and after on one charger: the same rows, verdicts and levels.
 - **The charger's answers on the K2 pages, and the power-cut pop-up** (2026-12-30, k2/msg-pages). Built, **not verified** (host tests and renders
   only), image +3192 B. No message is sent for it.
-  - Charger header `45W, up to 65W` while the power now is below the maximum; a `DPS` badge only when Source_Info carries the flag; a `Limit` row
+  - Charger header `45W, up to 65W` while the power now is below the maximum; `DPS` at the right of that row only when Source_Info carries the flag; a `Limit` row
     (`45W, hot`, `45W, shared`, `45W, low input`, `cable 3A`) only with a reason. Details: one row per answered item, PD and UFCS. Log: one row per
     question asked (answered, no answer, not supported, refused). A charger without these answers shows the same pixels as before.
   - `pd::PowerCut` (host-tested) follows Source_Info's present power, the best fixed level of the list, and the limit bits of Status within one
     attach. A list that changes within 3 s of the attach, a vendor exchange, a Refresh or a change of the K2's cable identity is the new
-    normal; charger test, PD Spec, PD Stress and twin runs start it over. PPS and AVS changes never count.
+    normal; charger test, PD Spec, PD Stress and twin runs start it over. PPS and AVS changes never count. A Status or Source_Info heard first during the cut (the K2 only listens to a laptop and its charger),
+    a dual-role device's own source list and an EPR list with a missed chunk do not disturb it.
   - Pop-up `Charger cut to 45W: hot` (no reason when none is known) once per attach and level, and one `[PD] charger power cut` line; the
     return of the power is logged only.
   **Check:** A120M under a load until it cuts: one pop-up, one log line, header and Limit row; cooled down, both go without a second pop-up.

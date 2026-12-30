@@ -2480,7 +2480,7 @@ void Ui::power_cut_tick(uint32_t now_ms) {
     if (u == ufcs::Answer::NotAsked || u == ufcs::Answer::Pending) ufcs_old_ = false;
     const pd::SourceCaps &caps = fusb302::caps();
     const unsigned e = cut_.step({now_ms, fusb302::session() << 8 | fusb302::source_gen(), emk_spoof::generation() << 1 | unsigned(caps.epr),
-                                  pd_timing_busy(), fusb302::vdm_chain_active() || rescan::active(), caps, fusb302::ext().status,
+                                  pd_timing_busy(), fusb302::vdm_chain_active() || rescan::active(), caps, fusb302::source_status_rx(),
                                   fusb302::source_readout()});
     if (!e) return;
     K2LOG("[PD] charger power %s: now %uW (0 = not told) of %uW, reason %u (0 none given 1 hot 2 shared 3 low input 4 cable)\n",

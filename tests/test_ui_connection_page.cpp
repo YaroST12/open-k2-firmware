@@ -6541,6 +6541,11 @@ static void answers_ufcs() {
     q.state = {ufcs::Answer::Answered, ufcs::Answer::Answered, ufcs::Answer::Refused, ufcs::Answer::Answered, ufcs::Answer::Silent, ufcs::Answer::NotAsked};
     q.reason[2] = ufcs::kRefuseUnsupported;
 }
+static void answers_status(unsigned power, unsigned temp_c = 0, unsigned temp = 0) {
+    const uint8_t d[9] = {7, 0x80, uint8_t(temp_c), 2, 0, 0, uint8_t(temp << 1), uint8_t(power), 0};
+    g_stub.asked.keep(uint16_t(pd::make_header(pd::kExtStatus, 3, 2, true) | 0x100), d);
+    g_stub.status_rx++;
+}
 static std::string g_drawn;
 static bool drawn(const char *s) { return g_drawn.find(s) != std::string::npos; }
 
@@ -6554,21 +6559,23 @@ static void test_the_chargers_answers() {
         answers_charger(65);
         set_id(g_stub.vdm, 0x291A, 0x0001, "ANKER");
         if (st == Full || st == Hot || st == Details) answers_info(65, 65, true);
-        if (st == Cable) { answers_charger(60); g_stub.ext.status.valid = true; g_stub.ext.status.power_status = 0x02; }
+        if (st == Cable) { answers_charger(60); answers_status(0x02); }
         ui.goto_page(kConnTabAlias, t += 100);
         for (int i = 0; i < 60; i++) ui.tick(t += 100);
         CHECK_EQ(ui.power_cut().watts(), 0u);
         CHECK_EQ(g_stub.log_text.find("charger power") == std::string::npos, true);
         if (st == Hot || st == Bare || st == Shared) {
-            if (st != Bare) { g_stub.ext.status.valid = true; g_stub.ext.status.power_status = st == Hot ? 0x20 : 0x04; }
+            if (st != Bare) answers_status(st == Hot ? 0x20 : 0x04);
             answers_charger(45);
         }
         if (st == Details) {
             answers_info(45, 65, true);
-            g_stub.ext.status.valid = true; g_stub.ext.status.internal_temp_c = 71; g_stub.ext.status.temp_status = 2; g_stub.ext.status.power_status = 0x20;
-            g_stub.ext.battery.valid = true; g_stub.ext.battery.design_dwh = g_stub.ext.battery.last_full_dwh = 740;
-            g_stub.ext.battery_status.valid = g_stub.ext.battery_status.present = true;
-            g_stub.ext.battery_status.charging = 1; g_stub.ext.battery_status.present_dwh = 533;
+            answers_status(0x20, 71, 2);
+            g_stub.ext.status.valid = true; g_stub.ext.status.internal_temp_c = 33;   // the device's: not the charger's row
+            static constexpr uint8_t cap[] = {9, 0x80, 0, 0, 0, 0, 740 & 0xFF, 740 >> 8, 740 & 0xFF, 740 >> 8, 0};
+            static constexpr uint8_t bat[] = {0, 0x06, 533 & 0xFF, 533 >> 8};   // present, discharging
+            g_stub.asked.keep(uint16_t(pd::make_header(pd::kExtBatteryCaps, 3, 2, true) | 0x100), cap);
+            g_stub.asked.keep(uint16_t(pd::make_header(pd::kDataBatteryStatus, 1, 2) | 0x100), bat);
             static constexpr uint8_t cc[] = {16, 0x80, 7, 0, 'U', 'S', 'C', 'N', 'J', 'P', 'K', 'R', 'E', 'U', 'T', 'W', 'G', 'B'};
             g_stub.asked.keep(uint16_t(pd::make_header(pd::kExtCountryCodes, 5, 2, true) | 0x100), cc);
         }
@@ -6657,6 +6664,42 @@ static void test_the_chargers_answers() {
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif
     g_stub.ext = {}; g_stub.asked = {}; g_stub.fc_caps = {}; g_stub.vdm = {}; g_stub.caps = {}; g_stub.pd_seen_attach = false;
+}
+
+// DPS costs no other chip its place: the header with a contract, PPS or AVS, and with EPR.
+static void test_dps_beside_the_contract() {
+    enum { Pps, Avs, Epr, Kinds };
+    for (int kind = Pps; kind < Kinds; kind++) {
+        std::string with[2];
+        for (int dps = 0; dps < 2; dps++) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 20000;
+            attach_charger(ui, t);
+            answers_charger(65);
+            if (kind == Avs) g_stub.caps.pdos[3] = pd::decode_pdo(0xE4145145);
+            if (kind == Epr) { g_stub.caps.pdos[0].raw |= 1u << 23; g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 28000, 28000, 5000, 0, 140000}; g_stub.caps.num_pdos = 5; g_stub.caps.epr = true; }
+            answers_info(65, 65, dps != 0);
+            g_stub.contract = {};
+            g_stub.contract.valid = g_stub.contract.ready = true; g_stub.contract.pos = 3; g_stub.contract.requests = 1;
+            g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
+            for (int r = 0; r < rotations(); r++) {
+                ui.set_rotation(r, t += 100);
+                ui.goto_page(kConnTabAlias, t += 100);
+                for (int i = 0; i < 40; i++) ui.tick(t += 100);
+                g_drawn.clear();
+                trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+                const_cast<ConnectionPage &>(cp(ui)).invalidate();
+                settle(ui, t);
+                trunc::set_text_hook(nullptr);
+                CHECK_EQ(drawn("DPS"), dps != 0);
+                CHECK_EQ(drawn("\n20V 3.25A\n"), kind != Epr);
+                char n[64];
+                std::snprintf(n, sizeof n, "k2_answers_dps%d_%s_rot%d", dps, kind == Pps ? "pps" : kind == Avs ? "avs" : "epr", r);
+                dump_panel(n);
+            }
+        }
+    }
+    g_stub.asked = {}; g_stub.caps = {}; g_stub.contract = {}; g_stub.pd_seen_attach = false;
 }
 
 int main() {
@@ -7376,5 +7419,6 @@ int main() {
 #endif
     }
     test_the_chargers_answers();
+    test_dps_beside_the_contract();
     return test_report("test_ui_connection_page");
 }

@@ -444,13 +444,13 @@ struct Ident {
     struct Chip { StrBuf<13> t; Kind k = Plain; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *name = "";   // the heading: CHARGER, CABLE, SINK, BATTERY, K2
     StrBuf<20> head;   // the headline row
-    StrBuf<16> side;   // dim, right-aligned on the headline row: "serial 4ED13138"
+    StrBuf<16> side;   // dim, right-aligned on the headline row: "serial 4ED13138", "DPS"
     bool dim = false;
-    Chip chip[4];
+    Chip chip[3];
     int n = 0;
     StrBuf<40> line;
-    void add(std::string_view t, Kind k, int room = 3) {   // the charger's DPS takes the fourth
-        if (n >= room || t.empty()) return;
+    void add(std::string_view t, Kind k) {
+        if (n >= 3 || t.empty()) return;
         chip[n].t.set<"%s">(t);
         chip[n++].k = k;
     }
