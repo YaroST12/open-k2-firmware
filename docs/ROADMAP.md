@@ -232,6 +232,17 @@ Rules:
 
 ## Features to build or finish
 
+- **UFCS: every question a sink may ask** (d687f9c6, 5aa2532b, 5e84c091; 2026-12-30). Built, **not verified** (host tests only), image +1824 B. Once per session:
+  Get_Source_Info, Get_Device_Info, Get_Cable_Info, Get_Error_Info in the keep-alive gaps, at every level, no time added. Deep only, before
+  the exit: Config_Watchdog (1000 ms, the default) and Verify_Request (random, not checked), 0.04 to 1.1 s. One `[UFCS]` line per answer;
+  `k2_remote.py --json ufcs info` has every field and tells answered, accepted, refused, no-answer, cut and not-asked apart.
+  Not sent: Detect_Cable_Info, Start_Cable_Detect, End_Cable_Detect (the reference does not show that the session and the output stay as
+  they are), Sink_Information and its extended form (answers, not questions), Test Request (a test mode).
+  **Check:** Baseus FH22 or 140W, then a second UFCS brand: Light, Medium and Deep give the same rows, order and verdicts as the build before;
+  `ufcs info` after each; Source_Information within 100 mV of the meter; Deep ends the unit with `exit acked`, VBUS stays at 5 V and the QC2
+  unit behind it passes; no `link reset or lost ... after` line. `fc trigger ufcs --volts 5`, then `ufcs info --more`: the session holds.
+  **Left:** the pages and the web view (a separate step). Get_Cable_Info goes to the source's address; the reference names the cable chip.
+
 - **SCP high power under load** (after 1.5.0): 20 V 5 A and 11 V 6 A with the user's cable and load kit.
 - **PD Spec: check keys, result matrix, new checks** (user 2026-12-10). Keys, ids, the v7 record with the matrix and
   the web page by key are built and verified 2026-12-11 (cd92814d, 77dd1be5, aa4dc646, 89472e6e). Step size,
