@@ -27,6 +27,7 @@
 #include "k2/pd/pd_survey.hpp"
 #include "k2/pd/pd_tabs.hpp"
 #include "k2/pd/pd_verdict.hpp"
+#include "k2/pd/power_cut.hpp"
 #include "k2/pd/ra_guard.hpp"
 #include "k2/ui/text/connection.hpp"
 #include "k2/ui/ui_labels.hpp"
@@ -329,6 +330,18 @@ constexpr const char *sv_word(const pd::SvEntry &e) {
         case pd::SvWhy::None: break;
         }
         return K2_P("blocked");
+    }
+    return "";
+}
+
+// What holds the charger's power down, as the Limit row and the pop-up say it; the cable has its own words.
+constexpr const char *limit_word(pd::LimitWhy w) {
+    switch (w) {
+    case pd::LimitWhy::Hot: return K2_P("hot");
+    case pd::LimitWhy::Shared: return K2_P("shared");
+    case pd::LimitWhy::Input: return K2_P("low input");
+    case pd::LimitWhy::None:
+    case pd::LimitWhy::Cable: break;
     }
     return "";
 }

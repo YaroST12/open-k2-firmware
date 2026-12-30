@@ -1232,6 +1232,8 @@ struct TabData {
     bool stale_charger, stale_cable, stale_sink;
     bool req_ready;        // contract.ready or within the post-Ready PPS/AVS transition grace window
     bool kept_3a;          // Ui::cable_kept_3a
+    const pd::PowerCut *cut;       // the charger's power against its own past
+    const ufcs::Answers *ufcs;     // the UFCS session's answers of this charger, null = none
 };
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the
@@ -1361,6 +1363,20 @@ void put_line(void *rows, const offers::Line &l) {
     if (l.cut) R.cut_at(l.cut, l.tail_watts ? kWatt : kAmp);
 }
 
+// What holds the charger's power down now: "45W, hot", "cable 3A"; no row while nothing does or no reason is known.
+void limit_row(Rows &R, const pd::PowerCut &p) {
+    if (p.why() == pd::LimitWhy::None) return;
+    StrBuf<28> &v = R.add(K2_R("Limit"), kCaution);
+    if (p.why() == pd::LimitWhy::Cable) {   // the amps of the cable the charger sees; an armed identity is not the held one
+        const pd::Emarker &em = held::cable_em();
+        v.fmt<"cable">();
+        if (!emk_spoof::active()) v.fmt<" %uA">(em.valid && em.max_current_a ? unsigned(em.max_current_a) : 3u);
+        return;
+    }
+    if (p.watts()) v.fmt<"%uW, ">(p.watts());
+    v.put(conn::limit_word(p.why()));
+}
+
 // Only one tab builder runs per paint, but inlined all three their locals add up in paint_body()'s frame,
 // which already holds the Rows (stack budget, tools/stack_depth.py).
 [[gnu::noinline]] void source_rows(Rows &R, const TabData &d) {
@@ -1372,6 +1388,7 @@ void put_line(void *rows, const offers::Line &l) {
     }
     const pd::SourceCaps &caps = *d.caps;
     const bool traffic = fusb302::pd_traffic();
+    limit_row(R, *d.cut);
     if (r.caps_seen) {
         // The headline and chips carry the revision and the watts; the rows are the four offer groups, then who made them.
         const offers::Emit emit{&R, put_line};
@@ -1894,6 +1911,108 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
     } else word_row(R, K2_R("Modes"), pd::SvField::Modes);
 }
 
+// The answers beyond the survey, one row each and none for a question without an answer; a byte that means "not reported" is left out.
+[[gnu::noinline]] void answer_rows(Rows &R) {
+    const pd::SourceReadout &q = fusb302::source_readout();
+    const pd::SourceInfo si = pd::parse_source_info(q.answer(pd::kAskSourceInfo));
+    if (si.present_w) {
+        StrBuf<28> &v = R.row<kText, "%uW">(K2_R("Power"), si.present_w);
+        if (si.max_w) v.fmt<" of %uW">(si.max_w);
+    }
+    if (si.guaranteed_half_w) R.row<kText, "%mW guaranteed">(K2_R("Min"), si.guaranteed_half_w * 500u);
+
+    const pd::ExtInfo &x = fusb302::ext();
+    if (const pd::Status &s = x.status; s.valid && (s.internal_temp_c || s.temp_status)) {
+        StrBuf<28> &v = R.add(K2_R("Temp"), s.temp_status >= 2 ? kCaution : kText);
+        if (s.internal_temp_c == 1) v.fmt<"below 2C">();
+        else if (s.internal_temp_c) v.fmt<"%uC">(s.internal_temp_c);
+        static constexpr const char *kWord[4] = {"", K2_P("normal"), K2_P("warning"), K2_P("too hot")};
+        if (s.temp_status) put_tag(v, kWord[s.temp_status]);
+    }
+    if (const pd::BatteryStatus &b = x.battery_status; b.valid && b.present && !b.invalid_ref) {
+        StrBuf<28> t;
+        if (const int soc = pd::battery_soc_pct(x.battery, b); soc >= 0) t.fmt<"%u%%">(uint32_t(soc));
+        else if (b.capacity_known()) t.fmt<"%mWh">(b.present_dwh * 100u);
+        static constexpr const char *kWord[4] = {K2_P("charging"), K2_P("discharging"), K2_P("idle"), ""};
+        if (b.charging < 3) put_tag(t, kWord[b.charging]);
+        if (!t.empty()) R.add(K2_R("Battery")).put(t.view());
+    }
+    const std::span<const uint8_t> cc = q.answer(pd::kAskCountryCodes);   // count, reserved, two letters each
+    StrBuf<28> *v = nullptr;
+    for (std::size_t i = 2; i + 1 < cc.size() && i < 2u + 2u * cc[0]; i += 2) {
+        if (!v || v->size() + 3 > kValCells) v = &R.add(v ? K2_P("") : K2_P("Country"));
+        if (!v->empty()) v->put_char(' ');
+        for (std::size_t k = i; k < i + 2; k++) v->put_char(cc[k] > ' ' && cc[k] < 0x7F ? char(cc[k]) : '?');
+    }
+}
+
+// The UFCS session's answers, under the same rule. ufcs_word: bytes `at` and `at` + 1 of an answer, 0 (not given) without one.
+[[gnu::noinline]] unsigned ufcs_word(const ufcs::Answers *q, int ask, unsigned at) {
+    const std::span<const uint8_t> p = q->payload(ask);
+    return p.size() == ufcs::kAskDefs[unsigned(ask)].len ? unsigned(ufcs::be16(p, at)) : 0u;
+}
+[[gnu::noinline]] void ufcs_rows(Rows &R, const ufcs::Answers *q) {
+    if (!q) return;
+    if (const unsigned mv = ufcs_word(q, ufcs::kAskSource, 4) * ufcs::kUnitMv)
+        R.row<kText, "%mV %mA">(K2_R("UFCS"), mv, ufcs_word(q, ufcs::kAskSource, 6) * ufcs::kUnitMa);
+    if (const unsigned t = ufcs_word(q, ufcs::kAskSource, 2)) {   // internal, port: C + 50, 0 = not given
+        StrBuf<28> &v = R.add(K2_R("UF temp"));
+        for (unsigned i = 0; i < 2; i++) {
+            const int raw = i ? t & 0xFF : t >> 8;
+            if (!raw) continue;
+            if (i) v.put(v.empty() ? K2_R("port ") : K2_R(", port "));
+            const int c = raw + ufcs::kNoTemp;
+            if (c < 0) v.put_char('-');
+            v.fmt<"%uC">(unsigned(c < 0 ? -c : c));
+        }
+    }
+    const unsigned vid = ufcs_word(q, ufcs::kAskDevice, 0), id = ufcs_word(q, ufcs::kAskDevice, 2);
+    if (vid | id) R.row<kText, "%x4:%x4">(K2_R("UF ID"), vid, id);
+    const unsigned hw = ufcs_word(q, ufcs::kAskDevice, 4), sw = ufcs_word(q, ufcs::kAskDevice, 6);
+    if (hw | sw) {
+        StrBuf<28> &v = R.add(K2_R("UF ver"));
+        if (hw) v.fmt<"hw %x4">(hw);
+        if (sw) v.fmt<"%ssw %x4">(hw ? " " : "", sw);
+    }
+    if (ufcs::CableInfo c; ufcs::decode_cable_info(q->payload(ufcs::kAskCable), c) && (c.mv || c.ma || c.mohm)) {
+        StrBuf<28> &v = R.add(K2_R("UF cbl"));
+        if (c.mv) v.fmt<"%lV ">(c.mv);
+        if (c.ma) v.fmt<"%lA ">(c.ma);
+        StrBuf<12> r;
+        if (c.mohm) r.fmt<"%umOhm">(c.mohm);
+        v.truncate(uint16_t(v.size() - !v.empty()));
+        put_tag(v, r.view());
+    }
+    if (q->len[ufcs::kAskError] == 4) {
+        const unsigned hi = ufcs_word(q, ufcs::kAskError, 0), lo = ufcs_word(q, ufcs::kAskError, 2);
+        if (hi | lo) R.row<kCaution, "%x4%x4">(K2_R("UF err"), hi, lo);
+        else R.row<kText, "none">(K2_R("UF err"));
+    }
+}
+
+// How each question ended, one row per question that was asked.
+[[gnu::noinline]] void asked_rows(Rows &R, const ufcs::Answers *u) {
+    enum : uint8_t { kAnswered, kNoAnswer, kUnsupported, kRefused, kAsking };
+    const auto row = [&](const char *key, unsigned how) {
+        static constexpr const char *kWord[5] = {K2_P("answered"), K2_P("no answer"), K2_P("not supported"), K2_P("refused"), K2_P("asking...")};
+        static constexpr uint16_t kInk[5] = {kOk, kCaution, kFaint, kFaint, kFocus};
+        R.add(key, kInk[how]).put(kWord[how]);
+    };
+    static constexpr const char *kPd[pd::kAskCount] = {K2_P("Power"), K2_P("Status"), K2_P("Bat cap"), K2_P("Battery"), K2_P("Country"), K2_P("Ctry")};
+    const pd::SourceReadout &q = fusb302::source_readout();
+    static_assert(int(pd::Asked::NoAnswer) == kNoAnswer && int(pd::Asked::NotSupported) == kUnsupported && int(pd::Asked::Rejected) == kRefused);
+    for (unsigned i = 0; i < pd::kAskCount; i++)
+        if (q.len[i] || q.ask[i] != pd::Asked::No) row(kPd[i], q.len[i] ? unsigned(kAnswered) : unsigned(q.ask[i]));
+    if (!u) return;
+    static constexpr const char *kUf[ufcs::kAsks] = {K2_P("UF src"), K2_P("UF dev"), K2_P("UF cbl"), K2_P("UF err"), K2_P("UF wdog"), K2_P("UF auth")};
+    for (unsigned i = 0; i < ufcs::kAsks; i++) {
+        const ufcs::Answer a = u->state[i];
+        if (a == ufcs::Answer::NotAsked) continue;
+        row(kUf[i], a == ufcs::Answer::Pending ? kAsking : a == ufcs::Answer::Silent ? kNoAnswer
+                  : a != ufcs::Answer::Refused ? kAnswered : u->reason[i] == ufcs::kRefuseUnsupported ? kUnsupported : kRefused);
+    }
+}
+
 // k2-plain-begin: constexpr fit checks over plain samples
 constexpr bool charger_log_rows_fit() {
     for (std::string_view k : {"Read", "Caps", "ID", "SVIDs", "Modes", "Ext", "Mfr", "EPR", "Cable", "Resets"})
@@ -2050,6 +2169,7 @@ static_assert(charger_log_rows_fit(), "Charger Log keys and summary lines fit th
         }
     }
 
+    asked_rows(R, d.ufcs);
     const pd::SinkStatus &sk = fusb302::sink_status();
     if (sk.hard_resets > 0 || sk.source_hard_resets > 0)
         R.row<kCaution, "%u tx, %u rx">(K2_R("Resets"), sk.hard_resets, sk.source_hard_resets);
@@ -2280,13 +2400,15 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const bool lim = !d.in_use && !d.stale_charger && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held;
             char hw[12];
             readout::short_watts(hw, charger_hero_mw(d, p, lim));
-            id.head.put(hw);
+            if (const unsigned w = d.cut->watts()) id.head.fmt<"%uW, up to %uW">(w, d.cut->max_w());
+            else id.head.put(hw);
             const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
             if (vtxt.len) id.add(vtxt.view(), Ident::Plain);
         }
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
         add_pps_avs(id, sm.pps, sm.avs);
+        if (pd::parse_source_info(fusb302::source_readout().answer(pd::kAskSourceInfo)).dps) id.add(std::string_view("DPS"), Ident::Neutral, 4);
         if (r.request_seen) {
             StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);
@@ -2464,7 +2586,7 @@ void build_body_rows(Rows &R, const void *p) {
         return;
     }
     switch (ctx.tab) {
-    case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) details_rows(R); break;
+    case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) { details_rows(R); answer_rows(R); ufcs_rows(R, ctx.d->ufcs); } break;
     case conn::Tab::Cable: cable_rows(R, *ctx.d); break;
     case conn::Tab::Sink: sink_rows(R, *ctx.d); break;
     }
@@ -2477,6 +2599,7 @@ struct NoPdBuildCtx {
     int32_t vbus_mv;
     uint32_t vooc;
     uint32_t rp_ma;
+    const ufcs::Answers *ufcs;
 };
 void build_no_pd_rows(Rows &R, const void *p) {
     const auto &ctx = *static_cast<const NoPdBuildCtx *>(p);
@@ -2493,6 +2616,7 @@ void build_no_pd_rows(Rows &R, const void *p) {
         fc_pill_text(ctx.fc, fcn);
         if (!fcn.view().empty()) R.row<kEnergy, "%s">(K2_R("Legacy"), fcn.view());
     }
+    if (ctx.tab == conn::Tab::Source) ufcs_rows(R, ctx.ufcs);
 }
 
 void noop_build_rows(Rows &, const void *) {}
@@ -3052,6 +3176,8 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
         ? (ctx_.pm.power_mw != 0 ? power::magnitude(ctx_.pm.power_mw)
                                  : power::magnitude(power::mw(ctx_.pm.vbus_mv, ctx_.pm.current_ma)))
         : 0u;
+    d.cut = &ctx_.ui->power_cut();
+    d.ufcs = ctx_.ui->ufcs_answers();
     d.vooc = vooc_;
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     d.stale_cable = cable_stale_shown(link);
@@ -3189,7 +3315,7 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     if (!paint_ident_dim(c, tab_, text::conn::kNoPd, line, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     // The debounced fc and current (Row D): the rows are built every tick, a raw jittering reading would repaint them.
-    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma};
+    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma, ctx_.ui->ufcs_answers()};
     return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_no_pd_rows, &bctx);
 }
 

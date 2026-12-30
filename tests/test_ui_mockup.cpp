@@ -389,7 +389,7 @@ int main() {
     stub_twin_reset();
     g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;   // idle line: the run refuses a device inline
     for (uint32_t i = 0; i < k2::pd::kInlineQuietMs / 100 + 20; ++i) { t += 100; ui.tick(t); }
-    g_stub.caps = {};
+    g_stub.caps = {}; g_stub.session++;   // another charger, not a cut of the one before
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2;
     for (uint32_t w : {0x0A01912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x0006412Cu, 0xC8DC323Cu, 0xC990323Cu})
         g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);

@@ -59,6 +59,7 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(pd::CurrentSpikeFilter);
     ZERO(pd::HrRecovery);
     ZERO(pd::PresentRead);
+    ZERO(pd::PowerCut);
     ZERO(pd::CapsAsk);
     ZERO(pd::SourceCaps);
     ZERO(power::Metrics);

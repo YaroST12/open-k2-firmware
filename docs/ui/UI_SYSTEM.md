@@ -130,6 +130,13 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 | Keys | reading mode (no row focused): Dn/Up scroll by 6 rows, Dn takes the first action once it is on screen; OK runs the place's own read. With a row focused: Up/Dn move, Up past the first row lets go |
 | Fact line | the focused action's blocker in its tone, or its hint |
 
+**The charger's answers** (2026-12-30). Nothing below shows without its answer, and a byte that means "not reported" shows nothing.
+- Headline: `45W, up to 65W` while the power now is below the maximum. Chips: a neutral `DPS` behind PPS / AVS / EPR, the only fourth chip.
+- First row `Limit` in caution: the watts and the reason (`hot`, `shared`, `low input`), or `cable 3A`; no row without a reason.
+- Details adds `Power`, `Min`, `Temp`, `Battery`, `Country` and the UFCS rows (`UFCS`, `UF temp`, `UF ID`, `UF ver`, `UF cbl`, `UF err`).
+- Log adds one row per question asked: `answered`, `no answer`, `not supported`, `refused`.
+- Toast (caution) when the power falls: `Charger cut to 45W: hot`, or `Charger cuts power` when the watts are not told.
+
 The empty state is the identity in dim (`No charger`, its line) over the action rows. No Details page: the fact table is
 on the place page.
 
