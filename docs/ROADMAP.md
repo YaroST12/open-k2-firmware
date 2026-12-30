@@ -89,6 +89,10 @@ Rules:
 
 ## Current bugs
 
+- **The Charger page lists the old offers after a power cut** 2026-12-30, 48 V K2, 1.4.3-834, UGREEN 65W, ThinkPad inline: the charger went from
+  20 V 3.25 A to 20 V 2.5 A, the header said `50W, up to 65W` and Used `20V 2.5A`, but the rows kept `20V 3.25A` and `5-21V 3A` (now 2.35 A), and
+  `match` still said 3250 mA. `HeldOffers::capture_settled` keeps the list with the most power on purpose. **Left:** show the list that is offered now;
+  keep the best one only for Save.
 - **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad (17EF:A5B2)
   on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
   and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
@@ -269,7 +273,11 @@ Rules:
   DPS yes, SIDO2 maximum 60 W and guaranteed 40 W, the same with a 3 A and a 5 A cable; no temperature in Status; its UFCS temperatures stay at 25 C.
   3 Light, 2 Medium, 1 Deep: every row passes, 9.9 to 11.0, 33.6 to 34.4 and 51.5 s. A ThinkPad through the K2 at 46 to 52 W for 39 minutes: no
   smaller list, no Alert, no reset.
-  **Check:** a PD 2.0 charger, a power bank with a battery count; the A120M and the UGREEN under a load that heats them, nearer to 65 W.
+  **A real cut, UGREEN 65W, 1.4.3-834, 2026-12-30:** a ThinkPad inline at 60 W for 20 minutes, the charger warm from an hour before it. Then one new list, no Alert,
+  no reset: 20 V 3.25 A to 2.5 A, PPS 21 V 3 A to 2.35 A, the rest as before; Accept 12 ms and PS_RDY 60 ms after it. The header showed `50W, up to 65W`.
+  The laptop went on at 2.63 to 2.77 A on its 2.5 A contract, Home flagged it as over. Its dock left the USB bus 40 ms after the PS_RDY, so the log line and the
+  pop-up have no recorded proof. The Anker A120M: 22 minutes at 51 W, no cut.
+  **Check:** a PD 2.0 charger, a power bank with a battery count; the pop-up and its log line at a cut; the power coming back.
   Web: open Charger with the A120M attached: Power not supported, Status "Limited by the cable's current" (gone with the 5 A spoof), the same
   as `source-info` and `ufcs info`; ASK AGAIN keeps the contract; inline the button is off; a charger test on the page's own poll is not slower.
   Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
