@@ -3149,6 +3149,7 @@ usblink::Link usb_link(std::int32_t dp_mv, std::int32_t dm_mv) {
 usblink::Raw usb_raw() { return g_st.engine.usb.raw(); }
 const pd::ExtInfo& ext() { return g_st.engine.ext; }
 const pd::SourceReadout& source_readout() { return g_st.engine.asked; }
+std::uint8_t source_status_rx() { return g_st.engine.status_rx; }
 bool cable_thunderbolt() { return g_st.engine.cable_thunderbolt(); }
 std::uint32_t rx_count() { return g_st.engine.caps.rx_count; }
 pd::fusberr::Counters error_counts() { return g_st.err.n; }

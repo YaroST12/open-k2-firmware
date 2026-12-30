@@ -691,6 +691,7 @@ const pd::VdmInfo& sink_vdm();
 usblink::Link usb_link(std::int32_t dp_mv, std::int32_t dm_mv);
 usblink::Raw usb_raw();   // the PD facts behind it (Enter_USB, Thunderbolt / DisplayPort Enter_Mode): what a twin keeps as "observed"
 const pd::SourceReadout& source_readout();   // the source's answers to pd::AskQ on this attach, how each question ended, and its Alerts
+std::uint8_t source_status_rx();   // pd::Engine::status_rx
 const pd::ExtInfo& ext();   // latest extended messages from the source (Manufacturer_Info, Source_Cap_Extended, ...)
 const pd::SinkCapsSeen& sink_caps();  // the sink's own Sink_Capabilities, only when the source asked for them
 const pd::Contract& contract();  // passively decoded Request / PS_RDY      // identity / SVIDs / modes the source sent on SOP

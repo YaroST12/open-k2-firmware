@@ -896,7 +896,9 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         K2LOG("[PD] EPR_Source_Capabilities%s chunk: %d PDOs so far%s, rev=%d (CC%d)\n", info_chunk ? " (info)" : "", c.num_pdos,   // k2-plain: hot path
                     c.epr_partial ? " (partial)" : "", c.spec_rev, c.active_cc);   // k2-plain: hot path
         for (int i = 0; i < c.num_pdos; i++) log_pdo(i + 1, c.pdos[i]);
-    } else if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
+    } else if (caps_msg && c.raw_header != header) {
+        K2LOG("[PD] Source_Capabilities of the sink (%d PDOs): the charger's list stands\n", num_do);
+    } else if (caps_msg) {
         // A source that repeats its caps floods the HID log ring: the first block of a source, a change and one block per
         // 10 s get through (with the repeats held back); the Black Box records every message regardless.
         std::uint32_t raw[pd::kMaxPdos];

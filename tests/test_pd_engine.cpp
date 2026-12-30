@@ -29,6 +29,7 @@ static const uint8_t kChunk1[] = {0x91, 0xD0, 0x2C, 0x88, 0x00, 0x00, 0xF4, 0xC1
                                   0xF4, 0x41, 0x0B, 0x00, 0xF4, 0x01, 0x0F, 0x00, 0xF0, 0x96,
                                   0xC0, 0xD3};
 
+static std::span<const uint8_t> kChunk0_payload() { return std::span<const uint8_t>(kChunk0).subspan(2); }
 static uint16_t hdr(const uint8_t* m) { return (uint16_t)(m[0] | (m[1] << 8)); }
 
 static void test_avs_decode() {
@@ -413,7 +414,39 @@ static void test_sink_control_messages_are_recorded() {
     CHECK_EQ(e2.sink_ctl_seen, true);
 }
 
+// A dual-role sink that is asked for its source list (a laptop behind the K2) does not become the charger.
+static void test_a_sinks_source_list_is_not_the_chargers() {
+    const uint8_t charger[8] = {0x2C, 0x91, 0x01, 0x08, 0x45, 0x41, 0x06, 0x00};   // 5 V 3 A, 20 V 3.25 A
+    const uint8_t laptop[4] = {0x2C, 0x91, 0x01, 0x2A};
+    for (const uint16_t rev : {0x0040, 0x0080}) {   // PD 2.0, PD 3
+        Engine e;
+        e.on_message(Sop::Sop, uint16_t(0x2121 | rev), charger, 1);
+        e.on_message(Sop::Sop, uint16_t(0x1001 | rev), laptop, 1);
+        CHECK_EQ(int(e.caps.num_pdos), 2);
+        CHECK_EQ(int(e.caps.rx_count), 1);
+        e.on_message(Sop::Sop, uint16_t(0x9091 | rev), kChunk0_payload(), 1);   // nor its EPR list
+        CHECK_EQ(e.caps.epr, false);
+        e.on_message(Sop::Sop, uint16_t(0x1121 | rev), laptop, 1);              // the charger's own shorter list
+        CHECK_EQ(int(e.caps.num_pdos), 1);
+        Engine clear;                                                            // a source that never sets the bit
+        clear.on_message(Sop::Sop, uint16_t(0x2001 | rev), charger, 1);
+        CHECK_EQ(int(clear.caps.num_pdos), 2);
+        clear.on_message(Sop::Sop, uint16_t(0x1001 | rev), laptop, 1);
+        CHECK_EQ(int(clear.caps.num_pdos), 1);
+    }
+    Engine e;   // Status is counted for the source only, and starts over with it
+    const uint8_t st[9] = {7, 0x80, 40, 2, 0, 0, 2, 0x20, 0};
+    e.on_message(Sop::Sop, 0xB182, st, 1);
+    e.on_message(Sop::Sop, 0xB082, st, 1);
+    CHECK_EQ(int(e.status_rx), 1);
+    e.on_message(Sop::Sop, 0xB182, st, 1);
+    CHECK_EQ(int(e.status_rx), 2);
+    e.reset_source();
+    CHECK_EQ(int(e.status_rx), 0);
+}
+
 int main() {
+    test_a_sinks_source_list_is_not_the_chargers();
     test_source_revision_provenance();
     test_avs_decode();
     test_ext_header();
