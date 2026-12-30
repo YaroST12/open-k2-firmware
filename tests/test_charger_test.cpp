@@ -450,7 +450,7 @@ struct Fake final : ct::Env {
     void release(bool pd) override {
         if (!alive()) return;
         jr_age_at = in.now;
-        if (!pd && rn && !protocols.empty() && protocols.back() == fc::Proto::Ufcs) { ufcs_asked.push_back(rn->ufcs_asks()); if (ufcs_asked.back() && ufcs_ask_for) ufcs_ask_ms = ufcs_ask_for; }
+        if (!pd && rn && !protocols.empty() && protocols.back() == fc::Proto::Ufcs) { ufcs_asked.push_back(rn->ufcs_asks()); ufcs_ask_ms = ufcs_asked.back() ? ufcs_ask_for : 0; in.fc_exiting = false; }
         ++releases; fc_releases += !pd; if (!pd) in.fc_held = false;
         if (real && pd) { real->release(in.now); in.pd = real->status(); return; }
         collapse_t0 = 0; in.ibus_ma = 0; out_on = false; ka_at = ka_end = 0; silent_end_at = 0; no_change_end_at = 0;
@@ -8612,6 +8612,34 @@ static void test_ufcs_questions_wait_for_the_last_row() {
         if (asked) CHECK_EQ(f.ufcs_asked.back(), asked);
     }
 }
+// A run that ends asks nothing more: a load or the loop lock on the first or the closing 5 V row (Inline and Loop end the run), and a stop,
+// a load or the loop lock while the questions go out. The Exit goes at once and once: one release behind the event, of any protocol.
+static void test_a_run_that_ends_asks_a_ufcs_source_nothing() {
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 3000)});
+    enum End { Load, Loop, Stop };
+    enum When { FirstRow, LastRow, Asking, Qc2Row };
+    for (const auto level : {ct::Level::Medium, ct::Level::Deep}) for (const When when : {FirstRow, LastRow, Asking, Qc2Row}) for (const End end : {Load, Loop, Stop}) {
+        Fake f; f.step_ms = 10; f.serve_caps = &caps; f.ufcs_ask_for = 2000; ct::Runner r(f); f.rn = &r;
+        auto o = when == Qc2Row ? with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}) : with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}); o.level = level;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        const auto live = [&] {
+            if (when == Asking) return f.ufcs_ask_ms && f.in.fc_exiting && f.in.now - f.fc_released_at >= 200;
+            if (f.protocols.empty() || r.state() != ct::State::Holding || f.in.vbus_mv != 5000) return false;
+            return when != LastRow || !count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Pending);
+        };
+        for (unsigned n = 0; n < 200000 && !live(); n += 10) f.tick(r, 10);   // a 5 V row is held less than run_until's step
+        CHECK_EQ(live(), true);
+        const int before = f.fc_releases; const size_t asked = f.ufcs_asked.size(); const uint32_t at = f.in.now;
+        if (end == Stop) r.cancel(f.in); else if (end == Load) f.in.inline_load = true; else f.in.loop_lock = true;
+        for (int i = 0; i < 100; i++) f.tick(r, 10);
+        CHECK_EQ(f.fc_releases - before, 1);
+        for (size_t i = asked; i < f.ufcs_asked.size(); i++) CHECK_EQ(f.ufcs_asked[i], 0);
+        f.in.inline_load = f.in.loop_lock = false;
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 20000), true);
+        CHECK_EQ(f.in.now - at <= 1700, true);   // the 1 s above, 0.5 s of steady 5 V
+        CHECK_EQ(int(r.reason()), int(end == Stop ? ct::Reason::Cancelled : end == Load ? ct::Reason::Inline : ct::Reason::Loop));
+    }
+}
 // The source is lost behind a last question: the K2's bus reset cuts its output (1.44 s, Anker A120M, 2026-12-30) from cut_ms after the
 // session is over. No UFCS row changes, and the QC2 unit waits for VBUS and then as long as behind any port restart. Both with the
 // release watched (own_rel_) and, behind an FCP unit whose release brought no announcement, not watched.
@@ -12801,7 +12829,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_the_last_ufcs_questions_only_shift_the_release(); test_ufcs_questions_wait_for_the_last_row(); test_a_source_lost_on_the_last_questions_costs_no_row(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_an_epr_entry_behind_the_fixed_5v_row(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_the_last_ufcs_questions_only_shift_the_release(); test_ufcs_questions_wait_for_the_last_row(); test_a_run_that_ends_asks_a_ufcs_source_nothing(); test_a_source_lost_on_the_last_questions_costs_no_row(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_an_epr_entry_behind_the_fixed_5v_row(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

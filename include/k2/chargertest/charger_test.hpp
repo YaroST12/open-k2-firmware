@@ -1206,7 +1206,7 @@ public:
     uint8_t resumed() const { return resumed_; }
     ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
     // How many of its questions (ufcs::kAskDefs) a UFCS session released now asks before its exit: none while the unit still has a row to
-    // run, in a run that ends, or in Light. The rows are closed by then: a source upset by a question costs none of them.
+    // run, in a run that ends (stopping_, or its reason_ is set), or in Light. The rows are closed by then: a source upset by a question costs none of them.
     int ufcs_asks() const;
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
     uint8_t reattach_count() const { return reattach_; }   // how many times the run went through the planned re-attach
@@ -1345,6 +1345,7 @@ private:
     unsigned count_rows(unsigned units, unsigned verdicts, int reason = -1) const;   // reason -1: any
     void unrun_rows();                // the Running row is Pending again
     void skip_legacy_units(Reason);   // every Legacy unit's pending rows (the PD-only answer: no later PD-silent attach)
+    void stop_releasing(const Input&, Reason);
     bool legacy_row_ran() const;      // a Legacy row of the run has a protocol verdict (Pass/Fail)
     bool unit_row_ran() const;        // a row of the running unit has a protocol verdict (Pass/Fail)
     bool legacy_row_cut() const;      // a Legacy row of the run failed as Lost: a row of ours already cost the source its output
