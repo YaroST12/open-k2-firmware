@@ -70,7 +70,7 @@ constexpr Divider divider_of(fastcharge::Protocol p) {
     }
 }
 // PD -> legacy -> PD: after a legacy handshake passed on a charger that had listed PD, the next Pd attach (the Pd or PdLow unit, or one
-// extra attach with no rows at the run's end) must bring the list back with a 5 V contract. The skip values say why it did not run.
+// extra attach with no rows at the run's end, or the legacy exit there) must bring the list back with a 5 V contract. The skip values say why it did not run.
 #ifndef K2_CT_SWITCHING
 #define K2_CT_SWITCHING 1
 #endif
@@ -1345,6 +1345,7 @@ private:
     unsigned legacy_passes() const;
     bool switch_on() const;
     bool switch_due() const;
+    bool pd_back_in_exit() const;
     void switch_result(Switching);
     bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
     void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach

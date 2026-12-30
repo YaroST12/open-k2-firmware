@@ -858,6 +858,10 @@ modes the 0x2717 chain unlocked run at their offered level (the cable cannot be 
 (`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
 and logs a warning. A resume after a reboot arms the journaled identity again and finds the cable again.
 
+The Deep switching check (PD, a D+/D- mode, PD again) needs no attach of its own at the run's end when the legacy exit behind the last
+D+/D- unit brought the list and the 5 V contract back (`[CT] PD back in the legacy exit`). A silent exit, or one with a Hard Reset, is
+followed by one more PD attach with no rows, as before.
+
 The Deep cable check reads the list under three identities, each on an attach of its own (none, 3 A 20 V, EPR 50 V 5 A). When the run's
 identity is the built-in EPR 50 V 5 A cable, the last read arms it as the run's (`run_identity_on`) and the PD unit goes on in that
 attach. Another identity, a one-wire cable, a self-powered K2 and a resumed run keep the unit's own attach.

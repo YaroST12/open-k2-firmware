@@ -1868,11 +1868,11 @@ bool Runner::back_at_5v(const Input& in) const {
            list_settled(in.now) && in.pd.state == pd::SinkState::Ready && in.pd.mv == 5000 &&
            in.pd.back_at && int32_t(in.pd.back_at - phase_ms_) >= 0 && int32_t(hand_ms_ - phase_ms_) < 0;   // not release_ms_: that one moves when the release is asked again
 }
-// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
-// that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
+// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach (the
+// switching check's Pd attach comes behind those). An attach that set an FCP or SCP level (its exit may restart the port), a cut and a dip keep the 500 ms.
 bool Runner::last_qc_back() const {
     return fc_owned_ && !pd_owned_ && !stopping_ && (unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus) && !lx_long_ && !rel_dip_ && !port_cut_ &&
-           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX && !switch_due();
+           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX;
 }
 // A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
 // kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that
@@ -3092,8 +3092,20 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
     // port that cut itself: neither is reported.
     if (!contract && hr && !gone) dark_ = true;
+    if (contract && !hr && pd_back_in_exit()) {
+        sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes());
+        switch_result(Switching::Back);
+        K2LOG("[CT] PD back in the legacy exit: no last PD attach\n");
+    }
     lx_ = false;
     end_detach(in);
+}
+// The switching check at the run's end: the exit behind the last legacy unit just brought the list and the 5 V contract back, all the check's
+// own attach would show (99 of 99 recorded ones did). A silent exit or one with a Hard Reset leaves it to that attach; so does a run that
+// still wants a Pd attach for something else: the cable reads, the EPR list, the source probe, a withdrawn row that may return.
+bool Runner::pd_back_in_exit() const {
+    return pick() == SIZE_MAX && switch_due() && !cable_due() && epr_stage_ != 3 && probe_ != Probe::Pending &&
+           !count_rows(kPdUnits, bit(Verdict::Skip), int(Reason::Withdrawn));
 }
 // A dip, a Hard Reset, a new session or another list starts the attach's 5 V clock over; the answer to our own Get_Source_Cap with the same list does not.
 void Runner::attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {

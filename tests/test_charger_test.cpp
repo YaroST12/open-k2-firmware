@@ -3384,22 +3384,40 @@ static void test_switching_is_a_deep_check() {
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         const bool on = l == ct::Level::Deep && ct::kSwitchCheck;
         CHECK_EQ(int(r.evidence().deep.switching), int(on ? S::Back : S::NotRun));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), on ? "DPDLhDPD" : "DPDLhD");   // the tail: the last unit's detach, no attach after it (no Rd pulse at the run's end)
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLhD");   // the exit's 5 V contract is the proof: no attach behind the last unit's detach
         CHECK_EQ(r.steps().size(), rows);                    // no row of its own
     }
-    // The Pd unit after the vendor units is the attach that counts; the standard units after it need the tail again.
+    // The Pd unit after the vendor units is the attach that counts; the standard units after it are proven by their own exit.
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2) | ct::bit(A::Afc)}, ct::Level::Deep), f.in, true);
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhDPDLhDPD");
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhDPDLhD");
+        CHECK_EQ(int(r.evidence().deep.sw_unit), 1 + int(ct::Unit::Qc2));
     }
-    // The charger stays silent after the legacy unit: PD never came back.
+    // An exit that proves nothing keeps the run's last Pd attach: a silent one (the charger answers again behind the detach), and a contract
+    // that took a Hard Reset.
+    for (const bool reset : {false, true}) {
+        Fake f; f.step_ms = 10; if (reset) f.contract_delay_ms = 1200;
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
+        f.silent_after_rd = !reset;
+        CHECK_EQ(run_until(f, r, [&] { return f.holds > 0; }, 600000), true);
+        if (reset) f.source_hard_reset();
+        const int before = f.attaches_pd;
+        CHECK_EQ(run_until(f, r, [&] { return f.seq.back() == 'D'; }, 600000), true);
+        f.silent_after_rd = false;
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(f.attaches_pd, before + 1);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
+    }
+    // The charger stays silent from the legacy unit on: PD never came back.
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
-        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0 && f.detaches > 2; }, 600000), true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
         f.silent_after_rd = true;
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_EQ(int(r.evidence().deep.switching), int(S::NoPd));
@@ -3440,7 +3458,9 @@ static void test_switching_tail_is_not_repeated_after_a_reboot() {
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, o, f.in, true);
-        CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 6 && r.state() == ct::State::Attach; }, 600000), true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
+        f.silent_after_rd = true;   // a silent exit: the run attaches once more
+        CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 7 && r.state() == ct::State::Attach; }, 600000), true);
         CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLhDP");   // the tail's attach
         f.k2_rebooted();
         ct::Runner r2(f);
