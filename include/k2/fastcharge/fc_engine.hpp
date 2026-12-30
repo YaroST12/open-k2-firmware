@@ -188,6 +188,10 @@ struct Env {
     K2_FC_ENV_VIRTUAL void log_ufcs_retry(const char* /*what*/, int /*try_no*/, std::span<const std::uint8_t> /*pending*/) {}
     K2_FC_ENV_VIRTUAL void log_ufcs_exit(bool /*acked*/, std::uint32_t /*ms*/, int /*vbus_mv*/) {}   // the Exit_UFCS_Mode wait ended
     K2_FC_ENV_VIRTUAL void log_ufcs_busy_retry(std::uint32_t /*ms*/) {}   // a Request refused as busy goes out again after this wait
+    // One line per information question as it ends (answered, refused, silent), and the link reset or lost behind one.
+    K2_FC_ENV_VIRTUAL void log_ufcs_info(int /*ask*/, const ufcs::Answers&) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_after(int /*ask*/, std::uint32_t /*ms*/) {}
+    K2_FC_ENV_VIRTUAL std::uint32_t entropy() { return now_ms(); }   // a word that differs at every call (the cycle counter)
     // VIVO uses the same UART calls; vivo_open() only claims the UART with D+/D- high-Z (there
     // is no D+/D- handshake for it). False when the UART could not be claimed.
     K2_FC_ENV_VIRTUAL bool vivo_open() { return false; }
@@ -208,6 +212,7 @@ struct Caps {
     accp::ScpCaps scp K2_BSS_ZERO;
     std::array<ufcs::Cap, ufcs::kMaxCaps> ufcs K2_BSS_ZERO;
     std::uint8_t ufcs_n K2_BSS_INIT(0);
+    ufcs::Answers msgs K2_BSS_ZERO;   // what the UFCS session's information questions brought
 };
 
 // RAM-only A/B knob of the ACCP exit (the charger test's legacy tune): 1 = the timeout exit (default), 0 = the 0 V bus reset.
@@ -257,6 +262,9 @@ struct HwEnv final {
     void log_ufcs_drop(std::span<const std::uint8_t> held, std::size_t used, ufcs::Why why);
     void log_ufcs_frame(const ufcs::Frame& f);
     void log_ufcs_busy_retry(std::uint32_t ms);
+    void log_ufcs_info(int ask, const ufcs::Answers& q);
+    void log_ufcs_after(int ask, std::uint32_t ms);
+    std::uint32_t entropy();
     void log_ufcs_exit(bool acked, std::uint32_t ms, int vbus_mv);
     void log_ufcs_echo();
     void log_ufcs_retry(const char* what, int try_no, std::span<const std::uint8_t> pending);
@@ -318,7 +326,12 @@ public:
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
     // protocol and a failed session reset at once; a repeated stop() keeps the wait (stop_now() and start() end it).
-    void stop();
+    // ask: an Active UFCS session at 5 V first asks every question left, ufcs_more()'s too. It stays Active, with exiting() true, until
+    // the last one is answered, refused or silent, then sends the Exit; a source that resets or is lost meanwhile ends it Idle.
+    // A second stop() without `ask` sends the Exit at once.
+    void stop(bool ask = false);
+    // The live UFCS session also asks Config_Watchdog and Verify_Request in its keep-alive gaps. False: no session holds a level.
+    bool ufcs_more();
     // An FCP / SCP session that is Active (or kept) at 5 V leaves the other way: the keep-alive and every exchange stop, the lines
     // stay as the session held them for kAccpExitMs (the adapter's 500 ms ACCP timeout), then go passive: no 0 V step, which makes
     // some adapters restart the whole port. Above 5 V the 5 V level is written first. A failed or unknown session, VBUS not at 5 V,
@@ -326,7 +339,7 @@ public:
     // Return to 5 V now (reset helper), no Exit_UFCS_Mode wait: the guards' stop (inline, overvoltage, no monitor).
     void stop_now();
     // An Exit_UFCS_Mode wait is running: the state is Idle, but the UART still holds D+/D-.
-    bool exiting() const { return phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit; }
+    bool exiting() const { return phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit || uleave_; }
     // End an Exit_UFCS_Mode wait now (lines released, the reset stamped); a no-op otherwise. start() calls it.
     void finish_exit();
     void poll();
@@ -441,6 +454,11 @@ private:
     void ufcs_resend(std::uint32_t now);
     void ufcs_escalate(std::uint32_t now);
     void ufcs_clear();
+    void ufcs_ask(std::uint32_t now);
+    void ufcs_exit();
+    bool ufcs_reply(const ufcs::Frame& f);
+    void ufcs_answered(int ask, ufcs::Answer how, std::uint8_t reason, std::span<const std::uint8_t> payload);
+    void ufcs_blame();
     const char* ufcs_what() const;
     bool ufcs_take(ufcs::Frame& f);
     void vivo_poll(std::uint32_t now);
@@ -502,6 +520,9 @@ private:
     std::uint8_t usrc_id_ K2_BSS_INIT(0), usrc_cmd_ K2_BSS_INIT(0);
     bool vheard_ K2_BSS_INIT(false);
     bool ubusy_retried_ K2_BSS_INIT(false);                 // this Request was already refused as busy once and sent again
+    std::uint8_t uq_ K2_BSS_INIT(0), uq_last_ K2_BSS_INIT(0);   // UFCS questions: the one in the air and the one sent last, + 1
+    bool umore_ K2_BSS_INIT(false), uleave_ K2_BSS_INIT(false);   // ufcs_more() was asked for / stop(true): the Exit follows the last question
+    bool uq_muted_ K2_BSS_INIT(false);                      // a link reset followed a question: no more are sent this session
     bool uart_up_ K2_BSS_INIT(false);
     bool uopen_ K2_BSS_INIT(false);   // a stepped UFCS handshake is running (ufcs_open_step): an end of the session cancels it
     bool uecho_ K2_BSS_INIT(false), uheard_ K2_BSS_INIT(false);        // UFCS: our own last frame came back verbatim / a frame addressed to the sink arrived
@@ -523,6 +544,7 @@ private:
     std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
     std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP / QC3
     std::uint32_t utx_ms_ K2_BSS_INIT(0);                   // when it went out (last time)
+    std::uint32_t uq_ms_ K2_BSS_INIT(0);                    // when the last question went out
     std::uint32_t upend_ms_ K2_BSS_INIT(0);
     std::uint32_t uref_ms_ K2_BSS_INIT(0);
     std::size_t vi_ K2_BSS_INIT(0);                       // VIVO: next sequence frame

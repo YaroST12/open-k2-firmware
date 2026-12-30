@@ -321,6 +321,132 @@ constexpr const char* refuse_name(std::uint8_t reason) {
         strpack::Of<kRefuseBusy, "busy">, strpack::Of<kRefuseRange, "out of range">, strpack::Of<kRefuseOther, "other">>(reason);
 }
 
+// ---- The information messages (reference 4.2) ----
+constexpr int be16(std::span<const std::uint8_t> p, std::size_t i) { return p[i] << 8 | p[i + 1]; }
+
+// Source_Information (8 bytes): sink-info period [51:48] x 100 ms, internal [47:40] and port [39:32] temperature
+// (value - 50 C, 0 = not given), output voltage [31:16] in 10 mV and current [15:0] in 10 mA.
+inline constexpr int kNoTemp = -50;
+struct SourceInfo {
+    int sink_info_ms = 0, temp_c = kNoTemp, port_c = kNoTemp, mv = 0, ma = 0;
+};
+constexpr bool decode_source_info(std::span<const std::uint8_t> p, SourceInfo& out) {
+    if (p.size() != 8) return false;
+    out = {(p[1] & 0xF) * 100, p[2] + kNoTemp, p[3] + kNoTemp, be16(p, 4) * kUnitMv, be16(p, 6) * kUnitMa};
+    return true;
+}
+
+// Device_Information (8 bytes): vendor ID, the vendor's own ID, hardware and software version, 16 bits each.
+struct DeviceInfo {
+    int vid = 0, id = 0, hw = 0, sw = 0;
+};
+constexpr bool decode_device_info(std::span<const std::uint8_t> p, DeviceInfo& out) {
+    if (p.size() != 8) return false;
+    out = {be16(p, 0), be16(p, 2), be16(p, 4), be16(p, 6)};
+    return true;
+}
+
+// Cable_Information: 10 bytes since 2024 (vendor ID, vendor's ID, mohm, max 10 mV, max 10 mA), 8 bytes in 2022
+// (4 reserved, mohm, max 1 V, max 1 A).
+struct CableInfo {
+    int vid = 0, id = 0, mohm = 0, mv = 0, ma = 0;
+};
+constexpr bool decode_cable_info(std::span<const std::uint8_t> p, CableInfo& out) {
+    if (p.size() == 10) out = {be16(p, 0), be16(p, 2), be16(p, 4), be16(p, 6) * kUnitMv, be16(p, 8) * kUnitMa};
+    else if (p.size() == 8) out = {0, 0, be16(p, 4), p[6] * 1000, p[7] * 1000};
+    else return false;
+    return true;
+}
+
+// Error_Information (4 bytes): the fault bits of table 22, kept raw (the 2022 and 2024 bit lists differ).
+constexpr bool decode_error_info(std::span<const std::uint8_t> p, std::uint32_t& bits) {
+    if (p.size() != 4) return false;
+    bits = static_cast<std::uint32_t>(be16(p, 0)) << 16 | static_cast<std::uint32_t>(be16(p, 2));
+    return true;
+}
+
+// The questions of a session, in the order asked.
+// The first kAsksInfo go to every source; the rest only when asked for (Engine::ufcs_more(), a Deep test's stop()).
+enum : int { kAskSource, kAskDevice, kAskCable, kAskError, kAsksInfo, kAskWatchdog = kAsksInfo, kAskVerify, kAsks };
+struct AskDef {
+    std::uint8_t data, cmd, reply, off, len;   // data: bytes of the data message we ask with (0: a control message); reply: the data
+                                               // command of the answer (0: an Accept is all); off, len: its slot
+};
+inline constexpr std::array<AskDef, kAsks> kAskDefs{{
+    {0, kCtlGetSourceInfo, kDataSourceInfo, 0, 8},
+    {0, kCtlGetDeviceInfo, kDataDeviceInfo, 8, 8},
+    {0, kCtlGetCableInfo, kDataCableInfo, 16, 10},   // the reference addresses it to the cable chip; asked of the source
+    {0, kCtlGetErrorInfo, kDataErrorInfo, 26, 4},
+    {2, kDataConfigWatchdog, 0, 30, 0},                    // the default timeout again: nothing changes whatever the source does with it
+    {17, kDataVerifyRequest, kDataVerifyResponse, 30, 0},  // only whether it answers: the response is neither kept nor checked
+}};
+inline constexpr std::size_t kAskDataMax = 17;
+inline constexpr std::uint32_t kVerifyWaitMs = kResponseWaitMs + 1000;   // an accepted Verify_Request: tVerifyResponse (table 30)
+
+// The data message of question `a`; 0 bytes for one asked with a control message. Config_Watchdog: the timeout in ms. Verify_Request:
+// key index 0 (the reference names no valid ones) and 16 bytes spread from `seed`, a fresh value and not a cryptographic one.
+constexpr std::size_t ask_data(int a, std::uint32_t seed, std::span<std::uint8_t, kAskDataMax> out) {
+    if (a == kAskWatchdog) {
+        out[0] = kWatchdogMs >> 8;
+        out[1] = kWatchdogMs & 0xFF;
+    } else {
+        for (std::size_t i = 1; i < out.size(); i++) {
+            seed = seed * 1664525u + 1013904223u;
+            out[i] = static_cast<std::uint8_t>(seed >> 24);
+        }
+    }
+    return kAskDefs[static_cast<std::size_t>(a)].data;
+}
+constexpr const char* ask_name(int a) {
+    return strpack::names<"?",
+        strpack::Of<kAskSource + 1, "Get_Source_Info">, strpack::Of<kAskDevice + 1, "Get_Device_Info">,
+        strpack::Of<kAskCable + 1, "Get_Cable_Info">, strpack::Of<kAskError + 1, "Get_Error_Info">,
+        strpack::Of<kAskWatchdog + 1, "Config_Watchdog">, strpack::Of<kAskVerify + 1, "Verify_Request">>(static_cast<std::uint8_t>(a + 1));
+}
+
+// Accepted: an Accept came. All a Config_Watchdog gets; a Verify_Request left at it got no Verify_Response.
+enum class Answer : std::uint8_t { NotAsked, Pending, Answered, Refused, Silent, Accepted };
+
+// What the session's questions brought. All bytes: the shell readout sends it as it is (tools/k2_remote.py).
+struct Answers {
+    std::array<Answer, kAsks> state{};
+    std::array<std::uint8_t, kAsks> reason{};     // of a Refuse (table 24)
+    std::array<std::uint8_t, kAsks> len{};        // payload bytes kept
+    std::array<std::uint8_t, 30> raw{};
+    constexpr std::span<const std::uint8_t> payload(int a) const {
+        return {raw.data() + kAskDefs[static_cast<std::size_t>(a)].off, len[static_cast<std::size_t>(a)]};
+    }
+};
+
+// The next of the first `n` questions not sent yet, -1 when none is left.
+constexpr int next_ask(const Answers& q, int n = kAsksInfo) {
+    for (int a = 0; a < n; a++)
+        if (q.state[static_cast<std::size_t>(a)] == Answer::NotAsked) return a;
+    return -1;
+}
+// The asked question a data message answers, -1 when it answers none.
+constexpr int ask_of_reply(const Answers& q, std::uint8_t data_cmd) {
+    for (int a = 0; a < kAsks; a++)
+        if (data_cmd != 0 && data_cmd == kAskDefs[static_cast<std::size_t>(a)].reply && q.state[static_cast<std::size_t>(a)] != Answer::NotAsked) return a;
+    return -1;
+}
+// The asked question a Refuse names (by message type and command), -1 when it refuses something else.
+constexpr int ask_of_refusal(const Answers& q, const Refusal& r) {
+    for (int a = 0; a < kAsks; a++) {
+        const AskDef& d = kAskDefs[static_cast<std::size_t>(a)];
+        if (r.type == (d.data ? 1 : 0) && r.cmd == d.cmd && q.state[static_cast<std::size_t>(a)] != Answer::NotAsked) return a;
+    }
+    return -1;
+}
+constexpr void record(Answers& q, int a, Answer s, std::uint8_t reason, std::span<const std::uint8_t> p) {
+    const auto i = static_cast<std::size_t>(a);
+    q.state[i] = s;
+    q.reason[i] = reason;
+    const std::size_t n = std::min<std::size_t>(p.size(), kAskDefs[i].len);
+    q.len[i] = static_cast<std::uint8_t>(n);
+    for (std::size_t k = 0; k < n; k++) q.raw[kAskDefs[i].off + k] = p[k];
+}
+
 // What a sink answers to a message it cannot serve: a Refuse with reason "unsupported" (8.2.4.9, table 24,
 // 0x02), within tReceiverResponse. That covers the requests of the source we do not implement (Get_Sink_Info,
 // Get_Device_Info, Detect_Cable_Info, Verify_Request ...), a message only a source receives (wrong role:

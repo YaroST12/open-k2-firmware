@@ -39,6 +39,8 @@ struct FakeUfcs : FakeCharger {
     int nack_msgs = 0;                 // answers the next N messages with NCK
     int overshoot_mv = 0;              // extra volts delivered on a Request (misbehaving source)
     std::uint32_t ack_ms = 1, resp_ms = 5, power_ms = 100;   // the source's own timing
+    int info = 0;                      // the questions: 0 ACKed and no answer, 1 answered, 2 refused (unsupported), 3 a Verify_Request only accepted
+    std::uint32_t verify_ms = 300;     // Accept to Verify_Response
     // Baseus FH22 charger (hardware log): 3.40-5.50 V 1.00-3.00 A and 5.50-11.00 V 1.00-4.00 A, 50 mA steps.
     std::vector<std::uint8_t> caps = {0x18, 0x02, 0x26, 0x01, 0x54, 0x01, 0x2C, 0x64, 0x28, 0x04, 0x4C, 0x02, 0x26, 0x01, 0x90, 0x64};
     uf::Tuner st = [] { uf::Tuner t; t.addr = uf::kAddrSink; return t; }();   // the source addresses the sink
@@ -71,6 +73,35 @@ struct FakeUfcs : FakeCharger {
     void log_ufcs_exit(bool acked, std::uint32_t ms, int vbus) override { exit_logs.push_back({acked, ms, vbus}); }
     std::vector<std::uint32_t> busy_logs;   // the wait each busy retry announced
     void log_ufcs_busy_retry(std::uint32_t ms) override { busy_logs.push_back(ms); }
+    struct InfoLog { int ask; uf::Answer state; std::uint32_t at; };
+    std::vector<InfoLog> info_logs;
+    void log_ufcs_info(int a, const uf::Answers& q) override { info_logs.push_back({a, q.state[std::size_t(a)], now}); }
+    std::vector<std::pair<int, std::uint32_t>> after_logs;   // (question, ms since it) of a link reset or loss behind one
+    void log_ufcs_after(int a, std::uint32_t ms) override { after_logs.push_back({a, ms}); }
+    // Every message the sink sent with this command, in order.
+    std::vector<const Seen*> sent(bool data, int cmd) const {
+        std::vector<const Seen*> v;
+        for (const auto& s : seen)
+            if (s.data == data && s.cmd == cmd) v.push_back(&s);
+        return v;
+    }
+    void answer_question(const uf::Frame& f, std::uint32_t t) {
+        static const std::uint8_t src[] = {0x00, 0x03, 75, 80, 0x01, 0xF4, 0x00, 0x00};
+        static const std::uint8_t dev[] = {0x2C, 0x99, 0x00, 0x07, 0x01, 0x02, 0x03, 0x04};
+        static const std::uint8_t cab[] = {0x12, 0x34, 0x00, 0x01, 0x00, 0xC8, 0x07, 0xD0, 0x01, 0xF4};
+        static const std::uint8_t err[] = {0x00, 0x00, 0x00, 0x00};
+        if (info == 2) return src_refuse(f.id, f.data, f.cmd, uf::kRefuseUnsupported, t);
+        if (info == 0) return;
+        if (f.data) {
+            src_ctl(uf::kCtlAccept, t);
+            if (f.cmd == uf::kDataVerifyRequest && info == 1) src_data(uf::kDataVerifyResponse, std::vector<std::uint8_t>(48, 0x5A), t + verify_ms);
+            return;
+        }
+        if (f.cmd == uf::kCtlGetSourceInfo) src_data(uf::kDataSourceInfo, src, t);
+        else if (f.cmd == uf::kCtlGetDeviceInfo) src_data(uf::kDataDeviceInfo, dev, t);
+        else if (f.cmd == uf::kCtlGetCableInfo) src_data(uf::kDataCableInfo, cab, t);
+        else src_data(uf::kDataErrorInfo, err, t);
+    }
 
     bool powered() const { return ready_at != 0 && now >= ready_at; }
 
@@ -106,7 +137,7 @@ struct FakeUfcs : FakeCharger {
         push(at, b.data(), n);
     }
     void src_data(std::uint8_t cmd, std::span<const std::uint8_t> payload, std::uint32_t at) {
-        std::array<std::uint8_t, 40> b{};
+        std::array<std::uint8_t, uf::kFrameMax> b{};
         const auto n = uf::encode_data(b, cmd, payload, std::uint8_t(sid), st);
         owed.push_back(sid);
         sid = (sid + 1) & 15;
@@ -227,6 +258,10 @@ struct FakeUfcs : FakeCharger {
             if (!no_caps) src_data(uf::kDataOutputCap, caps, t);
         } else if (f.data && f.cmd == uf::kDataRequest) {
             request(f, t);
+        } else if (!f.data && f.cmd >= uf::kCtlGetSourceInfo && f.cmd <= uf::kCtlGetErrorInfo && f.cmd != uf::kCtlGetSinkInfo) {
+            answer_question(f, t);
+        } else if (f.data && (f.cmd == uf::kDataConfigWatchdog || f.cmd == uf::kDataVerifyRequest)) {
+            answer_question(f, t);
         }
         return true;
     }
@@ -288,7 +323,8 @@ static void happy_path() {
     CHECK(c.seen[0].cmd == uf::kCtlPing && !c.seen[0].data && c.seen[0].id == 0);
     CHECK(c.seen[1].cmd == uf::kCtlGetOutputCap && !c.seen[1].data && c.seen[1].id == 1);
     CHECK(c.seen[2].cmd == uf::kDataRequest && c.seen[2].data && c.seen[2].id == 2);
-    CHECK(c.seen[3].cmd == uf::kCtlPing && c.seen[3].id == 3);     // the keep-alive carries the next number
+    CHECK(c.seen[3].cmd == uf::kCtlGetSourceInfo && !c.seen[3].data && c.seen[3].id == 3);   // the first question takes the next number
+    CHECK(!c.sent(false, uf::kCtlPing).empty() && c.sent(false, uf::kCtlPing).size() >= 2);
     CHECK(c.id_errors == 0 && c.ack_mismatch == 0 && c.soft_resets == 0);
     CHECK(c.acks == 3);                                            // Output_Capabilities, Accept, Power_Ready
     // the wire bytes of the Baseus FH22 charger log: Ping, Get_Output_Capabilities, our ACK of message 0, the Request header
@@ -1091,6 +1127,181 @@ static void range_refusal_is_not_retried() {
     CHECK(c.req_frames == 1 && c.busy_logs.empty() && !c.accepted);
 }
 
+// The four information questions: once each, in order, behind the Request, answered / refused / silent told apart, and
+// nothing else of the session changes.
+static constexpr int kQuestions[] = {uf::kCtlGetSourceInfo, uf::kCtlGetDeviceInfo, uf::kCtlGetCableInfo, uf::kCtlGetErrorInfo};
+static void questions_once(int mode, uf::Answer want) {
+    FakeUfcs c;
+    c.info = mode;
+    Engine e(c);
+    CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active);
+    std::uint32_t last = 0;
+    for (int i = 0; i < 4; i++) {
+        const auto v = c.sent(false, kQuestions[i]);
+        CHECK(v.size() == 1);
+        if (v.empty()) continue;
+        CHECK(v[0]->at > last && v[0]->at >= c.sent(true, uf::kDataRequest)[0]->at);
+        last = v[0]->at;
+        CHECK(e.caps().msgs.state[std::size_t(i)] == want);
+    }
+    CHECK(c.info_logs.size() == 4);
+    CHECK(c.retries.empty() && c.soft_resets == 0 && c.id_errors == 0 && c.ack_mismatch == 0 && c.after_logs.empty());
+    const auto p = c.sent(false, uf::kCtlPing);
+    for (std::size_t i = 2; i < p.size(); i++) CHECK(p[i]->at - p[i - 1]->at >= uf::kKeepaliveMs && p[i]->at - p[i - 1]->at <= uf::kKeepaliveMs + 2);
+    if (mode == 1) {
+        const auto& q = e.caps().msgs;
+        CHECK(q.payload(uf::kAskSource).size() == 8 && q.payload(uf::kAskCable).size() == 10 && q.payload(uf::kAskError).size() == 4);
+        uf::DeviceInfo d;
+        CHECK(uf::decode_device_info(q.payload(uf::kAskDevice), d) && d.vid == 0x2C99 && d.sw == 0x0304);
+        CHECK(c.info_logs.back().at - c.sent(false, kQuestions[0])[0]->at < 50);   // answered: all four well inside one hold
+    }
+    if (mode == 2) CHECK(e.caps().msgs.reason[uf::kAskError] == uf::kRefuseUnsupported);
+    if (mode == 0 && c.info_logs.size() == 4)
+        for (int i = 0; i < 4; i++) CHECK(c.info_logs[std::size_t(i)].at - c.sent(false, kQuestions[i])[0]->at <= uf::kResponseWaitMs + 1);
+    // once a session: a retarget asks nothing again, a new session does
+    CHECK(e.set_target(5000, false) == Fail::None);
+    c.run(e, 800);
+    CHECK(c.sent(false, uf::kCtlGetSourceInfo).size() == 1);
+    e.stop();
+    c.run(e, 800);
+    CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+    CHECK(e.caps().msgs.state[0] == want || e.caps().msgs.state[0] == uf::Answer::NotAsked);
+    c.run(e, 2000);
+    CHECK(c.sent(false, uf::kCtlGetSourceInfo).size() == 2);
+}
+
+// Up to the first question of a session on the fake's clock.
+static void up_to_first_question(FakeUfcs& c, Engine& e) {
+    CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
+    c.run_until(e, [&] { return !c.sent(false, uf::kCtlGetSourceInfo).empty(); }, 2000);
+}
+
+// A Request is never held back by a question in the air, and a refusal of the question that comes late is not the level's.
+static void question_never_delays_a_request() {
+    FakeUfcs c;
+    Engine e(c);
+    up_to_first_question(c, e);
+    CHECK(e.state() == State::Active);
+    const int q_id = c.sent(false, uf::kCtlGetSourceInfo)[0]->id;
+    const std::uint32_t at = c.now;
+    CHECK(e.set_target(5000, false) == Fail::None);
+    c.src_refuse(q_id, false, uf::kCtlGetSourceInfo, uf::kRefuseUnsupported, c.now + 2);
+    c.run(e, 800);
+    CHECK(c.sent(true, uf::kDataRequest).size() == 2 && c.sent(true, uf::kDataRequest)[1]->at - at <= 1);
+    CHECK(e.state() == State::Active && c.requests.size() == 2);
+    CHECK(e.caps().msgs.state[uf::kAskSource] == uf::Answer::Refused);
+}
+
+static void question_never_delays_the_exit() {
+    FakeUfcs c;
+    Engine e(c);
+    up_to_first_question(c, e);
+    const std::uint32_t at = c.now;
+    e.stop();
+    CHECK(c.exits == 1 && c.sent(false, uf::kCtlExit)[0]->at == at);
+    c.run(e, 10);
+    CHECK(!e.exiting() && c.resets >= 1 && c.hw_resets == 0 && c.id_errors == 0);
+    CHECK(c.sent(false, uf::kCtlGetDeviceInfo).empty());
+}
+
+// A source that resets behind a question: named in the log, and nothing more is asked of it.
+static void source_reset_behind_a_question() {
+    FakeUfcs c;
+    Engine e(c);
+    up_to_first_question(c, e);
+    c.src_soft_reset();
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active);
+    CHECK(c.after_logs.size() == 1 && c.after_logs[0].first == uf::kAskSource && c.after_logs[0].second <= 5);
+    CHECK(c.sent(false, uf::kCtlGetSourceInfo).size() == 1 && c.sent(false, uf::kCtlGetDeviceInfo).empty());
+    CHECK(e.caps().msgs.state[uf::kAskDevice] == uf::Answer::NotAsked);
+}
+
+// A source that goes dead on a question: the session is lost as it would be, and the log says what preceded it.
+static void source_lost_behind_a_question() {
+    FakeUfcs c;
+    Engine e(c);
+    up_to_first_question(c, e);
+    c.answers = false;
+    c.run(e, 1500);
+    CHECK(e.state() == State::Failed && e.fail() == Fail::SourceLost);
+    CHECK(c.after_logs.size() == 1);
+}
+
+// stop(true), the end of a Deep run's unit: every question left, then the Exit. Bounded, Idle only behind the Exit, one Exit.
+static void last_questions(int mode, uf::Answer dog, uf::Answer verify, std::uint32_t lo, std::uint32_t hi) {
+    FakeUfcs c;
+    c.info = mode;
+    Engine e(c);
+    CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+    c.run(e, 800);
+    CHECK(e.state() == State::Active && c.sent(true, uf::kDataConfigWatchdog).empty() && c.sent(true, uf::kDataVerifyRequest).empty());
+    const std::uint32_t at = c.now;
+    e.stop(true);
+    CHECK(e.exiting() && c.exits == 0);
+    c.run_until(e, [&] { return !e.exiting(); }, 3000);
+    CHECK(e.state() == State::Idle && c.exits == 1 && c.hw_resets == 0 && c.soft_resets == 0 && c.id_errors == 0 && c.retries.empty());
+    CHECK(c.now - at >= lo && c.now - at <= hi);
+    std::printf("last questions, mode %d: %u ms\n", mode, unsigned(c.now - at));
+    CHECK(e.caps().msgs.state[uf::kAskWatchdog] == dog && e.caps().msgs.state[uf::kAskVerify] == verify);
+    const auto w = c.sent(true, uf::kDataConfigWatchdog), v = c.sent(true, uf::kDataVerifyRequest);
+    CHECK(w.size() == 1 && v.size() == 1);
+    if (w.size() == 1) CHECK((w[0]->payload == std::vector<std::uint8_t>{0x03, 0xE8}));
+    if (v.size() == 1) CHECK(v[0]->payload.size() == 17);
+    CHECK(c.after_logs.empty());
+}
+
+// Behind stop(true): above 5 V the Exit goes at once; a second stop() does not wait; a source that resets or dies ends it Idle, not Failed.
+static void last_questions_let_go() {
+    for (const int how : {0, 1, 2, 3}) {
+        FakeUfcs c;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, how == 0 ? 9000 : 5000, true) == Fail::None);
+        c.run(e, 800);
+        CHECK(e.state() == State::Active);
+        const std::uint32_t at = c.now;
+        e.stop(true);
+        if (how == 0) { CHECK(c.exits == 1); continue; }
+        c.run_until(e, [&] { return !c.sent(true, uf::kDataConfigWatchdog).empty(); }, 300);
+        if (how == 1) { e.stop(); CHECK(c.exits == 1); }
+        if (how == 2) c.src_soft_reset();
+        if (how == 3) c.answers = false;
+        c.run_until(e, [&] { return !e.exiting(); }, 3000);
+        CHECK(e.state() == State::Idle && e.fail() == Fail::None && !e.exiting() && c.now - at < 1000);
+        CHECK(c.after_logs.size() == (how == 1 ? 0u : 1u));
+        if (how != 3) CHECK(c.sent(true, uf::kDataVerifyRequest).empty());
+    }
+}
+
+// ufcs_more(), the shell's read: the live session asks them in its gaps and holds its level; no session, no question.
+static void more_in_a_live_session() {
+    FakeUfcs c;
+    c.info = 1;
+    Engine e(c);
+    CHECK(!e.ufcs_more());
+    CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
+    c.run(e, 800);
+    CHECK(e.ufcs_more());
+    c.run(e, 800);
+    CHECK(e.state() == State::Active && !e.exiting() && c.exits == 0);
+    CHECK(e.caps().msgs.state[uf::kAskWatchdog] == uf::Answer::Accepted && e.caps().msgs.state[uf::kAskVerify] == uf::Answer::Answered);
+    CHECK(c.requests.size() == 1);
+}
+
+// A level the source refuses behind the questions is its answer to the Request, no loss: nothing is blamed on a question.
+static void refused_level_is_not_blamed_on_a_question() {
+    FakeUfcs c;
+    Engine e(c);
+    up_to_first_question(c, e);
+    c.range_requests = 1;
+    CHECK(e.set_target(5000, false) == Fail::None);
+    c.run(e, 800);
+    CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+    CHECK(c.after_logs.empty());
+}
+
 int main() {
     refusals();
     happy_path();
@@ -1129,6 +1340,20 @@ int main() {
     stop_now_skips_the_exit();
     busy_request_is_retried_once();
     range_refusal_is_not_retried();
+    questions_once(1, uf::Answer::Answered);
+    questions_once(2, uf::Answer::Refused);
+    questions_once(0, uf::Answer::Silent);
+    question_never_delays_a_request();
+    question_never_delays_the_exit();
+    source_reset_behind_a_question();
+    source_lost_behind_a_question();
+    refused_level_is_not_blamed_on_a_question();
+    last_questions(1, uf::Answer::Accepted, uf::Answer::Answered, 300, 360);
+    last_questions(2, uf::Answer::Refused, uf::Answer::Refused, 1, 60);
+    last_questions(0, uf::Answer::Silent, uf::Answer::Silent, 120, 190);
+    last_questions(3, uf::Answer::Accepted, uf::Answer::Accepted, 1060, 1130);
+    last_questions_let_go();
+    more_in_a_live_session();
     std::printf("test_fc_ufcs: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

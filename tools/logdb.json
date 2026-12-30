@@ -1183,6 +1183,16 @@
   "1186": "[PD] Battery_Status: present=%u invalid_ref=%u state=%u (0 charging 1 discharging 2 idle 3 unknown) charge=0x%04X x 0.1 Wh (FFFF unknown)\n",
   "1187": "[PD] Source_Info: max=%uW present=%uW reported=%uW guaranteed_port=%u, SIDO2=%u (0 = the rest is unknown): dps=%u max_half_w=%u guaranteed_half_w=%u\n",
   "1188": "[PD] question %u (0 Source_Info 1 Status 2 Battery_Cap 3 Battery_Status 4 Country_Codes 5 Country_Info): %u (1 no answer 2 not supported 3 rejected)\n",
-  "1189": "[PD] Alert: Get_Status not answered\n"
+  "1189": "[PD] Alert: Get_Status not answered\n",
+  "1190": "[UFCS] %s: no answer\n",
+  "1191": "[UFCS] %s: refused, %s (%d)\n",
+  "1192": "[UFCS] Source_Information: %d mV %d mA, internal %d C, port %d C (-50 = not given), sink info period %d ms\n",
+  "1193": "[UFCS] Device_Information: vendor %04x id %04x hw %04x sw %04x\n",
+  "1194": "[UFCS] Cable_Information: vendor %04x id %04x, %d mohm, %d mV %d mA\n",
+  "1195": "[UFCS] Error_Information: fault bits %08x\n",
+  "1196": "[UFCS] %s: %d bytes, no layout for that length: %s\n",
+  "1197": "[UFCS] link reset or lost %u ms after %s\n",
+  "1198": "[UFCS] %s: accepted\n",
+  "1199": "[UFCS] %s: answered, not checked\n"
  }
 }

@@ -167,6 +167,7 @@ struct Fake final : ct::Env {
     // The ACCP timeout exit: the engine is Idle after a release but holds the lines this long (fctrig::ufcs_exiting); a start inside it
     // would have taken the engine's 0 V reset, so the Runner must never ask (started_exiting).
     uint32_t accp_exit_ms = 0; int started_exiting = 0;
+    uint32_t ufcs_ask_ms = 0;   // a released UFCS session stays Active this long, asking its last questions (Engine::stop(true))
     std::vector<int> fc_mvs;                          // the level each fc request asked for
     int fc_5v_mv = 0;                                 // a 5 V request lands here instead (a charger idling at 5.12 V); 0 = at 5 V
     int fc_low_mv = 0;                                // a request below 5 V lands here (an unloaded output cannot sink down); 0 = at the request
@@ -751,6 +752,11 @@ struct Fake final : ct::Env {
             if (real) real_tick();
             in.lines_free = lines_free_now();
             in.fc_exiting = accp_exit_ms && fc_released && in.now - fc_released_at < accp_exit_ms;
+            if (ufcs_ask_ms && fc_released) {
+                const bool asks = in.now - fc_released_at < ufcs_ask_ms;
+                in.fc_exiting = asks; in.fc_state = asks ? k2::fc::State::Active : k2::fc::State::Idle;
+                if (!asks) ufcs_ask_ms = 0;
+            }
             in.pd.xiaomi_svid = xiaomi_svid && in.now >= svid_back_at; in.pd.xiaomi_authed = in.pd.xiaomi_svid && auth_at && in.now >= auth_at;
             if (in.pd.xiaomi_authed && !xm.n_pre && caps.valid) {   // the sink keeps the list in force when the chain finished
                 xm.n_pre = uint8_t(std::min<size_t>(caps.num_pdos, xm.pre.size()));
@@ -8562,6 +8568,27 @@ static void test_a_port_without_cc_is_not_watched_after_our_release() {
         CHECK_EQ(r.state(), ct::State::Done);
     }
 }
+// A Deep run's UFCS session that still asks its last questions: the watch behind our release counts from the session's end, no row changes.
+static void test_the_last_ufcs_questions_only_shift_the_release() {
+    uint32_t took[2] = {};
+    std::vector<ct::Verdict> rows[2];
+    for (const int asks : {0, 1}) {
+        Fake f; f.step_ms = 10; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Ufcs) | ct::bit(A::Qc2), {ct::Unit::Ufcs, ct::Unit::Qc2}), f.in, true), ct::Reason::None);
+        const auto left = [&](ct::Group g) { unsigned n = 0; for (const auto& s : r.steps()) n += s.group == g && s.verdict == ct::Verdict::Pending; return n; };
+        for (unsigned n = 0; n < 200000 && left(ct::Group::Ufcs); n += 10) f.tick(r, 10);
+        const uint32_t t0 = f.in.now; const int asked = f.fc_requests;
+        if (asks) f.ufcs_ask_ms = 1200;
+        for (unsigned n = 0; n < 60000 && f.fc_requests == asked; n += 10) f.tick(r, 10);
+        took[asks] = f.in.now - t0;
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 200000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        for (const auto& s : r.steps()) rows[asks].push_back(s.verdict);
+    }
+    std::printf("behind UFCS: %u ms, with questions %u ms\n", unsigned(took[0]), unsigned(took[1]));
+    CHECK_EQ(took[1] >= took[0] + 1100 && took[1] <= took[0] + 1300, true);
+    CHECK_EQ(rows[0] == rows[1], true);
+}
 // The per-unit time split: each unit's busy ms add up to the run's (the [CT] line at the end prints them).
 static void test_unit_time_split_adds_up_to_the_run() {
     Fake f; ct::Runner r(f);
@@ -12721,7 +12748,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_an_epr_entry_behind_the_fixed_5v_row(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_the_last_ufcs_questions_only_shift_the_release(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_an_epr_entry_behind_the_fixed_5v_row(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

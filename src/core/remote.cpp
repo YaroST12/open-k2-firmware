@@ -1868,6 +1868,7 @@ remote::Status Remote::ufcs_op(uint8_t op) {
         fctrig::ufcs_probe_stop();
         return remote::Status::Ok;
     }
+    if (op == remote::kUfcsInfo) return remote::action_start_status(!ui_.ports_busy() && fctrig::ufcs_more());
     if (fc_ports_busy()) return remote::Status::Busy;
     if (op == remote::kUfcsReset) return fctrig::ufcs_tuner_reset() ? remote::Status::Ok : remote::Status::Busy;
     if (op != remote::kUfcsProbe) return remote::Status::BadArg;
@@ -1881,6 +1882,15 @@ size_t Remote::ufcs_read(uint16_t off, std::span<uint8_t> out) {
     const size_t n = std::min(out.size(), b.size() - off);
     std::copy_n(b.begin() + off, n, out.begin());
     return n;
+}
+
+size_t Remote::ufcs_msgs(std::span<uint8_t> out) {
+    const fctrig::Status s = fctrig::status();
+    const ufcs::Answers &q = fctrig::caps().msgs;
+    static_assert(1 + sizeof q <= remote::kMaxRspPayload);
+    out[0] = s.proto == fc::Proto::Ufcs && (s.state == fc::State::Active || s.state == fc::State::Negotiating);
+    std::memcpy(out.data() + 1, &q, sizeof q);
+    return 1 + sizeof q;
 }
 
 // ---- PD Stress ----

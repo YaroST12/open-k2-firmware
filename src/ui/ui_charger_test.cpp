@@ -504,7 +504,7 @@ pd::Err ChargerTestSession::ask_caps() {
 }
 void ChargerTestSession::release(bool pd) {
     if (pd) fusb302::sink_release();
-    else fctrig::stop();
+    else fctrig::stop(runner_.level() == ct::Level::Deep && !runner_.stopping());   // a Deep run asks a UFCS source the last questions first
 }
 // The run owns the ports, so its own ownership is not a reason to refuse; every other rule of `pd detach` stands (inline, a K2
 // powered by the measured port, a pinned Rd). The Rd stays off until `pd attach` or the next run.
