@@ -94,7 +94,11 @@ Rules:
   self-test image does.
 - **perf-check compares with the baseline of 1.4.3-482** 2026-12-30, 48 V K2: with the hot list refreshed the checks read, against 1.4.3-649:
   `pd_codec` 27856 cycles (-9.9 %), `pd_sink` 45101 (-6.9 %), `result_rows` -12.0 %, `fc_proto` -12.4 %, `sweep_sum` -11.8 %, `fmt_line` -5.7 %,
-  `adc_poll` +4.3 % (182 cycles), `fc_classify` +2.2 %, `ufcs_codec` +1.2 %, `power_calc` +1.1 %. `lfs_read` follows the state of the file
+  `adc_poll` +4.3 % (182 cycles), `fc_classify` +2.2 %, `ufcs_codec` +1.2 %, `power_calc` +1.1 %. The same instruction counts
+  as on 1.4.3-649; the extra comes in steps of about 184 cycles, one 32 B line read past the zero-wait window: in `ufcs_codec` and `power_calc` a table
+  now lies across two lines, `one_euro` runs one more line of its check body, `fc_classify` reads one more line of the check's own vectors (about 400
+  of its 581 cycles are not explained by that), `adc_poll` is one step with no extra line found. 8 B alignment of `bucket`, `raw_to_ma`, `adc::poll`
+  and `frame_crc` changed none of them. `lfs_read` follows the state of the file
   system: 54159 and 86067 cycles on the same image. **Left:** a new baseline.
 - **A spoofed SOP' identity reply is lost on one I2C NACK, so an EPR entry fails** 2026-12-15, Baseus 140W, Deep with
   EPR 50V 5A spoof: one `[EMK] SOP' identity reply ... FAILED`, a NAK on the FIFO write (3 of 373 replies). Retry
