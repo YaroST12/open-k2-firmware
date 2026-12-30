@@ -91,9 +91,9 @@ Rules:
 
 - **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad (17EF:A5B2)
   on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
-  and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 5 Hard Resets
-  from the source and 4 Requests of ours without GoodCRC in 8.9 s, VBUS pulsing at 1 s, until a far Request was heard ("Sink downstream"). Then
-  20 V 3.25 A for the laptop as normal. Laptop off first, K2 moved, laptop on: no fight. **Left:** see the far sink from the first Hard Reset
+  and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
+  from the source and 5 Requests of ours without GoodCRC in 8.9 s, VBUS pulsing at 1 s, until a far Request was heard ("Sink downstream"). Then
+  20 V 3.25 A for the laptop as normal. A K2 that is attached before the laptop is plugged in does not fight. **Left:** see the far sink from the first Hard Reset
   behind an unanswered Request, when the source before was the device behind the K2.
 - **A K2 detached by `pd detach` stays deaf when it goes inline** 2026-12-30, 48 V K2, 1.4.3-810, UGREEN 65W and a ThinkPad: the detach keeps the CC path
   open until `pd attach`, and that is refused inline. The laptop took 20 V 2.8 A, `state` said `inline` (by the load) with `pd_valid` false and
@@ -264,7 +264,7 @@ Rules:
   12.2 to 14.4 and 55.3 to 56.6; same rows, but for its 4.5 V PPS step, which fails at random on every build (13 of 31 runs on 1.4.3-649,
   8 of 36 on 1.4.3-794, a pass at 1 A counted too).
   **Baseus 140W (2717:0000), 48 V K2, 1.4.3-810, 2026-12-30:** Get_Source_Info and Get_Country_Codes are Not_Supported, Get_Status answers without a
-  temperature. 4 Light, 3 Medium, 2 Deep: the same rows and verdicts as on 1.4.3-794, 5.8 (first 7.4), 28.9 to 29.4 and 45.3 s.
+  temperature. 4 Light, 3 Medium, 2 Deep: the same rows and verdicts as before the new messages, 5.8 (first 7.4), 28.9 to 29.4 and 45.3 s.
   **UGREEN 65W (2FE6:0000), the same K2 and day:** the first charger here that answers Get_Source_Info: maximum 65 W, present 65 W, managed port,
   DPS yes, SIDO2 maximum 60 W and guaranteed 40 W, the same with a 3 A and a 5 A cable; no temperature in Status; its UFCS temperatures stay at 25 C.
   3 Light, 2 Medium, 1 Deep: every row passes, 9.9 to 11.0, 33.6 to 34.4 and 51.5 s. A ThinkPad through the K2 at 46 to 52 W for 39 minutes: no
