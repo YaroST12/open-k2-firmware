@@ -72,6 +72,9 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    on the bottom port), then `python3 tools/zw_plan.py list --log runs/<run>/stream/log.jsonl --map
    build-prof/open_k2.map --elf build-prof/open_k2.elf --b1 3.07 --b2 3.07 --keep-pins tools/zw_hot.txt --out
    tools/zw_hot.txt`. P lines carry over by name; add a deadline function by hand as `P 0 0 <mangled name>`.
+   A profile knows only the pages and protocols it ran. On 2026-12-30 the new list alone put the e-marker and vendor-name helpers past the
+   window (`pd_codec` +59 %), so the list is the new profile plus 0.3 of the old one's heat, cut at 165.5 KB of H lines (more pushes the
+   selftest's timed bodies out). Run `make perf-check` after a refresh.
    Placement comes from the profile only (2026-12-16): no source marker places code, and unlisted code runs past the
    window (the window's tail holds whatever the linker puts after the list). Which files are compiled for speed (-Os
    rather than -Oz) is `tools/speed_files.txt`. `K2_COLD` (include/k2/core/hot.h) marks an error, recovery or setup path
