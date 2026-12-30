@@ -326,12 +326,13 @@ public:
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
     // protocol and a failed session reset at once; a repeated stop() keeps the wait (stop_now() and start() end it).
-    // ask: an Active UFCS session at 5 V first asks every question left, ufcs_more()'s too. It stays Active, with exiting() true, until
-    // the last one is answered, refused or silent, then sends the Exit; a source that resets or is lost meanwhile ends it Idle.
+    // ask: an Active UFCS session at 5 V first asks its first `ask` questions (ufcs::kAsksInfo or kAsks). It stays Active, with exiting()
+    // true, until the last one is answered, refused or silent, then sends the Exit; a source that resets or is lost meanwhile ends it Idle.
     // A second stop() without `ask` sends the Exit at once.
-    void stop(bool ask = false);
-    // The live UFCS session also asks Config_Watchdog and Verify_Request in its keep-alive gaps. False: no session holds a level.
-    bool ufcs_more();
+    void stop(int ask = 0);
+    // The live UFCS session asks its first `n` questions, each once, in its keep-alive gaps; by itself it asks none. False: no session
+    // holds a level, or its source reset the link behind a question.
+    bool ufcs_questions(int n);
     // An FCP / SCP session that is Active (or kept) at 5 V leaves the other way: the keep-alive and every exchange stop, the lines
     // stay as the session held them for kAccpExitMs (the adapter's 500 ms ACCP timeout), then go passive: no 0 V step, which makes
     // some adapters restart the whole port. Above 5 V the 5 V level is written first. A failed or unknown session, VBUS not at 5 V,
@@ -522,7 +523,8 @@ private:
     bool vheard_ K2_BSS_INIT(false);
     bool ubusy_retried_ K2_BSS_INIT(false);                 // this Request was already refused as busy once and sent again
     std::uint8_t uq_ K2_BSS_INIT(0), uq_last_ K2_BSS_INIT(0);   // UFCS questions: the one in the air and the one sent last, + 1
-    bool umore_ K2_BSS_INIT(false), uleave_ K2_BSS_INIT(false);   // ufcs_more() was asked for / stop(true): the Exit follows the last question
+    std::uint8_t uasks_ K2_BSS_INIT(0);                     // how many questions this session was told to ask
+    bool uleave_ K2_BSS_INIT(false);                        // stop(ask): the Exit follows the last question
     bool uq_muted_ K2_BSS_INIT(false);                      // a link reset followed a question: no more are sent this session
     bool uart_up_ K2_BSS_INIT(false);
     bool uopen_ K2_BSS_INIT(false);   // a stepped UFCS handshake is running (ufcs_open_step): an end of the session cancels it

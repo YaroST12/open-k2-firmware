@@ -867,9 +867,9 @@ const ufcs::ProbeResult& ufcs_probe_result() { return g_prober.result(); }
 bool svooc_running() { return svooc_trig::running(); }
 bool ufcs_exiting() { return g_engine.exiting(); }
 
-bool ufcs_more() { return g_engine.ufcs_more(); }
+bool ufcs_questions(int n) { return g_engine.ufcs_questions(n); }
 
-void stop(bool ufcs_ask) {
+void stop(int ufcs_ask) {
     svooc_trig::stop();   // first: stop answering and let D- go
     g_st.refused = Fail::None;
     if (g_st.exit.active()) {   // stopped inside the PD exit: nothing was triggered, the line goes passive now

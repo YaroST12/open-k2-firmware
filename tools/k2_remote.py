@@ -191,6 +191,7 @@ BATTERY_CHUNK = 48        # battery::wire::kChunk
 UFCS_STATUS, UFCS_GET, UFCS_SET, UFCS_RESET, UFCS_PROBE, UFCS_STOP, UFCS_READ, UFCS_INFO = range(8)
 # The session's information questions (k2::ufcs::Answers, include/k2/fastcharge/ufcs.hpp), in wire order.
 UFCS_ASKS = ["source_info", "device_info", "cable_info", "error_info", "config_watchdog", "verify_request"]
+UFCS_ASKS_INFO = 4   # the first of them: the information questions (ufcs::kAsksInfo)
 UFCS_ANSWERS = ["not-asked", "pending", "answered", "refused", "no-answer", "accepted"]
 UFCS_REFUSE = {1: "not recognised", 2: "not supported", 3: "busy", 4: "out of range", 5: "other"}   # table 24
 UFCS_SLOTS = [(0, 8), (8, 8), (16, 10), (26, 4), (30, 0), (30, 0)]   # (offset, size) of each payload in the reply's raw bytes; 0: none kept
@@ -5552,13 +5553,13 @@ def decode_ufcs_info(p):
     return out
 
 
-def ufcs_info(link, more=False, timeout=3.0):
-    """The answers of the last session. more: the live session asks Config_Watchdog and Verify_Request too, waited for."""
-    r = decode_ufcs_info(link.call(CMD_UFCS, bytes([UFCS_INFO, 1] if more else [UFCS_INFO])).payload)
+def ufcs_info(link, ask=0, timeout=3.0):
+    """The answers of the last session. ask: the live session asks its first `ask` questions (each once a session), waited for."""
+    r = decode_ufcs_info(link.call(CMD_UFCS, bytes([UFCS_INFO, ask] if ask else [UFCS_INFO])).payload)
     end = time.monotonic() + timeout
     # An accepted Verify_Request may still get its Verify_Response (1 s): a second look once everything else is in.
-    while more and r["live"] and time.monotonic() < end and (
-            any(r[n]["status"] in ("pending", "not-asked") for n in UFCS_ASKS) or r["verify_request"]["status"] == "accepted"):
+    while ask and r["live"] and time.monotonic() < end and (
+            any(r[n]["status"] in ("pending", "not-asked") for n in UFCS_ASKS[:ask]) or r["verify_request"]["status"] == "accepted"):
         time.sleep(0.1)
         r = decode_ufcs_info(link.call(CMD_UFCS, bytes([UFCS_INFO])).payload)
     return r
@@ -5611,7 +5612,7 @@ def cmd_ufcs(link, a):
     if c == "result":
         return {"ufcs_result": decode_ufcs_blob(ufcs_read_blob(link))}
     if c == "info":
-        return {"ufcs_info": ufcs_info(link, a.more)}
+        return {"ufcs_info": ufcs_info(link, len(UFCS_ASKS) if a.more else UFCS_ASKS_INFO if a.ask else 0)}
     raise SystemExit("unknown ufcs command")
 
 
@@ -8653,8 +8654,10 @@ def build_parser():
     sus.add_parser("stop", help="abort a running probe and release the lines")
     sus.add_parser("result", help="the last probe: handshake timings, UART errors, every TX frame and RX byte")
     sui = sus.add_parser("info", help="what the last UFCS session's questions brought (source, device, cable, error)")
-    sui.add_argument("--more", action="store_true", help="the live session (`fc trigger ufcs`) also asks Config_Watchdog (its default, 1000 ms) "
-                     "and Verify_Request (a random value, not checked), once")
+    sui.add_argument("--ask", action="store_true", help="the live session (`fc trigger ufcs`) asks the four now, each once a session; "
+                     "by itself it asks none")
+    sui.add_argument("--more", action="store_true", help="--ask, then Config_Watchdog (its default, 1000 ms) "
+                     "and Verify_Request (a random value, not checked)")
     spl = sub.add_parser("pd-limit", help="PD limiter, inline only: remove/clamp higher Fixed/PPS/SPR-AVS offers "
                          "to <watts> (5..100) or per-tech --fixed/--pps/--avs limits; 'off' ends it (an inline Hard Reset when the sink "
                          "still holds the forged list: the sink renegotiates, a K2 powered from that VBUS reboots); 'status' reads")

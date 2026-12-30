@@ -1928,15 +1928,19 @@ static void test_ufcs() {
     CHECK_EQ(run(f, request(0x52, 18, {7}), r), 1);
     check_header(r, 0x52, 18, Status::Ok, 43);
     const size_t ops = f.ufcs_ops.size();
-    CHECK_EQ(run(f, request(0x52, 19, {7, 1}), r), 1);   // the rest is asked first
+    CHECK_EQ(f.ufcs_asks.empty(), true);   // a read asks nothing
+    CHECK_EQ(run(f, request(0x52, 19, {7, 4}), r), 1);   // the first four are asked
     check_header(r, 0x52, 19, Status::Ok, 43);
-    CHECK_EQ(f.ufcs_ops.size(), ops + 1); CHECK_EQ(f.ufcs_ops.back(), kUfcsInfo);
+    CHECK_EQ(run(f, request(0x52, 19, {7, 6}), r), 1);   // all
+    CHECK_EQ(f.ufcs_ops.size(), ops); CHECK_EQ(f.ufcs_asks == (std::vector<uint8_t>{4, 6}), true);
     f.ufcs_busy = Status::Busy;
     CHECK_EQ(run(f, request(0x52, 19, {7, 1}), r), 1);
     check_header(r, 0x52, 19, Status::Busy, 0);
     f.ufcs_busy = Status::Ok;
-    CHECK_EQ(run(f, request(0x52, 19, {7, 2}), r), 1);
-    check_header(r, 0x52, 19, Status::BadArg, 0);
+    for (const uint8_t n : {uint8_t(0), uint8_t(7)}) {
+        CHECK_EQ(run(f, request(0x52, 19, {7, n}), r), 1);
+        check_header(r, 0x52, 19, Status::BadArg, 0);
+    }
     CHECK_EQ(run(f, request(0x52, 19, {7, 1, 1}), r), 1);
     check_header(r, 0x52, 19, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x52, 18, {6, 101, 0}), r), 1);

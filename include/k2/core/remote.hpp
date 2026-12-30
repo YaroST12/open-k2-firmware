@@ -193,6 +193,7 @@ public:
     uint32_t ufcs_get(uint8_t field);
     remote::Status ufcs_set(uint8_t field, uint32_t value);
     remote::Status ufcs_op(uint8_t op);                    // kUfcsReset / kUfcsProbe / kUfcsStop
+    remote::Status ufcs_ask(uint8_t n);                    // the live session asks its first n questions
     size_t ufcs_read(uint16_t off, std::span<uint8_t> out);
     size_t ufcs_msgs(std::span<uint8_t> out);              // live(1) + the session's ufcs::Answers
     // ---- PD Stress (Cmd::PdStress): thin glue over Ui::pd_stress() (k2/ui/pd_stress_session.hpp) ----

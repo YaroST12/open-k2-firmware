@@ -1205,7 +1205,9 @@ public:
     Reason resume(const Input&, bool confirmed);
     uint8_t resumed() const { return resumed_; }
     ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
-    bool stopping() const { return stopping_; }   // the release under way ends the run (a cancel or a fault), not a row
+    // How many of its questions (ufcs::kAskDefs) a UFCS session released now asks before its exit: none while the unit still has a row to
+    // run, in a run that ends, or in Light. The rows are closed by then: a source upset by a question costs none of them.
+    int ufcs_asks() const;
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
     uint8_t reattach_count() const { return reattach_; }   // how many times the run went through the planned re-attach
     [[gnu::noinline]] bool busy() const { return (state_ >= State::Baseline && state_ <= State::Releasing) || state_ == State::Unsafe || state_ == State::Detach || state_ == State::Attach || state_ == State::Ceiling; }
