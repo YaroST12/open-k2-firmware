@@ -1859,7 +1859,7 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
     if (s.mv == 5000 && s.group != Group::Qc3 && ((s.group != Group::Ufcs && s.group != Group::Scp) || pd::is_vsafe5(from_mv_))) return false;
     return held >= kLegacyHoldRaisedMs && walk_steady_.tail_steady(in.now, 100, kLegacyFlatMv, in.vbus_mv);
 }
-// Between two SPR PD rows: the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
+// Behind an SPR PD row, in front of another PD row (an EPR one too, see epr_early_): the source said PS_RDY for the 5 V contract this release asked for (SinkStatus::back_at; ps_rdy_at is the row's
 // own), so kPdBackMs of steady vSafe5V is enough. A dip after the first 5 V sample, a reset of either side, a list that changed, or no
 // PS_RDY keeps the 500 ms. So does a release that left EPR mode: the SPR list came back in it (hand_ms_) and a second
 // 5 V contract follows. A 5 V PPS row is no exception: the stamp is PDO 1's contract and VBUS never moved.
@@ -2759,11 +2759,30 @@ bool Runner::can_retry(const Step& s) const {
     K2LOG("[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n", unsigned(index_), int(in.vbus_mv), unsigned(in.session),
           unsigned(session_), unsigned(link_resets(in.pd)), unsigned(resets_), unsigned(pd::user_hold(in.pd)), unsigned(in.pd.mv));
 }
+// The early entry failed without a reset (EPR_Mode Enter_Failed, or no answer in the sink's own time): the row goes back to Pending, the sink asks
+// for 5 V again and the row enters once more behind the whole wait.
+bool Runner::epr_early_missed(const Input& in) {
+    if (epr_early_ != EprEarly::Trying || !is_epr(steps_[index_].algorithm)) return false;
+    const auto r = in.pd.result;
+    if (r != pd::SinkResult::EprFailed && r != pd::SinkResult::Timeout && r != pd::SinkResult::TxFailed) {
+        if (in.pd.epr_mode && (in.pd.state == pd::SinkState::Transition || in.pd.state == pd::SinkState::Ready)) epr_early_ = EprEarly::Free;   // entered
+        return false;
+    }
+    epr_early_ = EprEarly::Off;
+    K2LOG("[CT] early EPR entry: result %u, asked again after the whole wait\n", unsigned(r));
+    steps_[index_].verdict = Verdict::Pending;
+    release(in, false);
+    return true;
+}
 void Runner::retry_pd_row(const Input& in, bool lost) {
     if (pd_retry_ != index_) retries_ = 0;
     pd_retry_ = index_; ++retries_; end_probe();
     const auto algo = steps_[index_].algorithm;
     settle_ms_ = is_epr(algo) ? kEprSettleMs + kEprSettleStepMs * (retries_ - 1u) : 0;
+    if (epr_early_ == EprEarly::Trying && is_epr(algo)) {   // the early entry's reset: the settle of a first retry, but none counted
+        epr_early_ = EprEarly::Off; retries_ = 0; lost = true;
+        K2LOG("[CT] early EPR entry: result %u, asked again after the whole wait\n", unsigned(in.pd.result));
+    }
     if (low_programmable(steps_[index_])) cut_index_ = index_;
     Step& s = steps_[index_];
     s.verdict = Verdict::Pending; s.reason = Reason::None;
@@ -3526,7 +3545,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = one_wire_ = ask_again_ = ask_long_ = false; attach_max_mv_ = 0;
     forget_lists();
-    list_tracking_ = flight_restart_ = wd_wait_ = false;
+    list_tracking_ = flight_restart_ = wd_wait_ = false; epr_early_ = EprEarly::Free;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
 }
@@ -3696,7 +3715,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if ((restart_wait_ || own_rel_ || race_wait_ || early) && !stopping_) { stable_ = false; return; }
     // The next row is a PD row and the source has not announced its list again (it just came back from a cut or a Hard Reset):
     // a request now is refused ("no source caps") and would fail the row. Wait; offers_changed ends it after kCapsReturnMs.
-    bool wait_caps = false, pd_next = false;
+    bool wait_caps = false, pd_next = false, epr_next = false;
     if (!stopping_ && mode_ == Mode::Pd) {
         const size_t i = pick();
         pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
@@ -3705,7 +3724,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             !in.pd.epr_mode && in.now < settle_until_) wait_caps = true;
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
-        pd_next = pd_next && !is_epr(steps_[i].algorithm);
+        epr_next = pd_next && is_epr(steps_[i].algorithm);
+        pd_next = pd_next && (!epr_next || epr_early_ != EprEarly::Off);
     }
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
@@ -3717,6 +3737,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (cut_wait_) cut_resolve(in);
         end_sag_recovery(in);
         pd_owned_ = fc_owned_ = recover_ = false; cut_index_ = SIZE_MAX; settle_ms_ = 0;
+        if (epr_early_ != EprEarly::Off) epr_early_ = epr_next && need == kPdBackMs && in.now - stable_ms_ < 500 ? EprEarly::Trying : EprEarly::Free;
         if (stopping_) stop_run(State::Stopped);
         else next(in);
     }
@@ -3839,6 +3860,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         fail_and_recover(in, Verdict::Fail, Reason::HardReset, 0, true);
         return;
     }
+    if (!between_ && epr_early_missed(in)) return;
     // A Reject of the maximum is no verdict: the row is asked once more at 1 A, after the settle a source wants behind a Reject.
     if (s.group == Group::Pd && in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Rejected && asks_maximum(s) &&
         can_retry(s)) {

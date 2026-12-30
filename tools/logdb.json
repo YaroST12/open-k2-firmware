@@ -1170,6 +1170,7 @@
   "1173": "[PROBE] started known=%u\n",
   "1174": "[CT] cable check: the run's own cable, the unit goes on in this attach\n",
   "1175": "[CT] point %u mV: %d mV, window %u ms, %u samples, early %u, %u ms after the ask\n",
-  "1176": "[CT] early UFCS: no reply, asked again in %dms\n"
+  "1176": "[CT] early UFCS: no reply, asked again in %dms\n",
+  "1177": "[CT] early EPR entry: result %u, asked again after the whole wait\n"
  }
 }

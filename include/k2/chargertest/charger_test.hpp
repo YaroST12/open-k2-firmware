@@ -1596,6 +1596,10 @@ private:
     // The early UFCS try: Armed in the attach's first wait, On = its row runs and nothing was heard, Wait = nobody answered, the row is Pending
     // again and asked at first_due_ms_, the time it has without the try.
     Early ufcs_ K2_BSS_INIT(Early::Off);
+    // An EPR entry kPdBackMs behind the 5 V PS_RDY (poll_releasing): Trying until the source accepted a level in EPR mode. One refused, unanswered or
+    // reset on is asked again behind the whole wait and leaves no trace on its row; the run then keeps the whole wait (Off).
+    enum class EprEarly : uint8_t { Free, Trying, Off } epr_early_ K2_BSS_INIT(EprEarly::Free);
+    bool epr_early_missed(const Input&);
     void early_ufcs(const Input&);
     bool ufcs_again(const Input&);
     bool qc3_joined_ K2_BSS_INIT(false);   // the QC3 unit rides the QC2 unit's session (ride_session)
