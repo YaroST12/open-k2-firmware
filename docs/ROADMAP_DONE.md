@@ -375,3 +375,4 @@ The full text of an entry is in git: `git show 02a6dc5f:docs/ROADMAP.md` (everyt
 - One-click auto detector (FCP/SCP/AFC/QC2/QC3/VOOC/QC3+): the same answers as the charger test on the Baseus FH22 140W USB-A (verified 2026-12-29)
 - `pd request 9` on a charger without EPR costs the contract: refused there; on the Baseus FH22 140W 28 V fixed and AVS work (dcc82b62; verified 2026-12-29)
 - The Deep sweep step defaults to 100 mV; a K2 with saved preferences keeps 200 mV (315daa98; closed 2026-12-29, host tests and renders only, not verified on a K2)
+- Shared pieces of cold code (`k2_outlined_*`, -7.6 KB) with a check of every linked image (57a4f013; verified 2026-12-30, 48 V K2, 1.4.3-790-352be2b1: `hw_smoke`, 34 pages, 15 charger tests and a PD Spec run with the same results as 1.4.3-649)

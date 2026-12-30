@@ -23,21 +23,18 @@ Rules:
 
 ## Decisions for the user
 
-- **Charger test speed: half is reached, what is left needs a choice** 2026-12-30, 48 V K2, 1.4.3-782-34c7d05a, Baseus 140W top port, START to the
-  last unit, every row the same as on 1.4.3-649 in 22 of 22 runs of this build. Huawei/Samsung off: Light 15.1 -> 5.8 s (-61 %), Medium 64.9 -> 29.3 s
-  (-55 %), Deep 95.7 -> 45.7 s (-52 %). On: Light 22.7 -> 11.1 s (-51 %), Medium 84.2 -> 42.5 s (-49.5 %), Deep 157.9 -> 73.6 s (-53 %).
+- **Charger test speed: half is reached at every level, more needs a choice** 2026-12-30, 48 V K2, 1.4.3-790-352be2b1, Baseus 140W top port, START
+  to the last unit, every row the same as on 1.4.3-649 in 15 of 15 runs of this build. Huawei/Samsung off: Light 15.1 -> 5.9 s (-61 %), Medium
+  64.9 -> 29.3 s (-55 %), Deep 95.7 -> 45.0 s (-53 %). On: Light 22.7 -> 11.1 s (-51 %), Medium 84.2 -> 42.1 s (-50 %), Deep 157.9 -> 73.2 s (-54 %).
   Seen on one charger only, the others are in ROADMAP_CHECKS.md. Estimates for more:
-  - The EPR rows planned before the first EPR entry, one journal write instead of two (branch k2/speed-plan, a26df352, host tests only): 0 to
-    0.48 s of Medium for 928 B.
   - PD before the vendor modes, on START's contract (order decided 2026-11-06): about 2.7 s on every level with Huawei/Samsung on.
   - The 3 A cable read behind the PD rows, not in front (decided 2026-12-15): about 1.2 s of Deep. A power loss at 20 or 28 V then
     costs the Cable row its None and 3 A cells.
   - A 200 mV UFCS sweep in Deep instead of 100 mV: about 3 s of Deep.
-- **Image size: a smaller image needs a choice** 2026-12-30: 803152 B, 5148 B more than 1.4.3-649; the speed rules cost more than the size rounds of the same
-  days saved, and a fourth round found 44 B. Trial builds, each without one thing: the `lab` commands -2712 B, the UFCS tuner and its 5 V probe
-  -1568 B, the SuperVOOC no-load trigger -1176 B, the QR test command -920 B. All four behind `K2_DIAG_CMDS=1`, like the CC probe and the flash
-  bench: 796684 B, 1.3 KB under 1.4.3-649. The web does not use them; some checks (`lab sniff`, `ufcs`) would need that build. Further: `std::clamp` by value
-  (-376 B). The assembly outliner is built since (-7.7 KB, [checks](ROADMAP_CHECKS.md#charger-test-speed-and-image-size-2026-12-29)).
+- **Image size: more needs a choice** 2026-12-30: 796476 B, 1528 B less than 1.4.3-649 (803152 B before the assembly outliner). Trial builds
+  from before the outliner, each without one thing: the `lab` commands -2712 B, the UFCS tuner and its 5 V probe -1568 B, the SuperVOOC no-load trigger
+  -1176 B, the QR test command -920 B. All four can go behind `K2_DIAG_CMDS=1`, like the CC probe and the flash bench (about -6.4 KB together). The web
+  does not use them; some checks (`lab sniff`, `ufcs`) would need that build. Further: `std::clamp` by value (-376 B).
 - **Opening Link does not wake a dark dock that toggles roles** 2026-12-23, 48 V K2, 1.4.3-254-27daa7c1, released
   Thunderbolt 3 dock: opening Link twice did not wake it; Trigger woke it in 0.3 s and Refresh on Link does too. Since
   2026-12-14 `conn::wake_candidate()` leaves a dual-role port out on purpose, so a phone is not made to charge the K2
@@ -93,8 +90,10 @@ Rules:
 ## Current bugs
 
 - **perf-check: `pd_sink` +3.8 % and `pd_codec` +4.1 % over the baseline of 1.4.3-482** 2026-12-30, 48 V K2, self-test image. `pd_sink` was
-  at 48467 cycles on 1.4.3-649 already (baseline 46785); 1.4.3-782 is within 1 % of 1.4.3-649. `pd_codec` went from 30923 to 32149 between 1.4.3-649 and -719 with
-  its source unchanged (the functions moved and are 4 bytes shorter). **Left:** find the cause or take a new baseline.
+  at 48467 cycles on 1.4.3-649 already (baseline 46785); 1.4.3-790 is at 48518. `pd_codec` went from 30923 to 32149 between 1.4.3-649 and -719.
+  Not the memset helper (32117 without it) and no added work: the check runs 8386 instructions on 1.4.3-649 and 8404 on 1.4.3-790, so the cycles
+  come from where its cold callees sit in flash. `fc_classify` (+2.2 %) is the same: 13134 and 13135. `lfs_read` follows the state of the file
+  system: 54159 and 86067 cycles on the same image. **Left:** a new baseline.
 - **A spoofed SOP' identity reply is lost on one I2C NACK, so an EPR entry fails** 2026-12-15, Baseus 140W, Deep with
   EPR 50V 5A spoof: one `[EMK] SOP' identity reply ... FAILED`, a NAK on the FIFO write (3 of 373 replies). Retry
   (2e3c03a9) and then a back-off (k2/sop-retry2: 300 us, then 600 us, three NAKs give up, log `[FUSB302] SOP' TX FIFO

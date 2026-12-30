@@ -68,16 +68,15 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   Since 2026-12-30 ("perf(chargertest): run a sweep point's window from the ask") the 60 ms run from the ask, not from the grant (host-tested
   only). **Check:** Baseus 140W Deep, Huawei/Samsung on: every UFCS and SCP point within 2 mV of a run with `sweep_early 0`, all rows
   identical, UFCS points closed sooner after the ask than the 126 ms median before, no `FC` failure or missed frame more than before. FH22 the same.
-- **One journal write for the EPR rows** ("perf(chargertest): plan the EPR rows with the first write", host-tested only). The EPR
-  rows go to the journal with the PD plan, so the row behind the first one does not wait for a second write (0 to 480 ms before).
-  **Check:** Baseus 140W with the EPR identity, Medium and Deep: the `replan ok` during the EPR entry names the full row count, no
-  `wait-for-replan` behind it, all rows identical. A charger that refuses the entry, and a run stopped during the entry: the EPR
-  rows read as before. A power cut in the 20 V row: the run resumes, enters EPR again and ends with the same rows.
-- **Shared pieces of cold code** (87205162, 57a4f013; host tests, the link's own check and the boot emulator only, not verified). The link moves
-  repeated cold code into `k2_outlined_*` pieces (-7.7 KB); deadline functions call `memset` directly again.
-  **Check:** `make perf-check` with the selftest image: `pd_codec` back near 30923 cycles (32149 with 319f9396), nothing else slower. With the
-  shipping image: `hw_smoke`, every page once, one Medium charger test and one PD Spec run with the rows as before, `debug loop` worst
-  pass unchanged.
+- **One journal write for the EPR rows** (a26df352). The EPR rows go to the journal with the PD plan, so the row behind the first one does not
+  wait for a second write (0 to 480 ms before). Seen 2026-12-30, 48 V K2, 1.4.3-790-352be2b1, Baseus 140W: every row as before in 15 of 15 runs; 3 of
+  them still waited once (453 to 473 ms), because the first row ended before the write did.
+  **Check:** a charger that refuses the EPR entry, and a run stopped during the entry: the EPR rows read as before. A power cut in the 20 V
+  row: the run resumes, enters EPR again and ends with the same rows.
+- **A cut row's retry that a late announcement hits is asked again** (8f6df289, host-tested only). A port that restarts under a row can announce
+  its list later than the 1 s the retry waits. Baseus 140W, Deep, Huawei/Samsung on, 2026-12-30: port back at 29.1 s, retry at 30.7 s, list at 32.1 s,
+  AFC 9 V "voltage not reached" and 12 V skipped; 1 of 30 SCP exits, and seen in December before the speed work (QC3+).
+  **Check:** the same setup until `cut retry row` shows up again: a `legacy retry AFC` line follows and both AFC rows pass.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names
