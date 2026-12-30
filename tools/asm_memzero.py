@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The assembler of the firmware link (tools/ltoas/as, found by -B): one size rewrite on the LTO output, then the real one.
+"""memset(p, 0, n) without its zero load: the first pass over the LTO output (tools/link_as.py runs it at the link).
 
 Every struct clear is a memset(p, 0, n) call that loads r1 first. `movs r1, #0` ... `bl memset` becomes `bl k2_memzero`,
 a helper appended here that loads r1 itself: 2 B back per call site. The helper's own jump costs about 3 cycles, so a
@@ -9,17 +9,10 @@ deadline function (kind P in tools/zw_hot.txt, and its lambdas) keeps the pair a
 no interprocedural assumption about it exists), so the pair may be joined when nothing between them reads or writes r1 and
 nothing can jump into the middle. An input in which not one call matches fails the build: the compiler's output changed.
 """
-import os
 import re
-import shutil
-import sys
-from pathlib import Path
 
 from zw_place import base, lambdas_of, read_list
 
-HOT_LIST = Path(__file__).resolve().parent / "zw_hot.txt"
-
-REAL_AS = "arm-none-eabi-as"
 MAX_BETWEEN = 4   # instructions allowed between the load and the call (GCC sets r0 and r2 there)
 
 # Appended to the input. It sits in the hot block (link.ld): memset callers run on deadline paths.
@@ -104,39 +97,3 @@ def rewrite(text, keep=()):
             between += 1
     out = "\n".join(line for i, line in enumerate(lines) if i not in drop)
     return (out + "\n" + HELPER if joined else out), joined
-
-
-def inputs(argv):
-    """The positions of the assembly inputs: every argument that is no option and no option's value."""
-    found, skip = [], False
-    for i, arg in enumerate(argv):
-        if skip:
-            skip = False
-        elif arg in ("-o", "-I", "--defsym"):
-            skip = True
-        elif not arg.startswith("-"):
-            found.append(i)
-    return found
-
-
-def main(argv):
-    real = shutil.which(REAL_AS)
-    if not real:
-        sys.exit(f"asm_memzero: {REAL_AS} is not on PATH")
-    found = inputs(argv)
-    if "-o" in argv:
-        if len(found) != 1:
-            sys.exit(f"asm_memzero: expected one assembly input, got {len(found)}: {' '.join(argv)}")
-        src = argv[found[0]]
-        with open(src, encoding="utf-8", errors="surrogateescape") as f:
-            text = f.read()
-        out, joined = rewrite(text, deadline(text, HOT_LIST.read_text()))
-        if not joined:
-            sys.exit("asm_memzero: no `movs r1, #0 ... bl memset` in the link's assembly: the rewrite no longer matches")
-        with open(src, "w", encoding="utf-8", errors="surrogateescape") as f:   # gcc's own temporary file
-            f.write(out)
-    os.execv(real, [real, *argv])
-
-
-if __name__ == "__main__":
-    main(sys.argv[1:])

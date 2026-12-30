@@ -227,7 +227,9 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     return text
 
 
-PROFILER = re.compile(r"^_ZN2k26pcprof")    # the sampler itself: absent from every other build
+# The sampler itself, absent from every other build, and the outliner's pieces (tools/asm_outline.py): a piece is named after its
+# text, and one that is hot disappears when its callers are listed.
+PROFILER = re.compile(r"^(?:_ZN2k26pcprof|k2_outlined_)")
 
 
 def write_list(sections, h, funcs, pins, out, head, extra_pins=()):
