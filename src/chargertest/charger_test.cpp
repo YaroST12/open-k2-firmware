@@ -1226,6 +1226,7 @@ void Runner::add(const Step& s) {
 // it stays a CableLimit row and the Enter_Failed data joins its detail (kDetailEprOfferedRefused + data); any other answer
 // (no contract, ...) leaves it alone.
 void Runner::epr_skips(Reason r, uint8_t detail) {
+    epr_shrink();
     for (auto& s : std::span<Step>(steps_.data(), count_)) {
         if (!is_epr(s.algorithm)) continue;
         if (s.verdict == Verdict::Skip && s.detail == kDetailEprOffered) {
@@ -1261,6 +1262,53 @@ void Runner::epr_info_rows(const pd::SourceCaps& caps, const Input& in) {
     info_rows_ = true;
     evidence_.epr_list = pd_version::epr_list_seen(in.epr_info->epr, in.epr_info->num_pdos);
     replan_pd(caps, in, false);
+}
+// The entry is asked for, the levels are known already (the informational list) and the journal still owes the plan: the EPR rows
+// come now, so that one write holds them all and the row behind the first one does not wait for a second. They are a guess until the
+// entry answers with the same list: anything else (another list, a refusal, a reset, the run's end) goes through epr_shrink() first.
+[[gnu::noinline]] void Runner::epr_grow(const Input& now) {
+    constexpr size_t kRoom = 16;   // more rows than an EPR list plans: nothing is ever dropped for a guess
+    if (info_ != 3 || !info_ready(now) || !now.epr_info->epr || now.epr_info->epr_partial || now.epr_info->spec_rev != evidence_.wire_rev ||
+        plan_frozen_ || count_ + kRoom > kMaxSteps || env_.journal_ready()) return;
+    Input in = now;
+    in.epr_proof = true;
+    const auto selected = opts_.selected;
+    for (const auto a : {Algorithm::Epr, Algorithm::EprAvs}) {
+        size_t at = 0;
+        while (at < count_ && steps_[at].algorithm != a) ++at;
+        if (at == count_) continue;
+        bool first = true;
+        opts_.selected = bit(a);
+        plan_pd_unit(Unit::Pd, *in.epr_info, opts_, in, [&](const Step& s) {
+            if (!first) {   // no insert_row(): the page and the journal hear of the rows once, below, not from inside the planner
+                ++at;
+                std::copy_backward(steps_.begin() + std::ptrdiff_t(at), steps_.begin() + std::ptrdiff_t(count_), steps_.begin() + std::ptrdiff_t(count_) + 1);
+                ++count_;
+            }
+            steps_[at] = s; first = false;
+        }, false);
+    }
+    opts_.selected = selected;
+    epr_grown_ = true;
+    index_ = std::min(pick(), count_);
+    plan_moved_on();
+}
+// Back to the one placeholder per EPR algorithm that a list in SPR mode plans.
+[[gnu::noinline]] void Runner::epr_shrink() {
+    if (!epr_grown_) return;
+    epr_grown_ = false;
+    for (const auto a : {Algorithm::Epr, Algorithm::EprAvs}) {
+        bool first = true;
+        for (size_t n = 0; n < count_;) {
+            if (steps_[n].algorithm != a) { ++n; continue; }
+            if (!first) { drop_row(n); continue; }
+            Step& s = steps_[n++];
+            s = {}; s.group = Group::Pd; s.algorithm = a; s.verdict = Verdict::Skip; s.reason = Reason::NoOffer;
+            first = false;
+        }
+    }
+    index_ = std::min(pick(), count_);
+    plan_moved_on();
 }
 // An EPR row of an SPR list whose PDO 1 carries the EPR bit is skipped NoOffer by the plan only as a placeholder: the entry (or the
 // informational list, or a refusal) rewrites it. The journal gets it only when the run ends with it still standing (final), never
@@ -1333,7 +1381,7 @@ void Runner::replan_pd(const pd::SourceCaps& caps, const Input& now, bool refres
         steps_[j] = s;
     }
     if (refresh_evidence) caps_evidence(caps);
-    late_pd_ = false; plan_sig_ = caps_sig(caps);
+    late_pd_ = false; plan_sig_ = caps_sig(caps); epr_grown_ = false;
     const size_t first = pick();
     index_ = first == SIZE_MAX ? count_ : first;   // the rows moved: the cursor follows
     if (layout_sig({steps_.data(), count_}) != before) plan_moved_on();
@@ -2722,6 +2770,7 @@ void Runner::next(const Input& in) {
     begin_unit(unit_of(steps_[i]), in);
 }
 void Runner::skip_pending(Reason r) {
+    epr_shrink();
     // Every caller ends the run (a unit's own skips are skip_unit): close it before the first skip row is written.
     if (count_rows(kAllUnits, bit(Verdict::Pending))) env_.closing(r);
     skip_rows(kAllUnits, r);
@@ -2732,6 +2781,7 @@ void Runner::skip_unit(Reason r) { skip_rows(bit(unit_), r); }
 void Runner::skip_legacy_units(Reason r) { skip_rows(kLegacyUnits, r); }
 // The pending rows of these units, in the plan's order from row `from`, end Skip with this reason.
 [[gnu::noinline]] void Runner::skip_rows(unsigned units, Reason r, size_t from) {
+    epr_shrink();
     for (size_t n = from; n < count_; ++n)
         if (steps_[n].verdict == Verdict::Pending && (units & bit(unit_of(steps_[n])))) record_skip(steps_[n], r);
 }
@@ -3457,7 +3507,9 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
         late_pd_ = count_rows(kPdUnits, bit(Verdict::Pending));
     // The power can also go after that first plan and before the EPR entry: PDO 1 carries the EPR bit, no PD row has run, and the EPR
     // rows are still the SPR list's placeholders (skipped without an entry answer). The entry was not decided yet: it is decided again.
-    bool entry_open = false;
+    // They can also be there already, planned from the informational list (epr_grow): pending, but the header knows no EPR list yet.
+    // A cut in an EPR row itself says that the entry was made.
+    bool entry_open = false, grown = false;
     if ((e.flags & EprCapable) && !(e.flags & EprTable) && !late_pd_) {
         bool placeholders = false;
         for (const auto& s : std::span<const Step>(steps_.data(), count_)) {
@@ -3465,8 +3517,11 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
             if (is_epr(s.algorithm) && s.verdict == Verdict::Skip &&
                 (s.reason == Reason::NoOffer || s.reason == Reason::CableLimit) && s.detail < kDetailEprOfferedRefused)
                 placeholders = true;
+            grown |= is_epr(s.algorithm) && s.verdict == Verdict::Pending;
         }
-        entry_open = placeholders && !count_rows(kPdUnits, kRan) && has_unit(opts_.units, Unit::Pd);
+        if (phase != Phase::None && phase_index < count_ && is_epr(steps_[phase_index].algorithm)) grown = false;
+        entry_open = (placeholders || grown) && !count_rows(kPdUnits, kRan) && has_unit(opts_.units, Unit::Pd);
+        if (entry_open && grown) { epr_proof_ = false; epr_grown_ = true; }   // a guess proves nothing
     }
     if ((late_pd_ || entry_open) && (opts_.selected & (bit(Algorithm::Epr) | bit(Algorithm::EprAvs)))) epr_stage_ = 3;
     plan_frozen_ = !late_pd_ && !(entry_open && epr_stage_ == 3);   // placeholders are no plan: the list (and the EPR list after the entry) replans them, as at START
@@ -3486,6 +3541,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
             if (phase == Phase::Handover) handover_ = {HandoverOutcome::Reboot, 0};
         }
     }
+    epr_shrink();
     index_ = 0;
     while (index_ < count_ && steps_[index_].verdict != Verdict::Pending) ++index_;
     forget_lists();
@@ -3611,7 +3667,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
     no_cc_ = port_free_ = first_detach_ = port_moved_ = pd_heard_ = keep_unit_ = kept_ = up5_ = false; keep_ms_ = 0; rough_ = lx_long_ = true;   // a resumed run: the attach's past is unknown
     dark_wait_.reset();
-    pd_skips_held_ = false;
+    pd_skips_held_ = epr_grown_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
     pd_retry_ = cut_index_ = SIZE_MAX;
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
@@ -3848,6 +3904,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::poll_baseline(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool pd_active) {
     if (epr_stage_ == 2 && link_resets(in.pd) != resets_) {
         resets_ = link_resets(in.pd); pd_owned_ = false; stable_ = false; phase_ms_ = in.now;
+        epr_shrink();
         if (epr_tries_ < kEprEntryRetries) { pre_ms_ = kEprSettleMs + kEprSettleStepMs * epr_tries_; ++epr_tries_; epr_stage_ = 1; }
         else { pre_ms_ = kEprSettleMs; epr_refused(caps, in); }
         return;
@@ -3901,7 +3958,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             return;
         } else {
             const auto err = env_.request_pd({0, 0, 0});
-            if (err == pd::Err::Ok) { epr_stage_ = 2; epr_ms_ = in.now; pd_owned_ = true; resets_ = link_resets(in.pd); return; }
+            if (err == pd::Err::Ok) { epr_stage_ = 2; epr_ms_ = in.now; pd_owned_ = true; resets_ = link_resets(in.pd); epr_grow(in); return; }
             epr_refused(caps, in);
         }
     }
@@ -3909,7 +3966,10 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (caps.epr && !caps.epr_partial && in.pd.epr_mode && in.pd.state == pd::SinkState::Ready &&
             in.pd.result == pd::SinkResult::Ok && !in.pd.held) {
             epr_stage_ = 0; epr_proof_ = in.epr_proof = true;
+            const bool grown = epr_grown_;
+            if (grown && (!in.epr_info || caps_sig(caps) != caps_sig(*in.epr_info))) epr_shrink();   // planned from another list
             replan_pd(caps, in, true);
+            if (grown) plan_moved_on();   // the same rows: the journal's header still has to name the EPR list
         } else if (in.pd.state == pd::SinkState::Failed || in.now - epr_ms_ >= 8000) {
             epr_refused(caps, in);
             release(in, false); return;
@@ -4137,6 +4197,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         if ((s.verdict != Verdict::Pending && s.verdict != Verdict::Running) || unit_of(s) != unit_) continue;   // a unit watches its own rows
         if (s.group != Group::Pd) { legacy_pending = true; continue; }
         if (is_mi_chain(s)) continue;   // no offer of its own: the chain row reads whatever list the source holds
+        if (epr_grown_ && s.pos >= 8) continue;   // a guess while the entry runs: the list is still coming in, chunk by chunk
         if (!caps.valid && (dark || in.now - caps_gone_ms_ < kCapsReturnMs)) continue;
         if (caps.valid && !caps.epr && s.pos >= 8 && epr_capable_caps(caps) && caps.spec_rev == evidence_.wire_rev) continue;
         if (caps.valid && caps.spec_rev == evidence_.wire_rev && s.pos > caps.num_pdos) {   // the list is cut short above this row

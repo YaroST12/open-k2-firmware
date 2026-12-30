@@ -595,7 +595,7 @@ void ChargerTestSession::replan(unsigned follow, unsigned withdrawn, unsigned ba
 // rows (count or layout) are rewritten, and the header that names them. Only noted here (a hash pass, no flash); journal_pump()
 // writes them, one file per tick. The Runner does not request above 5 V before they are on flash (journal_ready()).
 void ChargerTestSession::plan_changed() {
-    if (journal_active_ && !journal_closed_) charger_journal::hw::note_plan(runner_.steps());
+    if (journal_active_ && !journal_closed_) charger_journal::hw::note_plan(runner_.steps(), runner_.evidence());
 }
 // The phase marker names a row by its place in the section files: until a replan's files are written an above-5 V request waits in
 // the Baseline (no contract is held there), the page pumping them. A journal that is not live holds nothing back.

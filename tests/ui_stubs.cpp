@@ -1459,7 +1459,7 @@ void note(std::span<const charger_test::Step>, std::size_t index) {
     for (const auto i : g_stub.journal_noted) if (i == index) return;
     g_stub.journal_noted.push_back(index);
 }
-void note_plan(std::span<const charger_test::Step>) {
+void note_plan(std::span<const charger_test::Step>, const charger_test::Evidence&) {
     if (g_stub.journal_job && g_stub.journal_job_arm) return;   // the arm writes the plan as it stands when its last file goes in
     if (!g_stub.journal_plan_dirty) { g_stub.journal_replan_starts++; g_stub.journal_replan_left = g_stub.replan_pumps; }
     g_stub.journal_plan_dirty = true;

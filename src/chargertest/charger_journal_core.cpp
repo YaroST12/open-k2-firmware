@@ -332,6 +332,10 @@ void Journal::note_plan(std::span<const charger_test::Step> steps) {
         dirty_ |= kOrderBit, plan_dirty_ |= kOrderBit;
 }
 
+void Journal::note_evidence(const charger_test::Evidence& e) {
+    if (live() && ((e.flags ^ hflags_) & charger_test::EprTable)) dirty_ |= kEvidenceBit;
+}
+
 void Journal::adopt(const Replay& r) {
     forget();
     const std::span<const charger_test::Step> all(r.steps.data(), r.count);
@@ -339,7 +343,7 @@ void Journal::adopt(const Replay& r) {
         srows_[s] = hrows_[s] = std::uint16_t(section_rows(all, Section(s)));
         ssig_[s] = hsig_[s] = layout_sig(Section(s), all);
     }
-    hord_sig_ = detail::order_sig(all); hord_known_ = true;
+    hord_sig_ = detail::order_sig(all); hord_known_ = true; hflags_ = r.evidence.flags;
     armed_ = true;
 }
 
@@ -455,7 +459,9 @@ Err Journal::flush(std::uint32_t run_id, const charger_test::Options& o, const c
                    std::span<const charger_test::Step> steps) {
     if (broken_) { clear_dirty(); return Err::Broken; }
     bool did = false;
-    Err x = write_dirty(steps, did);
+    // The evidence before the rows' verdicts: a verdict behind an EPR entry is never on flash under a header that knows no EPR list.
+    const bool evidence = (dirty_ & kEvidenceBit) && !plan_pending();
+    Err x = evidence ? write_header(run_id, o, e, steps) : write_dirty(steps, did);
     if (x == Err::Ok && !did && header_stale()) x = write_header(run_id, o, e, steps);
     if (x != Err::Ok) clear_dirty();   // nothing more is tried on a failed volume
     return x;
@@ -504,7 +510,8 @@ Err Journal::write_header(std::uint32_t run_id, const charger_test::Options& o, 
     if (const Err x = put(kHeaderPath, {buf.data(), encode_header(buf, run_id, o, e, si)}); x != Err::Ok) return x;
     hrows_ = srows_; hsig_ = ssig_;
     hord_sig_ = detail::order_sig(steps); hord_known_ = true;
-    dirty_ &= std::uint8_t(~kOrderBit); plan_dirty_ &= std::uint8_t(~kOrderBit);
+    hflags_ = e.flags;
+    dirty_ &= std::uint8_t(~(kOrderBit | kEvidenceBit)); plan_dirty_ &= std::uint8_t(~kOrderBit);
     return Err::Ok;
 }
 

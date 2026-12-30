@@ -194,6 +194,7 @@ struct Fake final : ct::Env {
     // that window lasts 8 ms on a healthy source and until the Hard Reset (75 ms) on this one.
     int epr_row_hr = 0;   // the next n PD row Requests made while in EPR mode are answered by a source Hard Reset (it drops EPR mode, re-announces its SPR list)
     int entry_resets_row = 0, entry_resets_base = 0; uint32_t reset_dark_ms = 1500, dip_until = 0, reset_at = 0, partial_ms = 150;   // 150: the tick is 100 ms, one poll must see the window
+    uint32_t entry_base_ms = 0, base_end_at = 0;   // the baseline entry is answered that much later (0 = at once)
     std::vector<uint32_t> entry_times;   // `now` of every EPR entry attempt
     enum class RowEntry { Ok, Refused, Silent, Reset };
     std::vector<RowEntry> row_entries; uint32_t entry_end_at = 0; bool entry_silent = false;   // see request_pd; past the end every entry is answered
@@ -237,7 +238,7 @@ struct Fake final : ct::Env {
     size_t events = 0, cut_event = SIZE_MAX; bool dead = false;
     bool alive() { if (dead) return false; if (events++ == cut_event) { dead = true; return false; } return true; }
     void k2_rebooted() {
-        dead = false; cut_event = SIZE_MAX;
+        dead = false; cut_event = SIZE_MAX; base_end_at = 0;
         // The charger kept its power: it is back at its 5 V default with its list; the K2 has no contract and a new attach.
         if (in.pd.epr_mode && spr_caps.valid) caps = spr_caps;
         if (!caps.valid && saved.valid) caps = saved;
@@ -300,6 +301,11 @@ struct Fake final : ct::Env {
                 return pd::Err::Ok;
             }
             exit_left = false;
+        }
+        if (c.pos) jr_age_at = in.now;
+        if (c.pos == 0 && entry_base_ms) {   // the answer (a list, a refusal) takes its time
+            in.pd.state = pd::SinkState::EprEntering; in.pd.result = pd::SinkResult::None; base_end_at = in.now + entry_base_ms;
+            return pd::Err::Ok;
         }
         if (c.pos == 0) {
             if (epr_refuse) {
@@ -440,6 +446,7 @@ struct Fake final : ct::Env {
     }
     void release(bool pd) override {
         if (!alive()) return;
+        jr_age_at = in.now;
         ++releases; fc_releases += !pd; if (!pd) in.fc_held = false;
         if (real && pd) { real->release(in.now); in.pd = real->status(); return; }
         collapse_t0 = 0; in.ibus_ma = 0; out_on = false; ka_at = ka_end = 0; silent_end_at = 0; no_change_end_at = 0;
@@ -526,9 +533,15 @@ struct Fake final : ct::Env {
     void hold_begin(const ct::Step&, uint32_t post_ms) override { posts.push_back(post_ms); }
     void phase(ct::Phase p, size_t i) override { if (!alive()) return; phases.push_back({p, i}); if (jr && rn) jr->phase(p, rn->steps(), i); }
     // The UI's journal_ready()/journal_waited(): a test sets journal_blocked to model section files still to be written.
-    bool journal_blocked = false;
+    // jr_lazy: the page's own way instead: one file per poll, never within 600 ms of a contract (kAfterContractMs) or in a request,
+    // and not before the first EPR entry: the plan is still owed there.
+    bool journal_blocked = false, jr_lazy = false; uint32_t jr_age_at = 0;
+    void journal_step() {
+        if (!jr_lazy || !jr || !rn || dead || entry_times.empty() || rn->quiet() || !jr->pending() || in.now - jr_age_at < 600) return;
+        jr->pump(rn->run_id(), jopts, rn->evidence(), rn->steps());
+    }
     std::vector<uint32_t> waited;   // wait-for-replan durations, one per request that was parked and then went
-    bool journal_ready() override { return !journal_blocked; }
+    bool journal_ready() override { return !journal_blocked && !(jr_lazy && jr && jr->plan_pending()); }
     void journal_waited(uint32_t ms) override { waited.push_back(ms); }
     void attempt(size_t i, uint8_t n) override { attempts.push_back({i, n}); if (jr) jr->attempt(i, n); }   // restore() time: not a run event
     std::vector<size_t> closings;   // records journaled before each closing() call
@@ -542,7 +555,9 @@ struct Fake final : ct::Env {
     // The UI notes the change and pumps one file per tick; the Fake writes all of it at once (the journal's own tests cover the pieces).
     void plan_changed() override {
         ++plan_changes;
-        if (jr && rn) { jr->note_plan(rn->steps()); jr->settle(rn->run_id(), jopts, rn->evidence(), rn->steps()); }
+        if (!jr || !rn) return;
+        jr->note_plan(rn->steps()); jr->note_evidence(rn->evidence());
+        if (!jr_lazy) jr->settle(rn->run_id(), jopts, rn->evidence(), rn->steps());
     }
     // pattern budget-reannounce-mid-run: (follow, withdrawn, back) of every mid-run re-plan, in call order.
     std::vector<std::array<unsigned, 3>> replans;
@@ -556,7 +571,7 @@ struct Fake final : ct::Env {
         if (rn) record_quiet.push_back(rn->quiet());
         if (jr && rn) {
             jr->note(rn->steps(), size_t(&s - rn->steps().data()));
-            jr->settle(rn->run_id(), jopts, rn->evidence(), rn->steps());
+            if (!jr_lazy) jr->settle(rn->run_id(), jopts, rn->evidence(), rn->steps());
         }
     }
     // Unit lifecycle model (docs/features/CHARGER_TEST_FLOW.md): detach() = Rd off, the source drops its output and its caps; attach(mode) =
@@ -724,6 +739,15 @@ struct Fake final : ct::Env {
     void tick(ct::Runner& r, unsigned ms) {
         for (unsigned n = 0; n < ms; n += step_ms) {
             in.now += step_ms;
+            if (base_end_at && in.now >= base_end_at) {
+                base_end_at = 0;
+                if (epr_refuse) { in.pd.state = pd::SinkState::Failed; in.pd.result = pd::SinkResult::EprFailed; in.pd.epr_fail = epr_refuse_code; }
+                else {
+                    spr_caps = caps; caps = epr_caps; in.pd.epr_mode = true; in.pd.held = false;
+                    in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Ok; in.pd.mv = 5000;
+                }
+            }
+            journal_step();
             if (real) real_tick();
             in.lines_free = lines_free_now();
             in.fc_exiting = accp_exit_ms && fc_released && in.now - fc_released_at < accp_exit_ms;
@@ -9711,6 +9735,78 @@ static void test_resume_keeps_the_epr_proof_of_an_unread_cable() {
     const unsigned n = power_loss_sweep(make, {.selected = ct::bit(A::Epr) | ct::bit(A::EprAvs)});
     CHECK_EQ(n > 10u, true);
 }
+// One journal write holds the EPR rows: with the levels known from the informational list and the plan still to be written, the rows
+// come at the entry's request, not at its answer. Every outcome ends with the rows, the evidence and the requests of a run whose
+// journal was never behind (no early rows).
+static Fake epr_early_fake() {
+    Fake f = epr_run_fake();
+    f.in.cable_observed = false; f.in.cable_mv = 20000; f.in.cable_ma = 3000;
+    f.in.spoof_on = true; f.in.spoof_mv = 50000; f.in.spoof_ma = 5000;   // the run's EPR identity
+    for (auto* c : {&f.caps, &f.epr_caps}) { c->pdos[4] = pd::decode_pdo((400u << 10) | 500); c->pdos[6] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 100); }   // 20 V 5 A, PPS 5-21 V 5 A
+    f.info_mode = 1; f.info_list = f.epr_caps; f.entry_base_ms = 200; f.step_ms = 20;
+    return f;
+}
+static const ct::Options kEprEarly{.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Epr) | ct::bit(A::Pps) | ct::bit(A::EprAvs)};
+static size_t epr_rows(const ct::Runner& r, bool pending) {
+    size_t n = 0;
+    for (const auto& s : r.steps()) n += (s.algorithm == A::Epr || s.algorithm == A::EprAvs) && (!pending || s.verdict == ct::Verdict::Pending);
+    return n;
+}
+static void test_the_epr_rows_come_with_the_plans_first_write() {
+    enum { Same, OtherVolts, OtherAmps, Refused, Cut1, CutForGood, NoList, Stopped, Lost, Cases };
+    for (int c = 0; c < Cases; ++c) {
+        std::vector<ct::Step> rows[2]; std::vector<ct::Step> recs[2]; uint8_t flags[2] = {}; int asks[2] = {}, state[2] = {}, reb[2] = {}; size_t waits[2] = {}, early[2] = {};
+        for (const int lazy : {0, 1}) {
+            Fake f = epr_early_fake();
+            if (c == OtherVolts) { f.info_list.pdos[8] = {}; f.info_list.num_pdos = 8; }
+            if (c == OtherAmps) f.info_list.pdos[7] = pd::decode_pdo((560u << 10) | 500);
+            if (c == Refused) { f.epr_refuse = true; f.epr_refuse_code = 1; }
+            if (c == Cut1) f.entry_resets_base = 1;
+            if (c == CutForGood) f.entry_resets_base = 9;
+            if (c == NoList) f.info_mode = 2;
+            k2test::RamDisk fl(96); JStore js(fl);
+            ct::Runner r(f); f.jopts = kEprEarly;
+            CHECK_EQ(int(r.start(f.caps, kEprEarly, f.in, true)), int(ct::Reason::None));
+            if (lazy) {
+                js.j.begin(r.run_id(), kEprEarly, r.evidence(), r.steps());
+                f.jr = &js.j; f.rn = &r; f.jr_lazy = true;
+                js.j.note_plan(std::span<const ct::Step>(r.steps()).first(1));   // the plan is still owed when the entry goes out
+            }
+            for (unsigned n = 0; n < 400000 && r.state() != ct::State::Done && r.state() != ct::State::Stopped; n += 20) {
+                f.tick(r, 20);
+                if (f.base_end_at || f.reset_at) early[lazy] = std::max(early[lazy], epr_rows(r, true));
+                if (f.base_end_at && c == Stopped) r.cancel(f.in);
+                if (f.base_end_at && c == Lost) f.in.vbus_mv = 300;
+            }
+            f.tick(r, 3000);
+            rows[lazy].assign(r.steps().begin(), r.steps().end()); flags[lazy] = r.evidence().flags; asks[lazy] = f.pd_requests; state[lazy] = int(r.state());
+            reb[lazy] = r.evidence().rebalanced; waits[lazy] = f.waited.size();
+            for (const auto& s : f.records) if (s.algorithm == A::Epr || s.algorithm == A::EprAvs) recs[lazy].push_back(s);
+            if (lazy && c == Same) {   // the header names the EPR list, though no row moved behind the entry
+                cj::Replay rep; js.j.settle(r.run_id(), kEprEarly, r.evidence(), r.steps()); js.j.replay(rep);
+                CHECK_EQ(rep.evidence.flags & ct::EprTable, ct::EprTable); CHECK_EQ(unsigned(rep.evidence.num_pdos), unsigned(r.evidence().num_pdos));
+            }
+        }
+        CHECK_EQ(early[0], 0u); CHECK_EQ(early[1] > 0, c != NoList);
+        CHECK_EQ(rows[0].size(), rows[1].size()); CHECK_EQ(recs[0].size(), recs[1].size());
+        CHECK_EQ(int(flags[0]), int(flags[1])); CHECK_EQ(asks[0], asks[1]); CHECK_EQ(state[0], state[1]); CHECK_EQ(reb[0], reb[1]);
+        CHECK_EQ(waits[0], 0u); if (c == Same) CHECK_EQ(waits[1], 0u);
+        if (c == OtherVolts) CHECK_EQ(waits[1] > 0, true);   // written again, as without the early rows
+        const auto same = [](const ct::Step& a, const ct::Step& b) {
+            return a.algorithm == b.algorithm && a.group == b.group && a.pos == b.pos && a.pdo == b.pdo && a.mv == b.mv && a.ma == b.ma && a.avs == b.avs &&
+                   a.continuous == b.continuous && a.verdict == b.verdict && a.reason == b.reason && a.detail == b.detail && a.measured_mv == b.measured_mv;
+        };
+        for (size_t n = 0; n < rows[0].size() && n < rows[1].size(); ++n) CHECK_EQ(same(rows[0][n], rows[1][n]), true);
+        for (size_t n = 0; n < recs[0].size() && n < recs[1].size(); ++n) CHECK_EQ(same(recs[0][n], recs[1][n]), true);
+    }
+}
+// The power goes at any point of such a run, the entry and the row behind it included: the resumed run ends with the same rows.
+static void test_a_reboot_around_the_early_epr_rows() {
+    for (const bool refuse : {false, true}) {
+        const auto make = [=] { Fake f = epr_early_fake(); f.jr_lazy = true; f.epr_refuse = refuse; f.epr_refuse_code = 1; return f; };
+        CHECK_EQ(power_loss_sweep(make, kEprEarly) > 10u, true);
+    }
+}
 // Item A2: a run started with no list heard plans one placeholder row per PD unit; the real rows come with the first list
 // (replan_pd). A reboot in a unit ahead of the PD unit restored the placeholders as the final plan: the PD unit ran one 5 V row.
 static void test_resume_replans_the_late_pd_rows() {
@@ -12538,7 +12634,7 @@ int main() {
     test_self_powered_soft_reset_without_caps_fails_the_unit(); test_self_powered_blocked_legacy_unit_never_detaches();
     test_self_powered_cancel_in_a_legacy_hold_restores_pd();
     test_baseline_epr_entry_cut_by_a_source_hard_reset_is_retried(); test_epr_entry_waits_after_a_rejected_row();
-    test_resume_keeps_the_epr_proof_of_an_unread_cable(); test_resume_replans_the_late_pd_rows(); test_resume_replans_the_late_pd_rows_with_epr();
+    test_resume_keeps_the_epr_proof_of_an_unread_cable(); test_resume_replans_the_late_pd_rows(); test_the_epr_rows_come_with_the_plans_first_write(); test_a_reboot_around_the_early_epr_rows(); test_resume_replans_the_late_pd_rows_with_epr();
     test_epr_row_cut_by_a_source_hard_reset_passes_on_retry();
     test_fc_release_is_issued_once_per_row(); test_fcp_rows_after_the_first_are_retargets_in_one_session(); test_scp_unit_joins_the_fcp_session(); test_5v_row_needs_the_handshake(); test_source_drop_recovers_on_a_non_pd_source(); test_a_lost_row_ends_the_session_so_the_next_row_handshakes_again(); test_session_blip_with_vbus_up_is_not_source_lost(); test_source_gone_stops_the_run(); test_pd_row_survives_one_source_hard_reset(); test_pd_row_gives_up_after_a_second_source_hard_reset();
     test_dark_source_that_returns_is_not_a_change();

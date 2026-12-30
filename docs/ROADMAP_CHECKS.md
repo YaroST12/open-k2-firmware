@@ -68,6 +68,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   Since 2026-12-30 ("perf(chargertest): run a sweep point's window from the ask") the 60 ms run from the ask, not from the grant (host-tested
   only). **Check:** Baseus 140W Deep, Huawei/Samsung on: every UFCS and SCP point within 2 mV of a run with `sweep_early 0`, all rows
   identical, UFCS points closed sooner after the ask than the 126 ms median before, no `FC` failure or missed frame more than before. FH22 the same.
+- **One journal write for the EPR rows** ("perf(chargertest): plan the EPR rows with the first write", host-tested only). The EPR
+  rows go to the journal with the PD plan, so the row behind the first one does not wait for a second write (0 to 480 ms before).
+  **Check:** Baseus 140W with the EPR identity, Medium and Deep: the `replan ok` during the EPR entry names the full row count, no
+  `wait-for-replan` behind it, all rows identical. A charger that refuses the entry, and a run stopped during the entry: the EPR
+  rows read as before. A power cut in the 20 V row: the run resumes, enters EPR again and ends with the same rows.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names

@@ -817,6 +817,34 @@ static void test_note_plan_finds_changed_sections() {
     CHECK_EQ(v.j->pending(), false);
     CHECK_EQ(int(v.j->finish(5, 0)), int(cj::Err::Ok));
 }
+// The run heard its EPR list after the header was written: only the header goes again, ahead of a verdict noted before it, and
+// neither holds a request back.
+static void test_a_late_epr_list_rewrites_the_header_first() {
+    Vol v;
+    auto steps = fh22(true);
+    arm(v, steps);
+    ct::Evidence e = evidence(); e.flags &= uint8_t(~ct::EprTable);
+    v.j->note_evidence(e); v.j->settle(kRun, kOpt, e, steps);
+    CHECK_EQ(v.j->pending(), false);
+    v.j->note_evidence(e);
+    CHECK_EQ(v.j->pending(), false);                     // the same evidence: no write
+    const size_t pps = first_of(steps, A::Pps);
+    steps[pps].verdict = ct::Verdict::Pass;
+    v.j->note(steps, pps);
+    e.flags |= ct::EprTable; e.num_pdos = 9;
+    v.j->note_evidence(e);
+    CHECK_EQ(v.j->pending(), true); CHECK_EQ(v.j->plan_pending(), false);
+    const Snap a = snap(v);
+    CHECK_EQ(int(v.j->pump(kRun, kOpt, e, steps)), int(cj::Err::Ok));
+    CHECK_EQ(changed(a, snap(v)) == "h.rec", true); CHECK_EQ(v.j->plan_pending(), false);
+    v.j->settle(kRun, kOpt, e, steps);
+    CHECK_EQ(changed(a, snap(v)) == "h.rec,pps.sec", true);
+    v.reboot();
+    cj::Replay r; v.j->replay(r);
+    CHECK_EQ(r.found, true); CHECK_EQ(r.evidence.flags & ct::EprTable, ct::EprTable); CHECK_EQ(unsigned(r.evidence.num_pdos), 9u);
+    v.j->adopt(r); v.j->note_evidence(e);
+    CHECK_EQ(v.j->pending(), false);
+}
 static void test_polled_arm_stops_at_a_failure_and_a_too_big_plan() {
     Vol v;
     v.j->start_arm();
@@ -1388,7 +1416,7 @@ int main() {
     test_a_late_avs_list_rewrites_only_the_pps_section(); test_dropping_the_xiaomi_rows_rewrites_only_the_oem_section();
     test_a_verdict_rewrites_only_its_section_and_not_the_header(); test_a_pump_writes_one_file_and_its_cost_is_bounded();
     test_power_cut_mid_section_rewrite(); test_an_old_layout_is_discarded_not_read(); test_a_bad_section_makes_the_run_not_resumable();
-    test_a_resumed_run_keeps_writing_only_what_changed(); test_phase_marker_maps_through_sections(); test_note_plan_finds_changed_sections();
+    test_a_resumed_run_keeps_writing_only_what_changed(); test_phase_marker_maps_through_sections(); test_note_plan_finds_changed_sections(); test_a_late_epr_list_rewrites_the_header_first();
     test_polled_arm_is_bounded_per_pump_and_writes_the_header_last();
     test_polled_arm_stops_at_a_failure_and_a_too_big_plan();
     test_failure_keeps_the_filesystem_error();

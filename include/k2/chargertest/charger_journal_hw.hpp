@@ -37,7 +37,7 @@ void cancel();
 // A row's result changed / the plan changed shape: only noted (a hash pass, no flash). The section files concerned are
 // rewritten by later pump() calls, one per call.
 void note(std::span<const charger_test::Step>, std::size_t index);
-void note_plan(std::span<const charger_test::Step>);
+void note_plan(std::span<const charger_test::Step>, const charger_test::Evidence&);
 // Something is still to be written (an arm, a section file, the header that names them). The Runner does not request above
 // 5 V while this is true.
 bool pending();
