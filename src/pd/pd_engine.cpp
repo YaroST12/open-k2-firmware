@@ -43,6 +43,7 @@ void Engine::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
     }
     const bool ext = (header >> 15) & 1;
     const std::uint8_t type = header & 0x1F;
+    asked.keep(header, payload);
     if (!ext && type == 0x01 && ((header >> 12) & 7) > 0) {
         if (is_noise_frame(header, payload)) return;
         decode_source_caps(caps, header, payload, cc);
@@ -107,6 +108,25 @@ void Engine::on_sop_control(std::uint8_t type, bool from_sink) {
     }
 }
 
+void SourceReadout::keep(std::uint16_t header, std::span<const std::uint8_t> p) {
+    const bool ext = header >> 15;
+    if (!(header & 0x100) || (!ext && !((header >> 12) & 7))) return;   // a sink's (Port Power Role), or a control message
+    if (ext) {
+        if (p.size() < 2) return;
+        const ExtHeader eh = decode_ext_header(k2::le::get16(&p[0]));
+        if (eh.request || eh.chunk_number != 0) return;   // only chunk 0 is kept
+        p = p.subspan(2, std::min<std::size_t>(p.size() - 2, eh.data_size));
+    }
+    const std::uint8_t key = std::uint8_t((header & 0x1F) | (ext ? 0x80 : 0));
+    if (key == kDataAlert && p.size() >= 4) { alert = p[3]; if (alerts != 0xFF) alerts++; }
+    for (unsigned q = 0; q < kAskCount; q++) {
+        const AskSlot& s = kAskSlots[q];
+        if (s.key != key) continue;
+        len[q] = std::uint8_t(std::min<std::size_t>(p.size(), s.cap));
+        std::copy_n(p.begin(), len[q], data.begin() + s.off);
+    }
+}
+
 void Engine::reset_source() {
     const std::uint32_t rx = caps.rx_count, req = contract.requests;
     source_gen++;
@@ -115,6 +135,7 @@ void Engine::reset_source() {
     vdm = {};
     sink_vdm = {};
     ext = {};
+    asked = {};
     mfr_target_batt = false;
     usb.on_source_reset();   // the cable's facts go with reset_cable()
     contract = {};

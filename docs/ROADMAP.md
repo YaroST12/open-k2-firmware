@@ -232,6 +232,20 @@ Rules:
 
 ## Features to build or finish
 
+- **PD chargers are asked every question that returns information** (2026-12-30, k2/source-info; built, not verified on hardware). PD 3,
+  the K2's own contract, never inline, one try each, behind the questions asked before; image +2484 B.
+  - Every attach that asks Get_Source_Cap_Extended: Get_Source_Info (maximum, present and reported power, DPS) and Get_Status.
+  - An Alert of the charger is logged by type and answered with one Get_Status, at most one a second; only logged during a charger
+    test, PD Spec, PD Stress or a twin run.
+  - A Medium or Deep charger test and `k2_remote source-info --read` also ask Get_Battery_Cap and Get_Battery_Status (first battery, only when the
+    charger reports one), Get_Country_Codes and Get_Country_Info (first code).
+  - `k2_remote source-info` [`--json`] shows each question as answered, no answer, not supported, rejected or not asked.
+  **Left:** the pages (Charger header "45W, up to 65W" with a DPS badge, a Limit row, Details, Log, the pop-up when the charger cuts its power, the
+  web page). Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
+  **Check:** Anker A120M (DPS, 65 W to 45 W), Baseus 140W, UGREEN 65W, a PD 2.0 charger, a power bank with a battery count.
+  Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
+  charger-test STARTs without `Hard reset received`, and under a load that heats it one `[PD] Alert from the source` line with one
+  `[PD] Status` behind it and `limited_by` set. Light, Medium and Deep before and after on one charger: the same rows, verdicts and levels.
 - **SCP high power under load** (after 1.5.0): 20 V 5 A and 11 V 6 A with the user's cable and load kit.
 - **PD Spec: check keys, result matrix, new checks** (user 2026-12-10). Keys, ids, the v7 record with the matrix and
   the web page by key are built and verified 2026-12-11 (cd92814d, 77dd1be5, aa4dc646, 89472e6e). Step size,

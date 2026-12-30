@@ -3330,8 +3330,27 @@ static void test_active_pd_commands() {
     check_header(r, 0x47, 25, Status::BadArg, 0);
     run(f, request(0x47, 26, {1, 32}), r);       // only five steps
     check_header(r, 0x47, 26, Status::BadArg, 0);
-    run(f, request(0x47, 27, {9}), r);           // unknown op
+    run(f, request(0x47, 27, {11}), r);          // unknown op
     check_header(r, 0x47, 27, Status::BadArg, 0);
+    // op 9 [9, part]: the source's answers, 58 bytes a part; op 10 [10, mask]: a start that asks every question
+    uint8_t rec[84];
+    for (unsigned i = 0; i < sizeof rec; i++) rec[i] = uint8_t(i);
+    f.rr_result.read = rec;
+    run(f, request(0x47, 60, {9, 0}), r);
+    check_header(r, 0x47, 60, Status::Ok, 58);
+    check_bytes(r, kRspHeader, {0, 1, 2, 3});
+    run(f, request(0x47, 61, {9, 1}), r);
+    check_header(r, 0x47, 61, Status::Ok, 26);
+    check_bytes(r, kRspHeader, {58, 59});
+    run(f, request(0x47, 62, {9, 2}), r);
+    check_header(r, 0x47, 62, Status::BadArg, 0);
+    run(f, request(0x47, 63, {9}), r);
+    check_header(r, 0x47, 63, Status::BadLength, 0);
+    run(f, request(0x47, 64, {10, 15}), r);
+    check_header(r, 0x47, 64, Status::Ok, 9);
+    CHECK_EQ(f.rr_op, 10);
+    run(f, request(0x47, 65, {10, 0}), r);
+    check_header(r, 0x47, 65, Status::BadArg, 0);
     // op 8 [8, ms/10] (lab): the Rd off for that many 10 ms steps (Ra kept), then back: the source sees a detach and a fresh attach
     run(f, request(0x47, 70, {8, 3}), r);
     check_header(r, 0x47, 70, Status::Ok, 9);

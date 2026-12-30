@@ -1131,6 +1131,122 @@ static void qc_svid_latches_and_clears() {
     CHECK_EQ(r.sink.status().qc_svid, false);
 }
 
+// An Alert of the source's: one Get_Status, at most one a second.
+static unsigned status_asks(const Rig& r) {
+    unsigned n = 0;
+    for (const TxMsg& m : r.sent) n += m.header == make_header(kCtlGetStatus, 0, 2);
+    return n;
+}
+static void held_9v(Rig& r) { r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready(); }
+static void alert(Rig& r) { r.data(kDataAlert, 0x10000000u); }   // operating condition change
+
+static void an_alert_asks_one_get_status() {
+    Rig r;
+    SourceReadout read;
+    r.sink.bind_readout(&read);
+    held_9v(r);
+    read.len[kAskStatus] = 7;   // the Status of the attach: the new answer replaces it
+    alert(r);
+    r.run(20);
+    CHECK_EQ(status_asks(r), 1u);
+    CHECK_EQ(int(read.len[kAskStatus]), 0);
+    CHECK_EQ(int(read.ask[kAskStatus]), int(Asked::NoAnswer));
+    r.run(3000);
+    CHECK_EQ(status_asks(r), 1u);
+}
+
+static void repeated_alerts_ask_once_a_second() {
+    Rig r;
+    held_9v(r);
+    for (int i = 0; i < 5; i++) { alert(r); r.run(50); }
+    CHECK_EQ(status_asks(r), 1u);
+    r.run(1000);
+    CHECK_EQ(status_asks(r), 2u);   // the four that came inside the second share one
+    r.run(3000);
+    CHECK_EQ(status_asks(r), 2u);
+}
+
+static void an_alert_during_a_request_waits() {
+    Rig r;
+    held_9v(r);
+    r.sink.trigger({3, 0, 0}, r.now); r.pump();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Requesting));
+    alert(r);
+    r.run(20);
+    CHECK_EQ(status_asks(r), 0u);
+    r.ctl(kCtlAccept);
+    r.run(20);
+    CHECK_EQ(status_asks(r), 0u);
+    r.ctl(kCtlPsRdy);
+    r.run(20);
+    CHECK_EQ(status_asks(r), 1u);
+}
+
+static void alerts_that_send_nothing() {
+    {   // inline: another sink's line
+        Rig r;
+        held_9v(r);
+        r.sink.set_answers_sop(false);
+        alert(r);
+        r.run(2000);
+        CHECK_EQ(status_asks(r), 0u);
+    }
+    {   // PD 2.0 has no Alert or Get_Status
+        Rig r;
+        r.caps.spec_rev = 1;
+        r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        alert(r);
+        r.run(2000);
+        for (const TxMsg& m : r.sent) CHECK_EQ((m.header & 0x1F) == kCtlGetStatus && !((m.header >> 12) & 7), false);
+    }
+    {   // no contract
+        Rig r;
+        alert(r);
+        r.run(20);
+        held_9v(r);
+        r.run(2000);
+        CHECK_EQ(status_asks(r), 0u);
+    }
+    {   // a run owns the link: dropped, not kept for later
+        Rig r;
+        held_9v(r);
+        r.sink.set_alert_ask(Sink::AlertAsk::Drop);
+        alert(r);
+        r.run(20);
+        r.sink.set_alert_ask(Sink::AlertAsk::Ask);
+        r.run(2000);
+        CHECK_EQ(status_asks(r), 0u);
+    }
+    {   // another sequence has the line: it waits
+        Rig r;
+        held_9v(r);
+        r.sink.set_alert_ask(Sink::AlertAsk::Wait);
+        alert(r);
+        r.run(500);
+        CHECK_EQ(status_asks(r), 0u);
+        r.sink.set_alert_ask(Sink::AlertAsk::Ask);
+        r.run(20);
+        CHECK_EQ(status_asks(r), 1u);
+    }
+}
+
+static void a_refused_or_silent_alert_status_is_recorded() {
+    Rig r;
+    SourceReadout read;
+    r.sink.bind_readout(&read);
+    held_9v(r);
+    alert(r);
+    r.run(20);
+    r.ctl(kCtlNotSupported);
+    CHECK_EQ(int(read.ask[kAskStatus]), int(Asked::NotSupported));
+    r.run(1100);
+    alert(r);
+    r.run(500);   // silence
+    CHECK_EQ(int(read.ask[kAskStatus]), int(Asked::NoAnswer));
+    r.ctl(kCtlNotSupported);   // too late to be this question's
+    CHECK_EQ(int(read.ask[kAskStatus]), int(Asked::NoAnswer));
+}
+
 static void soft_reset_stamps_tx_and_accept_us() {
     Rig r;
     r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
@@ -3131,5 +3247,10 @@ int main() {
     variable_and_battery_pdo_plan_and_decode();
     qc_svid_latches_and_clears();
     soft_reset_stamps_tx_and_accept_us();
+    an_alert_asks_one_get_status();
+    repeated_alerts_ask_once_a_second();
+    an_alert_during_a_request_waits();
+    alerts_that_send_nothing();
+    a_refused_or_silent_alert_status_is_recorded();
     return test_report("test_pd_sink");
 }

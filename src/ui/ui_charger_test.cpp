@@ -464,7 +464,7 @@ void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos
 }
 [[gnu::noinline]] bool ChargerTestSession::probe_identity(bool on) {
     if (on) {
-        if (fusb302::probe_start(runner_.start_answers_hold())) return true;
+        if (fusb302::probe_start(runner_.start_answers_hold(), runner_.level() == ct::Level::Light ? pd::kAskAttach : pd::kAskCount)) return true;
         K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");
         return false;   // ident_ stays NotAsked
     }
@@ -700,7 +700,7 @@ void ChargerTestSession::claim_step(uint32_t now) {
     const bool have = source_claim_w() != 0;
     const bool timed_out = now - arm_t0_ >= kClaimWaitMs;
     if (!have && !timed_out) {
-        if (!claim_asked_) claim_asked_ = fusb302::probe_start();   // refused while the sink is busy: asked again next tick
+        if (!claim_asked_) claim_asked_ = fusb302::probe_start(false, 0);   // refused while the sink is busy: asked again next tick
         if (!claim_asked_ || fusb302::probe_status().state == pd::ProbeState::Running) return;
     }
     if (claim_asked_) fusb302::probe_abort();

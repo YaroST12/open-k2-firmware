@@ -241,7 +241,7 @@ struct StubState {
     k2::pd::IdStatus ident{};
     k2::pd::ProbeStatus probe{};
     k2::pd::ExtInfo ext{};
-    int probes = 0; bool probe_ok = true;   // probe_start() calls and its answer
+    int probes = 0; unsigned probe_asks = 0; bool probe_ok = true;   // probe_start() calls and its answer
     k2::pd::Err request_err = k2::pd::Err::Ok;
     k2::pd::Choice last_choice{};
     bool last_confirmed = false, last_over_load = false;

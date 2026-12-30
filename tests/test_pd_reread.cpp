@@ -560,9 +560,184 @@ void test_a_hold_does_not_stretch_the_budget_or_the_answer_wait() {
     CHECK_EQ(g.sent.size(), 1u);
 }
 
+// The tail: Get_Source_Info and Get_Status behind everything else, once per attach, only where Source_Capabilities_Extended is asked.
+struct AskRig : Rig {
+    Engine ext;
+    AskRig(std::uint8_t mask = kRereadCapsExt, std::uint8_t rev = 2, unsigned asks = kAskAttach) {
+        RereadOpts o;
+        o.ask = &ext;
+        o.asks = std::uint8_t(asks);
+        start(mask, rev, 6, false, o);
+    }
+    // the driver: the engine decodes, then the sequencer hears it
+    void from_source(std::uint16_t header, std::span<const std::uint8_t> d) {
+        ext.asked.keep(header, d);
+        deliver(Sop::Sop, header, d.data(), d.size());
+    }
+    void source_info() {
+        const std::uint8_t d[8] = {45, 45, 65, 0, 90, 0x04, 0x01, 0x40};
+        from_source(make_header(kDataSourceInfo, 2, 2) | 0x100, d);
+    }
+    void status() {
+        const std::uint8_t d[12] = {7, 0x80, 45, 6, 0, 0, 2, 0, 0};
+        from_source(make_header(kExtStatus, 3, 2, true) | 0x100, d);
+    }
+    Asked asked(unsigned q) const { return ext.asked.ask[q]; }
+};
+
+void test_the_attach_questions_come_last() {
+    AskRig g;
+    CHECK_EQ(g.next(), true);
+    g.ext_caps();
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[1].header, make_header(kCtlGetSourceInfo, 0, 2));
+    CHECK_EQ(g.sent[1].len, 0);
+    g.source_info();
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[2].header, make_header(kCtlGetStatus, 0, 2));
+    g.status();
+    CHECK_EQ(g.r.status().state == RereadState::Done, true);
+    CHECK_EQ(g.r.status().ok_mask, kRereadCapsExt);   // the masks keep their meaning
+    CHECK_EQ(g.r.status().skipped_mask, 0);
+    CHECK_EQ(int(g.r.status().asked), 3);
+    CHECK_EQ(int(g.ext.asked.len[kAskSourceInfo]), 8);
+    CHECK_EQ(int(g.ext.asked.len[kAskStatus]), 7);
+    CHECK_EQ(g.sent.size(), 3u);
+}
+
+void test_asks_tell_refusal_from_silence() {
+    AskRig g;
+    g.next(); g.control(kCtlNotSupported);
+    g.next(); g.control(kCtlNotSupported);
+    g.next(); g.control(kCtlReject);
+    CHECK_EQ(int(g.asked(kAskSourceInfo)), int(Asked::NotSupported));
+    CHECK_EQ(int(g.asked(kAskStatus)), int(Asked::Rejected));
+    CHECK_EQ(g.r.status().state == RereadState::Done, true);
+    AskRig s;
+    s.next(); s.ext_caps();
+    CHECK_EQ(s.next(), true);                       // Get_Source_Info goes unanswered
+    const std::uint32_t at = s.now - 10;
+    CHECK_EQ(s.next(), true);                       // Get_Status after the short window, no retry
+    CHECK_EQ(s.sent[2].header, make_header(kCtlGetStatus, 0, 2));
+    CHECK_EQ(s.now - 10 - at <= kAskRespMs + 20u, true);
+    CHECK_EQ(int(s.asked(kAskSourceInfo)), int(Asked::NoAnswer));
+    CHECK_EQ(s.next(200), false);
+    CHECK_EQ(s.r.status().state == RereadState::Done, true);
+    CHECK_EQ(int(s.asked(kAskStatus)), int(Asked::NoAnswer));
+}
+
+void test_asks_once_per_attach_and_only_with_caps_ext() {
+    {
+        AskRig g;
+        g.ext.asked.ask[kAskSourceInfo] = Asked::NotSupported;   // asked before on this attach
+        g.ext.asked.len[kAskStatus] = 7;                         // a Status is held already
+        g.next(); g.ext_caps();
+        CHECK_EQ(g.r.status().state == RereadState::Done, true);
+        CHECK_EQ(g.sent.size(), 1u);
+    }
+    {
+        AskRig g(kRereadGetCap);   // no Source_Capabilities_Extended: nothing extra
+        g.next(); g.source_cap(6, false);
+        CHECK_EQ(g.r.status().state == RereadState::Done, true);
+        CHECK_EQ(g.sent.size(), 1u);
+    }
+    {
+        AskRig g(kRereadCapsExt | kRereadGetCap, 1);   // PD 2.0
+        g.next(); g.source_cap(6, false);
+        CHECK_EQ(g.r.status().state == RereadState::Done, true);
+        CHECK_EQ(g.sent.size(), 1u);
+        CHECK_EQ(int(g.asked(kAskSourceInfo)), int(Asked::No));
+    }
+}
+
+// Medium / Deep and an explicit read: the battery of a source that has one, the country codes and the first code's info.
+struct DeepRig : AskRig {
+    explicit DeepRig(std::uint8_t batteries) : AskRig(kRereadCapsExt, 2, kAskCount) {
+        next(); ext_caps();
+        ext.ext.caps_ext.valid = true;
+        ext.ext.caps_ext.batteries = batteries;
+        next(); source_info();
+        next(); status();
+    }
+    void data(std::uint8_t type, std::initializer_list<std::uint8_t> d) {   // an extended answer: header, data, padding
+        std::vector<std::uint8_t> b{std::uint8_t(d.size()), 0x80};
+        b.insert(b.end(), d);
+        while (b.size() % 4) b.push_back(0);
+        from_source(make_header(type, std::uint8_t(b.size() / 4), 2, true) | 0x100, b);
+    }
+    std::uint32_t word(std::size_t i) const { std::uint32_t w; __builtin_memcpy(&w, sent[i].data.data(), 4); return w; }
+};
+
+void test_every_question_in_order() {
+    DeepRig g(0x01);
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[3].header, make_header(kExtGetBatteryCap, 1, 2, true));
+    CHECK_EQ(g.sent[3].len, 4);
+    CHECK_EQ(g.word(3), 0x8001u);
+    g.data(kExtBatteryCaps, {0x17, 0x27, 0x34, 0x12, 0xD0, 0x02, 0xBC, 0x02, 0});
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[4].header, make_header(kExtGetBatteryStatus, 1, 2, true));
+    const std::uint8_t bs[4] = {0, 0x06, 0x58, 0x02};
+    g.from_source(make_header(kDataBatteryStatus, 1, 2) | 0x100, bs);
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[5].header, make_header(21, 0, 2));
+    g.data(kExtCountryCodes, {2, 0, 'C', 'N', 'D', 'E'});
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[6].header, make_header(7, 1, 2));
+    CHECK_EQ(g.word(6), 0x434E0000u);   // the specification's own example for "CN"
+    g.data(kExtCountryInfo, {'C', 'N', 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14});
+    CHECK_EQ(g.r.status().state == RereadState::Done, true);
+    CHECK_EQ(g.sent.size(), 7u);
+    CHECK_EQ(int(g.r.status().asked), 0x3F);
+    CHECK_EQ(int(g.ext.asked.len[kAskBatteryCap]), 9);
+    CHECK_EQ(int(g.ext.asked.len[kAskBatteryStatus]), 4);
+    CHECK_EQ(int(g.ext.asked.len[kAskCountryCodes]), 6);
+    CHECK_EQ(int(g.ext.asked.len[kAskCountryInfo]), 16);   // the room, not more
+    CHECK_EQ(int(g.ext.asked.answer(kAskCountryInfo)[15]), 12);
+}
+
+void test_what_is_not_asked() {
+    for (const std::uint8_t none : {0x00, 0x05, 0xF0}) {   // no battery, or a count the specification calls invalid
+        DeepRig g(none);
+        CHECK_EQ(g.next(), true);
+        CHECK_EQ(g.sent[3].header, make_header(21, 0, 2));
+        g.control(kCtlNotSupported);                 // no codes: no Get_Country_Info either
+        CHECK_EQ(g.next(200), false);
+        CHECK_EQ(g.r.status().state == RereadState::Done, true);
+        CHECK_EQ(int(g.asked(kAskBatteryCap)), int(Asked::No));
+        CHECK_EQ(int(g.asked(kAskBatteryStatus)), int(Asked::No));
+        CHECK_EQ(int(g.asked(kAskCountryCodes)), int(Asked::NotSupported));
+        CHECK_EQ(int(g.asked(kAskCountryInfo)), int(Asked::No));
+    }
+    DeepRig empty(0);
+    empty.next();
+    empty.data(kExtCountryCodes, {0, 0});            // answered with no code in it
+    CHECK_EQ(empty.next(200), false);
+    CHECK_EQ(int(empty.asked(kAskCountryInfo)), int(Asked::No));
+    DeepRig slot(0x20);                              // hot swappable slots alone: the first is reference 4
+    slot.next();
+    CHECK_EQ(slot.word(3), 0x48001u);
+}
+
+void test_asks_wait_out_a_held_link() {
+    AskRig g;
+    g.next(); g.ext_caps();
+    g.link.hold = true;
+    CHECK_EQ(g.next(500), false);
+    g.link.hold = false;
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[1].header, make_header(kCtlGetSourceInfo, 0, 2));
+}
+
 }  // namespace
 
 int main() {
+    test_the_attach_questions_come_last();
+    test_asks_tell_refusal_from_silence();
+    test_asks_once_per_attach_and_only_with_caps_ext();
+    test_every_question_in_order();
+    test_what_is_not_asked();
+    test_asks_wait_out_a_held_link();
     test_a_finished_chain_ends_the_settle();
     test_a_held_link_sends_nothing_until_the_hold_ends();
     test_a_hold_does_not_stretch_the_budget_or_the_answer_wait();

@@ -343,6 +343,9 @@
 //                                    on and forces the attach scan to CC2; on = 0 ends it; on > 1 BadArg. Busy when
 //                                    refused (sink inline, a contract or tool running, boot-pinned Rd that reaches CC1, VCONN experiment).
 //                                    RAM only: also ends on a detach (not inside a charger-test run), op 2 and a reboot.
+//                                    op 9 [9, part 0..1] what the source answered on this attach: part x 58 bytes into
+//                                    pd::SourceReadout (k2/pd/pd_ext.hpp), up to 58; tools/source_info.py decodes it.
+//                                    op 10 [10, mask] op 1 that also asks every question of pd::AskQ, anew.
 //                                    state = pd::RereadState, step = pd::RereadStep, flags bit 0 = an SPR AVS APDO
 //                                    came back, bit 1 = still attaching (waiting for the contract / settling), bit 2 =
 //                                    no contract came (nothing sent), bit 3 = the Ra mode is on. pdos_before = PDOs held
@@ -722,6 +725,7 @@ constexpr size_t kRspHeader = 6;
 constexpr size_t kMaxReqPayload = kFrameSize - kReqHeader;   // 59
 constexpr size_t kMaxRspPayload = kFrameSize - kRspHeader;   // 58
 inline constexpr uint8_t kIdentifyOpExt = 3;   // IdentifyDevice op: the second status part (IdentifyProgress)
+inline constexpr uint8_t kRereadAnswers = 9, kRereadEvery = 10;   // PdReread ops: the source's answers, a start that asks every question
 constexpr uint8_t kProtoVersion = 1;
 constexpr size_t kPingGitLen = 24;   // NUL padded; fits "<7-char hash>-dirty" and a tag-describe string
 
@@ -765,7 +769,7 @@ enum class Cmd : uint8_t {
     PdRelease = 0x44,       // back to 5 V (Request PDO 1)
     PdMatch = 0x45,         // passive wants-vs-offers verdict -> MatchSnapshot (see encode_match)
     UsbLink = 0x46,         // USB / Thunderbolt link classified from sniffed PD -> UsbLinkSnapshot (see encode_usb_link)
-    PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms -> RereadInfo (see above)
+    PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms, 9 the source's answers, 10 a start that asks every question -> RereadInfo (see above)
     PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] [cable u8, optional: core/port_cable.hpp; absent = keep] [seq u16, only and always with cable = kSaved: a saved clone, BadArg with a zero err byte when the id names none] -> PdTriggerSnapshot (the reply to a cable change may come before the attach: poll PD_TRIGGER_STATUS); mv 0 = 5000 mV; a level that no offer has, or above the unit's request ceiling (36 V INA226, 48 V INA228/237), is refused: 5 V held, result = not offered; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte [+ pd::BusyWhy of a Busy]
     PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; lab hand-back, arms the automatic one early (see k2/core/handback.hpp)
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
@@ -1798,7 +1802,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::ChargerSweepDepth, ShellKind::Ops, kShellAnyOp},
     {Cmd::Settings, ShellKind::Ops, shell_ops(setwire::kOpWrite)},
     {Cmd::ChargerTest, ShellKind::ChargerTest}, {Cmd::Fc, ShellKind::Fc},
-    {Cmd::IdentifyDevice, ShellKind::Ops, ~(uint32_t{1} | uint32_t{1} << kIdentifyOpExt)}, {Cmd::PdReread, ShellKind::Ops, ~uint32_t{1}},
+    {Cmd::IdentifyDevice, ShellKind::Ops, ~(uint32_t{1} | uint32_t{1} << kIdentifyOpExt)}, {Cmd::PdReread, ShellKind::Ops, ~(uint32_t{1} | uint32_t{1} << kRereadAnswers)},
     {Cmd::AppleRead, ShellKind::Ops, ~uint32_t{1}}, {Cmd::OppoProbe, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::PdLimit, ShellKind::Ops, shell_ops(1, 2, 3)}, {Cmd::Lease, ShellKind::Ops, ~uint32_t{1}},
     {Cmd::MiCableAuth, ShellKind::Ops, ~uint32_t{1}}, {Cmd::DebugVconn, ShellKind::Ops, ~uint32_t{1}},
@@ -1919,7 +1923,7 @@ constexpr uint8_t kSinkCapExtMaxMode = 2;   // pd::SinkCapExtMode: 0 Silent, 1 S
 struct RereadInfo {
     uint8_t state = 0, step = 0, mask = 0, ok_mask = 0, skipped_mask = 0, pdos_before = 0, pdos_last = 0, caps_rx = 0, flags = 0;
 };
-struct RereadResult { Status status = Status::Ok; RereadInfo info{}; };
+struct RereadResult { Status status = Status::Ok; RereadInfo info{}; std::span<const uint8_t> read{}; };   // read: op 9's record
 
 // Lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp). why/reads/ok mirror
 // pd::AppleInfo; the six strings are NUL-terminated on the wire (the serial is a result field only -
@@ -2626,6 +2630,12 @@ template <Backend B>
         if (vst != Status::Ok) return rsp_err(vst);
         const RereadResult res = backend.reread(p[0], p.size() == 2 ? p[1] : uint8_t{0});
         if (res.status != Status::Ok) return rsp_err(res.status);
+        if (p[0] == kRereadAnswers) {
+            const auto part = res.read.subspan(std::min<size_t>(res.read.size(), p[1] * kMaxRspPayload));
+            const size_t n = std::min<size_t>(part.size(), kMaxRspPayload);
+            std::copy_n(part.data(), n, q.span().data());
+            return static_cast<int32_t>(n);
+        }
         return static_cast<int32_t>(encode_reread(q.span(), res.info));
     }
     case Cmd::AppleRead: {

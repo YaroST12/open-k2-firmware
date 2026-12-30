@@ -29,6 +29,7 @@ void Reread::start(std::uint8_t rev, std::uint8_t mask, std::uint8_t pdos_before
     st_.mask = mask & kRereadMaskEvery;
     st_.pdos_before = pdos_before;
     opts_ = opts;
+    asks_ = {(st_.mask & kRereadCapsExt) ? opts.ask : nullptr, opts.asks};
     rev_ = rev >= 2 ? 2 : 1;
     started_ = now_ = now;   // with attach: the start of the wait for the contract
     pace_until_ = now;
@@ -55,8 +56,9 @@ void Reread::begin_steps(std::uint32_t now) {
 void Reread::seek(unsigned p) {
     while (p < kSteps && (!(st_.mask & reread_bit(step_at(p))) || (st_.skipped_mask & reread_bit(step_at(p))))) p++;
     pos_ = std::uint8_t(p);
-    if (p >= kSteps) { st_.step = RereadStep::Done; st_.state = RereadState::Done; }
-    else st_.step = step_at(p);
+    if (p < kSteps) st_.step = step_at(p);
+    else if (rev_ >= 2 && asks_.next()) st_.step = RereadStep::Ask;
+    else { st_.step = RereadStep::Done; st_.state = RereadState::Done; }
 }
 
 void Reread::advance() {
@@ -124,6 +126,7 @@ void Reread::build(const RereadLink& link) {
             break;
         }
         case RereadStep::MfrInfo: m = get_manufacturer_info_msg(rev_); break;
+        case RereadStep::Ask: m = asks_.msg(rev_); break;
         case RereadStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;
         case RereadStep::GetCap:
         case RereadStep::GetCap2: m.header = make_header(kCtlGetSourceCap, 0, rev_); break;
@@ -183,6 +186,10 @@ bool Reread::take_tx(TxMsg& out) {
     tx_pending_ = false;
     tx_sent_ = true;
     st_.sent_mask |= reread_bit(st_.step);
+    if (st_.step == RereadStep::Ask) {
+        asks_.x->asked.ask[asks_.q] = Asked::NoAnswer;
+        st_.asked |= std::uint8_t(1u << asks_.q);
+    }
     return true;
 }
 
@@ -192,7 +199,7 @@ void Reread::on_tx_result(bool ok, std::uint32_t now) {
     tx_sent_ = false;
     if (!ok) { no_answer(); return; }   // no GoodCRC: not retried
     awaiting_ = true;
-    deadline_ = now + kRereadRespMs;
+    deadline_ = now + (st_.step == RereadStep::Ask ? kAskRespMs : kRereadRespMs);
 }
 
 void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
@@ -211,6 +218,10 @@ void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
         }
     }
     if (!awaiting_) return;
+    if (st_.step == RereadStep::Ask) {
+        if (const int r = asks_.reply(header); r >= 0) step_done(r != 0);
+        return;
+    }
     if (num_do == 0 && !ext) {
         const bool refusal = type == kCtlReject || type == kCtlNotSupported;
         if (!refusal && type != kCtlWait) return;
@@ -247,7 +258,7 @@ void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
         case RereadStep::SinkCap:
             if (!ext && type == kDataSinkCap) step_done(true);
             break;
-        case RereadStep::Done: break;
+        case RereadStep::Done: case RereadStep::Ask: break;
     }
 }
 

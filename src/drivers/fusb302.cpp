@@ -915,6 +915,8 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         log_vdm(header, payload);
     } else if (sop == pd::Sop::Sop && ext) {
         log_ext(msg_type);
+    } else if (sop == pd::Sop::Sop && num_do > 0 && (msg_type == pd::kDataSourceInfo || msg_type == pd::kDataAlert || msg_type == pd::kDataBatteryStatus)) {
+        log_source_msg(header, payload);
     } else if (sop == pd::Sop::Sop && !ext && msg_type == pd::kDataRevision) {
         const pd::Revision& r = g_st.engine.ext.revision;
         K2LOG("[PD] Revision: PD %d.%d, version %d.%d\n", r.rev_major, r.rev_minor, r.ver_major,
@@ -1093,6 +1095,7 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
     downstream_edge();
     sync_hard_reset_policy();
     prep_tick(now);
+    if (sink().alert_owed()) alert_policy();
     const pd::EprInfo info_was = sink().status().epr_info;
     sink().tick(now);
     sync_role();
@@ -1233,13 +1236,17 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
     // ticked before the idle gate so its deadline holds on a busy line; the log also when the last answer (RX) ended it
     if (probe_running() || g_st.probe_log_pending) {
         const bool idle = !sent && sink_quiet && line_idle(now);
-        probe().tick(now, idle);
+        probe().tick(now, idle, sink().chain_active(now));
         const bool tx = idle && probe().take_tx(m);
-        if (tx) probe().on_tx_result(transmit(m), now);
+        if (tx) {
+            const bool ok = transmit(m);
+            probe().on_tx_result(ok, systick::millis());   // after the send: the window of an attach question is short
+        }
         if (!probe_running() && g_st.probe_log_pending) {
             g_st.probe_log_pending = false;
             const pd::ProbeStatus& ps = probe().status();
             K2LOG("[PROBE] done ok=%u skipped=%u\n", unsigned(ps.ok_mask), unsigned(ps.skipped_mask));
+            log_asks(ps.asked);
         }
         if (tx) return;
     }
@@ -1247,7 +1254,10 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
         const bool idle = !sent && sink_quiet && line_idle(now);
         reread().tick(now, idle, reread_link());
         const bool tx = idle && reread().take_tx(m);
-        if (tx) reread().on_tx_result(transmit(m) || g_st.tx_timed_out, now);   // a timeout may still have been delivered: wait for the answer
+        if (tx) {
+            const bool ok = transmit(m) || g_st.tx_timed_out;   // a timeout may still have been delivered: wait for the answer
+            reread().on_tx_result(ok, systick::millis());
+        }
         if (tx) return;
     }
     // Identify's Chunk Request (the second chunk of EPR_Sink_Capabilities) goes in this pass: the partner stops waiting for it after

@@ -329,7 +329,7 @@ bool rd_for_run_on() { return g_stub.rd_run; }
 bool reread_own_hold() { return g_stub.reread_hold; }
 void reread_take_over() { g_stub.reread_take_overs++; }
 const pd::RereadStatus& reread_status() { return g_stub.reread_st; }
-bool reread_start(std::uint8_t) { g_stub.reread_starts++; return g_stub.reread_start_ok; }
+bool reread_start(std::uint8_t, bool) { g_stub.reread_starts++; return g_stub.reread_start_ok; }
 std::uint8_t idle_wake_line() { return g_stub.idle_wake_hold; }
 std::uint8_t floating_cc() { return g_stub.floating_cc; }
 std::int32_t open_cc_mv(std::uint8_t line) { return line >= 1 && line <= 2 ? g_stub.open_cc_mv[line - 1] : -1; }
@@ -458,7 +458,7 @@ bool identify_start(bool confirmed) {
     g_stub.identifies++; g_stub.last_confirmed = confirmed; return g_stub.identify_ok;
 }
 void identify_abort() {}
-bool probe_start(bool) { g_stub.probes++; return g_stub.probe_ok; }
+bool probe_start(bool, unsigned asks) { g_stub.probes++; g_stub.probe_asks = asks; return g_stub.probe_ok; }
 void probe_abort() {}
 const pd::ProbeStatus& probe_status() { return g_stub.probe; }
 const pd::ExtInfo& ext() { return g_stub.ext; }

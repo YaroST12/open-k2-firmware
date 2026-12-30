@@ -12,8 +12,49 @@ constexpr std::uint16_t kPdSvid = 0xFF00;
 constexpr std::uint8_t kVdmDiscoverIdentity = 1;
 }  // namespace
 
-void Probe::start(std::uint8_t rev, std::uint32_t now, std::uint8_t known, std::span<const std::uint32_t> id_vdos) {
+bool SourceAsks::next() {
+    if (!x) return false;
+    const SourceReadout& r = x->asked;
+    for (q = 0; q < n; q++) {
+        if (r.ask[q] != Asked::No || r.len[q]) continue;
+        if ((q == kAskBatteryCap || q == kAskBatteryStatus) && first_battery(x->ext.caps_ext.batteries) < 0) continue;   // also: never read
+        if (q == kAskCountryInfo && (r.len[kAskCountryCodes] < 4 || !r.answer(kAskCountryCodes)[0])) continue;
+        return true;
+    }
+    return false;
+}
+
+TxMsg SourceAsks::msg(std::uint8_t rev) const {
+    const std::uint8_t t = kAskSlots[q].ask;
+    std::uint32_t w = 0;
+    if (t & kAskExt) {   // Get_Battery_Cap / Get_Battery_Status: chunked, one byte, the battery reference
+        w = 0x8001u | std::uint32_t(first_battery(x->ext.caps_ext.batteries)) << 16;
+    } else if (q == kAskCountryInfo) {   // CCDO: the first letter in bits 31..24, the second in 23..16
+        const auto c = x->asked.answer(kAskCountryCodes);
+        w = std::uint32_t(c[2]) << 24 | std::uint32_t(c[3]) << 16;
+    }
+    TxMsg m;
+    m.header = make_header(t & 0x1F, w ? 1 : 0, rev, t & kAskExt);
+    if (w) { m.len = 4; k2::le::put32(&m.data[0], w); }
+    return m;
+}
+
+int SourceAsks::reply(std::uint16_t header) {
+    const std::uint8_t type = header & 0x1F;
+    const bool ext = header >> 15;
+    if (!ext && !((header >> 12) & 7)) {
+        if (type == kCtlNotSupported) x->asked.ask[q] = Asked::NotSupported;
+        else if (type == kCtlReject) x->asked.ask[q] = Asked::Rejected;
+        else if (type != kCtlWait) return -1;
+        return 0;
+    }
+    return (type | (ext ? 0x80 : 0)) == kAskSlots[q].key ? 1 : -1;
+}
+
+void Probe::start(std::uint8_t rev, std::uint32_t now, std::uint8_t known, std::span<const std::uint32_t> id_vdos, Engine* ask,
+                  unsigned asks) {
     st_ = {};
+    asks_ = {ask, std::uint8_t(asks)};
     st_.state = ProbeState::Running;
     rev_ = rev;
     started_ = now;
@@ -29,13 +70,16 @@ void Probe::start(std::uint8_t rev, std::uint32_t now, std::uint8_t known, std::
 }
 
 void Probe::next_step() {
-    while (st_.step != ProbeStep::Done && ((st_.skipped_mask | st_.ok_mask) & probe_bit(st_.step))) st_.step = ProbeStep(unsigned(st_.step) + 1);
-    if (st_.step == ProbeStep::Done) st_.state = ProbeState::Done;
+    while (st_.step < ProbeStep::Done && ((st_.skipped_mask | st_.ok_mask) & probe_bit(st_.step))) st_.step = ProbeStep(unsigned(st_.step) + 1);
+    if (st_.step >= ProbeStep::Done) {
+        st_.step = rev_ >= 2 && asks_.next() ? ProbeStep::Ask : ProbeStep::Done;
+        if (st_.step == ProbeStep::Done) st_.state = ProbeState::Done;
+    }
 }
 
 void Probe::step_done(bool ok) {
     if (st_.step == ProbeStep::Identity) id_end(ok ? IdOut::Ack : IdOut::NoReply);   // a refusal set its own outcome first
-    (ok ? st_.ok_mask : st_.skipped_mask) |= probe_bit(st_.step);
+    if (st_.step < ProbeStep::Done) (ok ? st_.ok_mask : st_.skipped_mask) |= probe_bit(st_.step);   // the tail has its own record
     awaiting_ = tx_pending_ = tx_sent_ = false;
     next_step();
 }
@@ -52,13 +96,14 @@ void Probe::build() {
         }
         case ProbeStep::MfrInfo: m = get_manufacturer_info_msg(rev_); break;
         case ProbeStep::CapsExt: m.header = make_header(kCtlGetSourceCapExt, 0, rev_); break;
+        case ProbeStep::Ask: m = asks_.msg(rev_); break;
         case ProbeStep::Done: return;
     }
     tx_ = m;
     tx_pending_ = true;
 }
 
-void Probe::tick(std::uint32_t now, bool cc_idle) {
+void Probe::tick(std::uint32_t now, bool cc_idle, bool hold) {
     if (st_.state != ProbeState::Running) return;
     if (std::int32_t(now - started_) >= std::int32_t(kProbeTotalMs)) {   // out of time: what was not answered is skipped
         id_end(IdOut::NoReply);
@@ -72,7 +117,7 @@ void Probe::tick(std::uint32_t now, bool cc_idle) {
         if (std::int32_t(now - deadline_) >= 0) step_done(false);   // silence: the source ignores it
         return;
     }
-    if (cc_idle) build();
+    if (cc_idle && !(hold && st_.step == ProbeStep::Ask)) build();
 }
 
 bool Probe::take_tx(TxMsg& out) {
@@ -80,6 +125,10 @@ bool Probe::take_tx(TxMsg& out) {
     out = tx_;
     tx_pending_ = false;
     tx_sent_ = true;
+    if (st_.step == ProbeStep::Ask) {
+        asks_.x->asked.ask[asks_.q] = Asked::NoAnswer;
+        st_.asked |= std::uint8_t(1u << asks_.q);
+    }
     return true;
 }
 
@@ -92,7 +141,7 @@ void Probe::on_tx_result(bool ok, std::uint32_t now) {
         return;
     }
     awaiting_ = true;
-    deadline_ = now + kProbeRespMs;
+    deadline_ = now + (st_.step == ProbeStep::Ask ? kAskRespMs : kProbeRespMs);
 }
 
 void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t) {
@@ -100,6 +149,10 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
     const std::uint8_t type = header & 0x1F;
     const unsigned num_do = (header >> 12) & 7;
     const bool ext = (header >> 15) & 1;
+    if (st_.step == ProbeStep::Ask) {
+        if (const int r = asks_.reply(header); r >= 0) step_done(r != 0);
+        return;
+    }
     if (num_do == 0 && !ext) {
         if (type == kCtlReject || type == kCtlNotSupported || type == kCtlWait) {
             if (st_.step == ProbeStep::Identity)
@@ -132,7 +185,7 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
         case ProbeStep::CapsExt:
             if (ext && type == kExtSourceCapsExt) step_done(true);
             break;
-        case ProbeStep::Done: break;
+        case ProbeStep::Done: case ProbeStep::Ask: break;
     }
 }
 

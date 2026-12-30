@@ -131,6 +131,9 @@ void ra_wire_poll();   // ra-on-the-cable-cc, the CC2 orientation (cold; sink_cc
 void log_pdo(int n, const pd::Pdo& p);
 void log_epr_info(pd::EprInfo s);
 void log_ext(unsigned type);
+void log_source_msg(std::uint16_t header, std::span<const std::uint8_t> payload);   // Source_Info, Alert
+void log_asks(unsigned asked);   // the attach questions of a finished probe / re-read that brought nothing
+void alert_policy();             // whether an Alert's Get_Status may go now (pd::Sink::set_alert_ask)
 void log_vdm(std::uint16_t header, std::span<const std::uint8_t> payload);
 void log_cable(const pd::Emarker& e);
 void log_trigger(const pd::Choice& c, pd::Err e);
@@ -454,18 +457,18 @@ struct State {
     pd::ExtInfo ident_ext{};
     std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};
     // The pure transmit-side state machines, placement-constructed on first use (their constructors must not run at boot);
-    // last in State, hottest first: only their addresses are taken, and each start stays below 4 KB.
+    // last in State, the largest (the sink) at the very end: only their addresses are taken, and each start stays below 4 KB.
     // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the
     // wrong one. `seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
-    alignas(pd::Sink) std::uint8_t sink_raw[sizeof(pd::Sink)]{};   // this file only sends their messages
     alignas(pd::RdSeek) std::uint8_t rdseek_raw[sizeof(pd::RdSeek)]{};
     alignas(pd::Identify) std::uint8_t ident_raw[sizeof(pd::Identify)]{};
     alignas(pd::Reread) std::uint8_t reread_raw[sizeof(pd::Reread)]{};   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
     alignas(pd::Probe) std::uint8_t probe_raw[sizeof(pd::Probe)]{};   // report-card source probe: never retries, ends within kProbeTotalMs
     alignas(pd::Interrogate) std::uint8_t iq_raw[sizeof(pd::Interrogate)]{};  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
+    alignas(pd::Sink) std::uint8_t sink_raw[sizeof(pd::Sink)]{};   // this file only sends their messages
 };
 // Code size only: an offset past 12 bits costs an extra instruction. The OPPO lab probe build, whose Sink is larger, is let off.
-static_assert(K2_OPPO_PROBE || sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");
+static_assert(K2_OPPO_PROBE || sizeof(State) - sizeof(State::sink_raw) < 4096, "every State member must start in reach of a 12-bit offset");
 extern State g_st;
 
 }  // namespace k2::fusb302::detail

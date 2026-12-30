@@ -105,6 +105,7 @@ public:
     VdmInfo vdm;
     VdmInfo sink_vdm;
     ExtInfo ext;  // latest extended messages seen from the source
+    SourceReadout asked;  // the answers to the attach questions (pd_probe.hpp SourceAsks) and the source's Alerts
     bool mfr_target_batt = false;  // route next Manufacturer_Info into ext.batt_mfr instead of ext.mfr
     std::uint8_t source_gen = 0;   // counts reset_source(): what was read before a change went with the source
     Emarker cable;      // Discover Identity ACK from the cable (SOP' or SOP'')

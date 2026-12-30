@@ -42,6 +42,7 @@ bool parse_status(std::span<const std::uint8_t> d, Status& o) {
     o.event_flags = d[3];
     o.temp_status = (d[4] >> 1) & 3;
     if (d.size() >= 6) o.power_status = d[5];
+    if (d.size() >= 7) o.power_state = d[6];
     return true;
 }
 
@@ -90,6 +91,24 @@ bool parse_battery_caps(std::span<const std::uint8_t> d, BatteryCaps& o) {
     o.charging = o.present ? std::uint8_t((d[1] >> 2) & 3) : std::uint8_t(3);
     o.present_dwh = le16(&d[2]);
     return true;
+}
+
+SourceInfo parse_source_info(std::span<const std::uint8_t> d) {
+    SourceInfo o;
+    if (d.size() < 4) return o;
+    o.valid = true;
+    o.reported_w = d[0];
+    o.present_w = d[1];
+    o.max_w = d[2];
+    o.guaranteed_port = d[3] >> 7;
+    if (d.size() >= 8) {
+        o.two = true;
+        const std::uint32_t w = le16(&d[4]) | (std::uint32_t(le16(&d[6])) << 16);
+        o.dps = (w >> 30) & 1;
+        o.max_half_w = (w >> 9) & 0x1FF;
+        o.guaranteed_half_w = w & 0x1FF;
+    }
+    return o;
 }
 
 bool parse_revision(std::span<const std::uint8_t> d, Revision& o) {

@@ -63,7 +63,7 @@ CMD_PD_RESET = 0x42         # optional [flags]: bit0 confirm, bit1 inline lab-on
 CMD_PD_TRIGGER_STATUS = 0x43
 CMD_PD_MATCH = 0x45  # passive wants-vs-offers verdict
 CMD_USB_LINK = 0x46  # USB / Thunderbolt link from sniffed PD
-CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off
+CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off, 9 answers, 10 start + every question
 CMD_PD_RELEASE = 0x44       # back to 5 V
 CMD_PD_DETACH = 0x4F       # no payload: Rd and Ra off, held until `pd attach` -> [result, t_ms u32, vbus_mv u16]; refused = Busy + [result]
 CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err] [+ pd::BusyWhy of a busy]
@@ -2074,6 +2074,20 @@ def cmd_pd_reread(link, a, sleep=time.sleep, clock=time.monotonic):
         sleep(0.1)
         out = decode_reread(link.call(CMD_PD_REREAD, bytes([0])).payload)
     return out
+
+
+def cmd_source_info(link, a, sleep=time.sleep, clock=time.monotonic):
+    """What the charger answered on this attach (tools/source_info.py); --read asks every question anew first."""
+    import source_info
+    run = None
+    if a.read:
+        run = decode_reread(link.call(CMD_PD_REREAD, bytes([10, REREAD_DEFAULT_MASK])).payload)
+        deadline = clock() + a.wait
+        while run["state"] == "running" and clock() < deadline:
+            sleep(0.1)
+            run = decode_reread(link.call(CMD_PD_REREAD, bytes([0])).payload)
+    out = source_info.decode(b"".join(link.call(CMD_PD_REREAD, bytes([9, part])).payload for part in (0, 1)))
+    return {**out, "read": run["state"]} if run else out
 
 
 # ---- lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp) ----
@@ -7649,6 +7663,9 @@ def _render(name, r):
         return (f"reread {r['state']}{extra} mask=0x{r['mask']:02X} answered={','.join(r['answered']) or '-'} "
                 f"skipped={','.join(r['skipped']) or '-'} pdos {r['pdos_before']} -> {r['pdos_last']} "
                 f"caps_rx={r['caps_rx']} avs={'yes' if r['avs'] else 'no'}")
+    if name == "source-info":
+        import source_info
+        return (f"read: {r['read']}\n" if "read" in r else "") + source_info.render(r)
     if name == "stop":
         what = "stopped: " + ", ".join(r["active"]) if r["active"] else "nothing was active"
         vbus = f"VBUS {r['vbus_mv'] / 1000:.2f} V" if r["vbus_mv"] >= 0 else "VBUS n/a"
@@ -7964,7 +7981,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "reboot": cmd_reboot, "dfu": cmd_dfu, "factory-wipe": cmd_factory_wipe, "flash-dump": cmd_flash_dump, "bootinfo": cmd_bootinfo, "fault": cmd_fault, "log": cmd_log, "watch": cmd_watch, "events": cmd_events,
             "screenshot": cmd_screenshot, "debug": cmd_debug,
             "adc-raw": cmd_adc_raw, "ripple": cmd_ripple, "ripple-cal": cmd_ripple_cal, "fc": cmd_fc,
-            "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "apple-read": cmd_apple_read,
+            "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "source-info": cmd_source_info, "apple-read": cmd_apple_read,
             "stop": cmd_stop, "lease": cmd_lease, "store": cmd_store, "blackbox": cmd_blackbox, "transcap": cmd_transcap,
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
             "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
@@ -8274,6 +8291,10 @@ def build_parser():
                                            "(our SVIDs ACK adds 0x05AC), re-requests the CURRENT contract and reads the result. "
                                            "Refused inline, without a contract, to a source that is not our partner, or while a run owns the link")
     sa.add_argument("--wait", type=float, default=APPLE_POLL_S, help="seconds to wait for the readout run")
+    si = sub.add_parser("source-info", help="what a PD 3 charger answered on this attach: Source_Info (power, DPS), Status, battery, country codes, "
+                                            "Alerts; answered, refused, silent and not asked are told apart")
+    si.add_argument("--read", action="store_true", help="ask every question anew first, behind a pd-reread run (makes a 5 V contract when there is none)")
+    si.add_argument("--wait", type=float, default=REREAD_POLL_S, help="seconds to wait for that run")
     sr = sub.add_parser("pd-reread", help="source-cap re-read in PD mode: Get_Source_Cap_Extended, Discover Identity, SVIDs, Get_Source_Cap (see k2/pd/pd_reread.hpp)")
     sr.add_argument("--mask", type=_reread_mask, default=None, help="steps: 1 caps-ext, 2 identity, 4 svids, 8 get-cap, 16 second get-cap (default 15)")
     sr.add_argument("--wait", type=float, default=REREAD_POLL_S, help="seconds to wait for the run, attach phase included")
