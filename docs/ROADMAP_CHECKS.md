@@ -68,6 +68,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   Since 2026-12-30 ("perf(chargertest): run a sweep point's window from the ask") the 60 ms run from the ask, not from the grant (host-tested
   only). **Check:** Baseus 140W Deep, Huawei/Samsung on: every UFCS and SCP point within 2 mV of a run with `sweep_early 0`, all rows
   identical, UFCS points closed sooner after the ask than the 126 ms median before, no `FC` failure or missed frame more than before. FH22 the same.
+- **Shared pieces of cold code** (87205162, 57a4f013; host tests, the link's own check and the boot emulator only, not verified). The link moves
+  repeated cold code into `k2_outlined_*` pieces (-7.7 KB); deadline functions call `memset` directly again.
+  **Check:** `make perf-check` with the selftest image: `pd_codec` back near 30923 cycles (32149 with 319f9396), nothing else slower. With the
+  shipping image: `hw_smoke`, every page once, one Medium charger test and one PD Spec run with the rows as before, `debug loop` worst
+  pass unchanged.
 - **memset helper and leaner image** (319f9396, 518c2989; boot emulator only). The link turns `movs r1, #0; bl memset`
   into `bl k2_memzero`; `debug cc-probe` and `debug flash` need K2_DIAG_CMDS=1.
   **Check:** `make perf-check` after flashing, `hw_smoke`, `k2_remote debug cc-probe` answers "unknown command" and names

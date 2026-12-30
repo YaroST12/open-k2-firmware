@@ -79,7 +79,17 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    hot block, when an H line (profile heat > 0) lies past 0x08040000 (the window is full: trim the hot block, mark a
    cold path, or drop the coldest H lines), and in the selftest image when the body of a deadline or hot check, or a helper it
    is timed with, is past the window. Unlisted k2 functions are info only.
-10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` (not `gate-quick`) also builds `build-selftest/`, which copies
+10. **Passes over the link's assembly** (`tools/link_as.py`, called as the LTO link's assembler): `tools/asm_memzero.py` joins the zero load
+   and the call of `memset`; `tools/asm_outline.py` moves repeated sequences of cold code into shared pieces named `k2_outlined_<hash>`
+   (-7.7 KB, about 9 s of a full build). Left alone: `tools/zw_hot.txt` with its lambdas, what an interrupt or a fault reaches, RAM and
+   hot-block code, inline asm, the timed drivers and PD code (`TIMED` in the pass) and what the selftest measures
+   (`tools/outline_keep.txt`; the gate says when a name is missing). `tools/outline_check.py` runs in every link: it inlines the pieces of
+   the linked image back and compares each function with the compiler's own assembly; an error there fails the build.
+   - **Bisect**: `make docker-build BUILD_DIR=build-lab K2_OUTLINE=0` leaves the outliner out.
+   - **A fault address in a piece** reads as `k2_outlined_<hash>` without a source line. If the piece ends in `bx lr`, the saved LR is the
+     call site: decode that. If it ends in a jump or a return it may have been entered by `b.w`, and LR says nothing about the site:
+     `arm-none-eabi-objdump -d` and search for the name lists the few places it can be.
+11. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` (not `gate-quick`) also builds `build-selftest/`, which copies
    `build/`'s zero-wait placement. With the K2 free: flash `build-selftest/open_k2.k2`, `make perf-check`, then flash
    `build/open_k2.k2` back.
 

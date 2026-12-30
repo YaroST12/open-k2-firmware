@@ -37,7 +37,7 @@ Rules:
   days saved, and a fourth round found 44 B. Trial builds, each without one thing: the `lab` commands -2712 B, the UFCS tuner and its 5 V probe
   -1568 B, the SuperVOOC no-load trigger -1176 B, the QR test command -920 B. All four behind `K2_DIAG_CMDS=1`, like the CC probe and the flash
   bench: 796684 B, 1.3 KB under 1.4.3-649. The web does not use them; some checks (`lab sniff`, `ufcs`) would need that build. Further: `std::clamp` by value
-  (-376 B), the assembly outliner (-2.8 KB, "Flash levers not taken yet").
+  (-376 B). The assembly outliner is built since (-7.7 KB, [checks](ROADMAP_CHECKS.md#charger-test-speed-and-image-size-2026-12-29)).
 - **Opening Link does not wake a dark dock that toggles roles** 2026-12-23, 48 V K2, 1.4.3-254-27daa7c1, released
   Thunderbolt 3 dock: opening Link twice did not wake it; Trigger woke it in 0.3 s and Refresh on Link does too. Since
   2026-12-14 `conn::wake_candidate()` leaves a dual-role port out on purpose, so a phone is not made to charge the K2
@@ -355,9 +355,8 @@ Rules:
   sent by the K2); (3) then ask for the temperatures ourselves, never inline. Without a charger that answers, "likely" at most. Needs: a certified QC4+ / QC5 charger, a Snapdragon phone.
 - **Charger profiler** (HV) Step through every advertised PDO, record settling time, steady-state voltage error and ripple (PA1
   capture), return to 5 V, show a pass / warn / fail card per PDO. The charger test and PD Spec cover most of this.
-- **Flash levers not taken yet**: an assembly outliner over the cold functions, a new build step: measured 2026-12-29, 2.8 KB net
-  (1778 calls and jumps into 315 shared pieces, linked image 799632 -> 796784 B) with no `sp` use in a shared sequence and the
-  PD code and the selftest's closure left out; about 3.5 KB if sequences may read `sp`; not built. Taken
+- **Flash levers not taken yet**: in the assembly outliner, shared epilogues that move `sp` (about 400 B) and literal loads in a piece
+  (about 100 B): both would weaken what the link's check can prove. Taken
   2026-12-29 (-224 B): the digit loops share `dec_digits` / `hex4` (-176 B), `Recorder`'s constructor is one copy (-48 B).
   Nothing to take in `LinesPage::paint_verdict`, the lambdas of `Fs::list` and `packstore::Store::each` and
   `Ui::build_menu` / `build_base`: each inlined piece is there once. `Fuse` and `Frozen` are cleared or copied in one
