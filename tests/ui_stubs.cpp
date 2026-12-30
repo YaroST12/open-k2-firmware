@@ -1091,6 +1091,10 @@ std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::
 }  // namespace adc
 #endif
 
+namespace dpdm {
+[[gnu::weak]] Pair drive() { return g_stub.dpdm_drive; }   // weak: a world that links the real driver keeps it
+}  // namespace dpdm
+
 namespace fastcharge {
 Protocol read() { return g_stub.fc; }
 Protocol lines() { return g_stub.fc_lines < 0 ? g_stub.fc : static_cast<Protocol>(g_stub.fc_lines); }

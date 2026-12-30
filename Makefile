@@ -696,7 +696,7 @@ SUITE_core = test_home_cell test_accp test_adc_calc test_afc test_ai_recog test_
     test_svooc_run test_svooc_script test_svooc_wire test_systick test_tx_queue test_ufcs test_ufcs_diag \
     test_ufcs_frame test_ufcs_hs test_ufcs_probe test_ufcs_tune test_vbus_pulse test_vivo_frame test_vooc \
     test_vooc_decode test_wire_queue
-SUITE_pd = test_apple_readout test_attach_pick test_attach_wait test_binlog test_boot_ra test_cable_fact test_cable_full \
+SUITE_pd = test_apple_readout test_attach_pick test_attach_wait test_binlog test_boot_ra test_cable_fact test_cable_full test_cable_kelvin \
     test_cable_presence test_caps_ask test_caps_log_gate test_caps_sane test_cc_crossed test_ct_cable \
     test_dbg_stream test_emk_attached test_emk_full test_emk_learn test_emk_quirk test_emk_ra test_emk_retry test_emk_scan \
     test_emk_variant test_fusb_err test_handback test_link_guard test_loop_guard test_moto_auth test_pd \
@@ -969,7 +969,7 @@ test-run: $(TEST_STAMPS)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one. They share one process and one Chrome (tests/support/chrome.mjs): starting Chrome costs
 # more work than most of them do with it. tests/support/one_process.mjs keeps one file from ending that process with success.
-NODE_TESTS = tests/test_k2guard.mjs tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs tests/test_one_process.mjs
+NODE_TESTS = tests/test_k2guard.mjs tests/test_k2proto.mjs tests/test_cable_kelvin.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs tests/test_one_process.mjs
 NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs tests/test_k2guardpage.mjs
 # The modules whose tests are top-level functions: tools/py_tests.py (unittest) sees none of them, pytest runs them.
 PYTEST_TESTS = tests/test_charger_summary.py tests/test_pd_version.py tests/test_proto_lab.py tests/test_report_card_py.py tests/test_sniff_stream.py

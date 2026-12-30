@@ -27,6 +27,7 @@
 #include <cstring>
 #include <string_view>
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -648,12 +649,14 @@ constexpr int16_t kLnHalfW = 104;
 [[gnu::noinline]] constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
 constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
 constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
+constexpr kit::KvLayout kLnKvKey{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, 6, 6};   // the last row's key: Result, Cable or Last
 constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
 static_assert(kit::kv_row_y(kLnKv, kLnRows) <= 240, "the Lines rows fit the 240 px body");
 static_assert(6 + 6 * 8 < kLnKvWide.value_x, "the verdict key (Result) ends before its value box");
 constexpr const char *kLnVoltKeys[kLnVolts] = {"D+", "D-", "CC1", "CC2"};
 constexpr auto kLnLabels = strpack::texts<"Rp", "D+/D-", "VREF", "Result">;
 constexpr uint8_t kLnVerdictChars = 18;
+static_assert(sizeof("999mOhm V999 G999") - 1 <= kLnVerdictChars, "the cable resistance fits the Result row");
 constexpr int32_t kLnFaintMv = 100;                         // a line under 0.1 V reads as nothing on it
 
 uint16_t tone_ink(Tone t) { return t == Tone::Caution ? kCaution : t == Tone::Dim ? kDim : kText; }
@@ -673,6 +676,7 @@ void LinesPage::draw_static() {
             if (!last) l.y0 = kit::kv_row_y(kLnKv, r);
             kit::kv_cells(c, l, &cells_[kLnVolts + r - kLnPairRows], 1);
         }
+        kit::kv_cells(c, kLnKvKey, &cells_[8], 1);
         static_step_ = 1;
     }
     while (static_step_ >= 1 && static_step_ <= kLnRows) {
@@ -728,6 +732,15 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
         vref.fmt<"n/a">();   // a dim word, never "--"
     }
     if (!pg::put_field(cells_[6], bg, vref.view(), r ? kText : kDim)) return false;
+    // The CT003 load on: the cable's resistance takes the row, and stays a few seconds after it, grey and named Last.
+    const kelvin::Show cable = meter_.show(now_ms);
+    const bool live = cable == kelvin::Show::Live;
+    if (!pg::put_field(cells_[8], bg, cable == kelvin::Show::None ? kLnLabels[3] : live ? K2_P("Cable") : "Last", kInk2)) return false;
+    if (cable != kelvin::Show::None) {
+        StrBuf<24> t;
+        cable_r_text(t, meter_.result());
+        return pg::put_field(cells_[7], bg, t.view(), live ? kText : kStale);
+    }
     const std::string_view m = v.main.view(), ex = v.extra.view();
     StrBuf<40> w;
     if (ex.empty() || ex.size() > kLnVerdictChars) w.put(m);
@@ -737,8 +750,19 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
 }
 
+// The cable meter's sample: the newest unaveraged current, because the lines settle at once and the averages ramp for 2.5 s.
+void LinesPage::sample_cable(uint32_t now_ms) {
+    const std::optional<adc::Reading> &r = ctx_.analog;
+    const std::optional<power::Metrics> pm = power::read_raw();
+    kelvin::Sample s{};
+    const bool usable = r && pm && !fusb302::contract().valid && !pd::active_caps().valid && dpdm::drive() == dpdm::kIdle;
+    if (usable) s = {pm->vbus_mv, pm->current_ma, r->dp_mv, r->dm_mv, {r->cc1_mv, r->cc2_mv}};
+    meter_.step(now_ms, usable, s);
+}
+
 void LinesPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
+    sample_cable(now_ms);
     if (bg && bg->more) return;
     const std::optional<adc::Reading> &r = ctx_.analog;
     const int32_t mv[4] = {r ? r->dp_mv : 0, r ? r->dm_mv : 0, r ? r->cc1_mv : 0, r ? r->cc2_mv : 0};
@@ -760,7 +784,7 @@ Strip LinesPage::labels() const {
 
 void LinesPage::invalidate() {
     static_step_ = 0;
-    pg::invalidate_fields(cells_, 8);
+    pg::invalidate_fields(cells_, 9);
 }
 
 // ---------------------------------------------------------------------------------------

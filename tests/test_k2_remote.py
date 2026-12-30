@@ -1168,19 +1168,18 @@ class Screenshot(unittest.TestCase):
 
 
 class CableRCommands(unittest.TestCase):
-    """cable-r is retired in 1.4: the command says so and sends nothing; 0x50 stays a reserved id."""
-    def test_removed(self):
+    """cable-r reads GET_STATE only (tests/test_cable_r.py has its rules); the old command 0x50 stays a reserved id."""
+    def test_reads_the_state_only(self):
         sent = []
 
         class Link:
             def call(self_, cmd, payload=b""):
                 sent.append((cmd, payload))
-        for argv in (["cable-r"], ["cable-r", "status"], ["cable-r", "kelvin"]):
-            a = kr.build_parser().parse_args(argv)
-            with self.assertRaises(SystemExit) as cm:
-                kr.COMMANDS["cable-r"](Link(), a)
-            self.assertIn("removed in 1.4", str(cm.exception.code))
-        self.assertEqual(sent, [])
+                raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd) if payload else SystemExit("read")
+        a = kr.build_parser().parse_args(["cable-r", "--wait", "0"])
+        with self.assertRaises(SystemExit):
+            kr.COMMANDS["cable-r"](Link(), a)
+        self.assertEqual(sent, [(kr.CMD_GET_STATE, b"")])
         self.assertEqual(kr.CMD_CABLE_R, 0x50)
 
     def test_retired_page(self):

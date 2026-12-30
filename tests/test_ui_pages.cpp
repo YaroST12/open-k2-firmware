@@ -1146,6 +1146,65 @@ static void test_lines_dpdm_row_is_the_lines() {
     g_stub.caps = {};
 }
 
+// The CT003 four-wire load: the Result row reads the cable while the button is held, the last value grey under "Last" for a few
+// seconds, then the fast-charge word again. No key is pressed and nothing is driven.
+static void test_lines_cable_resistance() {
+    const auto saved = g_stub;
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        ui.set_rotation(static_cast<uint8_t>(rot), 10000);
+        g_stub.caps = {};
+        g_stub.fc = fastcharge::Protocol::UsbData;
+        g_stub.pm_online = true;
+        const auto lines = [](int vbus, int ma, int dp, int dm, int cc1, int cc2) {
+            adc::Reading r;
+            r.dp_mv = dp; r.dm_mv = dm; r.cc1_mv = cc1; r.cc2_mv = cc2;
+            r.vref_raw = 1489; r.vdd_mv = 3300; r.aux_mv = 5000; r.mcu = {320, true, false};
+            g_stub.adc = r;
+            g_stub.pm.vbus_mv = vbus; g_stub.pm.current_ma = ma; g_stub.pm.power_mw = vbus * ma / 1000;
+        };
+        uint32_t t = 20000;
+        bool usb, cable, last, value;
+        const auto run = [&](int ms) {
+            g_drawn.clear();
+            trunc::set_text_hook(on_drawn);
+            for (const uint32_t end = t + ms; t < end; t += 20) ui.tick(t);
+            trunc::set_text_hook(nullptr);
+            std::string all;   // a field paints only the characters that changed: "Last" over "Cable" is "Lst"
+            for (const Drawn &d : g_drawn) all += d.text;
+            const auto has = [&](const char *w) { return all.find(w) != std::string::npos; };
+            cable = has("Cable"); last = has("Lst "); value = has("91mOhm V55 G36"); usb = has("USB data");
+        };
+        const auto dump = [&](const char *name) { if (std::getenv("K2_DUMP")) dump_ui(name, rot); };
+        lines(5275, 0, 0, 0, 11, 2);
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), t);
+        run(1000);
+        CHECK_COND(usb && !cable && !value);
+        dump("lines_cable_idle");
+        lines(5298, -1052, 106, 10, 10, 48);
+        run(400);
+        CHECK_COND(!cable);
+        run(800);
+        CHECK_COND(cable && value && !last);
+        dump("lines_cable_live");
+        lines(5275, 0, 0, 0, 11, 2);
+        run(1000);
+        CHECK_COND(last && value);
+        dump("lines_cable_last");
+        run(9000);
+        CHECK_COND(usb && !value);
+        lines(5250, -1000, 262, 11, 11, 120);
+        run(1000);
+        dump("lines_cable_poor");
+        g_stub.dpdm_drive = dpdm::kDcpProbe[1];   // the K2 on the lines itself: no reading
+        run(1000);
+        CHECK_COND(last);
+        g_stub.dpdm_drive = dpdm::kIdle;
+    }
+    g_stub = saved;
+    fresh_ui().set_rotation(0, 10000);
+}
+
 // Cable R (menu 3) is retired in 1.4: SET_PAGE refuses its old page number and nothing opens.
 static void test_cable_r_page_retired() {
     Ui &ui = fresh_ui();
@@ -4708,6 +4767,7 @@ int main() {
     test_k2_page_shows_the_serial();
     test_press_flash();
     test_reboot_hold_card();
+    test_lines_cable_resistance();
     test_pd_list_with_seven_pdos();
     test_page_actions();
     test_pd_trigger_menu();

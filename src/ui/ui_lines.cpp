@@ -96,4 +96,9 @@ LinesVerdict lines_verdict(fastcharge::Protocol p, bool pd_decoded) {
     return v;
 }
 
+void cable_r_text(StrBuf<24> &out, const kelvin::Result &r) {
+    out.fmt<"%umOhm">(r.total);
+    if (r.vbus && r.total < 1000) out.fmt<" V%u G%u">(r.vbus, r.gnd);
+}
+
 }  // namespace k2

@@ -22,6 +22,7 @@ import k2_flasher  # noqa: E402
 import k2_lock  # noqa: E402
 import k2_select  # noqa: E402
 import k2_usb  # noqa: E402
+import cable_r  # noqa: E402
 import charger_summary  # noqa: E402
 import eeprom_dump  # noqa: E402
 import step_label  # noqa: E402
@@ -116,7 +117,7 @@ CMD_TRACE_HID = 0x73      # Black Box ring pushed over HID: stop / start / keepa
 TH_STOP, TH_START, TH_KEEPALIVE, TH_STATUS = range(4)
 TH_FLAG_ALL = 0x01        # start: from the oldest ring record instead of now
 CMD_LAB = 0x51            # lab probes: PA8 load pulse
-CMD_CABLE_R = 0x50        # retired in 1.4 (passive cable resistance): reserved, never reused; `cable-r` says so
+CMD_CABLE_R = 0x50        # retired in 1.4 (passive cable resistance): reserved, never reused; `cable-r` reads GET_STATE instead
 CMD_UFCS = 0x52           # UFCS frame/timing tuner (RAM only) and the 5 V handshake + opener probe (tools/ufcs_sweep.py)
 CMD_QRTEST = 0x53         # QR scan-test rig (k2/ui/ui_qrtest.hpp): fit table / full-screen test QR / stop; draws only
 QRTEST_LIST, QRTEST_SHOW, QRTEST_STOP = 0, 1, 2
@@ -5356,7 +5357,10 @@ def cmd_store(link, a):
 
 
 def cmd_cable_r(link, a):
-    raise SystemExit("cable-r: removed in 1.4 (the cable resistance meter is gone; the e-marker read stays: `emarker`)")
+    """The cable in a CT003 four-wire load (tools/cable_r.py): reads GET_STATE only."""
+    def read():
+        return {**decode_state(link.call(CMD_GET_STATE).payload), "busy": (_state_part(link, 1, decode_session) or {}).get("busy", "none")}
+    return cable_r.measure(read, time.monotonic, time.sleep, a.wait, lambda text: print(text, file=sys.stderr, flush=True))
 
 
 def cmd_qrtest(link, a):
@@ -7812,6 +7816,8 @@ def _render(name, r):
         return (f"source {who} bcd=0x{r['bcd']:04X}"
                 f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}" + login
                 + "".join("\n" + line for line in _usb_lines(r)))
+    if name == "cable-r":
+        return cable_r.render(r)
     if name == "adc-raw":
         lines = ["raw ADC channels (12 bit):" + ("" if r["ok"] else "  (sweep failed)")]
         lines += [f"  ch{ch:<2} {v:5}  0x{v:03X}" for ch, v in r["channels"].items()]
@@ -8630,8 +8636,8 @@ def build_parser():
     sbct.add_argument("id", type=int, nargs="?", default=0, help="the newest run's id (0 or omitted: the newest)")
     import k2_guard
     k2_guard.add_parsers(sub, _add_lease_args)
-    sc = sub.add_parser("cable-r", help="removed in 1.4 (the cable resistance meter)")
-    sc.add_argument("cable_cmd", nargs="*", help=argparse.SUPPRESS)
+    sc = sub.add_parser("cable-r", help="resistance of a cable in the WITRN CT003 four-wire load: cable in first, button last")
+    sc.add_argument("--wait", type=float, default=15, metavar="S", help="how long to wait for the button (default 15 s)")
     sq = sub.add_parser("qrtest", help="QR scan-test rig (draws a full-screen test QR only): list the fit table, "
                     "stop the test screen, or show one: qrtest VERSION PX [QUIET]")
     sq.add_argument("args", nargs="+", metavar="ARG",

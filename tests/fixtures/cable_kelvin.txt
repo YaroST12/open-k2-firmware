@@ -1,0 +1,30 @@
+# Cable resistance in the CT003 four-wire load: one steady state per line, read by test_cable_kelvin.cpp, test_cable_r.py and
+# test_cable_kelvin.mjs. Name, then VBUS mV, current mA, D+ D- CC1 CC2 mV, usable (0: a sensor is missing, PD, or a driven line),
+# then total, VBUS leg, GND leg in mOhm (0 0 0: not the kit; legs 0 0: no clear tap).
+# Bench 2026-12-30, 48 V K2 (INA237).
+usb4_80g            5297 -1059   73.9  12.6   11    31.7  1    58  40  18
+anker_240w_1m5      5298 -1052  106    10.3   10    48.1  1    91  55  36
+anker_flipped       5298 -1049  106.0  11.9   45.8  1447  1    90  58  32
+anker_flipped_2     5298 -1049  107.5  13.3   47.6  1470  1    90  57  33
+idle_cable_in       5275 0      0      0      11    2     1    0   0   0
+idle_flipped        5275 0      0      0      0     1448  1    0   0   0
+idle_no_cable       5275 0      1500   1550   11    1470  1    0   0   0
+# Worked out, not measured.
+other_direction     5297 1059   73.9   12.6   11    31.7  1    58  40  18
+poor_cable          5250 -1000  262    11     11    120   1    251 142 109
+very_poor_cable     5250 -870   960    10     10    400   1    1092 644 448
+no_tap              5298 -1052  106    10.3   10    1450  1    91  0   0
+both_lines_between  5298 -1052  106    10.3   50    48    1    91  0   0
+# Never the kit.
+phone_dcp_short     5100 -1020  500    500    11    420   1    0   0   0
+phone_lines_low     5000 -1000  4      1      11    420   1    0   0   0
+phone_floating      5000 -700   1500   1550   11    420   1    0   0   0
+phone_bc12_or_qc5   5200 -930   600    12     11    420   1    0   0   0
+phone_full_speed    5000 -1000  3100   20     11    420   1    0   0   0
+phone_apple         5000 -1000  2700   2000   11    420   1    0   0   0
+phone_4_ohm         5000 -1200  60     20     11    420   1    0   0   0
+phone_6_ohm         5000 -800   60     20     11    420   1    0   0   0
+supply_9v           9000 -1000  74     13     11    32    1    0   0   0
+five_ohm_equal      5000 -1000  12     12     11    12    1    0   0   0
+lines_swapped       5297 -1059  12.6   73.9   11    31.7  1    0   0   0
+not_usable          5297 -1059  73.9   12.6   11    31.7  0    0   0   0
