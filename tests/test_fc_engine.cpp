@@ -307,6 +307,26 @@ static void qc3_class_a_dead_batches_end_the_20v_ramp_early() {
     CHECK(at_12v != 0 && failed_at - at_12v <= 3500);   // the 12 s timeout would end it ~12 s after the start
     CHECK(c.resets > 0);
 }
+// 20 V asked from the 12 V level of a Class A port, then 9 V while the up pulses are unanswered: the way down starts at once from 12 V.
+static void qc3_a_lower_level_behind_an_unanswered_20v_ask_starts_at_once() {
+    FakeCharger c;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3, 12000, true) == Fail::None);
+    c.run(e, 9000);
+    CHECK(e.state() == State::Active);
+    CHECK(e.set_target(20000, true) == Fail::None);
+    c.run(e, 350);
+    CHECK(e.state() == State::Negotiating && c.vbus_mv() >= 11900);
+    const int down = c.pulses_down;
+    CHECK(e.set_target(9000, true) == Fail::None);
+    c.run(e, 30);
+    CHECK(c.pulses_down > down);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && std::abs(c.vbus_mv() - 9000) <= 150);
+    CHECK(e.set_target(5000, true) == Fail::None);
+    c.run(e, 3000);
+    CHECK(e.state() == State::Active && std::abs(c.vbus_mv() - 5000) <= 150);
+}
 // The rule is for the 12 V band only: a Class B charger asked for 20 V is never cut off, however long the ramp takes.
 static void qc3_class_b_slow_ramp_is_not_cut_off() {
     FakeCharger c;
@@ -3387,7 +3407,7 @@ int main() {
     qc2_retarget();
     qc3_class_b();
     qc3_class_a_cannot_reach_20v();
-    qc3_class_a_dead_batches_end_the_20v_ramp_early();
+    qc3_class_a_dead_batches_end_the_20v_ramp_early(); qc3_a_lower_level_behind_an_unanswered_20v_ask_starts_at_once();
     qc3_class_b_slow_ramp_is_not_cut_off();
     qc3_walk();
     qc3_clamped_to_ceiling();

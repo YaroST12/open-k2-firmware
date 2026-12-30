@@ -14,6 +14,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - QC3 takes QC2's session at a Class A top (5921747c) and ends its 20 V climb at the first plateau (0a1528ec): a Class A
     charger with QC2 and QC3 logs the join behind "Class A" and one climb to 12 V. A Class B charger, and the Baseus CJ11 (20 V by
     QC3 only), keep their 20 V rows.
+  - The QC3 20 V ask from the 12 V row ("perf(chargertest): ask QC3 20 V from the 12 V row", host tests only): Baseus 140W, Medium and Deep:
+    `target 20000mV` right behind the QC3 12 V row, "Class A: no 20V" about 0.4 s later, then 9 V and 5 V pass without a new handshake, the
+    QC3+ line and the QC3 "max" as before. A line `[CT] QC3 20V early: row N asked again` there means the port does not take down
+    pulses behind an unanswered 20 V ask: no recorded run shows that case, note the charger. The Xiaomi 20K bank and the GaN 3-port's
+    USB-1 still pass QC3 20 V; the Huawei 100W keeps "max" 12.95 V.
   - The QC3 row back at 5 V (4418d41c) and the single last pulse (0d1ced1b): Baseus 140W, OnePlus 120W USB-A (slow fall),
     Huawei 100W (214 mV steps, two single pulses as before).
   - The UFCS and SCP rows back at 5 V ("perf(chargertest): a UFCS or SCP row back at 5 V closes early", host tests only): Baseus 140W, Deep, and
@@ -34,7 +39,10 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.
   - 200 ms at 5 V behind the last QC session (19e574e4): a charger with PD and QC logs the 5 V contract of the
-    legacy exit in 10 of 10 Medium runs, no Hard Reset; the Anker A120M still waits 500 ms after a run with SCP.
+    legacy exit in 10 of 10 Medium runs, no Hard Reset; the Anker A120M still waits 500 ms after a run with SCP. Deep now too.
+  - No last PD attach behind an exit with a contract ("perf(chargertest): no last PD attach behind a legacy exit with a contract"): Baseus
+    140W, Deep: `[CT] PD back in the legacy exit`, the run ends behind that detach, the Switch line reads PD, QC3 (or QC3+), PD as before
+    on Results, the card and the web. With Huawei/Samsung on and a silent exit the last attach is still there.
   - Three flat QC3+ bursts (817649ed): Xiaomi 20K bank, Huawei 100W and Xiaomi 120W USB-A still pass QC3+.
 - **START journal pumped between the UI ticks** (a69eea17; host tests and ARM build only). The START's section files are
   pumped one per 1 ms loop pass, back to one per 20 ms tick after a pump over 5 ms.

@@ -70,7 +70,7 @@ constexpr Divider divider_of(fastcharge::Protocol p) {
     }
 }
 // PD -> legacy -> PD: after a legacy handshake passed on a charger that had listed PD, the next Pd attach (the Pd or PdLow unit, or one
-// extra attach with no rows at the run's end) must bring the list back with a 5 V contract. The skip values say why it did not run.
+// extra attach with no rows at the run's end, or the legacy exit there) must bring the list back with a 5 V contract. The skip values say why it did not run.
 #ifndef K2_CT_SWITCHING
 #define K2_CT_SWITCHING 1
 #endif
@@ -1321,6 +1321,8 @@ private:
     size_t fcp_hands_over(const Input&) const;
     bool skip_absent_pd(const Input&);
     bool qc3b_waits() const;
+    bool asks_top(const Input&) const;
+    bool top_undo(const Input&, Verdict, Reason);
     size_t qc3_mode_switch(const Input&, bool passed) const;
     void ride_session(size_t i, Unit u, const Input& in);
     void join_scp_unit(size_t i, const Input&);
@@ -1345,6 +1347,7 @@ private:
     unsigned legacy_passes() const;
     bool switch_on() const;
     bool switch_due() const;
+    bool pd_back_in_exit() const;
     void switch_result(Switching);
     bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
     void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach
@@ -1510,6 +1513,7 @@ private:
     uint32_t a_band_ms_ K2_BSS_INIT(0);
     uint32_t top_ms_ K2_BSS_INIT(0);     // the QC3 climb: up pulses unanswered at top_mv_ since (kClassATopMs; 0 = not at a top)
     uint16_t top_mv_ K2_BSS_INIT(0);
+    enum class Top : uint8_t { None, Asked, Back } top_ K2_BSS_INIT(Top::None);   // the QC3 20 V row runs from the 12 V row (asks_top); Back: the first row behind it
     uint16_t climb_mv_ K2_BSS_INIT(0);   // that row's last VBUS while the engine was still at it: the top of its climb (0 = no sample)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together

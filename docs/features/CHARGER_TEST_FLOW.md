@@ -62,6 +62,9 @@ another. The runner does this:
   whose output does not come back, or whose first pulses move nothing, gets a full handshake after the 500 ms hold before any
   verdict. After a QC2 row that did not pass (Class A at 20 V) QC3 opens its own session. The QC3+ rows run in the QC3 session right after
   the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+").
+  When QC2's 20 V row held 12 V ("Class A"), QC3 asks its 20 V level from its own 12 V row (`Runner::asks_top`): the top shows there, and the
+  9 V and 5 V rows follow on the same session. A 20 V ask that is cut is asked again in its old place, behind QC3+; a first row on the way
+  down that fails is asked again in a session of its own (`Runner::top_undo`).
   The run order changes there; the Results order does not.
 - A Pd unit on an always-on port (a detach never went dark) skips its rows "no PD" without its own attach
   (`Runner::skip_absent_pd`). That applies when no PD message or list was heard in any attach of the run, after a
@@ -860,6 +863,10 @@ the cable check's identities arm nothing after that (`CableSkip::OneWire`; a rea
 modes the 0x2717 chain unlocked run at their offered level (the cable cannot be read). The card's guard reads `one-wire`
 (`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
 and logs a warning. A resume after a reboot arms the journaled identity again and finds the cable again.
+
+The Deep switching check (PD, a D+/D- mode, PD again) needs no attach of its own at the run's end when the legacy exit behind the last
+D+/D- unit brought the list and the 5 V contract back (`[CT] PD back in the legacy exit`). A silent exit, or one with a Hard Reset, is
+followed by one more PD attach with no rows, as before.
 
 The Deep cable check reads the list under three identities, each on an attach of its own (none, 3 A 20 V, EPR 50 V 5 A). When the run's
 identity is the built-in EPR 50 V 5 A cable, the last read arms it as the run's (`run_identity_on`) and the PD unit goes on in that

@@ -3485,22 +3485,40 @@ static void test_switching_is_a_deep_check() {
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         const bool on = l == ct::Level::Deep && ct::kSwitchCheck;
         CHECK_EQ(int(r.evidence().deep.switching), int(on ? S::Back : S::NotRun));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), on ? "DPDLhDPD" : "DPDLhD");   // the tail: the last unit's detach, no attach after it (no Rd pulse at the run's end)
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLhD");   // the exit's 5 V contract is the proof: no attach behind the last unit's detach
         CHECK_EQ(r.steps().size(), rows);                    // no row of its own
     }
-    // The Pd unit after the vendor units is the attach that counts; the standard units after it need the tail again.
+    // The Pd unit after the vendor units is the attach that counts; the standard units after it are proven by their own exit.
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2) | ct::bit(A::Afc)}, ct::Level::Deep), f.in, true);
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhDPDLhDPD");
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhDPDLhD");
+        CHECK_EQ(int(r.evidence().deep.sw_unit), 1 + int(ct::Unit::Qc2));
     }
-    // The charger stays silent after the legacy unit: PD never came back.
+    // An exit that proves nothing keeps the run's last Pd attach: a silent one (the charger answers again behind the detach), and a contract
+    // that took a Hard Reset.
+    for (const bool reset : {false, true}) {
+        Fake f; f.step_ms = 10; if (reset) f.contract_delay_ms = 1200;
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
+        f.silent_after_rd = !reset;
+        CHECK_EQ(run_until(f, r, [&] { return f.holds > 0; }, 600000), true);
+        if (reset) f.source_hard_reset();
+        const int before = f.attaches_pd;
+        CHECK_EQ(run_until(f, r, [&] { return f.seq.back() == 'D'; }, 600000), true);
+        f.silent_after_rd = false;
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(f.attaches_pd, before + 1);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
+    }
+    // The charger stays silent from the legacy unit on: PD never came back.
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
-        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0 && f.detaches > 2; }, 600000), true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
         f.silent_after_rd = true;
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_EQ(int(r.evidence().deep.switching), int(S::NoPd));
@@ -3541,7 +3559,9 @@ static void test_switching_tail_is_not_repeated_after_a_reboot() {
     {
         Fake f; ct::Runner r(f);
         r.start(f.caps, o, f.in, true);
-        CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 6 && r.state() == ct::State::Attach; }, 600000), true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 600000), true);
+        f.silent_after_rd = true;   // a silent exit: the run attaches once more
+        CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 7 && r.state() == ct::State::Attach; }, 600000), true);
         CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLhDP");   // the tail's attach
         f.k2_rebooted();
         ct::Runner r2(f);
@@ -4664,6 +4684,63 @@ static void test_qc3_climb_ends_on_the_first_plateau_behind_a_qc2_class_a_row() 
     CHECK_EQ(run(kAll, 2000, true).ms + 40 >= ct::kClassAStuckMs, true);
     CHECK_EQ(run(kAll, 2000, false, true).ms + 40 >= ct::kClassAStuckMs, true);
     CHECK_EQ(run(kAll, 2000, false, false, 20000).verdict, int(ct::Verdict::Pass));   // it climbs on 250 ms late: not cut
+}
+static std::vector<int> grid_keys(const ct::Runner& r);
+// QC2 held 12 V under the 20 V code: QC3 asks its 20 V from its 12 V row. The run order changes, no verdict, reason, level or grid place does.
+static void test_qc3_asks_20v_from_its_12v_row_behind_a_qc2_class_a_row() {
+    enum Shape { ClassA, OnlyByQc3, Top13V5, Cut, StaysUp, ClassB };
+    struct Out { std::vector<int> qc3, rows; std::vector<int> grid; int max; };
+    constexpr uint32_t kAll = ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3) | ct::bit(A::Qc3ClassB) | ct::bit(A::Qc3Plus);
+    auto run = [](Shape c, bool early) {
+        Fake f; ct::Runner r(f); f.caps = {}; f.step_ms = 20;
+        f.qc2_top_12v = c != ClassB; f.fc_max_mv = c == ClassA || c == StaysUp || c == Cut ? 12000 : 0;
+        f.no_response_proto = fc::Proto::Qc3Plus; f.model_held = true;
+        r.start(f.caps, with_units(kAll, {ct::Unit::Qc2, ct::Unit::Qc3, ct::Unit::Qc3Plus}), f.in, true);
+        size_t asked = 0; bool hit = false;
+        for (unsigned n = 0; n < 20000 && r.busy(); ++n) {
+            if (!early) for (const auto& s : r.steps()) if (s.algorithm == A::Qc2ClassB && s.measured_mv) const_cast<ct::Step&>(s).measured_mv = 11000;   // no "held 12 V"
+            if (f.fc_mvs.size() != asked) {
+                asked = f.fc_mvs.size();
+                const bool q3 = f.protocols.back() == fc::Proto::Qc3;
+                if (q3 && f.fc_mvs.back() == 20000 && (c == ClassA || c == StaysUp)) { f.in.fc_state = fc::State::Negotiating; f.in.fc_pending_mv = 2000; }
+                if (q3 && f.fc_mvs.back() == 20000 && c == Top13V5) {
+                    f.in.vbus_mv = 13561; f.tick(r, 60);
+                    f.in.fc_state = fc::State::Failed; f.in.fc_fail = fc::Fail::NoBand; f.in.vbus_mv = 7300;
+                }
+                if (q3 && f.fc_mvs.back() == 20000 && c == Cut) {
+                    f.in.fc_state = fc::State::Negotiating; f.in.fc_pending_mv = 2000;
+                    if (!hit) { hit = true; f.tick(r, 60); f.in.vbus_mv = 3000; f.tick(r, 40); f.in.fc_state = fc::State::Failed; f.in.fc_fail = fc::Fail::SourceLost; }
+                }
+                if (q3 && c == StaysUp && !hit && asked > 1 && f.fc_mvs[asked - 2] == 20000 && f.fc_mvs.back() == 9000) {
+                    hit = true; f.in.vbus_mv = 12000; f.in.fc_state = fc::State::Failed; f.in.fc_fail = fc::Fail::NoBand;
+                }
+            }
+            f.tick(r, 20);
+        }
+        CHECK_EQ(r.state(), ct::State::Done);
+        Out o{{}, {}, grid_keys(r), 0};
+        for (size_t n = 0; n < f.fc_mvs.size(); ++n) if (f.protocols[n] == fc::Proto::Qc3) o.qc3.push_back(f.fc_mvs[n]);
+        for (const auto& s : r.steps()) { o.rows.push_back(int(s.verdict) * 65536 + int(s.reason)); if (s.algorithm == A::Qc3ClassB && s.mv == 20000) o.max = s.measured_mv; }
+        return o;
+    };
+    using V = std::vector<int>;
+    const auto same = [&](Shape c) {
+        const Out a = run(c, true), b = run(c, false);
+        CHECK_EQ(a.rows == b.rows, true); CHECK_EQ(a.grid == b.grid, true); CHECK_EQ(a.max, b.max);
+        return a;
+    };
+    CHECK_EQ(run(ClassA, false).qc3 == V({5000, 9000, 12000, 9000, 5000, 20000}), true);
+    const Out top = same(ClassA);
+    CHECK_EQ(top.qc3 == V({5000, 9000, 12000, 20000, 9000, 5000}), true); CHECK_EQ(top.max, 12000);
+    CHECK_EQ(same(OnlyByQc3).qc3 == V({5000, 9000, 12000, 20000, 12000, 9000, 5000, 5000}), true);   // the 5 V behind 20 V is QC3 Class B's own
+    const Out high = same(Top13V5);   // the engine ended the session: the way down is a session of its own
+    CHECK_EQ(high.qc3 == V({5000, 9000, 12000, 20000, 9000, 5000}), true); CHECK_EQ(high.max, 13561);
+    const Out cut = run(Cut, true);   // forgotten, asked again in its old place
+    CHECK_EQ(cut.qc3 == V({5000, 9000, 12000, 20000, 9000, 5000, 20000}), true);
+    CHECK_EQ(cut.rows == top.rows, true); CHECK_EQ(cut.max, 12000);
+    const Out up = run(StaysUp, true);   // the way down fails: once more in its own session
+    CHECK_EQ(up.qc3 == V({5000, 9000, 12000, 20000, 9000, 9000, 5000}), true); CHECK_EQ(up.rows == top.rows, true);
+    CHECK_EQ(same(ClassB).qc3 == V({5000, 9000, 12000, 9000, 5000, 20000, 12000, 5000}), true);   // QC2 passed 20 V: the order as planned
 }
 // The K2's own ceiling stays in front of the 20 V request: a run whose cap is below 20 V skips the row (OverCap) and never asks.
 static void test_class_b_keeps_the_voltage_ceiling_in_front() {
@@ -12343,7 +12420,7 @@ int main() {
     test_qc3_sweep_that_stops_short_reports_its_peak();
     test_qc3_sweep_that_stops_short_is_a_caution();
     test_qc3_sweep_that_cannot_reach_class_a_stays_a_fail();
-    test_deep_sweeps_go_up_only();
+    test_deep_sweeps_go_up_only(); test_qc3_asks_20v_from_its_12v_row_behind_a_qc2_class_a_row();
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();

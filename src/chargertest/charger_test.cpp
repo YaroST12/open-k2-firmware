@@ -1876,11 +1876,11 @@ Runner::Back5v Runner::back_at_5v(const Input& in) const {
     if (!is_epr(s.algorithm) && since(pd.back_at, phase_ms_)) return Back5v::Spr;   // not release_ms_: that one moves when the release is asked again
     return s.pos == 1 && s.mv == 5000 && s.verdict == Verdict::Pass && row_ps_rdy_ && pd.pos == 1 && pd.ps_rdy_at && !pd.ps_rdy_inferred ? Back5v::Own : Back5v::No;
 }
-// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
-// that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
+// The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach (the
+// switching check's Pd attach comes behind those). An attach that set an FCP or SCP level (its exit may restart the port), a cut and a dip keep the 500 ms.
 bool Runner::last_qc_back() const {
     return fc_owned_ && !pd_owned_ && !stopping_ && (unit_ == Unit::Qc2 || unit_ == Unit::Qc3 || unit_ == Unit::Qc3Plus) && !lx_long_ && !rel_dip_ && !port_cut_ &&
-           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX && !switch_due();
+           !cut_wait_ && !ceiling_pending_ && epr_stage_ != 3 && pick() == SIZE_MAX;
 }
 // A PD row (not a sweep point) closes on its evidence: its PS_RDY arrived, then VBUS stayed in the band for kPdFlatMs, all of it within
 // kPdFlatMv, at a mean within 40 mV or 0.3 % of the request. That leaves out an output that still slews behind an early PS_RDY, one that
@@ -1981,7 +1981,7 @@ bool Runner::ufcs_again(const Input& in) {
     return true;
 }
 void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
-    if (cut_hold(in, v, r, detail) || (r == Reason::Request && ufcs_again(in)) || race_hold(in, v, r, detail)) return;
+    if (top_undo(in, v, r) || cut_hold(in, v, r, detail) || (r == Reason::Request && ufcs_again(in)) || race_hold(in, v, r, detail)) return;
     finish_row(in, v, r, detail);
 }
 // A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
@@ -2205,13 +2205,22 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         }
     // A Capped row is a ceiling the source accepted the contract up to: the levels after it prove their own things, so the chain
     // goes on like after a pass (and never skips them, below).
+    if (v == Verdict::Pass && asks_top(in)) {
+        while (!is_class_b_peak(steps_[index_])) ++index_;
+        top_ = Top::Asked;
+        request(in);
+        return;
+    }
+    // The early 20 V ask is over at its top, or behind the 12 V row that follows a pass (20 V to 12 V is one way down).
+    const bool back = top_ == Top::Asked && !(v == Verdict::Pass && is_class_b_peak(s));
+    if (back || top_ == Top::Back) top_ = Top::None;
     const size_t to_plus = v == Verdict::Pass && unit_ == Unit::Qc3 ? qc3_mode_switch(in, true) : SIZE_MAX;
     // A passed row may still have ended its session (a QC3 sweep that stopped short: the engine gave up and let the lines go). A retarget
     // there is refused (Engine::set_target), so the next row goes through the release and opens a session of its own.
     const bool live = s.group == Group::Pd || in.fc_held || in.fc_state == fc::State::Negotiating || in.fc_state == fc::State::Active;
     if (to_plus != SIZE_MAX) {
         ride_session(to_plus, Unit::Qc3Plus, in);
-    } else if (live && (v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
+    } else if (!back && live && (v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
         steps_[index_ + 1].verdict == Verdict::Pending) {
         ++index_; request(in);
     } else {
@@ -2226,6 +2235,11 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
             for (size_t n = index_ + 1; n < count_ && steps_[n].continuous && steps_[n].algorithm == s.algorithm; ++n) {
                 record_skip(steps_[n], r, detail);
             }
+        }
+        if (back && live && (v == Verdict::Pass || r == Reason::ClassAOnly)) {   // the QC3 rows it jumped over, on the same session
+            index_ = pick(); top_ = Top::Back;
+            request(in);
+            return;
         }
         // The held session hops to the next row inside this call, so the raise rows a no-change end rules out are skipped here, before it
         // (the failure path's own skip comes after finish() returns).
@@ -2563,6 +2577,30 @@ bool Runner::qc3b_waits() const {
     }
     return b;
 }
+// QC2 Class B held 12 V under the 20 V code in this run: QC3 asks its 20 V from the 12 V row, not after a second climb at the run's end. The
+// answer is most likely the same top, but not always (Xiaomi 20K bank, a GaN 3-port's USB-1: 12 V at QC2, 20 V by QC3 pulses).
+bool Runner::asks_top(const Input& in) const {
+    const Step& s = steps_[index_];
+    if (s.algorithm != Algorithm::Qc3 || s.mv != 12000 || is_sweep(s) || legacy_tune(LegacyKnob::Chain) < 2 || in.fc_state != fc::State::Active ||
+        !qc2_held_12v({steps_.data(), count_})) return false;
+    if (index_ + 1 >= count_ || steps_[index_ + 1].algorithm != Algorithm::Qc3 || steps_[index_ + 1].verdict != Verdict::Pending) return false;
+    for (size_t n = index_ + 1; n < count_ && unit_of(steps_[n]) == Unit::Qc3; ++n)
+        if (is_class_b_peak(steps_[n])) return steps_[n].continuous && steps_[n].verdict == Verdict::Pending;
+    return false;
+}
+// The early ask must not cost a row its verdict. A 20 V ask that neither passed nor ended at a 12 V top (a cut, a lost source) is forgotten and
+// asked again in its old place; the first row on the way down (no recorded port was pulsed down behind an unanswered 20 V ask) that fails is
+// asked again in a session of its own.
+bool Runner::top_undo(const Input& in, Verdict v, Reason r) {
+    const bool top = r == Reason::ClassAOnly && climb_mv_ >= kClassAStuckLoMv;
+    if (top_ == Top::None || stopping_ || (v != Verdict::Fail && (r != Reason::ClassAOnly || top)) ||
+        (top_ == Top::Asked && !is_class_b_peak(steps_[index_]))) return false;
+    top_ = Top::None;
+    K2LOG("[CT] QC3 20V early: row %u asked again\n", unsigned(index_));
+    steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
+    release(in, false);
+    return true;
+}
 size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
     if (legacy_tune(LegacyKnob::Chain) < 2 || !fc_owned_ || pd_owned_ || !attached_ || ending_ || stopping_ || cut_wait_ || race_wait_) return SIZE_MAX;
     Unit to;
@@ -2577,9 +2615,8 @@ size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
     }
     if (unit_ == Unit::Qc3 && steps_[index_].algorithm == Algorithm::Qc3) {
         // the last Class A row: the Class B rows are next, or the unit is over (no Class B planned) and the QC3+ unit is next
-        const bool b_next = index_ + 1 < count_ && steps_[index_ + 1].algorithm == Algorithm::Qc3ClassB && steps_[index_ + 1].verdict == Verdict::Pending;
         if (!passed || in.fc_state != fc::State::Active) return SIZE_MAX;
-        if (!b_next) {
+        if (!qc3b_waits()) {
             const size_t i = pick();
             if (i == SIZE_MAX || unit_of(steps_[i]) != Unit::Qc3Plus) return SIZE_MAX;
         }
@@ -2935,7 +2972,7 @@ void Runner::begin_unit(Unit u, const Input& in) {
     if (selfpwr_ && self_path(u) == SelfPath::NeedsExternalPower) {   // a row that can cut the output cannot run on the output itself
         unit_ = u; skip_unit(Reason::NeedsExternalPower); next(in); return;
     }
-    unit_ = u; mode_ = mode(u); wd_wait_ = false; race_reset();
+    unit_ = u; mode_ = mode(u); wd_wait_ = false; top_ = Top::None; race_reset();
     attached_ = silent_ = ending_ = false; attach_try_ = 0; pd_retry_ = cut_index_ = SIZE_MAX;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = 0;
     pd_owned_ = fc_owned_ = recover_ = hot_ = sag_cut_ = sag_open_ = own_cut_ = false;   // a detach/attach boundary: the window does not cross it
@@ -3104,8 +3141,20 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     // (pattern dark-with-rp-no-vbus). "no caps" without a Hard Reset is a charger whose PD stays silent after FCP, "source gone" a
     // port that cut itself: neither is reported.
     if (!contract && hr && !gone) dark_ = true;
+    if (contract && !hr && pd_back_in_exit()) {
+        sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes());
+        switch_result(Switching::Back);
+        K2LOG("[CT] PD back in the legacy exit: no last PD attach\n");
+    }
     lx_ = false;
     end_detach(in);
+}
+// The switching check at the run's end: the exit behind the last legacy unit just brought the list and the 5 V contract back, all the check's
+// own attach would show (99 of 99 recorded ones did). A silent exit or one with a Hard Reset leaves it to that attach; so does a run that
+// still wants a Pd attach for something else: the cable reads, the EPR list, the source probe, a withdrawn row that may return.
+bool Runner::pd_back_in_exit() const {
+    return pick() == SIZE_MAX && switch_due() && !cable_due() && epr_stage_ != 3 && probe_ != Probe::Pending &&
+           !count_rows(kPdUnits, bit(Verdict::Skip), int(Reason::Withdrawn));
 }
 // A dip, a Hard Reset, a new session or another list starts the attach's 5 V clock over; the answer to our own Get_Source_Cap with the same list does not.
 void Runner::attach_steady(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {
