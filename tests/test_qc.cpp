@@ -210,7 +210,8 @@ static void test_open_loop_limit() {
     CHECK_EQ(qc::open_loop_limit_mv(5000, 9000, 200), 9200);   // 20 pulses expected, one step of slack
     CHECK_EQ(qc::open_loop_limit_mv(5000, 9000, 700), 9900);   // 6 pulses of 700
     CHECK_EQ(qc::open_loop_limit_mv(9000, 7000, 200), 9200);   // going down: never above the start + a step
-    CHECK_EQ(qc::open_loop_limit_mv(5000, 5000, 200), 5200);
+    CHECK_EQ(qc::open_loop_limit_mv(5000, 5000, 200), 5500);   // a normal 5 V level is no overvoltage
+    CHECK_EQ(qc::open_loop_limit_mv(4847, 5000, 200), 5500);   // Anker A120M: read 5250 mV after the pulse
     CHECK_EQ(qc::open_loop_limit_mv(5000, 9000, 20), 9100);    // QC3+: 200 pulses of 20 mV, slack = the 100 mV noise floor
 }
 

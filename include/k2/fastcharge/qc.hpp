@@ -184,11 +184,12 @@ constexpr int batch_pulses(Mode m, int total, int cap) {
 
 // Open-loop bound (inferred): the highest VBUS the expected pulse count can explain, plus one step (at least 100 mV,
 // the measurement noise floor, so a 20 mV QC3+ step does not trip on ripple). A level above it means the charger
-// moved more than the pulses ask for.
+// moved more than the pulses ask for. Never below the top of vSafe5V: one pulse of an Anker A120M shows up as +400 mV before it
+// settles (4847 -> 5250 mV towards 5 V), which ended a sweep as an overvoltage.
 constexpr int open_loop_limit_mv(int entry_mv, int target_mv, int step_mv) {
     const int st = step_mv > 0 ? step_mv : 1;
     const int up = target_mv > entry_mv ? (target_mv - entry_mv + st - 1) / st : 0;
-    return entry_mv + up * st + std::max(st, 100);
+    return std::max(entry_mv + up * st + std::max(st, 100), 5500);
 }
 
 inline constexpr int kQc3MinMv = 3600;   // the lowest QC3 / QC3+ level
