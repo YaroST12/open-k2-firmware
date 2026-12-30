@@ -110,7 +110,7 @@ report, Settings) and writes a screenshot per check and `verdict.json`:
 
 The rename check renames the open card through the relay's `/relay/cmd` (k2_remote cannot run while the relay holds the
 lock) and names it back; a card without a given name is skipped unless `--rename-any`. Card reads are counted from the
-relay's per-command frame counts (`/relay/stats`). `--fake` puts `tools/k2_fake_wire.py` behind the relay (no K2; the node
+relay's per-command frame counts (`/relay/stats`). `--fake` (with `--answers a120m`: a charger's PD and UFCS answers from `tests/fixtures/charger_answers.txt`) puts `tools/k2_fake_wire.py` behind the relay (no K2; the node
 test does this). For manual use: `python3 tools/k2_web_relay.py`, then open `http://127.0.0.1:8766/?relay`.
 
 **WebHID with a saved grant (not yet run with the K2).** Headless Chrome has no device chooser: `requestDevice` never

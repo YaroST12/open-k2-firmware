@@ -28,6 +28,8 @@
   // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
   // Off by default, so the page tests keep their three-PDO idle K2.
   F.seed = function () {
+    F.answers = { pd: "0101010101010807090406108aff2d1e64005a9001402808211602200017273412d002ffff00000658020200434e44450000000000000000000000000000000000000000434e0000000102030405060708090a0b",
+                  ufcs: "0102020202050200000000000008080a04000000034b00038400fa2c990007010203041234000100c807d001f400008140" };
     F.pd.pdos = [
       { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000, raw: 0x2A01912C },
       { type: "fixed", min_mv: 9000, max_mv: 9000, max_ma: 3000, max_mw: 27000, raw: 0x0002D12C },
@@ -111,6 +113,13 @@
     return 1;
   };
 
+  // What the charger answered (F.answers: {pd, ufcs} reply bytes in hex, tests/fixtures/charger_answers.txt), through the page's own
+  // decoders; null = a firmware without them. F.reads counts the reads, F.link is the page's link (a test pushes log lines through it).
+  F.answers = { pd: null, ufcs: null }; F.ansReads = { pd: 0, ufcs: 0 };
+  function hexBytes(h) { return Uint8Array.from(h.match(/../g), function (x) { return parseInt(x, 16); }); }
+  R.sourceInfo = async function () { F.ansReads.pd++; F.link = this.link; return F.answers.pd ? P.decodeSourceInfo(hexBytes(F.answers.pd)) : null; };
+  R.ufcsInfo = async function () { F.ansReads.ufcs++; return F.answers.ufcs ? P.decodeUfcsInfo(hexBytes(F.answers.ufcs)) : null; };
+  R.askAgain = async function () { F.sent.push({ call: "askAgain" }); maybeFail("askAgain"); return F.asked || { state: "done", attach_failed: false }; };
   R.pdos = async function () { return { valid: true, num_pdos: F.pd.pdos.length, pdos: clone(F.pd.pdos) }; };
   R.pdStatus = async function () { return clone(F.pd.status); };
   R.pdRequest = async function (pos, o) {

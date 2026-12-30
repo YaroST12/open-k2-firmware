@@ -6,7 +6,8 @@ transport, answering 64-byte request frames with response frames, so the page's 
 
 Answers PING, GET_STATE (the 24-byte power block), EVENTS (arm, keepalive, off; a pushed A8 4B 01 report on every change)
 and CARDS from the K2's own recorded answers for one card (tests/fixtures/k2raw_card1_140w.json: list, get, tag, steps,
-deep, prov, ident). RENAME changes the card's name and pushes a cards event, as the firmware does. Every other command
+deep, prov, ident). With answers=NAME also what a charger answered (PD_REREAD ops 0, 9, 10 and UFCS op 7), from the vectors of
+tests/fixtures/charger_answers.txt. RENAME changes the card's name and pushes a cards event, as the firmware does. Every other command
 gets UNKNOWN_CMD and is counted in `unanswered`, so a test sees what the page asked that the fake cannot answer.
 No hid import, no device lock: it never touches a real K2.
 """
@@ -17,12 +18,19 @@ import threading
 from pathlib import Path
 
 FRAME = 64
-CMD_PING, CMD_GET_STATE, CMD_EVENTS, CMD_CARDS = 0x01, 0x03, 0x10, 0x62
+CMD_PING, CMD_GET_STATE, CMD_EVENTS, CMD_PD_REREAD, CMD_UFCS, CMD_CARDS = 0x01, 0x03, 0x10, 0x47, 0x52, 0x62
 ST_OK, ST_UNKNOWN, ST_BAD_LENGTH = 0, 1, 2
 CARD_NAME_AT, CARD_NAME_LEN, CHUNK = 34, 20, 48
 NAME_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,20}$")
 BIT_CARDS = 1
 DEFAULT_FIXTURE = Path(__file__).resolve().parent.parent / "tests/fixtures/k2raw_card1_140w.json"
+ANSWERS_FIXTURE = DEFAULT_FIXTURE.parent / "charger_answers.txt"
+
+
+def answer_vectors(path=ANSWERS_FIXTURE):
+    """{(name, "pd" | "ufcs"): (reply bytes, what a decoder must read from it)}"""
+    rows = (ln.split(" ", 3) for ln in Path(path).read_text().splitlines() if ln and ln[0] != "#")
+    return {(name, kind): (bytes.fromhex(raw), json.loads(want)) for name, kind, raw, want in rows}
 
 
 def response(cmd, seq, status, payload=b""):
@@ -34,9 +42,13 @@ def event(seq, mask):
 
 
 class FakeK2:
-    """vbus_mv / current_ma: the live values GET_STATE reports."""
+    """vbus_mv / current_ma: the live values GET_STATE reports. answers: a vector name, PD and UFCS apart as "name" or "pd,ufcs"."""
 
-    def __init__(self, fixture=DEFAULT_FIXTURE, vbus_mv=5012, current_ma=1234):
+    def __init__(self, fixture=DEFAULT_FIXTURE, vbus_mv=5012, current_ma=1234, answers=None):
+        pd, _, ufcs = (answers or "").partition(",")
+        v = answer_vectors() if answers else {}
+        self.pd_answers, self.ufcs_answers = (v[pd, "pd"][0], v[ufcs or pd, "ufcs"][0]) if answers else (None, None)
+        self.asking = 0   # status reads left until an op 10 run is done
         d = json.loads(Path(fixture).read_text())
         self.no = d["no"]
         self.answers = {k: bytes.fromhex(v["ans"]) for k, v in d["answers"].items()}
@@ -119,6 +131,13 @@ class FakeK2:
             return [response(cmd, seq, ST_OK, bytes([int(self.events_on), self.event_seq, int(was), 0xFF]))]
         if cmd == CMD_CARDS:
             return self._cards(seq, p)
+        if cmd == CMD_PD_REREAD and self.pd_answers and p and p[0] in (0, 9, 10):
+            if p[0] == 9:
+                return [response(cmd, seq, ST_OK, self.pd_answers[58 * p[1]:58 * p[1] + 58])]
+            self.asking = 3 if p[0] == 10 else max(0, self.asking - 1)
+            return [response(cmd, seq, ST_OK, bytes([1 if self.asking else 2, 0, 15, 15, 0, 1, 1, 1, 0]))]
+        if cmd == CMD_UFCS and self.ufcs_answers and p[:1] == b"\x07":
+            return [response(cmd, seq, ST_OK, self.ufcs_answers)]
         self.unanswered[key] += 1
         return [response(cmd, seq, ST_UNKNOWN)]
 

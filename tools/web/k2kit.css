@@ -451,6 +451,23 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-kv2 { font-size: 14px; }
 }
 
+/* What the charger answered: question, outcome, then the decoded fields and the raw bytes */
+.k-ans-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 12px; border-top: 1px solid var(--k-rule); background: var(--k-bg2); font-size: 12px; color: var(--k-dim); }
+.k-ans { display: grid; grid-template-columns: 180px 190px minmax(0, 1fr); gap: 4px 12px; padding: 8px 12px; border-top: 1px solid var(--k-rule); font-size: 14px; }
+.k-ans-q small { display: block; font-size: 12px; color: var(--k-dim); }
+.k-ans-q b { font-weight: 600; }
+.k-ans-s { color: var(--k-dim); }
+.k-ans-ok { color: var(--k-ok); } .k-ans-caution { color: var(--k-caution); }
+.k-ans-f { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.k-ans-f i { font-style: normal; color: var(--k-dim); }
+#c-ans .k-note a { color: var(--k-focus); }
+.k-ans-f code { flex-basis: 100%; font: 12px var(--k-font); color: var(--k-dim); overflow-wrap: anywhere; }
+@container (max-width: 699px) {
+  .k-ans { grid-template-columns: minmax(0, 1fr) auto; }
+  .k-ans-s { text-align: right; }
+  .k-ans-f { grid-column: 1 / -1; }
+}
+
 /* Busy: one loading indicator for the whole dashboard (k2kit.js busyView). The host carries k-bz + a place; the bar is its ::after,
    so a repaint of the host's content never restarts the sweep. k-bz-on shows it (250 ms after the request, held 300 ms), k-bz-det
    fills it to --k-bz-p (what the K2 reports), k-bz-err turns it amber (a stall), k-bz-still and prefers-reduced-motion stop the
