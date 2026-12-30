@@ -1308,6 +1308,8 @@ private:
     bool info_ready(const Input&) const;                 // the EPR list the charger answered is usable
     bool ask_info(const Input&);                         // false while the informational EPR list is still being asked, true when done
     void epr_info_rows(const pd::SourceCaps&, const Input&);   // lay the EPR rows out per level from the info list (when one was heard)
+    void epr_grow(const Input&);   // the entry is asked for: the EPR rows it will bring, planned from the info list ahead of its answer
+    void epr_shrink();             // ... and taken back, unless the entry answered with that list
     void request(const Input&);
     void finish(const Input&, Verdict, Reason, uint8_t detail = 0);
     void finish_row(const Input&, Verdict, Reason, uint8_t detail);   // finish() once the retry checks (cut_hold, race_hold) let the verdict stand
@@ -1681,6 +1683,7 @@ private:
     // info_: the informational EPR list (SPR-mode EPR_Get_Source_Cap): 0 not started, 1 asking (line busy), 2 asked / waiting, 3 done (once per Pd attach)
     uint32_t info_ms_ K2_BSS_INIT(0);
     bool info_rows_ K2_BSS_INIT(false);  // the EPR rows are laid out from Input::epr_info (the levels the charger offers) instead of one row per algorithm
+    bool epr_grown_ K2_BSS_INIT(false);   // the EPR rows are epr_grow()'s guess: the entry has not answered yet
     bool epr_proof_ K2_BSS_INIT(false);   // the source accepted EPR entry in this run: it checked the cable (50 V / 5 A) itself
     pd::VbusWait wait_;
     pd::DarkWait dark_wait_;   // Detach: the shared detach rule (pd_ccmode.hpp), it also remembers a source that never lets go

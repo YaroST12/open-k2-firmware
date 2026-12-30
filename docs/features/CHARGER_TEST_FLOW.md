@@ -1297,7 +1297,14 @@ byte) is dropped at boot with a log line (`Problem::OldFormat`) and never read. 
 **No drain, a wait instead.** A request above 5 V that starts a contract names its row in the phase marker, and the marker must
 point at a row that is on flash. If the plan changed (a replan, a late AVS list) and its files are not yet written
 (`plan_pending()`), the Runner parks the request in the Baseline (the contract stays at 5 V, polled again) until the journal job
-is done, and logs `[CJRN] wait-for-replan ms=N` when the request goes. Only a verdict-only change never waits. Chained
+is done, and logs `[CJRN] wait-for-replan ms=N` when the request goes. Only a verdict-only change never waits. The EPR rows come
+with the first write (2026-12-30): when the baseline EPR entry is asked for, the informational list is in hand and the plan is
+still to be written, `Runner::epr_grow` plans them from that list. They are a guess until the entry's own list says the same, word for
+word. Then only the header is written again (`note_evidence`: the run heard an EPR list), ahead of any verdict, and nothing waits for
+it. Another list, a refusal, a reset, a stop or a lost VBUS first takes the rows back (`epr_shrink`: one "not offered"
+placeholder per EPR algorithm) and goes on as without them. So does a resume from a header that knows no EPR list, unless the cut was
+in an EPR row: the entry is decided again. A cable the K2 read as EPR capable asks no informational list, and its rows still come at
+the entry's answer. Chained
 retargets inside a contract are not gated; the file written before the contract covers their marker. The page writes in
 the gaps (the link quiet for 80 ms, or 400 ms of waiting, one file per tick). The post-Finish skip rows are not journaled (a
 closed run is never resumed).

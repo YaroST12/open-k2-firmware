@@ -260,6 +260,9 @@ public:
     // is on flash are rewritten, and the header after them - also when only the plan's ORDER moved (a re-announce re-placing a
     // row, a dropped hunt): the header names the order, so it is rewritten too. Costs a hash pass, no flash.
     void note_plan(std::span<const charger_test::Step> steps);
+    // The run heard its EPR list (Evidence::flags EprTable) after the header was written: the header is written again, ahead of any
+    // verdict. The plan's shape is not touched, so nothing waits for it.
+    void note_evidence(const charger_test::Evidence& e);
     // The journal now mirrors a run read back at boot (its sections are on flash as read): later changes are written as changes.
     void adopt(const Replay& r);
     // A journal in the old layout is dropped at boot (the header only; the next arm sweeps the rest).
@@ -288,7 +291,7 @@ private:
     static constexpr std::uint16_t kUnknown = 0xFFFF;
     enum class Stage : std::uint8_t { Idle, Mkdir, DropHeader, Sweep, Sections, Header, Late };
     static constexpr std::uint8_t bit(Section s) { return std::uint8_t(1u << unsigned(s)); }
-    static constexpr std::uint8_t kSectionMask = 0x1F, kOrderBit = 0x20;   // dirty_ bits: one per section, "the header's plan order is stale"
+    static constexpr std::uint8_t kSectionMask = 0x1F, kOrderBit = 0x20, kEvidenceBit = 0x40;   // dirty_ bits: one per section, "the header's plan order is stale", "its evidence is"
     bool live() const { return armed_ || stage_ != Stage::Idle; }
     void forget();
     // The header names the section files as they were last written, and the plan order as it was last written.
@@ -360,6 +363,7 @@ private:
     Stage stage_ K2_BSS_INIT(Stage::Idle);
     std::size_t cur_ K2_BSS_INIT(0);
     std::uint8_t dirty_ K2_BSS_INIT(0);                       // sections whose file is to be rewritten (bit per Section)
+    std::uint8_t hflags_ K2_BSS_INIT(0);                      // Evidence::flags in the header as last written
     std::uint8_t plan_dirty_ K2_BSS_INIT(0);                  // the subset of dirty_ whose rows or layout changed (not only a verdict)
     std::array<std::uint16_t, kSections> srows_ K2_BSS_ZERO, hrows_ K2_BSS_ZERO;   // row count of each section file / as the header names it
     std::array<std::uint32_t, kSections> ssig_ K2_BSS_ZERO, hsig_ K2_BSS_ZERO;     // layout hash of each section file / as the header names it
