@@ -4,7 +4,8 @@
 """The assembler of the firmware link (tools/ltoas/as, found by -B): one size rewrite on the LTO output, then the real one.
 
 Every struct clear is a memset(p, 0, n) call that loads r1 first. `movs r1, #0` ... `bl memset` becomes `bl k2_memzero`,
-a helper appended here that loads r1 itself: 2 B back per call site. r1 is dead after a call (AAPCS; memset is libc's, so
+a helper appended here that loads r1 itself: 2 B back per call site. The helper's own jump costs about 3 cycles, so a
+deadline function (kind P in tools/zw_hot.txt, and its lambdas) keeps the pair as GCC wrote it. r1 is dead after a call (AAPCS; memset is libc's, so
 no interprocedural assumption about it exists), so the pair may be joined when nothing between them reads or writes r1 and
 nothing can jump into the middle. An input in which not one call matches fails the build: the compiler's output changed.
 """
@@ -12,6 +13,11 @@ import os
 import re
 import shutil
 import sys
+from pathlib import Path
+
+from zw_place import base, lambdas_of, read_list
+
+HOT_LIST = Path(__file__).resolve().parent / "zw_hot.txt"
 
 REAL_AS = "arm-none-eabi-as"
 MAX_BETWEEN = 4   # instructions allowed between the load and the call (GCC sets r0 and r2 there)
@@ -55,13 +61,27 @@ def code_refs(lines):
     return refs
 
 
-def rewrite(text):
-    """The rewritten assembly and the number of call sites joined."""
+FUNCTION = re.compile(r"\t\.type\t([^,]+), %function$")
+
+
+def deadline(text, hot_list):
+    """The functions of the assembly that hot_list (tools/zw_hot.txt) pins as deadline code, their lambdas included."""
+    pins = {e[3] for e in read_list(hot_list) if e[0] == "P"}
+    names = [m.group(1) for m in map(FUNCTION.match, text.split("\n")) if m]
+    keep = {base(n) for n in pins} | lambdas_of([(0, 0, n) for n in names], pins)
+    return {n for n in names if base(n) in keep}
+
+
+def rewrite(text, keep=()):
+    """The rewritten assembly and the number of call sites joined; a call in a function named in keep stays as it is."""
     lines = text.split("\n")
     refs = code_refs(lines)
-    drop, joined = set(), 0
+    drop, joined, inside = set(), 0, None
     for i, line in enumerate(lines):
-        if line != CALL:
+        if line.startswith("\t.type\t"):
+            function = FUNCTION.match(line)
+            inside = function.group(1) if function else inside
+        if line != CALL or inside in keep:
             continue
         between = 0
         for j in range(i - 1, -1, -1):
@@ -109,7 +129,8 @@ def main(argv):
             sys.exit(f"asm_memzero: expected one assembly input, got {len(found)}: {' '.join(argv)}")
         src = argv[found[0]]
         with open(src, encoding="utf-8", errors="surrogateescape") as f:
-            out, joined = rewrite(f.read())
+            text = f.read()
+        out, joined = rewrite(text, deadline(text, HOT_LIST.read_text()))
         if not joined:
             sys.exit("asm_memzero: no `movs r1, #0 ... bl memset` in the link's assembly: the rewrite no longer matches")
         with open(src, "w", encoding="utf-8", errors="surrogateescape") as f:   # gcc's own temporary file
