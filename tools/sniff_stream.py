@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """Live D+/D- edge stream from the K2 over the CDC shell (passive: it never drives). Needs a K2_LAB=1 build: `sniff` is a lab word.
 
-  python3 tools/sniff_stream.py [--port /dev/ttyACM0] [--seconds N] [--out PREFIX]
+  python3 tools/sniff_stream.py [--port TTY] [--seconds N] [--out PREFIX]   (default: the K2 of K2_DEVICE, or the only one)
   python3 tools/sniff_stream.py --synth 3000 --seconds 5      synthetic source, no pins: measures the CDC path
 
 It sends `sniff stream`, collects the framed records until N seconds pass or Ctrl-C, sends `sniff stop`,
@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import k2_select  # noqa: E402
 import vooc_edges  # noqa: E402
 
 SYNC = 0xA5
@@ -87,13 +88,18 @@ def read_for(fd, seconds, sink):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default="/dev/ttyACM0")
+    ap.add_argument("--port", help="the K2 shell (default: the selected K2's, or the only one's)")
     ap.add_argument("--seconds", type=float, default=0, help="stop after N seconds (default: until Ctrl-C)")
     ap.add_argument("--out", default="sniff", help="output file prefix")
     ap.add_argument("--synth", type=int, default=0, help="synthetic source at this edges/s (no pins touched)")
     a = ap.parse_args(argv)
 
-    fd = open_port(a.port)
+    try:
+        port = a.port or k2_select.shell_port()
+    except k2_select.K2SelectError as e:
+        print(e, file=sys.stderr)
+        return 2
+    fd = open_port(port)
     raw = bytearray()
     pend = bytearray()
     payloads, bad = [], 0

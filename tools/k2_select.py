@@ -315,6 +315,21 @@ def cdc_port(port=None):
     return None
 
 
+def shell_port():
+    """The tty of the K2 to talk to over the shell: the selected one's, else the only one's; NoSuchK2 without one, AmbiguousK2 with
+    several and none selected. A tool's default port: /dev/ttyACM0 may be another K2 (or another device)."""
+    port = current()
+    if port is None:
+        k2s = list_k2s()
+        if len(k2s) > 1:
+            raise AmbiguousK2(f"{len(k2s)} K2s on this PC and none selected: pass --k2 <id> or set {ENV}=<id>:\n{listing(k2s)}")
+        port = k2s[0]["port"] if k2s else None
+    tty = cdc_port(port) if port else None
+    if not tty:
+        raise NoSuchK2(f"no K2 shell port (tty){f' on USB port {port}' if port else ''}")
+    return tty
+
+
 # ---- the command line ----
 
 def _ping(port):

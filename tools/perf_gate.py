@@ -55,7 +55,7 @@ IMAGE_BIN = ROOT / "build/open_k2.bin"
 WS_NOTES = ROOT / "build-selftest/selftest_ws.json"
 FWID_OFFSET = 3076        # "K2FW" + version text, app offset (src/core/version.cpp; 0x08004404 - 0x08003800)
 FWID_SIZE = 48
-PORT = os.environ.get("K2_PORT", "/dev/ttyACM0")
+PORT = os.environ.get("K2_PORT")   # None: the selected K2's (device_port)
 GATE_RUNS = 3
 BASELINE_RUNS = 5
 PCT = 2.0                 # default tolerance: PCT % of the baseline value ...
@@ -297,10 +297,21 @@ def image_version(path=IMAGE_BIN):
 
 # ---- the device ---------------------------------------------------------------------------------
 
+def device_port():
+    """The selected K2's shell port (K2_DEVICE), or the only K2's. PerfError without one, or with several and none selected."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import k2_select
+    try:
+        return k2_select.shell_port()
+    except k2_select.K2SelectError as e:
+        raise PerfError(str(e))
+
+
 def run_selftest(port=PORT, timeout=SERIAL_TIMEOUT_S):
     """Send `selftest` over the CDC shell and return the text; ends at the summary line. Raises PerfError when
     the port cannot be opened."""
     import termios
+    port = port or device_port()
     try:
         fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
     except OSError as e:
@@ -341,6 +352,10 @@ def run_selftest(port=PORT, timeout=SERIAL_TIMEOUT_S):
 def probe_device(port=PORT, runner=None):
     """(first parsed run, raw text) when a K2 answers `selftest`, else (None, reason). Never raises."""
     if runner is None:
+        try:
+            port = port or device_port()
+        except PerfError as e:
+            return None, str(e)
         if not os.path.exists(port):
             return None, f"{port} not present"
         def runner():

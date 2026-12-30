@@ -449,6 +449,22 @@ class Ports(Fake):
         os.environ["K2_DEVICE"] = "7-1.4"
         self.assertEqual(sel.cdc_port(), "/dev/ttyACM1")
 
+    def test_shell_port_is_the_selected_k2s_or_a_refusal(self):
+        os.environ["K2_DEVICE"] = "7-1.4"
+        self.assertEqual(sel.shell_port(), "/dev/ttyACM1")
+        import perf_gate
+        self.assertEqual(perf_gate.device_port(), "/dev/ttyACM1")   # it wrote to ttyACM0, the other K2, on 2026-12-30
+        del os.environ["K2_DEVICE"]
+        with self.assertRaises(sel.AmbiguousK2):
+            sel.shell_port()
+        with self.assertRaises(perf_gate.PerfError):
+            perf_gate.device_port()
+        remove_k2(self.root, "7-1.4")
+        self.assertEqual(sel.shell_port(), "/dev/ttyACM0")   # the only one
+        remove_k2(self.root, "3-2")
+        with self.assertRaises(sel.NoSuchK2):
+            sel.shell_port()
+
     def test_stream_and_screenshot_ports_use_it(self):
         os.environ["K2_DEVICE"] = "7-1.4"
         self.assertEqual(ks.default_port(), "/dev/ttyACM1")

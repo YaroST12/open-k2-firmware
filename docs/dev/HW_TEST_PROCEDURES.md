@@ -668,7 +668,7 @@ The cable resistance test went with the meter in 1.4. The number stays so T17 an
   # terminal 2
   python3 tools/ct_start.py --wait 560
   ```
-  `--port` (default `/dev/ttyACM0`), `--seconds N`, `--all` (also the records already in the ring).
+  `--port` (default the K2 of `K2_DEVICE` / `--k2`, or the only one), `--seconds N`, `--all` (also the records already in the ring).
   The last line reads `<n> frames, <n> records, <n> lost on the device, <n> wire gaps, <n> bad frames, ...; device sent <n> records, reported <n> lost`.
   **Pass:** `lost` 0 and no wire gaps over the run. The tool prints any hole inline (`--- device lost N records ---`) and as
   a `marker` row in the jsonl.

@@ -1197,7 +1197,7 @@ def main(argv=None):
         else:
             s.add_argument("--clear", action="store_true", help="clear the ring after reading")
     st = sub.add_parser("stream", help="live records over the CDC shell port (HID stays free for ct_start.py)")
-    st.add_argument("--port", default="/dev/ttyACM0", help="the K2 debug shell (default /dev/ttyACM0)")
+    st.add_argument("--port", help="the K2 debug shell (default: the selected K2's, or the only one's)")
     st.add_argument("--jsonl", metavar="FILE")
     st.add_argument("--raw", metavar="FILE", help="also save the ring records (decode them later with `decode`)")
     st.add_argument("--seconds", type=float, help="stop after this long (default: until Ctrl-C)")
@@ -1258,6 +1258,13 @@ def main(argv=None):
         return 0
 
     if a.cmd == "stream":      # the shell port, not the HID link: no device lock, runs next to ct_start.py
+        try:
+            if a.k2:
+                k2_select.apply(a.k2)
+            a.port = a.port or k2_select.shell_port()
+        except k2_select.K2SelectError as e:
+            print(e, file=sys.stderr)
+            return 2
         sink = Sink(a.jsonl, a.raw)
         try:
             ts = run_trace_stream(a.port, sink, a.all, a.seconds)

@@ -4,7 +4,7 @@
 """Protocol lab client for the K2 CDC shell (docs/dev/PROTOCOL_LAB.md).
 
   proto_lab.py list
-  proto_lab.py script accp-dump [--port /dev/ttyACM0]
+  proto_lab.py script accp-dump [--port TTY]      default: the K2 of K2_DEVICE, or the only one
   proto_lab.py run "accp read 0x80" "scp 9000 3000 --confirm" ...
 
 Every lab command is sent with --json (the shell's own words, e.g. `fc reset`, go plain), the replies are parsed, and one log file per
@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import k2_select  # noqa: E402
 import logdb  # noqa: E402  K2LOG msg#id lines -> text (tools/logdb.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_DIR = ROOT / "build" / "lab"
-DEFAULT_PORT = "/dev/ttyACM0"
 
 
 class LabError(Exception):
@@ -248,7 +248,7 @@ def new_log_path(name):
 
 def main(argv=None, port=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--port", default=DEFAULT_PORT)
+    ap.add_argument("--port", help="the K2 shell (default: the selected K2's, or the only one's)")
     ap.add_argument("--no-trace", action="store_true", help="no VBUS sample after each command")
     sub = ap.add_subparsers(dest="mode", required=True)
     sub.add_parser("list")
@@ -268,7 +268,10 @@ def main(argv=None, port=None):
     name = a.name if a.mode == "script" else "run"
     path = new_log_path(name)
     try:
-        pt = port or SerialPort(a.port)
+        pt = port or SerialPort(a.port or k2_select.shell_port())
+    except k2_select.K2SelectError as e:
+        print(e, file=sys.stderr)
+        return 2
     except OSError as e:
         print("cannot open %s: %s" % (a.port, e), file=sys.stderr)
         return 2
