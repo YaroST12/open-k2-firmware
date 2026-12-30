@@ -1921,17 +1921,19 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
     }
     if (si.guaranteed_half_w) R.row<kText, "%mW guaranteed">(K2_R("Min"), si.guaranteed_half_w * 500u);
 
-    const pd::ExtInfo &x = fusb302::ext();
-    if (const pd::Status &s = x.status; s.valid && (s.internal_temp_c || s.temp_status)) {
+    // Read from the charger's own answers: ext() also takes what an inline device answers.
+    if (pd::Status s; pd::parse_status(q.answer(pd::kAskStatus), s) && (s.internal_temp_c || s.temp_status)) {
         StrBuf<28> &v = R.add(K2_R("Temp"), s.temp_status >= 2 ? kCaution : kText);
         if (s.internal_temp_c == 1) v.fmt<"below 2C">();
         else if (s.internal_temp_c) v.fmt<"%uC">(s.internal_temp_c);
         static constexpr const char *kWord[4] = {"", K2_P("normal"), K2_P("warning"), K2_P("too hot")};
         if (s.temp_status) put_tag(v, kWord[s.temp_status]);
     }
-    if (const pd::BatteryStatus &b = x.battery_status; b.valid && b.present && !b.invalid_ref) {
+    if (pd::BatteryStatus b; pd::parse_battery_status(q.answer(pd::kAskBatteryStatus), b) && b.present && !b.invalid_ref) {
+        pd::BatteryCaps cap;
+        pd::parse_battery_caps(q.answer(pd::kAskBatteryCap), cap);
         StrBuf<28> t;
-        if (const int soc = pd::battery_soc_pct(x.battery, b); soc >= 0) t.fmt<"%u%%">(uint32_t(soc));
+        if (const int soc = pd::battery_soc_pct(cap, b); soc >= 0) t.fmt<"%u%%">(uint32_t(soc));
         else if (b.capacity_known()) t.fmt<"%mWh">(b.present_dwh * 100u);
         static constexpr const char *kWord[4] = {K2_P("charging"), K2_P("discharging"), K2_P("idle"), ""};
         if (b.charging < 3) put_tag(t, kWord[b.charging]);
@@ -2408,7 +2410,8 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
         add_pps_avs(id, sm.pps, sm.avs);
-        if (pd::parse_source_info(fusb302::source_readout().answer(pd::kAskSourceInfo)).dps) id.add(std::string_view("DPS"), Ident::Neutral, 4);
+        // Not a chip: the heading has no room for it beside "PD3.2 PPS 20V 3.25A".
+        if (pd::parse_source_info(fusb302::source_readout().answer(pd::kAskSourceInfo)).dps) id.side.fmt<"DPS">();
         if (r.request_seen) {
             StrBuf<13> t;   // "21.12V 3.25A"
             put_va(t, r.want_mv, r.want_ma);

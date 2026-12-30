@@ -22,8 +22,8 @@ struct PowerCutIn {
     bool busy;           // a charger test, PD Spec, PD Stress or a twin run owns the link
     bool ours;           // a vendor exchange or a Refresh is running
     const SourceCaps& caps;
-    const Status& status;
-    const SourceReadout& asked;
+    std::uint8_t status_rx;        // how many Status messages the charger sent on this attach (Engine::status_rx)
+    const SourceReadout& asked;    // its Source_Info, Status and Alerts
 };
 
 class PowerCut {
@@ -45,14 +45,14 @@ public:
 
 private:
     enum { kInfo, kList, kBits };                  // what is followed; kBits: 2 = Status names no limit, 1 = it does
-    std::uint8_t base_[3] = {}, now_[3] = {};      // the most seen, the value now; 0 = never told
-    std::uint8_t w_ = 0, max_ = 0, said_ = 0, alerts_ = 0;
+    std::uint8_t base_[3] = {}, raw_[3] = {};      // the most seen, the value as it came; 0 = never told
+    std::uint8_t now_[3] = {};                     // the settled value
+    std::uint8_t w_ = 0, max_ = 0, said_ = 0, alerts_ = 0, status_rx_ = 0;
     LimitWhy why_ = LimitWhy::None;
     bool fell_ = false, held_ = false, hot_ = false;
     bool old_info_ = false, old_status_ = false;   // read before the power came back: no longer true
-    std::uint16_t status_sig_ = 0;
     std::uint32_t gen_ = 0, key_ = 0, hold_at_ = 0, hot_at_ = 0;
-    std::uint32_t at_[3] = {};                     // when each value last changed
+    std::uint32_t at_[3] = {};                     // when each raw value last changed
 };
 
 }  // namespace k2::pd

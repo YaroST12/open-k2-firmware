@@ -131,7 +131,8 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 | Fact line | the focused action's blocker in its tone, or its hint |
 
 **The charger's answers** (2026-12-30). Nothing below shows without its answer, and a byte that means "not reported" shows nothing.
-- Headline: `45W, up to 65W` while the power now is below the maximum. Chips: a neutral `DPS` behind PPS / AVS / EPR, the only fourth chip.
+- Headline: `45W, up to 65W` while the power now is below the maximum. `DPS` dim at the right end of this row: the heading
+  has no room for a fourth chip beside `PD3.2 PPS 20V 3.25A`.
 - First row `Limit` in caution: the watts and the reason (`hot`, `shared`, `low input`), or `cable 3A`; no row without a reason.
 - Details adds `Power`, `Min`, `Temp`, `Battery`, `Country` and the UFCS rows (`UFCS`, `UF temp`, `UF ID`, `UF ver`, `UF cbl`, `UF err`).
 - Log adds one row per question asked: `answered`, `no answer`, `not supported`, `refused`.
