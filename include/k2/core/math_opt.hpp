@@ -60,12 +60,12 @@ constexpr std::uint32_t div_u64_to_u32(std::uint64_t num, std::uint32_t den) {
     return static_cast<std::uint32_t>(div_u64_u32(num, den));
 }
 
-// Exact x / d for any 64-bit x and 1 <= d <= 65535 with 32-bit UDIV only: one copy for the power monitor and the
-// battery sums, far quicker past 32 bits than div_u64_u32's bit loop.
+// Exact x / d for any 64-bit x and 1 <= d <= 65535 with 32-bit UDIV only, far quicker past 32 bits than div_u64_u32's bit loop.
+// Inline for the power monitor, which runs it on every sample (a call there cost 6 % of the power_calc check).
 #if defined(__GNUC__) || defined(__clang__)
-[[gnu::noinline]]
+[[gnu::always_inline]]
 #endif
-inline std::uint64_t div_u64_u16(std::uint64_t x, std::uint16_t d) {
+inline std::uint64_t div_u64_u16_fast(std::uint64_t x, std::uint16_t d) {
     const std::uint32_t hi = static_cast<std::uint32_t>(x >> 32);
     const std::uint32_t lo = static_cast<std::uint32_t>(x);
     if (hi == 0) return lo / d;
@@ -78,6 +78,12 @@ inline std::uint64_t div_u64_u16(std::uint64_t x, std::uint16_t d) {
     const std::uint32_t q2 = t2 / d;
     return (static_cast<std::uint64_t>(q_hi) << 32) | (q1 << 16) | q2;
 }
+
+// The same as one copy, for code that runs now and then (the battery sums).
+#if defined(__GNUC__) || defined(__clang__)
+[[gnu::noinline]]
+#endif
+inline std::uint64_t div_u64_u16(std::uint64_t x, std::uint16_t d) { return div_u64_u16_fast(x, d); }
 
 constexpr std::uint32_t mul_div_u32(std::uint32_t a, std::uint32_t b, std::uint32_t den) {
     return div_u64_to_u32(std::uint64_t{a} * b, den);

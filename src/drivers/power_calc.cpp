@@ -135,7 +135,7 @@ std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
 
 std::int32_t mw(std::int32_t vbus_mv, std::int32_t current_ma) {
     const std::uint64_t prod = std::uint64_t{magnitude(vbus_mv)} * magnitude(current_ma);
-    const std::int32_t mag = static_cast<std::int32_t>(math::div_u64_u16(prod, 1000u));
+    const std::int32_t mag = static_cast<std::int32_t>(math::div_u64_u16_fast(prod, 1000u));
     return (vbus_mv < 0) != (current_ma < 0) ? -mag : mag;
 }
 
@@ -167,7 +167,7 @@ std::int32_t Average::mean() const {
     if (count_ == 0) return 0;
     const std::int64_t sum = sum_;
     const std::uint64_t mag = sum < 0 ? 0ULL - static_cast<std::uint64_t>(sum) : static_cast<std::uint64_t>(sum);
-    const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : math::div_u64_u16(mag, static_cast<std::uint16_t>(count_));
+    const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : math::div_u64_u16_fast(mag, static_cast<std::uint16_t>(count_));
     return sum < 0 ? static_cast<std::int32_t>(0ULL - q) : static_cast<std::int32_t>(q);
 }
 
