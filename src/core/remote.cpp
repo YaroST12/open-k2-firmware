@@ -1519,7 +1519,7 @@ remote::EprInfoSnapshot Remote::debug_epr_info(uint8_t op) {
     else if (op != 0) s.err = static_cast<uint8_t>(fusb302::epr_info_request(op == 2));
     s.state = static_cast<uint8_t>(fusb302::sink_status().epr_info);
     const pd::SourceCaps &list = fusb302::epr_info_list();
-    if (s.state == static_cast<uint8_t>(pd::EprInfo::Got) && list.valid) {
+    if (s.state == static_cast<uint8_t>(pd::EprInfo::Got) && list.valid && !held::epr_raw().empty()) {   // empty: read beside other offers
         s.num_pdos = list.num_pdos;
         for (size_t k = 0; k < s.pdos.size() && k < list.num_pdos; k++) s.pdos[k] = list.pdos[k].raw;
     } else {

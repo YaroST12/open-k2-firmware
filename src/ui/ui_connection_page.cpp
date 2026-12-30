@@ -109,6 +109,15 @@ const OfferBook &sync_book(const pd::Link &link) {
     return g_book;
 }
 
+// The caps the page paints: the list offered now, without the book's rows that are gone from it.
+const pd::SourceCaps &page_caps(const MatchResult &r) { return r.caps_seen ? held::shown_caps() : g_book.caps; }
+
+// The charger itself gives less than it did on this attach: a list with 3 A at most is then its power cut, not the cable.
+bool cut_by_charger(const pd::PowerCut &cut) { return cut.watts() && cut.why() != pd::LimitWhy::Cable; }
+rdintent::LinkCable list_cable(const pd::SourceCaps &caps, const pd::PowerCut &cut) {
+    return cut_by_charger(cut) ? rdintent::LinkCable::Free : rdintent::link_cable(caps, claim_w());
+}
+
 }  // namespace
 
 uint32_t g_match_live_calls = 0;
@@ -574,7 +583,7 @@ void ConnectionPage::build_items() {
     a.drp_source = fusb302::source_is_drp();
     a.caps_valid = held::shown_caps().valid;
     a.cable_valid = held::cable_em().valid;
-    a.ask_5a = rdintent::link_cable(held::shown_caps(), claim_w()) != rdintent::LinkCable::Free;
+    a.ask_5a = list_cable(held::shown_caps(), ctx_.ui->power_cut()) != rdintent::LinkCable::Free;
     // The no-PD gate (ROADMAP 2026-11-10, Row C): with the settled verdict "no PD" a device on the line
     // cannot be identified. The alone path (a dual-role phone) is PD-capable and stays offered.
     a.pd_none = verdict_ == pd::PdVerdict::None && (facts_.inline_sink || facts_.sink_seen) && !a.alone;
@@ -1392,8 +1401,10 @@ void limit_row(Rows &R, const pd::PowerCut &p) {
     if (r.caps_seen) {
         // The headline and chips carry the revision and the watts; the rows are the four offer groups, then who made them.
         const offers::Emit emit{&R, put_line};
-        offers::rows(caps, static_cast<std::size_t>(r.rows), held::epr_raw(), offers::epr_capable(caps),
-                     conn::sv_word(survey::state().entry(pd::SvField::EprList)), kValCells, emit);
+        const std::span<const uint32_t> epr = held::epr_raw();
+        const char *word = conn::sv_word(survey::state().entry(pd::SvField::EprList));
+        if (!word[0] && epr.empty()) word = K2_P("not asked");   // answered beside other offers than these (a power cut)
+        offers::rows(caps, static_cast<std::size_t>(r.offered()), epr, offers::epr_capable(caps), word, kValCells, emit);
         if (r.request_seen) request_row(R, "Used", r, caps);
     }
     const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
@@ -2397,9 +2408,9 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         const pd::SourceCaps &caps = *d.caps;
         {   // the slice's rules: one hero and one version label on both views
             std::array<pd::Pdo, pd::kMaxPdos> all{};
-            const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
+            const std::span<const pd::Pdo> p = link_offers(caps, r.offered(), all);
             // Held at 3 A the EPR list is out of reach, kept after asking or not.
-            const bool lim = !d.in_use && !d.stale_charger && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held;
+            const bool lim = !d.in_use && !d.stale_charger && list_cable(caps, *d.cut) == rdintent::LinkCable::Held;
             char hw[12];
             readout::short_watts(hw, charger_hero_mw(d, p, lim));
             if (const unsigned w = d.cut->watts()) id.head.fmt<"%uW, up to %uW">(w, d.cut->max_w());
@@ -2407,7 +2418,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
             if (vtxt.len) id.add(vtxt.view(), Ident::Plain);
         }
-        const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
+        const offers::Summary sm = offers::summarize(caps, static_cast<std::size_t>(r.offered()), held::epr_raw());
         if (sm.epr) id.add("EPR", Ident::Offer);   // the charger's kinds: filled in the kind colours
         add_pps_avs(id, sm.pps, sm.avs);
         // Not a chip: the heading has no room for it beside "PD3.2 PPS 20V 3.25A".
@@ -2417,7 +2428,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             put_va(t, r.want_mv, r.want_ma);
             id.add(t.view(), Ident::Plain);
         }
-        const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
+        const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.offered()), held::epr_raw());
         id.line.fmt<"%u%s">(uint32_t(n_offers), n_offers == 1 ? K2_R(" offer, ID ") : K2_R(" offers, ID "));
         const pd::Identity &vid = fusb302::vdm().identity;
         const pd::VidPid vp = pd::resolve_vid_pid(vid, fusb302::ext());   // the ID row's rule: the capabilities name a maker too
@@ -2717,7 +2728,7 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
 }
 
 // The Charger section's chips, out of charger_rows' frame: that one is under every row it paints.
-[[gnu::noinline]] void charger_chips(Section &s, const TabData &d, const conn::Facts &f, std::span<const pd::Pdo> p, bool throttled) {
+[[gnu::noinline]] void charger_chips(Section &s, const TabData &d, const conn::Facts &f, std::span<const pd::Pdo> p) {
     const MatchResult &r = *d.r;
     const pd::SourceCaps &caps = *d.caps;
     // First, so the chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
@@ -2730,14 +2741,14 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
 #endif
     // The charger holds its offers at 3 A for the cable (the K2's own contract: inline the offers are the sink's business). Asked
     // with a 5 A identity and still at 3 A on this attach: the cable was not the limit.
-    if (!f.inline_sink && !d.stale_charger && !d.kept_3a && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held)
+    if (!f.inline_sink && !d.stale_charger && !d.kept_3a && list_cable(caps, *d.cut) == rdintent::LinkCable::Held)
         s.add(K2_P("CABLE 3A"), Ident::Warn);
-    if (throttled) s.add("PEAK", Ident::Ok);
     uint32_t max_ma = 0;
     for (const pd::Pdo &x : p) max_ma = std::max<uint32_t>(max_ma, x.max_ma);
-    const bool sniffed_3a = held::offer_source() == pd::OfferSource::Sniffed && f.inline_sink && max_ma > 0 && max_ma <= 3000u;
+    const bool sniffed_3a = held::offer_source() == pd::OfferSource::Sniffed && f.inline_sink && max_ma > 0 && max_ma <= 3000u &&
+                            !cut_by_charger(*d.cut);
     if (sniffed_3a) s.add("3A?", Ident::Warn);
-    const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
+    const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.offered()), held::epr_raw());
     StrBuf<12> cnt;
     cnt.fmt<"%u%s">(static_cast<uint32_t>(n_offers), n_offers == 1 ? K2_R(" offer") : K2_R(" offers"));
     s.add(cnt.view(), Ident::Plain);
@@ -2750,19 +2761,11 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
         s.add(d.ul.tbt_seen >= usblink::AltSeen::Read ? "TB3" : K2_P("TB listed"), Ident::Plain);
 }
 
-[[gnu::noinline]] void now_offering_row(SecOut &o) {
-    SecRow row;
-    row.v.fmt<"Now offering %wW">(held::live_offer_mw());
-    row.ink = SecRow::Warn;
-    o.row(row);
-}
-
 [[gnu::noinline]] bool charger_rows(Section &s, SecOut &o, const TabData &d, const conn::Facts &f, int slots) {
     if (!d.r->caps_seen) return false;
     std::array<pd::Pdo, pd::kMaxPdos> all{};
-    const std::span<const pd::Pdo> p = link_offers(*d.caps, d.r->rows, all);
-    const bool throttled = held::offer_throttled() && !d.stale_charger;
-    charger_chips(s, d, f, p, throttled);
+    const std::span<const pd::Pdo> p = link_offers(*d.caps, d.r->offered(), all);
+    charger_chips(s, d, f, p);
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
     const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
@@ -2771,9 +2774,7 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;
         offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), true, 0, uint16_t(ma), ct.mv, round::mv_ma_to_mw(ct.mv, ma)});
     }
-    const bool now_row = throttled && slots > 1;
-    offer_rows(o, m, p, now_row ? slots - 1 : slots, false);
-    if (now_row) now_offering_row(o);
+    offer_rows(o, m, p, slots, false);
     return true;
 }
 
@@ -3582,7 +3583,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     const bool iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     const std::span<const uint32_t> sink = wants_now(iq_ok).pdos;
     if (view_ == View::Actions) {
-        if (!paint_actions_ident(g_last_match, g_book.caps, sink)) return;
+        if (!paint_actions_ident(g_last_match, page_caps(g_last_match), sink)) return;
         if (!actions_gap_cleared_) {
             const int16_t gap_y = kit::list_end(kit::kPlaceListY);
             if (gap_y < kFooterY) {
@@ -3597,10 +3598,10 @@ void ConnectionPage::update(uint32_t now_ms) {
         return;
     }
     if (view_ == View::Overview) {
-        paint_overview(g_last_match, g_book.caps, sink);
+        paint_overview(g_last_match, page_caps(g_last_match), sink);
         return;
     }
-    paint_body(g_last_match, g_book.caps, sink, false);
+    paint_body(g_last_match, page_caps(g_last_match), sink, false);
 }
 
 }  // namespace k2

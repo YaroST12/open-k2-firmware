@@ -72,11 +72,11 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use with the agreed current and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
   - A section with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) lists one badge row per offer sorted by watts, the active mode kept in view. A state section (`No charger`, `Not read`, `PD missed`, `Type-C` ...) shows its word and up to two dim lines.
-  - Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
+  - Chips mark exceptions (`3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
   - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract box is not a stop), `OK` opens that section's `View::Actions` page.
 - A detach ends the session. The held Charger and Cable slices stay readable but stale (grey hero, a `LAST` pill
   replacing the chips, no amber or green) until the next attach, which drops the old offers, e-marker and Request at once. A
-  sink that leaves while the charger stays shows its Sink slice stale the same way. `PEAK`-style peak latches live within a session only.
+  sink that leaves while the charger stays shows its Sink slice stale the same way.
 - Slice Actions (`View::Actions`): compact slice header (`y 2..44`), then a pinned top `Reset & re-read` section (`Act::ResetLink`, separated by a 2 px `RowSpec::section_before` rule; it merges `Read again` on Charger). With a spoof armed it presents the identity (Ra + re-attach) and, like the Ask, takes over a 5 V PDO 1, non-EPR contract, but only one nobody holds; when the Ra is refused the plain rescan runs and the toast names why (`Spoof not shown. Contract`).
   - On Charger, `Ask for 5A/EPR offers` (strip `Ask`) leads them when nothing is offered above 3 A and the cable may be why (`rdintent::link_cable`): PDO1's EPR bit, a charger rating (SCEDB PDP) above the best offer, or a top fixed level of 20 V at exactly 3 A. One press, never by itself: the K2 re-attaches as a 5 A EPR cable. Note `As a 5A cable. VBUS drops`, or `As a 5A cable. K2 reboots` when the charger powers the K2. Inline it is blocked (`Live sink. Unplug load`). Because the note says VBUS drops, the press takes over any 5 V PDO 1, non-EPR contract of the K2's own, held or not; a level above 5 V, EPR, the supply or its fuse, a trigger or a run refuse it with their reason, and a refusal leaves the spoof as it was.
   - The `CABLE 3A` chip needs certain evidence: the EPR bit, or a rating above 60 W over a 20 V 3 A top. Once a 5 A identity was presented and the charger kept 3 A (toast `Charger kept 3A`), the chip goes for that attach; the row stays.
@@ -92,8 +92,14 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts; `Limit`, coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict).
   - A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`). The Source and Sink slices show the name only, with no count row (user, 2026-12-04).
   - Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (omitted when the card is already the third menu, PD Spec > Last result); the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`); the twin's `Compat` action.
-- Passive offer stability (`pd::HeldOffers::capture_settled`): an 800 ms quiet-wire settle gate plus high-water-mark protection stops
-  rapid multi-port renegotiation flicker. It also stops transient low fallback offers (e.g. 15 W / 60 W) from overwriting a known peak.
+- Offer stability (`pd::HeldOffers::capture_settled`): Link shows the list the charger offers now, of more power or less, once it has
+  stood for 800 ms. A Hard Reset, a gap without caps, or a list replaced sooner (a multi-port rebalance, a short 15 W fallback) changes
+  nothing on the page. The most the charger gave on this attach is only in the Charger header (`50W, up to 65W`, `pd::PowerCut`); while
+  it gives less, `CABLE 3A`, `3A?` and the 5A / EPR ask do not show, except when the charger names the cable.
+  - The EPR rows stand beside the SPR offers they were read with. While the charger offers others, the EPR row says `not asked`, and
+    the badge, the offer count and the watts leave the EPR list out. It comes back with its SPR offers.
+  - A lower list that follows a change of the K2's own cable identity (spoof or Ra, on or off: a charger test's attach behind a legacy
+    unit) is no power cut: the EPR rows stay beside it.
 - Battery (`Tools > Other > Battery`) is `BatteryPage`, Log is `DiagnosisPage::as_place`, K2 is `SettingsPage`. Battery, Log, K2 and the Meter
   faces have no actions, so they only scroll when entered.
 - A tool page opened from a place or `7 TOOLS` pops back to that page. Back from a tool over Lines exits to the
@@ -859,7 +865,7 @@ still overflow, the live row kept in view. The contract box is never focused and
 the PDO in use (a range and its current; a fixed level with the agreed current, not its rating, as Trends and Numbers `Used` print it) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or a dim `none`; after a detach it goes grey with the `LAST` pill. A reading tick repaints the box alone.
 
 Rows: Charger = its offers (watts first, equal watts the higher volts first, `offers::build_stack`; fixed PDOs of one kind and
-current share a row, `5/9/12/15V 3A`; a throttled charger's last row `Now offering 60W` in caution ink); Cable = the rating
+current share a row, `5/9/12/15V 3A`); Cable = the rating
 (`EPR` / `5A` / `3A` badge, `20V 5A 100W`), `USB` speed (`unknown` for a plain cable), `PAS Passive` or
 `ACT Active, re-timer`; a direct plug `Direct plug` dim; Sink = its sink PDOs (Get_Sink_Cap or Identify) with the requested
 one live. A state section: its word (`No charger`, `Not read`, `PD missed`, `Type-C 5.02V 3A 15W` ...), then up to two dim

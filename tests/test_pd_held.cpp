@@ -230,27 +230,10 @@ SourceCaps offer_140w() {
     return c;
 }
 
-void test_max_caps_mw_handles_decoded_raw_and_dummy_pdos() {
-    CHECK_EQ(max_caps_mw(kNone), 0u);
-    CHECK_EQ(max_caps_mw(caps({1, 2, 3})), 0u);
-    CHECK_EQ(max_caps_mw(offer_15w()), 15000u);
-    CHECK_EQ(max_caps_mw(offer_60w()), 60000u);
-    CHECK_EQ(max_caps_mw(offer_140w()), 140000u);
-
-    // Pre-populated max_mv/max_ma without max_mw set
-    SourceCaps manual;
-    manual.valid = true;
-    manual.num_pdos = 1;
-    manual.pdos[0].max_mv = 28000;
-    manual.pdos[0].max_ma = 5000;
-    CHECK_EQ(max_caps_mw(manual), 140000u);
-
-    // Raw-only PDO (not pre-decoded)
-    SourceCaps raw_only;
-    raw_only.valid = true;
-    raw_only.num_pdos = 1;
-    raw_only.pdos[0].raw = fixed_pdo(20000, 5000).raw;
-    CHECK_EQ(max_caps_mw(raw_only), 100000u);
+std::uint32_t max_caps_mw(const SourceCaps &c) {
+    std::uint32_t best = 0;
+    for (std::size_t i = 0; i < c.num_pdos; i++) best = std::max(best, power_mw(c.pdos[i]));
+    return best;
 }
 
 void test_settle_gate_rejects_rapid_10hz_offer_storm() {
@@ -297,50 +280,121 @@ void test_initial_boot_glitch_settles_directly_to_140w() {
     h.capture_settled(w140, kNone, 2000, true);
     CHECK_EQ(h.caps().valid, true);
     CHECK_EQ(max_caps_mw(h.caps()), 140000u);
-    CHECK_EQ(h.throttled(), false);
-    CHECK_EQ(h.live_mw(), 0u);
     CHECK_EQ(int(h.source()), int(OfferSource::Sniffed));
 }
 
-void test_high_water_mark_protects_peak_and_recovers() {
+// Raw PDOs of a UGREEN 65W before and after a real power cut (2026-12-30).
+const SourceCaps kUgreen65 = caps({0x0801912C, 0x0002D12C, 0x0004B12C, 0x00164145, 0xC8DC325A, 0xC9A4323C});
+const SourceCaps kUgreen50 = caps({0x0801912C, 0x0002D12C, 0x0004B12C, 0x001640FA, 0xC8DC325A, 0xC9A4322F});
+
+// The list offered now is the one held, more power or less: a smaller one after the settle time, the full one the same way.
+void test_a_power_cut_shows_the_list_offered_now() {
     HeldOffers h;
-    const SourceCaps w140 = offer_140w();
-    const SourceCaps w60 = offer_60w();
-    const SourceCaps w15 = offer_15w();
+    h.capture_settled(kUgreen65, kNone, 0, true);
+    h.capture_settled(kUgreen65, kNone, kOfferSettleMs, true);
+    CHECK_EQ(h.caps().pdos[3].raw, 0x00164145u);
 
-    // Establish 140W peak
-    h.capture_settled(w140, kNone, 0, true);
-    h.capture_settled(w140, kNone, kOfferSettleMs, true);
-    CHECK_EQ(max_caps_mw(h.caps()), 140000u);
-    CHECK_EQ(h.throttled(), false);
+    h.capture_settled(kUgreen50, kNone, 2000, true);
+    h.capture_settled(kUgreen50, kNone, 2000 + kOfferSettleMs - 1, true);
+    CHECK_EQ(h.caps().pdos[3].raw, 0x00164145u);
+    h.capture_settled(kUgreen50, kNone, 2000 + kOfferSettleMs, true);
+    CHECK_EQ(h.caps().pdos[3].raw, 0x001640FAu);
+    CHECK_EQ(h.caps().pdos[5].raw, 0xC9A4322Fu);
+    CHECK_EQ(int(h.source()), int(OfferSource::Sniffed));
 
-    // Charger throttles to 60W: staged until 800 ms
-    h.capture_settled(w60, kNone, 2000, true);
-    h.capture_settled(w60, kNone, 2000 + kOfferSettleMs - 1, true);
-    CHECK_EQ(h.throttled(), false);
-    CHECK_EQ(h.live_mw(), 0u);
+    h.capture_settled(offer_15w(), kNone, 4000, true);   // fewer offers: the others are gone
+    h.capture_settled(offer_15w(), kNone, 4000 + kOfferSettleMs, true);
+    CHECK_EQ(h.caps().num_pdos, 1);
 
-    // After 800 ms: peak stays 140W, throttled() becomes true with live_mw() == 60000
-    h.capture_settled(w60, kNone, 2000 + kOfferSettleMs, true);
-    CHECK_EQ(max_caps_mw(h.caps()), 140000u);
-    CHECK_EQ(h.throttled(), true);
-    CHECK_EQ(h.live_mw(), 60000u);
+    h.capture_settled(kUgreen65, kNone, 6000, true);
+    h.capture_settled(kUgreen65, kNone, 6000 + kOfferSettleMs - 1, true);
+    CHECK_EQ(h.caps().num_pdos, 1);
+    h.capture_settled(kUgreen65, kNone, 6000 + kOfferSettleMs, true);
+    CHECK_EQ(offers_same(h.caps(), kUgreen65), true);
+}
 
-    // Further drop to 15W: still protects 140W, live_mw() updates to 15000
-    h.capture_settled(w15, kNone, 4000, true);
-    h.capture_settled(w15, kNone, 4000 + kOfferSettleMs, true);
-    CHECK_EQ(max_caps_mw(h.caps()), 140000u);
-    CHECK_EQ(h.throttled(), true);
-    CHECK_EQ(h.live_mw(), 15000u);
+// A Hard Reset, a gap without caps and a list replaced within the settle time change nothing, on a cut list as on the full one.
+void test_short_lists_and_gaps_change_nothing() {
+    for (const SourceCaps *held : {&kUgreen65, &kUgreen50}) {
+        HeldOffers h;
+        h.capture_settled(*held, kNone, 0, true);
+        h.capture_settled(*held, kNone, kOfferSettleMs, true);
+        h.capture_settled(kNone, kNone, 1000, true);                         // the Hard Reset
+        h.capture_settled(offer_15w(), kNone, 2000, true);                   // its first list
+        h.capture_settled(offer_15w(), kNone, 2000 + kOfferSettleMs - 1, true);
+        CHECK_EQ(offers_same(h.caps(), *held), true);
+        h.capture_settled(*held, kNone, 2000 + kOfferSettleMs, true);        // replaced in time
+        CHECK_EQ(offers_same(h.caps(), *held), true);
+        h.capture_settled(offer_15w(), kNone, 3000, true);
+        h.capture_settled(kNone, kNone, 3500, true);                         // the gap starts the settle time over
+        h.capture_settled(offer_15w(), kNone, 3900, true);
+        h.capture_settled(offer_15w(), kNone, 3900 + kOfferSettleMs - 1, true);
+        CHECK_EQ(offers_same(h.caps(), *held), true);
+    }
+}
 
-    // Recovery back to 140W clears throttled() once settled
-    h.capture_settled(w140, kNone, 6000, true);
-    h.capture_settled(w140, kNone, 6000 + kOfferSettleMs - 1, true);
-    CHECK_EQ(h.throttled(), true);
-    h.capture_settled(w140, kNone, 6000 + kOfferSettleMs, true);
-    CHECK_EQ(h.throttled(), false);
-    CHECK_EQ(h.live_mw(), 0u);
-    CHECK_EQ(max_caps_mw(h.caps()), 140000u);
+// The EPR list stands beside the SPR offers it was read with: away while the charger offers others, back with them. The driver
+// keeps its copy all along, and a new answer belongs to the offers of its own time.
+void test_the_epr_list_follows_its_spr_offers() {
+    const SourceCaps full = caps({0x0A81912C, 0x0002D12C, 0x000641F4}), cut = caps({0x0A81912C, 0x0002D12C, 0x0006412C});
+    SourceCaps epr = caps({0x0A81912C, 0x0002D12C, 0x000641F4, 0, 0, 0, 0, 0x0008C1F4}, true);
+    epr.rx_count = 1;
+    HeldOffers h;
+    std::uint32_t t = 0;
+    const auto hold = [&](const SourceCaps &live, const SourceCaps &e) {
+        for (int i = 0; i < 10; i++) h.capture_settled(live, e, t += 100, true);
+    };
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+    h.capture_settled(cut, epr, t += 100, true);
+    CHECK_EQ(h.epr().size(), 8u);   // not settled yet
+    hold(cut, epr);
+    CHECK_EQ(h.caps().pdos[2].raw, 0x0006412Cu);
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+    CHECK_EQ(h.epr()[7], 0x0008C1F4u);
+
+    h.own_cable_changed();            // the K2 took its 5 A identity off: the lower list is no cut
+    hold(cut, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+    hold(full, epr);                  // more under the same identity: other offers again
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(cut, epr);
+    h.own_cable_changed();
+    hold(cut, epr);                   // an identity that changed nothing is used up: what comes next is the charger's doing
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(cut, epr);
+    h.own_cable_changed();
+    hold(full, epr);
+    CHECK_EQ(h.epr().size(), 8u);
+
+    SourceCaps again = caps({0x0A81912C, 0x0002D12C, 0x0006412C, 0, 0, 0, 0, 0x0008C12C}, true);   // asked again during a cut
+    again.rx_count = 2;
+    hold(cut, epr);
+    hold(cut, again);
+    CHECK_EQ(h.epr().size(), 8u);
+    CHECK_EQ(h.epr()[7], 0x0008C12Cu);
+    hold(full, again);
+    CHECK_EQ(h.epr().size(), 0u);
+}
+
+// A run that leaves EPR mode: the live list loses its EPR part, the SPR offers are the same, so the EPR ones are kept beside them.
+void test_leaving_epr_mode_keeps_its_offers() {
+    const SourceCaps spr = caps({0x0A81912C, 0x0002D12C, 0x000641F4});
+    HeldOffers h;
+    std::uint32_t t = 0;
+    const auto hold = [&](const SourceCaps &live) { for (int i = 0; i < 10; i++) h.capture_settled(live, kNone, t += 100, true); };
+    hold(spr);
+    CHECK_EQ(h.epr().size(), 0u);
+    hold(caps({0x0A81912C, 0x0002D12C, 0x000641F4, 0, 0, 0, 0, 0x0008C1F4}, true));
+    CHECK_EQ(h.caps().num_pdos, 8);
+    hold(spr);
+    CHECK_EQ(h.caps().num_pdos, 3);
+    CHECK_EQ(h.epr().size(), 8u);
+    hold(caps({0x0A81912C, 0x0002D12C, 0x0006412C}));
+    CHECK_EQ(h.epr().size(), 0u);
 }
 
 void test_probed_commits_immediately_and_overrides_prior() {
@@ -354,12 +408,10 @@ void test_probed_commits_immediately_and_overrides_prior() {
     CHECK_EQ(max_caps_mw(h.caps()), 140000u);
     CHECK_EQ(int(h.source()), int(OfferSource::Sniffed));
 
-    // Probed lower offer bypasses settle gate and high-water guard
+    // A probed offer needs no settle time
     h.capture_settled(w60, kNone, 150, /*inline_mode=*/true, /*probed=*/true);
     CHECK_EQ(max_caps_mw(h.caps()), 60000u);
     CHECK_EQ(int(h.source()), int(OfferSource::Probed));
-    CHECK_EQ(h.throttled(), false);
-    CHECK_EQ(h.live_mw(), 0u);
 
     // mark_probed() only marks when caps are valid
     HeldOffers empty;
@@ -385,8 +437,6 @@ void test_clear_wipes_offers_epr_provenance_and_staging() {
     CHECK_EQ(h.caps().valid, false);
     CHECK_EQ(h.epr().size(), 0u);
     CHECK_EQ(int(h.source()), int(OfferSource::None));
-    CHECK_EQ(h.throttled(), false);
-    CHECK_EQ(h.live_mw(), 0u);
 
     // Quiet wire after clear must not revive any old pending staging
     h.capture_settled(kNone, kNone, 2000, true);
@@ -509,10 +559,12 @@ int main() {
     test_the_answer_variant_follows_the_read();
     test_the_full_read_is_handed_out_for_its_own_cable_only();
     test_a_full_read_needs_a_valid_identity();
-    test_max_caps_mw_handles_decoded_raw_and_dummy_pdos();
     test_settle_gate_rejects_rapid_10hz_offer_storm();
     test_initial_boot_glitch_settles_directly_to_140w();
-    test_high_water_mark_protects_peak_and_recovers();
+    test_a_power_cut_shows_the_list_offered_now();
+    test_short_lists_and_gaps_change_nothing();
+    test_the_epr_list_follows_its_spr_offers();
+    test_leaving_epr_mode_keeps_its_offers();
     test_probed_commits_immediately_and_overrides_prior();
     test_clear_wipes_offers_epr_provenance_and_staging();
     test_cable_provenance_and_clear();

@@ -75,7 +75,8 @@ inline constexpr int kFlagOutsideCaps = 8;
 struct MatchResult {
     bool caps_seen = false, request_seen = false, sink_ok = false;
     int rows = 0;
-    int gone = 0;   // rows no longer offered
+    int gone = 0;   // rows no longer offered: the last ones (OfferBook)
+    int offered() const { return rows - gone; }
     RowState row[pd::kMaxPdos]{};
     int want_pos = 0;
     uint32_t want_mv = 0, want_ma = 0, want_mw = 0;

@@ -23,18 +23,18 @@ void clear_source_for_reset();   // keeps the held cable when a live Hard Reset 
 // read since the detach is fresher (the link's cable_stale).
 void attach_edge(bool cable_stale, bool run_tail = false, bool run_busy = false);
 
-// The live caps when there are any, else the held ones (the debug fake list always wins).
+// What the charger offers now, settled (pd::HeldOffers): a list that just changed shows after kOfferSettleMs, the last one stays
+// when the charger is gone. The debug fake list always wins.
 const pd::SourceCaps &shown_caps();
 bool showing_held();   // the live caps are gone, the held ones are shown
-// The EPR PDOs: the live EPR list when it has one, else the held one.
+// The EPR PDOs read beside the offers shown_caps() holds, also once the driver's own list is gone; empty while the charger offers
+// others than those (a power cut), although the driver still has the list.
 std::span<const std::uint32_t> epr_raw();
 // The EPR list the Offers page shows once the driver's live one is gone (a run's re-attach clears it): the held caps when
 // they are an EPR list (a run entered EPR) and the live caps are not, else the held EPR words. Copies at most out.size()
 // words; returns the count, 0 when there is no EPR part (8 or more words) to show.
 std::size_t held_epr(std::span<std::uint32_t> out);
 pd::OfferSource offer_source();
-bool offer_throttled();
-std::uint32_t live_offer_mw();
 void mark_charger_probed();
 
 // The cable the Cable tab shows: the last read one, until a read returns a different cable (k2/pd/pd_held.hpp).
