@@ -634,7 +634,7 @@ ifneq ($(HOST_K2_SPECROWS),1)
 TEST_CXX_SRCS := $(filter-out tests/test_spec_rows.cpp, $(TEST_CXX_SRCS))   # the per-transition rows' own tests: only the K2_SPECROWS=1 pass
 endif
 TEST_CXX_LIB  += tests/trunc_log.cpp tests/overlap_log.cpp $(SRC_DIR)/ui/orientation.cpp $(SRC_DIR)/core/shell.cpp $(SRC_DIR)/core/lab.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_reread.cpp $(SRC_DIR)/pd/pd_survey.cpp $(SRC_DIR)/core/held.cpp $(SRC_DIR)/pd/apple_readout.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_reread.cpp $(SRC_DIR)/pd/power_cut.cpp $(SRC_DIR)/pd/pd_survey.cpp $(SRC_DIR)/core/held.cpp $(SRC_DIR)/pd/apple_readout.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/idle.cpp $(SRC_DIR)/core/strpack.cpp
 ifeq ($(HOST_K2_OPPO_PROBE),1)
 TEST_CXX_LIB  += $(SRC_DIR)/pd/oppo_probe.cpp
@@ -705,7 +705,7 @@ SUITE_pd = test_apple_readout test_attach_pick test_attach_wait test_binlog test
     test_pd_passive test_pd_phy test_pd_probe test_pd_reread test_pd_rescan test_pd_rxstamp test_pd_sink \
     test_pd_sink_getcap test_pd_sink_replies test_pd_sink_vendor test_pd_sink_xiaomi test_pd_survey test_pd_tabs \
     test_pd_trigger_prep test_pd_txok test_pd_vconn test_pd_vdm test_pd_verdict test_pd_version test_pdtrace \
-    test_pdtrace_capread test_pdtrace_refusal test_pdtrace_retain test_power_source test_present_read test_ra_class \
+    test_pdtrace_capread test_pdtrace_refusal test_pdtrace_retain test_power_cut test_power_source test_present_read test_ra_class \
     test_ra_guard test_rd_intent test_rdseek test_rescan_bridge test_trace_hid test_trace_stream test_vendor_auth \
     test_wait_plus test_xiaomi_auth
 SUITE_app = test_battery test_battery_synth test_black_map test_blend test_bootinfo test_buttons test_cablepref test_capture \
