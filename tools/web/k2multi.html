@@ -1313,6 +1313,30 @@ var K2Proto = (function () {
     return out;
   }
 
+  // The cable in a WITRN CT003 four-wire load, from decodeState() readings: the rules of include/k2/pd/cable_kelvin.hpp and
+  // tools/cable_r.py. The state's current is a 2.5 s mean, so a value needs steady samples over 0.6 s. `m` starts as {}; after a
+  // sample m.value is { total, vbus, gnd } in mOhm (legs null without a clear tap) or null, and m.live says whether it is current.
+  function cableKelvin(m, st, now) {
+    var i = st ? Math.abs(st.current_ma) : 0, top = st ? (st.vbus_mv - st.dp_mv) * 10 : 0, f = m.win && m.win[0];
+    var kit = !!st && st.pm_online && st.adc_valid && !st.pd_valid && st.vbus_mv >= 4500 && st.vbus_mv <= 5500 && i >= 450 && i <= 1300 &&
+      st.dm_mv >= 0 && st.dm_mv <= 100 && st.dp_mv - st.dm_mv >= 10 && st.dp_mv < 3000 && !(st.dp_mv >= 450 && st.dp_mv <= 750) &&
+      top >= 46 * i && top <= 53 * i;
+    if (!kit || (f && (Math.abs(i - f.i) * 50 > f.i || Math.abs(st.dp_mv - f.dp) * 50 > f.dp + 400))) { m.win = null; m.live = false; }
+    if (m.value && !m.live && now - m.seen >= 8000) m.value = null;
+    if (!kit) return m;
+    if (m.live) m.seen = now;
+    m.win = m.win || [];
+    m.win.push({ t: now, i: i, dp: st.dp_mv, drop: st.dp_mv - st.dm_mv, cc: [st.cc1_mv - st.dm_mv, st.cc2_mv - st.dm_mv] });
+    if (m.win.length < 3 || now - m.win[0].t < 600) return m;
+    var sum = function (get) { return m.win.reduce(function (a, s) { return a + get(s); }, 0); };
+    var ma = sum(function (s) { return s.i; }), drop = sum(function (s) { return s.drop; }), mohm = function (mv) { return Math.round(mv * 1000 / ma); };
+    var taps = [0, 1].map(function (c) { return sum(function (s) { return s.cc[c]; }); }).filter(function (cc) { return cc * 5 >= drop && cc * 5 <= drop * 4; });
+    var gnd = taps.length === 1 ? mohm(taps[0]) : null, total = mohm(drop);
+    m.value = { total: total, vbus: gnd === null ? null : total - gnd, gnd: gnd };
+    m.live = true; m.seen = now; m.win = null;
+    return m;
+  }
+
   function decodeAdcRaw(p) {
     need(p, 35, "adc raw");
     var v = dv(p), channels = {}, scan = {}, i;
@@ -5293,7 +5317,7 @@ var K2Proto = (function () {
     CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
     decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, requestCeilingMv: requestCeilingMv, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, requestCeilingMv: requestCeilingMv, decodeState: decodeState, cableKelvin: cableKelvin, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,

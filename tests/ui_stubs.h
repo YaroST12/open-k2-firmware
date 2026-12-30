@@ -14,6 +14,7 @@
 #include "k2/fastcharge/fc_scan.hpp"
 #include "k2/fastcharge/ufcs_probe.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/usb_link.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
@@ -232,6 +233,7 @@ struct StubState {
     bool pm_display_set = false;       // pm_display is what power::read_display() returns; unset it follows pm
     k2::power::Metrics pm_display{};   // the One Euro filtered view; pm above is the 2.5 s average
     k2::power::Chip power_chip = k2::power::Chip::Ina226;
+    k2::dpdm::Pair dpdm_drive = k2::dpdm::kIdle;   // what the K2 itself drives on D+/D-
     std::optional<k2::adc::Reading> adc;
     std::uint32_t (*ripple_fn)(std::span<std::uint16_t, k2::adc::kRippleSamples>, std::uint8_t) = nullptr;
     k2::fastcharge::Protocol fc = k2::fastcharge::Protocol::Pending;

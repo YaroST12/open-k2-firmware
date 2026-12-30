@@ -44,6 +44,7 @@
 #include "k2/chargertest/ct_cable.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/ra_guard.hpp"
+#include "k2/pd/cable_kelvin.hpp"
 #include "k2/pd/cable_presence.hpp"
 #include "k2/chargertest/resume_text.hpp"
 #include "k2/pd/emlib.hpp"
@@ -1254,7 +1255,7 @@ private:
 };
 
 // Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
-// temperature and the decoded verdict.
+// temperature and the decoded verdict, or the resistance of a cable in the CT003 four-wire load.
 class LinesPage final : public PageBase {
 public:
     explicit LinesPage(UiContext &c) : PageBase(c, Page::Lines, rail::kLine) {}
@@ -1266,7 +1267,9 @@ public:
     ListState list_state() const { return ListState{}; }   // fixed layout: nothing scrolls
 private:
     [[gnu::noinline]] bool paint_verdict(const std::optional<adc::Reading> &r, uint32_t now_ms);
-    K2_BSS_OBJ(Field, cells_[8]); // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict
+    [[gnu::noinline]] void sample_cable(uint32_t now_ms);
+    K2_BSS_OBJ(Field, cells_[9]); // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict, the verdict's key
+    K2_BSS_OBJ(kelvin::Meter, meter_);   // the cable in a CT003 load (k2/pd/cable_kelvin.hpp)
     uint8_t static_step_ K2_BSS_INIT(0);
 };
 

@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdint>
 #include "k2/fastcharge/fastcharge_classify.hpp"
+#include "k2/pd/cable_kelvin.hpp"
 #include "k2/ui/ui_calc.hpp"
 #include "k2/ui/ui_widgets.hpp"
 
@@ -37,5 +38,8 @@ struct DpDmWord {
     bool dim;
 };
 DpDmWord dpdm_word(fastcharge::Protocol lines);
+
+// The Result row while the CT003 load is on: "58mOhm V40 G18" (total, VBUS leg, GND leg); from 1 ohm up the total alone.
+void cable_r_text(StrBuf<24> &out, const kelvin::Result &r);
 
 }  // namespace k2

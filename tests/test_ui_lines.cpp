@@ -125,7 +125,16 @@ static void test_dpdm_word() {
     CHECK_EQ(dpdm_word(Protocol::Qc3).dim, false);
 }
 
+static void test_cable_r_text() {
+    const auto text = [](kelvin::Result r) { StrBuf<24> s; cable_r_text(s, r); return std::string(s.view()); };
+    CHECK_STR(text({58, 40, 18}).c_str(), "58mOhm V40 G18");
+    CHECK_STR(text({91, 0, 0}).c_str(), "91mOhm");                 // no clear tap: the total alone
+    CHECK_STR(text({999, 500, 499}).c_str(), "999mOhm V500 G499"); // 17 of the row's 18 cells
+    CHECK_STR(text({1092, 644, 448}).c_str(), "1092mOhm");
+}
+
 int main() {
+    test_cable_r_text();
     test_dpdm_word();
     test_rp();
     test_mcu();
