@@ -574,7 +574,7 @@ void Engine::ufcs_on_msg(const ufcs::Frame& f, std::uint32_t now) {
     if (!f.data) {
         switch (f.cmd) {
         case ufcs::kCtlSoftReset:
-            if (usrst_) return abort(phase_ == Phase::UfcsKeep || phase_ == Phase::UfcsPower ? Fail::SourceLost : Fail::NoResponse);
+            if (usrst_) return ufcs_give_up(phase_ == Phase::UfcsKeep || phase_ == Phase::UfcsPower ? Fail::SourceLost : Fail::NoResponse);
             usrst_ = true;
             return ufcs_source_reset(now);
         case ufcs::kCtlAccept:
@@ -1315,7 +1315,12 @@ void Engine::stop(bool ask) {
         umore_ = uleave_ = true;
         return;
     }
-    if (phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) return;   // already leaving: a repeated stop keeps the wait
+    if (phase_ == Phase::UfcsExit) {   // already leaving: the wait goes on; a session given up (ufcs_give_up) is Idle from here
+        state_ = State::Idle;
+        fail_ = Fail::None;
+        return;
+    }
+    if (phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) return;   // the same; its kept failure stays
     if (accp_quiet_ && state_ == State::Idle) return;   // the timeout exit already left the lines passive; the old repeat would reset them
     const bool accp = (proto_ == Proto::Fcp || proto_ == Proto::Scp) && (state_ == State::Negotiating || state_ == State::Active || held_);
     if (accp && accp_exit_ok(true)) return accp_exit_begin(false);
@@ -1341,6 +1346,17 @@ void Engine::ufcs_exit() {
     fail_ = Fail::None;
     target_mv_ = 0;
     go(Phase::UfcsExit, kUfcsExitMs);
+}
+
+// A source that keeps resetting still talks: it is left with the Exit, not with the bus reset of abort(), which cuts its output.
+[[gnu::noinline]] void Engine::ufcs_give_up(Fail why) {
+    const bool over = uleave_;   // behind stop(ask): the session's work is done, nothing fails
+    ufcs_blame();
+    uid_ = utx_n_ = 0;   // its Soft_Reset cleared both sides' numbering
+    ufcs_exit();
+    if (over) return;
+    state_ = State::Failed;
+    fail_ = why;
 }
 
 void Engine::stop_now() {

@@ -955,6 +955,25 @@ static void soft_reset_twice_is_bounded() {
     c.run(e, 1000);
     CHECK(e.state() == State::Failed && e.fail() == Fail::SourceLost);
     CHECK(c.requests.size() == 2 && c.getcaps == 2 && c.id_errors == 0);
+    CHECK(c.exits == 1 && c.hw_resets == 0 && !e.exiting());   // it still talks: left with the Exit, which does not cut its output
+
+    FakeUfcs s;                                        // stop() inside that Exit's wait: Idle at once, the wait goes on
+    s.power_ms = 300;
+    Engine es(s);
+    CHECK(es.start(Proto::Ufcs, 11000, true) == Fail::None);
+    s.run_until(es, [&] { return s.accepted; }, 1000);
+    s.run(es, 20);
+    src_reset_session(s);
+    s.run_until(es, [&] { return s.requests.size() == 2; }, 1000);
+    s.run(es, 20);
+    s.ack_ms = 50;
+    src_reset_session(s);
+    s.run_until(es, [&] { return es.state() == State::Failed; }, 100);
+    CHECK(es.exiting() && s.exits == 1);
+    es.stop();
+    CHECK(es.state() == State::Idle && es.fail() == Fail::None && es.exiting());
+    s.run(es, 100);
+    CHECK(es.state() == State::Idle && !es.exiting() && s.exits == 1 && s.hw_resets == 0);
 
     FakeUfcs k;
     k.power_ms = 50;

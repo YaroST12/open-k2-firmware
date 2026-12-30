@@ -456,6 +456,7 @@ private:
     void ufcs_clear();
     void ufcs_ask(std::uint32_t now);
     void ufcs_exit();
+    void ufcs_give_up(Fail why);
     bool ufcs_reply(const ufcs::Frame& f);
     void ufcs_answered(int ask, ufcs::Answer how, std::uint8_t reason, std::span<const std::uint8_t> payload);
     void ufcs_blame();
