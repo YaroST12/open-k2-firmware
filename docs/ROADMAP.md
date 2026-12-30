@@ -89,10 +89,8 @@ Rules:
 
 ## Current bugs
 
-- **PD_REREAD ops 1 and 10 have no check for a running charger test or tool** (2026-12-30, read in `Remote::reread` and
-  `fusb302::reread_start`, not reproduced). `remote_proto.hpp` says Busy during a charger test; only op 2 looks at `ports_busy()`. A start
-  between two steps would put questions into the run. The web page asks the K2 for its running job first; `k2_remote.py` does not.
-  **Left:** the same check in ops 1 and 10, with a host test.
+- **PD_REREAD ops 1 and 10 ran into a charger test** (2026-12-30): now Busy while a run or tool owns the ports, as the header says.
+  **Check:** `source-info --read` during a Medium run answers Busy and the run ends as without it.
 - **The `K2_LAB=1` image does not fit** 2026-12-30, main be5e88fe: 4372 B over (`make gate K2_LAB=1` and `make hard-gate` fail on it). The shell and the
   lab words cost about 25 KB, so by the sizes 1.4.3-649 was too big for it already. **Left:** leave Device twins out of that image, as the
   self-test image does.
@@ -251,7 +249,12 @@ Rules:
     Not on the page, no remote command carries them: PPS_Status, Manufacturer_Info, the source's Revision, the raw extended capabilities.
   **Left:** the K2's pages (Charger header "45W, up to 65W" with a DPS badge, a Limit row, Details, Log, the pop-up when the charger
   cuts its power). Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
-  **Check:** Anker A120M (DPS, 65 W to 45 W), Baseus 140W, UGREEN 65W, a PD 2.0 charger, a power bank with a battery count.
+  **Anker A120M, 48 V K2, 1.4.3-810, 2026-12-30:** Get_Source_Info is Not_Supported, before and after its vendor exchange, so its DPS flag
+  cannot be read; Get_Status answers (no temperature, power status 0x02 = limited by the cable's current, 0x00 with the 5 A spoof), Get_Revision
+  says PD 3.2, Get_Country_Codes is Not_Supported. 24 Light STARTs: no Hard Reset. Light 12.6 to 13.0 s and Medium 53.5 and 59.7 s, before
+  12.2 to 14.4 and 55.3 to 56.6; same rows, but for its 4.5 V PPS step, which fails at random on every build (13 of 31 runs on 1.4.3-649,
+  8 of 36 on 1.4.3-794, a pass at 1 A counted too).
+  **Check:** Baseus 140W, UGREEN 65W, a PD 2.0 charger, a power bank with a battery count; the A120M under a load that heats it.
   Web: open Charger with the A120M attached: Power not supported, Status "Limited by the cable's current" (gone with the 5 A spoof), the same
   as `source-info` and `ufcs info`; ASK AGAIN keeps the contract; inline the button is off; a charger test on the page's own poll is not slower.
   Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
