@@ -89,7 +89,7 @@ afc/ufcs/vivo is reported as `ma_applied=0` (fixed by the engine); scp takes the
 
 The same tuner and probe are on the HID remote (`k2_remote.py ufcs status|show|get|set|reset|probe|stop|result`,
 command 0x52). `k2_remote.py --json ufcs info` reads what the last UFCS session's questions brought (source, device, cable and error
-information, each answered, refused, no-answer, cut or not-asked). A live session (`fc trigger ufcs --volts 5`) asks nothing by itself:
+information, each answered, accepted, refused, no-answer, cut or not-asked; `other_charger`: the last session was with another charger, nothing of it is given). A live session (`fc trigger ufcs --volts 5`) asks nothing by itself:
 `--ask` has it send the four, `--more` also Config_Watchdog (its default, 1000 ms) and Verify_Request (a random value, the answer not checked). `tools/ufcs_sweep.py` runs the probe over a list of tuner variants against a real source: per
 variant it resets the tuner, applies `--set` baseline values and the variant, probes, reads the blob, then waits
 for the source's bus reset hold and for VBUS to be back in 4.5..5.5 V before the next. It stops on a reboot,
