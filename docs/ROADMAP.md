@@ -23,6 +23,19 @@ Rules:
 
 ## Decisions for the user
 
+- **Charger test speed: what is left needs a choice** 2026-12-30, 48 V K2, 1.4.3-763-942464bf, Baseus 140W top port, START to the last
+  unit, every row the same as on 1.4.3-649. Huawei/Samsung off: Light 15.1 -> 5.9 s, Medium 64.9 -> 31.9 s, Deep 95.7 -> 51.4 s. On: Light
+  22.7 -> 11.4 s, Medium 84.2 -> 45.2 s, Deep 157.9 -> 79.8 s. Half is reached but for Deep (3.5 s over), Medium on (3.1 s) and Deep on (0.9 s).
+  Estimates on that charger:
+  - PD before the vendor modes, on START's contract (order decided 2026-11-06): about 2.7 s on every level with Huawei/Samsung on.
+  - The 3 A cable read behind the PD rows, not in front (decided 2026-12-15): about 1.2 s of Deep. A power loss at 20 or 28 V then
+    costs the Cable row its None and 3 A cells.
+  - EPR fixed and EPR AVS rows next to each other (the run follows the order on the screen, 4d74319d): about 1.2 s of Medium and Deep.
+  - A 200 mV UFCS sweep in Deep instead of 100 mV: about 3 s of Deep.
+  - No 300 ms at 5 V before SCP joins an FCP session that never left 5 V (decided 2026-12-08): 0.3 s with Huawei/Samsung on.
+- **Image size: what is left needs a choice** 2026-12-30: the speed rules cost more than the size rounds of the same days saved. Measured or
+  estimated: `std::clamp` by value (-376 B), the lab commands out (about -2.9 KB), the QR test page out (about -1.2 KB), the EEPROM dump
+  out (about -620 B), the assembly outliner (-2.8 KB, "Flash levers not taken yet").
 - **Opening Link does not wake a dark dock that toggles roles** 2026-12-23, 48 V K2, 1.4.3-254-27daa7c1, released
   Thunderbolt 3 dock: opening Link twice did not wake it; Trigger woke it in 0.3 s and Refresh on Link does too. Since
   2026-12-14 `conn::wake_candidate()` leaves a dual-role port out on purpose, so a phone is not made to charge the K2
@@ -77,6 +90,9 @@ Rules:
 
 ## Current bugs
 
+- **perf-check: `pd_sink` +3.8 % and `pd_codec` +4.1 % over the baseline of 1.4.3-482** 2026-12-30, 48 V K2, self-test image. `pd_sink` was
+  at 48467 cycles on 1.4.3-649 already (baseline 46785, now 48566). `pd_codec` went from 30923 to 32149 between 1.4.3-649 and -719 with
+  its source unchanged (the functions moved and are 4 bytes shorter). **Left:** find the cause or take a new baseline.
 - **A spoofed SOP' identity reply is lost on one I2C NACK, so an EPR entry fails** 2026-12-15, Baseus 140W, Deep with
   EPR 50V 5A spoof: one `[EMK] SOP' identity reply ... FAILED`, a NAK on the FIFO write (3 of 373 replies). Retry
   (2e3c03a9) and then a back-off (k2/sop-retry2: 300 us, then 600 us, three NAKs give up, log `[FUSB302] SOP' TX FIFO
