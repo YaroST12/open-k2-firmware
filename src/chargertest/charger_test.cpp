@@ -1421,8 +1421,8 @@ void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
 // came back or moved slot - never on a re-announce that changes nothing for the plan (cable discovery before the first
 // row, a current-only raise such as the Xiaomi post-auth 5 -> 6 A, the pre-auth short list): a word-only change still
 // refreshes the row's PDO word (a fixed offer whose current dropped runs at the new, lower word).
-// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach, or to
-// the EPR list it had just given in SPR mode. A list
+// A list the source gave again because the K2 left (or entered) EPR mode, equal to the one it held for kListSettleMs in this attach, to
+// the EPR list it had just given in SPR mode, or to the SPR list it gave both before its Xiaomi chain and as the answer behind it (attach_ask). A list
 // that changed by itself (a splitter alternates two), one that differs, one after a reset and one of an unfinished Xiaomi chain settle
 // in full, and a differing list forgets the one held before it on that side.
 bool Runner::known_return(const Input& in, const pd::SourceCaps& caps) {
@@ -3271,7 +3271,8 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     if (att5_ms_ && att5_ms_ != in.now && epr_stage_ != 1) { stable_ = true; stable_ms_ = in.now - std::min(in.now - att5_ms_, 500 - kAttachTailMs); }
 }
 // The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
-// Busy retried 1 s; the answer within 1.5 s). Not sent when the chain's own Get_Source_Cap already got that answer. Unanswered or refused is a note: the unit goes on with the list it has.
+// Busy retried 1 s; the answer within 1.5 s). Not sent when the chain's own Get_Source_Cap already got that answer.
+// Unanswered or refused is a note: the unit goes on with the list it has.
 bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
                             .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_ && !ask_again_};
@@ -3284,6 +3285,9 @@ bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
         // (Baseus 140W: 487 of 487 recorded pairs the same list).
         if (in.chain_answered && a.ready && !under && !ask_long_ && !ask_again_ && in.xm && int32_t(in.xm->authed_at - ask_.begun()) >= 0) {
             ask_.cancel();
+            // In hand since before the chain's ask, so given twice, word for word: a known list (known_return). The second ask's 0.3 s were
+            // what took it past kListSettleMs before the EPR entry.
+            if (int32_t(in.xm->authed_at - hand_ms_) >= 0) known_sig_[0] = hand_sig_;
             K2LOG("[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n", unsigned(caps.num_pdos));
             return true;
         }
