@@ -7261,7 +7261,9 @@ static void test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound() {
     }
 }
 // A source that acknowledges nothing in the exit (Input::deaf) is detached at kLegacyExitDeafMs. A frame, a Hard Reset, VBUS off vSafe5V and
-// an attach that set an FCP level each bring the whole wait back; so does an exit where it is only silent.
+// an attach that set an FCP level each bring the whole wait back; so does an exit where it is only silent. The limit leaves room for the
+// answer to the driver's Get_Source_Cap at 400 ms (a frame at 490 ms still counts).
+static_assert(ct::kLegacyExitDeafMs >= 500);
 static void test_a_deaf_source_ends_the_legacy_exit_early() {
     enum Case { Deaf, Silent, Talks, HardReset, Dip, FcpLevel, NextAttach };
     for (const Case c : {Deaf, Silent, Talks, HardReset, Dip, FcpLevel, NextAttach}) {
@@ -7273,10 +7275,10 @@ static void test_a_deaf_source_ends_the_legacy_exit_early() {
         uint32_t hold_at = 0;
         for (unsigned n = 0; n < 300000 && f.detaches < 2; n += 10) {
             const uint32_t in_exit = hold_at ? f.in.now - hold_at : 0;
-            f.in.deaf = c != Silent && in_exit >= 410 && !(c == Talks && in_exit >= 700);
-            if (c == HardReset && in_exit == 500) f.source_hard_reset();
-            if (c == Dip && in_exit == 500) f.in.vbus_mv = 4600;
-            if (c == Dip && in_exit == 520) f.in.vbus_mv = 5000;
+            f.in.deaf = c != Silent && in_exit >= 410 && !(c == Talks && in_exit >= 490);
+            if (c == HardReset && in_exit == 450) f.source_hard_reset();
+            if (c == Dip && in_exit == 100) f.in.vbus_mv = 4600;   // before the source reads deaf, as a port restart does
+            if (c == Dip && in_exit == 120) f.in.vbus_mv = 5000;
             f.tick(r, 10);
             if (f.holds == 1 && !hold_at) hold_at = f.in.now;
         }

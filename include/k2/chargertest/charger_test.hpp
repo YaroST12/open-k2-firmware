@@ -396,7 +396,9 @@ inline constexpr uint32_t kDipTailMs = 1000;
 inline constexpr uint32_t kLegacyExitMs = 3000;
 // A source that acknowledges neither the Soft_Reset nor the Get_Source_Cap has its PD off until the next attach (Baseus 140W after an SCP
 // session at 5 V: silent for the whole 3 s). Its wait ends here, unless the attach set an FCP or SCP level or VBUS left vSafe5V in the exit.
-inline constexpr uint32_t kLegacyExitDeafMs = 1000;
+// 100 ms behind the Get_Source_Cap: over 1700 recorded exits a source that answered at a steady 5 V had its first frame out within 230 ms
+// and its contract within 350 ms, or kept silent for 3 s. The A120M's port restart answers at 1.12 s, but takes VBUS down within 100 ms.
+inline constexpr uint32_t kLegacyExitDeafMs = 500;
 // A Hard Reset (the K2's or the source's) inside that wait moves the bound: the Rd-off must not land in the recovery (Anker A120M
 // 2026-12-21: our PS_RDY timeout Hard Reset at +1.5 s, the source's own at +2.6 s, the bound fired at +3.0 s). kLegacyExitHrMs after the
 // LAST Hard Reset: tSrcRecover (0.66-1 s of VBUS off) + tSrcTurnOn (up to 275 ms) + the caps (tTypeCSendSourceCap 100-200 ms) + the
