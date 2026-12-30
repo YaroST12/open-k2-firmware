@@ -681,7 +681,7 @@ var K2Proto = (function () {
   }
   // The K2's log lines that come with a new answer (41: a fast-charge session begins or ends; tools/logdb.json, append-only ids;
   // test_charger_answers.mjs checks their texts): the page reads the answers when one goes by instead of polling them. "pd", "ufcs" or "".
-  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [41, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199, 1201] };
+  var ANSWER_LOGS = { pd: [66, 1182, 1183, 1184, 1185, 1186, 1187, 1188, 1189], ufcs: [41, 1190, 1191, 1192, 1193, 1194, 1195, 1196, 1198, 1199, 1202] };
   function answerLog(line) {
     var m = /^msg#(\d+)\b/.exec(line), id = m ? Number(m[1]) : 0;
     return ANSWER_LOGS.pd.indexOf(id) >= 0 ? "pd" : ANSWER_LOGS.ufcs.indexOf(id) >= 0 ? "ufcs" : "";
