@@ -12220,6 +12220,37 @@ static void test_the_ask_behind_a_finished_chain() {
         CHECK_EQ(f.caps_asks, ma >= 5000 ? 3 : 2);
     }
 }
+// A chain that ended with the sink's own Get_Source_Cap, asked after the cable read and answered, has asked the question. Everything
+// else is asked as before: no answered ask of the chain, an ask from before the cable read, a list under what the cable allows.
+static void test_the_chains_own_answered_ask_is_the_attachs() {
+    enum { Own, NoAnswer, AskedBeforeRead, Under };
+    uint32_t first[4] = {};
+    for (const int k : {Own, NoAnswer, AskedBeforeRead, Under}) {
+        Fake f; gated_fake(f, 1, true); f.step_ms = 20;
+        if (k != Under) f.caps = f.first_list = gated_full();
+        f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = 5000; f.in.cable_quiet = false;
+        pd::XiaomiTrace xm; xm.authed_at = 1; f.in.xm = &xm;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        for (unsigned n = 0; n < 300000 && r.state() != ct::State::Done; n += 20) {
+            const uint32_t up = f.rd_on && f.back_done ? f.in.now - f.rd_on_at - f.back_ms : 0;   // the chain ends 0.6 s into the attach
+            if (k != AskedBeforeRead && up >= 600 && up < 620) xm.authed_at = f.in.now;
+            f.in.chain_answered = k != NoAnswer && up >= 600;
+            f.in.chain_done = up >= 600 + pd::kChainSettleMs;
+            f.tick(r, 20);
+            if (!first[k] && !f.req_times.empty()) first[k] = f.req_times[0];
+        }
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(f.caps_asks, k == Own ? 0 : 2);
+        CHECK_EQ(r.evidence().num_pdos, 7);
+        CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
+        CHECK_EQ(asks_note(r), 0u);
+        CHECK_EQ(only_pass_or_skip(r), true);
+    }
+    std::printf("[caps-ask] first request: the chain's own answer %u ms, asked again %u ms\n", unsigned(first[Own]), unsigned(first[NoAnswer]));
+    CHECK_EQ(first[NoAnswer] - first[Own] >= pd::kChainSettleMs, true);
+    CHECK_EQ(first[AskedBeforeRead], first[NoAnswer]);
+}
 // The Deep cable check's 3 A read brings the same list again, as it must. A list at 3 A has all that cable allows and is not asked again; one
 // under it is, as is one after a Hard Reset. The 5 A read and the attaches after it still ask right behind the chain. The same list under
 // the 5 A read is the suspect case, and the whole run asks late from there.
@@ -12425,7 +12456,7 @@ int main() {
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
-    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_chains_own_answered_ask_is_the_attachs(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();

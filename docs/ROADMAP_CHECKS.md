@@ -36,6 +36,13 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     `wait-for-replan`; same rows and levels, no `[CT] early PD ask` line. Any other EPR charger at hand: same rows; with that line, the row shows no retry.
   - EPR entry behind the fixed 5 V row ("perf(chargertest): enter EPR 150 ms behind the fixed 5 V row", host tests only): Baseus 140W, Medium and Deep: the 28 V row's
     entry goes out 0.15 to 0.35 s behind "Return to 5V" (0.5 s before), passes at the same level, no `[CT] early PD ask` line.
+  - The list asked once behind a Xiaomi chain ("perf(chargertest): take the chain's own list as the cable read's", host tests only): Baseus 140W,
+    Light, Medium and Deep with the EPR cable identity: `[CT] Get_Source_Cap: the chain's own was answered (6 PDOs), not asked again` on every
+    PD attach, about 0.3 s less on each, same rows and levels. The Xiaomi 20K bank, the CUKTECH and the Anker A120M (no ask of ours in its
+    chain): same lists and rows as before; the OnePlus 120W still logs `cable read` and gets its 7 PDOs.
+  - START's re-read right behind the chain's own list ("perf(pd): re-read right behind the chain's own list", host tests only): Baseus 140W, START Light
+    x6: `[REREAD] done ok=0x03 ... caps_rx=1`, no `Hard reset received`, `VID read` about 0.15 s earlier (0.83 s before). Anker A120M,
+    Medium x6: as before, no Hard Reset. The CUKTECH and the Xiaomi 20K bank, START x3: VID read, no Hard Reset.
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.
   - 200 ms at 5 V behind the last QC session (19e574e4): a charger with PD and QC logs the 5 V contract of the

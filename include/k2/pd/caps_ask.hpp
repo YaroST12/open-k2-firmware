@@ -37,6 +37,7 @@ public:
     bool active() const { return on_; }
     bool due() const { return on_ && !sent_; }   // the caller asks once ripe() and reports with sent()
     End end() const { return end_; }
+    std::uint32_t begun() const { return t_; }   // while due(): when begin() was called
 
     // Before the ask: the contract Ready and the line quiet for kCapsAskSettleMs (or the vendor chain seen to its end), or kCapsAskHoldMs
     // since begin().

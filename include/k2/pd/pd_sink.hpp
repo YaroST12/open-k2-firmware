@@ -583,6 +583,9 @@ public:
     // our Request on it reached PS_RDY kChainSettleMs ago. False without a chain, and while that list is still owed: a message of ours
     // in its slot draws a Hard Reset (Anker A120M, ~0.2-0.5 s after the chain's last command).
     bool chain_settled(std::uint32_t now) const;
+    // That list was the answer to a Get_Source_Cap of ours behind the authenticated chain, and the contract on it stands: the source has
+    // nothing left to announce, asked or not. Any other list, a source that ends its chain without our ask, and a reset leave it false.
+    bool chain_answered(std::uint32_t now) const;
     void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }
     std::uint8_t mi_key() const { return mi_key_; }
 
@@ -727,7 +730,7 @@ private:
     bool proactive_discover_ = true;
     bool xiaomi_opener_pending_ = false;  // waiting for the pacing delay
     bool xiaomi_opener_sent_ = false;     // the opener went out this contract
-    enum class ChainList : std::uint8_t { NoChain, Awaited, Heard } chain_list_ = ChainList::NoChain;   // the list after this contract's chain
+    enum class ChainList : std::uint8_t { NoChain, Awaited, Heard, Answered } chain_list_ = ChainList::NoChain;   // the list after this contract's chain
     bool vendor_free_ = false;            // set_vendor_free()
     vauth::End vendor_never_ = vauth::End::None;
     std::uint8_t vendor_asks_ = 0, tool_resets_ = 0;

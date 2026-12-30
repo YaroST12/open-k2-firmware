@@ -610,6 +610,7 @@ struct Input {
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
     bool cable_read = false, cable_quiet = true;
     bool chain_done = false;   // fusb302::chain_settled(): the vendor chain and the list behind it are over, the attach's ask need not wait
+    bool chain_answered = false;   // fusb302::chain_answered(): the chain ended with our own Get_Source_Cap, answered and contracted
     bool deaf = false;   // fusb302::hold_unanswered(): since hold(Pd) neither our Soft_Reset nor our Get_Source_Cap got a GoodCRC, and no frame came
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.

@@ -1221,8 +1221,13 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             sr_wait_ = false;   // the caps after our Soft_Reset arrived
             if (xiaomi_authed_ && !xm_.reannounced) { xm_.reannounced = true; xm_.reannounce_at = now; }
             if (xm_.n_opened) note_relist(now);
-            if (chain_list_ == ChainList::Awaited) { chain_list_ = ChainList::Heard; chain_list_at_ = now; }
             const bool solicited = get_cap_sent_;
+            if (chain_list_ == ChainList::Awaited) {
+                chain_list_ = xiaomi_authed_ && solicited ? ChainList::Answered : ChainList::Heard;
+                chain_list_at_ = now;
+            } else if (chain_list_ == ChainList::Answered) {
+                chain_list_ = ChainList::Heard;   // the source had more to say
+            }
 #if K2_OPPO_PROBE
             // A source that restarts with its caps has ended our DR_Swap AMS: the Accept to come is the Request's.
             if (swap_ == DrSwap::Pending) end_swap(DrSwap::Timeout, now);
@@ -1868,8 +1873,13 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 }
 
 bool Sink::chain_settled(std::uint32_t now) const {
-    return chain_list_ == ChainList::Heard && st_.state == SinkState::Ready && !chain_active(now) && st_.ps_rdy_at &&
+    return chain_list_ >= ChainList::Heard && st_.state == SinkState::Ready && !chain_active(now) && st_.ps_rdy_at &&
            std::int32_t(st_.ps_rdy_at - chain_list_at_) >= 0 && now - st_.ps_rdy_at >= kChainSettleMs;
+}
+
+bool Sink::chain_answered(std::uint32_t now) const {
+    return chain_list_ == ChainList::Answered && st_.state == SinkState::Ready && !chain_active(now) && st_.ps_rdy_at &&
+           std::int32_t(st_.ps_rdy_at - chain_list_at_) >= 0;
 }
 
 // The chain record after a list: another one soon after the chain's last command replaced the first; back on the first, nothing did.

@@ -1174,6 +1174,7 @@
   "1177": "[CT] early EPR entry: result %u, asked again after the whole wait\n",
   "1178": "[CT] early PD ask, row %u: result %u, asked again after the whole wait\n",
   "1179": "[CT] PD back in the legacy exit: no last PD attach\n",
-  "1180": "[CT] QC3 20V early: row %u asked again\n"
+  "1180": "[CT] QC3 20V early: row %u asked again\n",
+  "1181": "[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n"
  }
 }

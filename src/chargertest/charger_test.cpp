@@ -3271,11 +3271,22 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     if (att5_ms_ && att5_ms_ != in.now && epr_stage_ != 1) { stable_ = true; stable_ms_ = in.now - std::min(in.now - att5_ms_, 500 - kAttachTailMs); }
 }
 // The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, or a vendor chain seen to its end; 3 s bound;
-// Busy retried 1 s; the answer within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
+// Busy retried 1 s; the answer within 1.5 s). Not sent when the chain's own Get_Source_Cap already got that answer. Unanswered or refused is a note: the unit goes on with the list it has.
 bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
                             .quiet = in.cable_quiet, .chain_done = in.chain_done && !ask_long_ && !ask_again_};
+    // The list is still under what the cable read allows. (spoof_ma is the run's identity: the cable check's 3 A one allows 3 A, and the
+    // same list there says nothing about the next attach.)
+    const bool read3 = cc_active_ && CableId(cc_next_) == CableId::Cable3A;
+    const bool under = in.spoof_ma >= 5000 && caps_top_ma(caps) < (read3 ? kCable3AMa : 5000u);
     if (ask_.due()) {
+        // The vendor chain ends with the same question: asked after the cable read, its answer is this one
+        // (Baseus 140W: 487 of 487 recorded pairs the same list).
+        if (in.chain_answered && a.ready && !under && !ask_long_ && !ask_again_ && in.xm && int32_t(in.xm->authed_at - ask_.begun()) >= 0) {
+            ask_.cancel();
+            K2LOG("[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n", unsigned(caps.num_pdos));
+            return true;
+        }
         if (!ask_.ripe(a)) return false;
         ask_early_ = a.chain_done;
         ask_.sent(env_.ask_caps(), a);
@@ -3287,10 +3298,9 @@ bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
     const E e = ask_.end();
     if (e == E::Skipped) return true;
     // An ask right behind the vendor chain that went wrong, or that brought the same list from a source still under what its cable
-    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps. (spoof_ma is the run's
-    // identity: the cable check's 3 A one allows 3 A, and the same list there says nothing about the next attach.)
-    const bool wrong = e != E::Fresh || link_resets(in.pd) != ask_hr_, read3 = cc_active_ && CableId(cc_next_) == CableId::Cable3A;
-    if (ask_early_ && (wrong || (caps_sig(caps) == ask_sig_ && in.spoof_ma >= 5000 && caps_top_ma(caps) < (read3 ? kCable3AMa : 5000u)))) {
+    // read allows, may have come too early: asked again after the full settle, which the rest of the run keeps.
+    const bool wrong = e != E::Fresh || link_resets(in.pd) != ask_hr_;
+    if (ask_early_ && (wrong || (caps_sig(caps) == ask_sig_ && under))) {
         K2LOG("[CT] Get_Source_Cap after the chain: asked again after the full settle\n");
         ask_again_ = true; ask_early_ = false; ask_.begin(in.now);
         if (wrong || !read3) ask_long_ = true;
