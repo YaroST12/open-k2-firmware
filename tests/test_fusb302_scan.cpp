@@ -2430,43 +2430,6 @@ void test_reread_goes_on_right_behind_an_answered_reannounce() {
     end_start_test();
 }
 
-// The chain ended with the sink's own Get_Source_Cap: its answer is the re-announce, nothing is owed. The idle-line gate of
-// every re-read message (50 ms) is all that is left.
-void test_reread_goes_on_right_behind_the_chains_own_answered_ask() {
-    reread_attach_to_ready();
-    unsigned id = 0;
-    auto from_source = [&](unsigned type, std::vector<std::uint32_t> d) {
-        push_frame(0xE0, std::uint16_t(type | 0x100 | (2u << 6) | ((id++ & 7u) << 9) | (unsigned(d.size()) << 12)), d);
-    };
-    const auto step = [] { g_ms += 1; fusb302::poll(); fusb302::service(); };
-    auto run = [&](unsigned ms) { for (unsigned i = 0; i < ms; i++) step(); };
-    // A message of ours on the wire: its header's type, with or without data objects.
-    const auto sent = [](unsigned type, bool data) {
-        return g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && (g_txfifo[5] & 0x1F) == type && bool(g_txfifo[6] & 0x70) == data;
-    };
-    const auto until = [&](unsigned type, bool data) {
-        for (unsigned i = 0; i < 900; i++) { g_txfifo.clear(); step(); if (sent(type, data)) return i + 1; }
-        return 0u;
-    };
-    run(50);
-    from_source(0x0F, {0xFF00A042u, 0x27170000u}); run(50);
-    for (std::uint32_t cmd = 1; cmd <= 7; cmd++) { from_source(0x0F, {0x27170200u + cmd, 0, 0, 0, 0}); run(20); }
-    from_source(0x0F, {0x27170208u, 1u});
-    CHECK_EQ(until(pd::kCtlGetSourceCap, false) > 0, true);
-    CHECK_EQ(fusb302::chain_answered(), false);                // asked, no answer yet
-    run(5);
-    from_source(0x01, {0x0801912Cu});
-    CHECK_EQ(until(2, true) > 0, true);                        // our Request
-    run(5);
-    from_source(0x03, {}); run(20);                            // Accept
-    CHECK_EQ(fusb302::chain_answered(), false);
-    from_source(0x06, {});                                     // PS_RDY
-    const unsigned first = until(0x11, false);                 // Get_Source_Cap_Extended
-    std::printf("[reread] first message %u ms after the PS_RDY behind the chain's own Get_Source_Cap\n", first);
-    CHECK_EQ(first >= 50 && first < pd::kChainSettleMs / 2, true);
-    end_start_test();
-}
-
 void test_reread_waits_out_the_xiaomi_chain_before_its_first_message() {
     reread_attach_to_ready();                                  // Ready; the re-read is in its 1 s settle
     unsigned id = 0;
@@ -10798,7 +10761,6 @@ int main() {
     test_reread_abort_drops_the_contract_and_rd();
     test_reread_waits_out_the_xiaomi_chain_before_its_first_message();
     test_reread_goes_on_right_behind_an_answered_reannounce();
-    test_reread_goes_on_right_behind_the_chains_own_answered_ask();
     test_reread_end_drops_the_contract_and_rd_after_the_linger();
     test_survey_wire_abort_keeps_the_woken_attach();
     test_reread_abort_while_waiting_for_a_source_releases_rd();

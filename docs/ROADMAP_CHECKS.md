@@ -42,9 +42,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
     chain): same lists and rows as before; the OnePlus 120W still logs `cable read` and gets its 7 PDOs. Medium and Deep: the 15 V request behind
     the 20 V EPR row goes out about 0.16 s behind the exit's second PS_RDY (1.44 s without "keep the list known behind the chain's own
     answer").
-  - START's re-read right behind the chain's own list ("perf(pd): re-read right behind the chain's own list", host tests only): Baseus 140W, START Light
-    x6: `[REREAD] done ok=0x03 ... caps_rx=1`, no `Hard reset received`, `VID read` about 0.15 s earlier (0.83 s before). Anker A120M,
-    Medium x6: as before, no Hard Reset. The CUKTECH and the Xiaomi 20K bank, START x3: VID read, no Hard Reset.
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.
   - 200 ms at 5 V behind the last QC session (19e574e4): a charger with PD and QC logs the 5 V contract of the

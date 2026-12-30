@@ -2495,7 +2495,7 @@ pd::RereadLink reread_link() {
             .rev = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 0),
             .svids = std::span<const std::uint16_t>(g_st.engine.vdm.svids.data(), g_st.engine.vdm.num_svids),
             .hold = sink().chain_active(systick::millis()),   // a message of ours in the source's re-announce slot draws its Hard Reset
-            .settled = chain_settled() || chain_answered()};   // the 50 ms idle line of every message still holds
+            .settled = chain_settled()};
 }
 
 void reread_housekeeping(std::uint32_t now) {
