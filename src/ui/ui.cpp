@@ -2471,6 +2471,28 @@ void Ui::draw_release_notice(bool if_gone) {
     if (battery_dot()) gfx_fill(ctx_.content, static_cast<int16_t>(ctx_.content.w - kBattDot), 0, kBattDot, kBattDot, kFocus);
 }
 
+// k2-plain-begin: constexpr fit checks over plain samples
+static_assert(sizeof "Charger cut to 240W: low input" - 1 <= kToastCells && sizeof "Charger cuts power: low input" - 1 <= kToastCells,
+              "the power-cut toast fits the pill");
+// k2-plain-end
+void Ui::power_cut_tick(uint32_t now_ms) {
+    const ufcs::Answer u = fctrig::caps().msgs.state[0];   // a session starts with nothing asked
+    if (u == ufcs::Answer::NotAsked || u == ufcs::Answer::Pending) ufcs_old_ = false;
+    const pd::SourceCaps &caps = fusb302::caps();
+    const unsigned e = cut_.step({now_ms, fusb302::session() << 8 | fusb302::source_gen(), emk_spoof::generation() << 1 | unsigned(caps.epr),
+                                  pd_timing_busy(), fusb302::vdm_chain_active() || rescan::active(), caps, fusb302::ext().status,
+                                  fusb302::source_readout()});
+    if (!e) return;
+    K2LOG("[PD] charger power %s: now %uW (0 = not told) of %uW, reason %u (0 none given 1 hot 2 shared 3 low input 4 cable)\n",
+          cut_.cut() ? "cut" : "back", cut_.watts(), cut_.max_w(), unsigned(cut_.why()));
+    if (!(e & pd::PowerCut::kTell)) return;
+    StrBuf<32> t;
+    if (cut_.watts()) t.fmt<"Charger cut to %uW">(cut_.watts());
+    else t.fmt<"Charger cuts power">();
+    if (const char *w = conn::limit_word(cut_.why()); w[0]) t.fmt<": %s">(w);
+    ctx_.toast.show(FooterTone::Caution, t.view(), now_ms);
+}
+
 void Ui::note_handback(uint32_t now_ms) {
     static_assert(fits_px_p(kLabelAdv, text::conn::kHandedBackToast, kToastTextPx), "the hand-back toast is wider than the pill");
     ctx_.toast.show(FooterTone::Info, text::conn::kHandedBackToast, now_ms);

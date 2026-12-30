@@ -6519,6 +6519,146 @@ static void test_op_message_tones() {
     }
 }
 
+// ---- the charger's answers: the header, the Limit row, Details, Log, and the pop-up of a power cut ----
+static void answers_charger(unsigned w) {   // 5 V 3 A, 9 V 3 A, one 20 V level, PPS
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 4;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 9000, 9000, 3000, 0, 27000};
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 20000, 20000, uint16_t(w * 50), 0, w * 1000};
+    g_stub.caps.pdos[3] = {pd::PdoType::Pps, 5000, 11000, 3000, 0, 33000};
+    for (unsigned i = 0; i < 4; i++) g_stub.caps.pdos[i].raw = w * 16 + i + 1;
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+}
+static void answers_info(unsigned now, unsigned max, bool dps) {
+    const uint8_t d[8] = {uint8_t(now), uint8_t(now), uint8_t(max), 0, 15, 0, 0, uint8_t(dps ? 0x40 : 0)};
+    g_stub.asked.keep(pd::make_header(pd::kDataSourceInfo, 2, 2) | 0x100, d);
+}
+static void answers_ufcs() {
+    ufcs::Answers &q = g_stub.fc_caps.msgs;
+    static constexpr uint8_t src[8] = {0, 0, 75, 75, 5150 / 10 >> 8, 5150 / 10 & 0xFF, 0, 0}, dev[8] = {0, 0, 0, 0, 0, 1, 0, 0}, err[4] = {};
+    std::copy_n(src, 8, q.raw.begin()); std::copy_n(dev, 8, q.raw.begin() + 8); std::copy_n(err, 4, q.raw.begin() + 26);
+    q.len = {8, 8, 0, 4, 0, 0};
+    q.state = {ufcs::Answer::Answered, ufcs::Answer::Answered, ufcs::Answer::Refused, ufcs::Answer::Answered, ufcs::Answer::Silent, ufcs::Answer::NotAsked};
+    q.reason[2] = ufcs::kRefuseUnsupported;
+}
+static std::string g_drawn;
+static bool drawn(const char *s) { return g_drawn.find(s) != std::string::npos; }
+
+static void test_the_chargers_answers() {
+    enum { Plain, Full, Hot, Bare, Cable, Details, Log, Shared, Rows };
+    static constexpr const char *kName[] = {"plain", "dps_full", "cut_hot", "cut_no_reason", "cable", "details", "log", "cut_shared"};
+    for (int st = Plain; st < Rows; st++) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        attach_charger(ui, t);
+        answers_charger(65);
+        set_id(g_stub.vdm, 0x291A, 0x0001, "ANKER");
+        if (st == Full || st == Hot || st == Details) answers_info(65, 65, true);
+        if (st == Cable) { answers_charger(60); g_stub.ext.status.valid = true; g_stub.ext.status.power_status = 0x02; }
+        ui.goto_page(kConnTabAlias, t += 100);
+        for (int i = 0; i < 60; i++) ui.tick(t += 100);
+        CHECK_EQ(ui.power_cut().watts(), 0u);
+        CHECK_EQ(g_stub.log_text.find("charger power") == std::string::npos, true);
+        if (st == Hot || st == Bare || st == Shared) {
+            if (st != Bare) { g_stub.ext.status.valid = true; g_stub.ext.status.power_status = st == Hot ? 0x20 : 0x04; }
+            answers_charger(45);
+        }
+        if (st == Details) {
+            answers_info(45, 65, true);
+            g_stub.ext.status.valid = true; g_stub.ext.status.internal_temp_c = 71; g_stub.ext.status.temp_status = 2; g_stub.ext.status.power_status = 0x20;
+            g_stub.ext.battery.valid = true; g_stub.ext.battery.design_dwh = g_stub.ext.battery.last_full_dwh = 740;
+            g_stub.ext.battery_status.valid = g_stub.ext.battery_status.present = true;
+            g_stub.ext.battery_status.charging = 1; g_stub.ext.battery_status.present_dwh = 533;
+            static constexpr uint8_t cc[] = {16, 0x80, 7, 0, 'U', 'S', 'C', 'N', 'J', 'P', 'K', 'R', 'E', 'U', 'T', 'W', 'G', 'B'};
+            g_stub.asked.keep(uint16_t(pd::make_header(pd::kExtCountryCodes, 5, 2, true) | 0x100), cc);
+        }
+        if (st == Details || st == Log) answers_ufcs();
+        if (st == Log) {
+            answers_info(65, 65, false);
+            g_stub.asked.ask = {pd::Asked::NoAnswer, pd::Asked::NoAnswer, pd::Asked::No, pd::Asked::No, pd::Asked::NotSupported, pd::Asked::No};
+        }
+        trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { g_drawn += s; g_drawn += '\n'; });
+        const auto dump = [&](int r, const char *more = "") {
+            char n[64];
+            std::snprintf(n, sizeof n, "k2_answers_%s%s_rot%d", kName[st], more, r);
+            dump_panel(n);
+        };
+        for (int r = 0; r < rotations(); r++) {
+            ui.set_rotation(r, t += 100);
+            g_drawn.clear();
+            ui.goto_page(kConnTabAlias, t += 100);
+            const_cast<ConnectionPage &>(cp(ui)).invalidate();
+            if (st == Log) {   // Link > Charger > Actions > Log
+                ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+                settle(ui, t);
+                for (int i = 0; i < 12; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
+                int at = 0;
+                while (at < 12 && cp(ui).item(at).act != conn::Act::ProbeLog) at++;
+                CHECK(at < 12);
+                for (int i = 0; i < at; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+                ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+            }
+            settle(ui, t);
+            if (r == 0 && ui.power_cut().cut()) dump(r, "_toast");
+            for (int i = 0; i < 40; i++) ui.tick(t += 100);   // the pop-up is over
+            settle(ui, t);
+            dump(r);
+            for (int p = 1; p < 4 && (st == Details || st == Log); p++) {   // the longer lists: the windows below
+                for (int i = 0; i < 6; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); ui.tick(t += 50); }
+                settle(ui, t);
+                char more[8];
+                std::snprintf(more, sizeof more, "_p%d", p);
+                dump(r, more);
+            }
+            if (r == 0) {
+                CHECK_EQ(drawn("DPS"), st == Full || st == Hot || st == Details);
+                CHECK_EQ(drawn(", up to \n65W"), st == Hot || st == Bare || st == Details || st == Shared);
+                CHECK_EQ(drawn("Limit"), st == Hot || st == Cable || st == Details || st == Shared);
+                CHECK_EQ(drawn("45W, hot"), st == Hot || st == Details);
+                CHECK_EQ(drawn("cable 3A"), st == Cable);
+                CHECK_EQ(drawn("Charger cut to 45W: hot"), st == Hot || st == Details);
+                CHECK_EQ(drawn("Charger cut to 45W: shared"), st == Shared);
+                CHECK_EQ(drawn("Charger cut to 45W"), st == Hot || st == Bare || st == Details || st == Shared);
+            }
+            if (r == 0 && st == Details)
+                for (const char *s : {"45W of 65W", "7.5W guaranteed", "71C warning", "72% discharging", "US CN JP KR EU TW", "5.15V 0A", "25C, port 25C", "hw 0001"}) {
+                    if (!drawn(s)) std::printf("details: no \"%s\"\n", s);
+                    CHECK(drawn(s));
+                }
+            if (r == 0 && st == Log) { CHECK(drawn("answered")); CHECK(drawn("not supported")); CHECK(drawn("no answer")); CHECK(drawn("UF wdog")); CHECK(!drawn("UF auth")); }
+        }
+        ui.set_rotation(0, t += 100);
+        if (st == Hot) {   // the power is back: the row and the header go, no second pop-up
+            CHECK(g_stub.log_text.find("charger power cut: now 45W (0 = not told) of 65W, reason 1") != std::string::npos);
+            answers_info(65, 65, true);
+            answers_charger(65);
+            g_drawn.clear();
+            for (int i = 0; i < 20; i++) ui.tick(t += 100);
+            g_drawn.clear();
+            const_cast<ConnectionPage &>(cp(ui)).invalidate();
+            settle(ui, t);
+            CHECK(!drawn("Limit") && !drawn("up to") && !drawn("Charger cut"));
+            CHECK(g_stub.log_text.find("charger power back") != std::string::npos);
+        }
+        trunc::set_text_hook(nullptr);
+        // Another charger: the UFCS answers were not its own.
+        if (st == Details) {
+            CHECK(ui.ufcs_answers() != nullptr);
+            g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.caps = {}; g_stub.pd_seen_attach = false;
+            for (int i = 0; i < 40; i++) ui.tick(t += 100);
+            attach_charger(ui, t);
+            CHECK(ui.ufcs_answers() == nullptr);
+            g_stub.fc_caps.msgs = {};
+            ui.tick(t += 100);
+            CHECK(ui.ufcs_answers() != nullptr);
+        }
+    }
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    g_stub.ext = {}; g_stub.asked = {}; g_stub.fc_caps = {}; g_stub.vdm = {}; g_stub.caps = {}; g_stub.pd_seen_attach = false;
+}
+
 int main() {
     test_link_contract_is_pinned_to_the_bottom();
     test_link_pinned_contract_is_never_focused();
@@ -7235,5 +7375,6 @@ int main() {
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
     }
+    test_the_chargers_answers();
     return test_report("test_ui_connection_page");
 }

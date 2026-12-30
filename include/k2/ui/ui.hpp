@@ -611,6 +611,9 @@ public:
     // The hand-back (k2/core/handback.hpp), fed by the main loop: the toast when its Hard Reset went out, and the Sink
     // slice's "Replug for fast charge" hint while the far sink stays on Type-C current after it.
     void note_handback(uint32_t now_ms);
+    const pd::PowerCut &power_cut() const { return cut_; }
+    // The answers of the last UFCS session, null when it was with the charger before this one.
+    const ufcs::Answers *ufcs_answers() const { return ufcs_old_ ? nullptr : &fctrig::caps().msgs; }
     void note_guard(FooterTone tone, std::string_view text, uint32_t now_ms) { ctx_.toast.show(tone, text, now_ms, 8000); }   // a fuse, a limit or the supply ended on its own
     void set_replug_hint(bool on) { replug_hint_ = on; }
     bool replug_hint() const { return replug_hint_; }
@@ -737,6 +740,7 @@ private:
     void pump_paint(uint32_t now_ms);
     void hr_recover_poll(uint32_t now_ms);
     void reset_gap_poll(uint32_t now_ms);
+    [[gnu::noinline]] void power_cut_tick(uint32_t now_ms);   // the charger's power against its own past: the pop-up and the log line
     void tick_power(uint32_t now_ms);   // the meter's readings into the context
     void tick_link(uint32_t now_ms);    // the attach, the trend, the limits and the link state from them
     void present_poll(uint32_t now_ms);
@@ -776,6 +780,7 @@ private:
     bool ring_landing_ K2_BSS_INIT(false);      // ring_show builds: the next page lands in the ring view, not entered
     uint8_t views_ K2_BSS_INIT(0);              // the kept view of Numbers and Graph (ring::kViewLines / kViewRipple)
     bool paint_pending_ K2_BSS_INIT(false);
+    bool ufcs_old_ K2_BSS_INIT(false);          // another charger came after the last UFCS session (ufcs_answers)
     bool paint_off_ K2_BSS_INIT(false);         // idle power: the screen is off, pump_paint() draws nothing
     bool paint_blank_ K2_BSS_INIT(false);
     bool clear_pending_ K2_BSS_INIT(false);
@@ -887,6 +892,7 @@ private:
     union { pd::CurrentSpikeFilter current_filter_; };
     union { pd::HrRecovery hr_recover_; };
     union { pd::PresentRead present_; };
+    union { pd::PowerCut cut_; };
     pd::Link link_;
     union { trig::Release fc_release_; };
 #else
@@ -902,6 +908,7 @@ private:
     pd::CurrentSpikeFilter current_filter_;
     pd::HrRecovery hr_recover_;                 // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
     pd::PresentRead present_;                   // present_cable's re-attach and survey
+    pd::PowerCut cut_;                          // the charger's power on this attach
     pd::Link link_;
     trig::Release fc_release_;
 #endif

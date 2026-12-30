@@ -247,8 +247,7 @@ Rules:
     (off while a sink is inline or the K2 is asking, refused while a test or tool runs, each with the reason). The page reads the K2 when the attach or an
     answer changes (three requests), never on a timer; with the firmware log off it can miss an Alert's new Status: READ ANSWERS reads it.
     Not on the page, no remote command carries them: PPS_Status, Manufacturer_Info, the source's Revision, the raw extended capabilities.
-  **Left:** the K2's pages (Charger header "45W, up to 65W" with a DPS badge, a Limit row, Details, Log, the pop-up when the charger
-  cuts its power). Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
+  The K2 pages: next entry. Security_Request (GET_DIGESTS) is not sent: its bytes are in the USB Type-C Authentication specification, not in USB PD.
   **Anker A120M, 48 V K2, 1.4.3-810, 2026-12-30:** Get_Source_Info is Not_Supported, before and after its vendor exchange, so its DPS flag
   cannot be read; Get_Status answers (no temperature, power status 0x02 = limited by the cable's current, 0x00 with the 5 A spoof), Get_Revision
   says PD 3.2, Get_Country_Codes is Not_Supported. 24 Light STARTs: no Hard Reset. Light 12.6 to 13.0 s and Medium 53.5 and 59.7 s, before
@@ -260,6 +259,19 @@ Rules:
   Record the log, attach, `source-info`, then `source-info --read`: every question ends as one of the five, no Hard Reset, the contract stays. A120M: 24
   charger-test STARTs without `Hard reset received`, and under a load that heats it one `[PD] Alert from the source` line with one
   `[PD] Status` behind it and `limited_by` set. Light, Medium and Deep before and after on one charger: the same rows, verdicts and levels.
+- **The charger's answers on the K2 pages, and the power-cut pop-up** (2026-12-30, k2/msg-pages). Built, **not verified** (host tests and renders
+  only), image +3192 B. No message is sent for it.
+  - Charger header `45W, up to 65W` while the power now is below the maximum; a `DPS` badge only when Source_Info carries the flag; a `Limit` row
+    (`45W, hot`, `45W, shared`, `45W, low input`, `cable 3A`) only with a reason. Details: one row per answered item, PD and UFCS. Log: one row per
+    question asked (answered, no answer, not supported, refused). A charger without these answers shows the same pixels as before.
+  - `pd::PowerCut` (host-tested) follows Source_Info's present power, the best fixed level of the list, and the limit bits of Status within one
+    attach. A list that changes within 3 s of the attach, a vendor exchange, a Refresh or a change of the K2's cable identity is the new
+    normal; charger test, PD Spec, PD Stress and twin runs start it over. PPS and AVS changes never count.
+  - Pop-up `Charger cut to 45W: hot` (no reason when none is known) once per attach and level, and one `[PD] charger power cut` line; the
+    return of the power is logged only.
+  **Check:** A120M under a load until it cuts: one pop-up, one log line, header and Limit row; cooled down, both go without a second pop-up.
+  The same charger: Scan protocols, spoof on and off, a charger test, a re-attach: no pop-up. A shared-port charger with a second device
+  plugged in: `Charger cut to`. Baseus 140W, UGREEN 65W: the pages look as before. Heartbeat `stack_free` as before.
 - **UFCS: every question a sink may ask** (d687f9c6, 5aa2532b, 5e84c091; 2026-12-30). Built, **not verified** (host tests only), image +1824 B. Once per session:
   Get_Source_Info, Get_Device_Info, Get_Cable_Info, Get_Error_Info in the keep-alive gaps, at every level, no time added. Deep only, before
   the exit: Config_Watchdog (1000 ms, the default) and Verify_Request (random, not checked), 0.04 to 1.1 s. One `[UFCS]` line per answer;
@@ -269,7 +281,7 @@ Rules:
   **Check:** Baseus FH22 or 140W, then a second UFCS brand: Light, Medium and Deep give the same rows, order and verdicts as the build before;
   `ufcs info` after each; Source_Information within 100 mV of the meter; Deep ends the unit with `exit acked`, VBUS stays at 5 V and the QC2
   unit behind it passes; no `link reset or lost ... after` line. `fc trigger ufcs --volts 5`, then `ufcs info --more`: the session holds.
-  The web Charger page shows them (see the entry above). **Left:** the K2's pages. Get_Cable_Info goes to the source's address; the reference names the cable chip.
+  The web Charger page shows them (see the entry above). The K2 pages: the entry on the charger's answers. Get_Cable_Info goes to the source's address; the reference names the cable chip.
 - **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
   recognises the load by its 5 ohm and shows `Cable 91mOhm V55 G36` (total, VBUS leg, GND leg) in the Result row; after the
   button the value stays 8 s in grey under `Last`. The same from `k2_remote.py cable-r` and the web Lines page. No menu,

@@ -462,6 +462,8 @@ bool probe_start(bool, unsigned asks) { g_stub.probes++; g_stub.probe_asks = ask
 void probe_abort() {}
 const pd::ProbeStatus& probe_status() { return g_stub.probe; }
 const pd::ExtInfo& ext() { return g_stub.ext; }
+const pd::SourceReadout& source_readout() { return g_stub.asked; }
+std::uint8_t source_gen() { return 0; }
 const pd::IdStatus& identify_status() { return g_stub.ident; }
 bool identify_current() { return g_stub.ident_current; }
 const pd::Identity& identify_identity() { return g_stub.ident_identity; }
