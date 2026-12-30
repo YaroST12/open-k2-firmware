@@ -1159,7 +1159,8 @@ No current render. Read from the code and the 2026-11-08 renders.
 Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Numbers` on MINUS, masthead `LINES`); the only place the line volts show.
 Since 2026-12-15 (UI slim, user) six rows of 26 px from y4: D+ and D-, CC1 and CC2 two to a row (volts, faint under 0.1 V; 2026-12-22), then Rp,
 D+/D-, VREF (+ MCU temp), Result (the verdict word in its tone ink, its detail beside it when both fit 18 cells, else the
-detail). No bars, ticks or pills.
+detail). No bars, ticks or pills. With a cable in the CT003 four-wire load the row's key reads `Cable` and its value `91mOhm V55 G36`
+(total, VBUS leg, GND leg; 2026-12-30); for 8 s after the load goes the key reads `Last` and the value is `kStale`.
 
 ### 7.8 Detail
 

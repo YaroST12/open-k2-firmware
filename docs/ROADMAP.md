@@ -232,6 +232,20 @@ Rules:
 
 ## Features to build or finish
 
+- **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
+  recognises the load by its 5 ohm and shows `Cable 91mOhm V55 G36` (total, VBUS leg, GND leg) in the Result row; after the
+  button the value stays 8 s in grey under `Last`. The same from `k2_remote.py cable-r` and the web Lines page. No menu,
+  no grade, no drive on any line; remote 0x50 stays retired. Wiring and safety: `docs/hardware/K2.md` section 7.
+  Bench 2026-12-30, 48 V K2 (INA237), 5 V supply, state readings before the page existed:
+  80 Gbps cable 58 and 58.6 mOhm; Anker 240 W 1.5 m 91 mOhm, with the CT003 plug turned over 89.7 and 89.8 mOhm (GND
+  leg 32-36). (VBUS - D+) / I was 4.93 to 4.95 ohm each time. The far-end tap is on CC2, turned over on CC1; the other CC
+  line then floats near 1.45 V.
+  **Check:** (1) Lines open, press the button for 5-10 s with each cable, both ways round: the row matches the numbers
+  above within 2 mOhm, no value in the first half second, then `Last`. (2) A poor cable and A-to-C cables: none measured
+  yet. (3) A phone at 5 V about 1 A inline: never `Cable`. (4) A known resistor or a four-wire meter as the reference.
+  **Known limits:** D+ from 450 to 750 mV is refused (a phone's 0.6 V looks the same), so a cable of about 440 to 750 mOhm
+  shows no value. The split leaves in the CC line's idle offset (0-2 mV, so up to 2 mOhm).
+
 - **SCP high power under load** (after 1.5.0): 20 V 5 A and 11 V 6 A with the user's cable and load kit.
 - **PD Spec: check keys, result matrix, new checks** (user 2026-12-10). Keys, ids, the v7 record with the matrix and
   the web page by key are built and verified 2026-12-11 (cd92814d, 77dd1be5, aa4dc646, 89472e6e). Step size,
@@ -475,4 +489,4 @@ The PD Limiter (`K2_PDLIMIT=1`, user decision 2026-12-13) and PD Stress (`K2_PDS
   (STORE op 8) and the web K2 page's SAVED LOG button (6482ddb5).
 - **Cable R, the passive cable resistance meter** (1.4, a9d57286; user: drop). Page, Kelvin mode, remote CABLE_R 0x50
   (reserved, answers UnknownCmd), web panel, the rail R estimate (slot shows PK A now), the Connection R chip and the
-  two-point Home drop (DROP is sag-only). The e-marker read stays.
+  two-point Home drop (DROP is sag-only). The e-marker read stays. The CT003 load reading above is separate and new.
