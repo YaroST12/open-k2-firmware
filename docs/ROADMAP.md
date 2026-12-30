@@ -91,8 +91,11 @@ Rules:
 
 - **The Charger page lists the old offers after a power cut** 2026-12-30, 48 V K2, 1.4.3-834, UGREEN 65W, ThinkPad inline: the charger went from
   20 V 3.25 A to 20 V 2.5 A, the header said `50W, up to 65W` and Used `20V 2.5A`, but the rows kept `20V 3.25A` and `5-21V 3A` (now 2.35 A), and
-  `match` still said 3250 mA. `HeldOffers::capture_settled` keeps the list with the most power on purpose. **Left:** show the list that is offered now;
-  keep the best one only for Save.
+  `match` still said 3250 mA. `HeldOffers::capture_settled` kept the list with the most power on purpose. **Fixed** (0af630d5), **not verified** (host tests with the
+  raw words of that cut, renders and ARM build only): the rows, `match` and the other readers follow the list offered now after 800 ms. An EPR list is hidden
+  while the SPR offers are not the ones it was read with (`not asked`). `PEAK` and `Now offering` are gone from Link.
+  **Check:** the UGREEN 65W under a load until it cuts: rows `20V 2.5A` and `5-21V 2.35A`, `match` have_ma 2500 and src_max_w 50; the full list again when the
+  power is back. A Hard Reset inline: the rows do not flicker. Baseus 140W after a charger test with EPR rows: the 28 V row is still there.
 - **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad (17EF:A5B2)
   on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
   and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
