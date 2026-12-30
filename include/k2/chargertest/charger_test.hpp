@@ -207,6 +207,9 @@ inline constexpr uint32_t kSweepHoldMs = 500;
 // Two reads kEarlyFreshMs apart cannot return the same conversion of an INA226 (4.93 ms at most) or an INA237 (4.8 ms).
 inline constexpr uint32_t kEarlyFreshMs = 6, kEarlySpanMs = 60;
 inline constexpr unsigned kEarlySamples = 10;
+// A window that began before the level was granted counts only when its error (measured - asked) is this near the point before's, else it
+// starts anew at the grant: an output that pauses under the target is off by more. Measured from point to point: 5 mV at most (over 1000 UFCS / SCP pairs).
+inline constexpr int kEarlyErrMv = 10;
 // A run that was resumed this many times is not offered again (a step that dies before it can leave a marker would loop forever).
 inline constexpr unsigned kMaxResumes = 16;
 // A unit (protocol) may take the K2 down this many times inside one run: losses 1 .. kRebootBudget-1 resume the same row, the
@@ -1120,7 +1123,7 @@ private:
 };
 
 
-// One sweep point's early close: the fresh conversions since its level was granted. Closes on kEarlySamples of them over kEarlySpanMs, all
+// One sweep point's early close: the fresh conversions since it was asked, the newest 16. Closes, once the level is granted, on kEarlySamples of them over kEarlySpanMs, all
 // within kWalkSteadyMv, the means of the first and second half at most 1 mV apart (no drift), once VBUS moved at least half the step that was
 // asked (a source that grants a level before its output moves is flat at the old one). A sample outside starts over from itself.
 struct SweepEarly {
@@ -1129,7 +1132,12 @@ struct SweepEarly {
         if (n && now - last < kEarlyFreshMs) return false;
         int lo = mv, hi = mv;
         for (unsigned i = 0; i < n; ++i) { lo = std::min(lo, base + d[i]); hi = std::max(hi, base + d[i]); }
-        if (n == d.size() || hi - lo > kWalkSteadyMv) n = 0;
+        if (hi - lo > kWalkSteadyMv) n = 0;
+        if (n == d.size()) {   // the oldest goes: the 15 left still span 84 ms or more (kEarlyFreshMs)
+            since += (last - since) / (n - 1);
+            std::copy(d.begin() + 1, d.end(), d.begin());
+            --n;
+        }
         if (!n) { base = mv; since = now; }
         d[n++] = int8_t(mv - base);
         last = now;
@@ -1363,7 +1371,7 @@ private:
     void retry_pd_row(const Input& in, bool lost = false);
     // Shared compact helpers for poll_impl and its phase handlers.
     [[gnu::noinline]] bool stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms);
-    bool between_evidence(const Input&) const;
+    bool between_evidence(const Input&);
     bool row_ready(const Input&, const Step&) const;   // the sink (the engine) holds the row's level
     [[gnu::noinline]] void stop_run(State st, Reason r = Reason::None, bool skip = false);
     [[gnu::noinline]] void record_skip(Step& s, Reason r, int detail = -1);
@@ -1520,6 +1528,7 @@ private:
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
+    static bool early_on(const Step&);
     bool sweep_early(const Input&, bool ready);   // the earlier one of LegacyKnob::SweepEarly
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
     void sweep_untaken(const Input&);

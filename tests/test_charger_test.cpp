@@ -2675,6 +2675,11 @@ static void test_the_early_window_counts_fresh_flat_moved_samples() {
     CHECK_EQ(closes([](uint32_t t) { return t < 36 ? 5100 : 5102; }) > 66u, true);   // inside 3 mV, the halves 2 mV apart
     CHECK_EQ(closes([](uint32_t t) { return 5100 + int(t) / 10; }), 0u);              // a slew of 0.1 V/s
     CHECK_EQ(closes([](uint32_t t) { return t < 60 ? 5060 : 5100; }), 120u);          // the ramp's end starts it over
+    {   // the newest 16: a long wait keeps a full window, a drift that is over leaves it
+        ct::SweepEarly e; e.ask(5000, 100);
+        for (uint32_t t = 0; t < 100; ++t) { e.add(1000 + t * 6, t < 40 ? 5098 : 5100); if (t >= 10 && t < 40) CHECK_EQ(e.done(), true); }
+        CHECK_EQ(e.done(), true); CHECK_EQ(e.mean(), 5100); CHECK_EQ(int(e.n), 16); CHECK_EQ(e.last - e.since, 90u);
+    }
     ct::SweepEarly e; e.ask(0, 0);
     for (uint32_t t = 0; t < 10; ++t) e.add(t * 7, 5098 + int(t % 2) * 3);
     CHECK_EQ(e.done(), true); CHECK_EQ(e.mean(), 5100);   // 5099.5
@@ -2730,6 +2735,70 @@ static void test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other() {
             if (c == Ripple) CHECK_EQ(took[0], took[1]);
             else CHECK_EQ(took[1] < took[0], true);
         }
+    }
+}
+// The window runs from the ask: an output on its level before the grant (Power_Ready, SCP's own proof) closes the point sooner, never before the
+// grant. Where it ramps, pauses under the target before or across the grant, or stays off the error of the point before, the levels are those
+// of the 100 ms path and nothing closes sooner than 60 ms behind the grant or the last move.
+static void test_the_early_window_runs_from_the_ask() {
+    enum Case { Quick, AtGrant, Ramp, Pause, LongPause, LateGrant, Dip };
+    static const auto scp = scp_caps_of(5000, 11000, 300, 3000);
+    static const auto ufcs = ufcs_caps_of({ufcs_mode(1, 5000, 11000, 1000, 3000)});
+    for (const bool is_scp : {true, false}) for (const Case c : {Quick, AtGrant, Ramp, Pause, LongPause, LateGrant, Dip}) {
+        if (!is_scp && !ct::kUfcsSweep) continue;
+        const uint32_t grant = c == LateGrant ? 200 : 60;
+        std::vector<int> pts[2]; std::vector<uint32_t> close; int lo[2] = {}, hi[2] = {};
+        for (const int on : {0, 1}) {
+            Fake f; f.caps = {}; f.serve_caps = is_scp ? &scp : &ufcs; f.step_ms = 20; ct::Runner r(f);
+            CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SweepEarly), uint32_t(on)), true);
+            const auto o = is_scp ? with_units(ct::bit(A::Scp), {ct::Unit::Scp}) : with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs});
+            CHECK_EQ(r.start(f.caps, ct::with_level(o, ct::Level::Deep), f.in, true), ct::Reason::None);
+            const auto sweeping = [&] { return r.index() < r.steps().size() && ct::is_sweep(r.steps()[r.index()]) && r.state() == ct::State::Requesting; };
+            CHECK_EQ(run_until(f, r, sweeping, 900000), true);
+            if (!sweeping()) return;
+            const size_t at = r.index();
+            const uint32_t t0 = f.in.now;
+            size_t asked = f.fc_mvs.size(); uint32_t ask_t = t0; int from = f.in.vbus_mv, mv = from;
+            const auto step = [&](uint32_t ms) {
+                f.in.now += ms;
+                const uint32_t t = f.in.now - ask_t;
+                const int to = f.fc_mvs.back() + 7;
+                switch (c) {
+                case Ramp: mv = from + (to - from) * int(std::min(t, 150u)) / 150; break;
+                case Pause: mv = t < 20 ? from : t < 100 ? from + (to - from) * 7 / 10 : to; break;       // 40 ms past the grant
+                case LongPause: mv = t < 20 ? from : t < 118 ? from + (to - from) * 7 / 10 : to; break;  // 98 ms flat, 58 past the grant
+                case AtGrant: mv = t < grant ? from : to; break;
+                case Dip: mv = t < 20 ? from : t >= 50 && t < 56 ? to - 30 : to; break;
+                default: mv = t < 20 ? from : to; break;
+                }
+                f.in.vbus_mv = mv;
+                f.in.fc_state = t < grant ? fc::State::Negotiating : fc::State::Active;
+            };
+            const auto moved_on = [&] {
+                if (f.fc_mvs.size() == asked) return;
+                if (on && asked > 1) close.push_back(f.in.now - ask_t);
+                asked = f.fc_mvs.size(); ask_t = f.in.now; from = mv;
+            };
+            while (r.steps()[at].verdict == ct::Verdict::Running && f.in.now - t0 < 200000) {
+                for (unsigned k = 0; k < 3 && r.steps()[at].verdict == ct::Verdict::Running; ++k) { step(6); between(f, r, 0); moved_on(); }
+                if (r.steps()[at].verdict != ct::Verdict::Running) break;
+                step(2); r.poll(f.in, f.caps); moved_on();
+            }
+            CHECK_EQ(r.steps()[at].verdict, ct::Verdict::Pass);
+            pts[on].assign(f.fc_mvs.begin(), f.fc_mvs.end());
+            if (is_scp) if (const auto* rw = r.sweep_view().find(uint8_t(A::Scp), r.steps()[at].pos, ct::sweep_low(r.steps()[at]))) { lo[on] = rw->sum.min_err; hi[on] = rw->sum.max_err; }
+        }
+        ct::legacy_tune_reset();
+        CHECK_EQ(pts[0] == pts[1], true);
+        CHECK_EQ(close.size() > 20, true);
+        if (is_scp) { CHECK_EQ(lo[1], lo[0]); CHECK_EQ(hi[1], hi[0]); CHECK_EQ(lo[0] >= 6 && hi[0] == 7, true); }   // the ramp's first point ends 1 mV short
+        if (close.size() <= 20) continue;
+        std::sort(close.begin() + 2, close.end());   // the row's first points come from any level
+        const uint32_t first = close[2], last = close.back();
+        std::printf("[sweep-ask] %s case %d: %u..%u ms\n", is_scp ? "scp" : "ufcs", int(c), first, last);
+        const uint32_t flat_at = c == Ramp ? 146 : c == Pause ? 100 : c == LongPause ? 118 : c == AtGrant ? grant : c == Dip ? 56 : 20;
+        CHECK_EQ(first >= std::max(grant, flat_at + ct::kEarlySpanMs), true);
+        CHECK_EQ(last <= std::max(grant, flat_at + ct::kEarlySpanMs) + 26, true);
     }
 }
 static void test_the_reading_in_hand_must_lie_in_the_window_band() {
@@ -12050,7 +12119,7 @@ int main() {
     test_a_proven_pd_row_ignores_the_polls_between_ticks();
     test_a_raised_row_is_proven_between_ticks_only_on_a_flat_reading();
     test_a_sweep_point_closes_between_ticks_on_the_ticks_samples();
-    test_the_early_window_counts_fresh_flat_moved_samples(); test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other();
+    test_the_early_window_counts_fresh_flat_moved_samples(); test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other(); test_the_early_window_runs_from_the_ask();
     test_the_reading_in_hand_must_lie_in_the_window_band();
     test_a_held_start_and_the_identity_question_wait_for_ticks();
     test_divider_signature_is_deep_only();

@@ -2285,11 +2285,15 @@ bool Runner::sweep_settled(const Input& in) const {
     const bool engine = in.fc_still && is_qc3_sweep(steps_[index_]) && stable_ms_ == in.now && in.now - phase_ms_ >= kSweepSettleMs;
     return (engine || in.now - stable_ms_ >= kSweepSettleMs) && walk_steady_.tail_steady(in.now, kSweepSettleMs, kWalkSteadyMv, in.vbus_mv);
 }
-// Its samples are the polls between two ticks, each a register read of its own (ChargerTestSession::pass paces them a conversion apart); a
-// tick's sample is up to a loop pass old, so it only has to agree.
+bool Runner::early_on(const Step& s) { return legacy_tune(LegacyKnob::SweepEarly) && !is_qc3_sweep(s); }
+// Its samples are the polls between two ticks from the ask on (between_evidence), each a register read of its own (ChargerTestSession::pass
+// paces them a conversion apart); a tick's sample is up to a loop pass old, so it only has to agree.
 bool Runner::sweep_early(const Input& in, bool ready) {
-    if (!legacy_tune(LegacyKnob::SweepEarly) || is_qc3_sweep(steps_[index_])) return false;
-    if (!ready || (!between_ && !sw_early_.holds(in.vbus_mv))) { sw_early_.n = 0; return false; }
+    if (!early_on(steps_[index_])) return false;
+    if (!between_ && !sw_early_.holds(in.vbus_mv)) sw_early_.n = 0;
+    if (!ready) return false;
+    // The grant: a window begun before it stays only when the output already is where the point before says it goes (kEarlyErrMv).
+    if (stable_ms_ == in.now && std::abs(sw_early_.base - int(sweep_mv_) - (int(sweep_prev_lv_) - int(sweep_prev_mv_))) > kEarlyErrMv) sw_early_.n = 0;
     return between_ && sw_early_.add(in.now, in.vbus_mv) && sw_early_.done();
 }
 // One granted sweep point (Accept + PS_RDY at sweep_mv_, VBUS steady): record measured - setpoint (a point off the 100 mV cell grid is
@@ -3464,12 +3468,16 @@ void Runner::count_unit_time(uint32_t now) {
 // A poll between two ticks only takes a wait forward: a 5 V state on a 5 V reading, a row whose level is held. A new attach, a
 // Hard Reset, a dropped identity, a dark reading and the identity question's turns (core/survey.cpp opens the vendor's on its
 // own 20 ms round) are the ticks' to see; a held START counts its 5 V on the ticks too.
-bool Runner::between_evidence(const Input& in) const {
+bool Runner::between_evidence(const Input& in) {
     if (held_ || probing() || in.session != session_ || link_resets(in.pd) != resets_ || in.one_wire != one_wire_ ||
         in.loop_lock || in.inline_load || in.fake) return false;
     if (state_ == State::Baseline) return safe5(in.vbus_mv);
     if (state_ == State::Releasing) return safe5(in.vbus_mv) && !dark_ms_ && !ceil_low_ms_;
-    return (state_ == State::Requesting || state_ == State::Holding) && in.vbus_mv >= 1000 && row_ready(in, steps_[index_]);
+    if (state_ != State::Requesting && state_ != State::Holding) return false;
+    const Step& s = steps_[index_];
+    if (row_ready(in, s)) return in.vbus_mv >= 1000;
+    if (state_ == State::Requesting && is_sweep(s) && early_on(s) && sw_early_.need > 0) sw_early_.add(in.now, in.vbus_mv);   // a sweep point's window runs from its ask
+    return false;
 }
 bool Runner::row_ready(const Input& in, const Step& s) const {
     return s.group == Group::Pd ? in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&

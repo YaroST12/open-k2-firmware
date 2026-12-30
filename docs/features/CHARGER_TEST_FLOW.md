@@ -1132,8 +1132,12 @@ the identity question count on ticks only.
 ### Early sweep points
 
 A UFCS, SCP or PD sweep point may close before its 100 ms (`SweepEarly`): at least 10 conversions over at least 60 ms, all within 3 mV, the means of the first and second half at
-most 1 mV apart, and VBUS moved at least half the step that was asked (a source may grant a level before its output moves). The
-level is the mean of that window. Anything else takes the 100 ms path, and
+most 1 mV apart, and VBUS moved at least half the step that was asked (a source may grant a level before its output moves). The window
+runs from the ask, so an output that is on its level before Power_Ready (or SCP's own proof) closes the point sooner, on the first
+conversion after the grant at the earliest. A window begun before the grant counts only when its error is within 10 mV of the point
+before's (`kEarlyErrMv`; 5 mV at most in over 1000 recorded pairs, FH22 and Baseus 140W); else it starts anew at the grant, as for an output that pauses under the
+target. A ramp breaks the 3 mV and starts it over. The window keeps the newest 16 conversions, and the
+level is their mean. Anything else takes the 100 ms path, and
 `k2_remote.py charger-legacy-tune sweep_early 0` (RAM only, 1 again at boot) sends every point there. The samples are the polls between the ticks, 6 ms apart
 with the knob on, so that no conversion of an INA226 or INA237 counts twice; an INA228 (10 ms polls) seldom has ten in time. A
 row's first point and QC3 points never close early (a QC3 point already takes the engine's own quiet time as its settle).
@@ -1141,7 +1145,7 @@ row's first point and QC3 points never close early (a QC3 point already takes th
 Every sweep point logs one line, with the knob on or off:
 `[CT] point <asked> mV: <level> mV, window <ms> ms, <n> samples, early <0|1>, <ms> ms after the ask`.
 Host tests: `test_the_early_window_counts_fresh_flat_moved_samples`,
-`test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other`.
+`test_the_sweep_early_knob_closes_flat_points_sooner_and_no_other`, `test_the_early_window_runs_from_the_ask`.
 
 ## Legacy entry when the source never gives up PD
 
