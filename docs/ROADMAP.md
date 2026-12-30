@@ -89,6 +89,9 @@ Rules:
 
 ## Current bugs
 
+- **The `K2_LAB=1` image does not fit** 2026-12-30, main be5e88fe: 4372 B over (`make gate K2_LAB=1` and `make hard-gate` fail on it). The shell and the
+  lab words cost about 25 KB, so by the sizes 1.4.3-649 was too big for it already. **Left:** leave Device twins out of that image, as the
+  self-test image does.
 - **perf-check: `pd_sink` +3.8 % and `pd_codec` +4.1 % over the baseline of 1.4.3-482** 2026-12-30, 48 V K2, self-test image. `pd_sink` was
   at 48467 cycles on 1.4.3-649 already (baseline 46785); 1.4.3-790 is at 48518. `pd_codec` went from 30923 to 32149 between 1.4.3-649 and -719.
   Not the memset helper (32117 without it) and no added work: the check runs 8386 instructions on 1.4.3-649 and 8404 on 1.4.3-790, so the cycles
