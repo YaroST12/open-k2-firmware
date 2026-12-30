@@ -89,6 +89,10 @@ Rules:
 
 ## Current bugs
 
+- **A K2 detached by `pd detach` stays deaf when it goes inline** 2026-12-30, 48 V K2, 1.4.3-810, UGREEN 65W and a ThinkPad: the detach keeps the CC path
+  open until `pd attach`, and that is refused inline. The laptop took 20 V 2.8 A, `state` said `inline` (by the load) with `pd_valid` false and
+  `source-never-offered`, and no PD message was logged. Laptop off, `pd attach`, laptop on: contract and offers read. **Left:** close the path
+  for listening (no Rd) once a far sink is seen while detached; the CC switches must not disturb the contract that runs.
 - **PD_REREAD ops 1 and 10 ran into a charger test** (2026-12-30): now Busy while a run or tool owns the ports, as the header says.
   **Check:** `source-info --read` during a Medium run answers Busy and the run ends as without it.
 - **The `K2_LAB=1` image does not fit** 2026-12-30, main be5e88fe: 4372 B over (`make gate K2_LAB=1` and `make hard-gate` fail on it). The shell and the
