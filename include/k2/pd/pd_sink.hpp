@@ -260,6 +260,8 @@ inline constexpr std::uint32_t kVerifyFreshMs = 1000;
 // slip into the gap; 600 ms covers it with margin and kXiaomiChainBoundMs still caps a stalled chain.
 inline constexpr std::uint32_t kXiaomiChainQuietMs = 600;
 inline constexpr std::uint32_t kXiaomiChainBoundMs = 2500;   // absolute bound from the SVID 0x2717 listing: a stalled chain never holds longer
+inline constexpr std::uint32_t kAlertGapMs = 1000;        // at most one Get_Status for Alerts per this
+inline constexpr std::uint32_t kStatusAnswerMs = 100;     // the window a refusal of that Get_Status is counted in
 inline constexpr std::uint32_t kChainSettleMs = 200;         // Sink::chain_settled(): quiet after the PS_RDY on the list behind the chain
 inline constexpr std::uint32_t kXiaomiCapsWaitMs = 1000;     // after the auth finish (0x27170208 payload 1, else 0x2717020A): wait this long for the re-announced caps
 
@@ -524,6 +526,12 @@ public:
     // far sink's conversation with the source, and any SOP frame of ours in it ends in Hard Resets (hardware 2026-11-07, three
     // recordings). The Soft_Reset still resets our own state; only the transmission is dropped. Default on.
     void set_answers_sop(bool on) { answers_sop_ = on; }
+    // An Alert of the source's asks one Get_Status (PD 3, on our contract, at most one per kAlertGapMs). The driver says whether it
+    // may go: Ask = the line is the sink's, Wait = another sequence has it for now, Drop = a run or a passive K2: log only.
+    enum class AlertAsk : std::uint8_t { Ask, Wait, Drop };
+    void set_alert_ask(AlertAsk a) { alert_ask_ = a; }
+    void bind_readout(SourceReadout* r) { readout_ = r; }
+    bool alert_owed() const { return alert_owed_; }   // the driver sets the policy only then
     bool answers_sop() const { return answers_sop_; }
     // Impersonation seam of the device twin's live proof: answer Get_Sink_Cap with `n` (1..7) caller-owned words instead of
     // kSinkCapPdos. The array is NOT copied (the K2 has no spare RAM for a second list): it must outlive the override.
@@ -669,6 +677,10 @@ private:
     Err line_gate(std::uint32_t now);       // may a message of our own go now: nothing open or queued, SinkTxOK
     Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
     Err ask_pd3(std::uint8_t type, std::uint32_t now);
+    void alert_status(std::uint32_t now);   // the Get_Status an Alert owes, when the line is free and no keep-alive is near
+    bool end_status(Asked how);             // true = the refusal was that Get_Status's
+    SourceReadout* readout_ = nullptr;
+    std::uint32_t alert_at_ = 0, status_deadline_ = 0;
     // A sink-initiated Request / EPR entry / release must wait: a message of ours is still queued (one TX slot), or our informational
     // EPR_Get_Source_Cap is being answered (a Request between its chunks, or its chunk request over the queued Request), or the
     // vendor chain's last message is.
@@ -695,6 +707,9 @@ private:
     bool retry_pending_ = false;
     bool resume_ = false;       // a source hard reset dropped a contract; re-request on the next caps
     bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)
+    bool alert_owed_ = false;   // an Alert of the source's: its Get_Status has not gone out
+    bool status_out_ = false;   // that Get_Status is waiting for its answer (status_deadline_)
+    AlertAsk alert_ask_ = AlertAsk::Ask;
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
     bool contract_ = false;     // a PS_RDY was seen for plan_
     bool sr_wait_ = false;      // a Soft_Reset is out (or a Request that came before the chain's question): ask for the caps at sr_at_ if none came

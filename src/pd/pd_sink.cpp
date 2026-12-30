@@ -389,6 +389,7 @@ K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t n
     ans_pending_ = false;
     get_cap_sent_ = false;
     refresh_pending_ = false;
+    alert_owed_ = status_out_ = false;
     src_id_ = 0;
     st_.epr_mode = st_.epr_left = false;
     contract_ = false;
@@ -677,9 +678,10 @@ void Sink::queue_get_caps(std::uint32_t now) {
     refresh_deadline_ = now + kGetCapAnswerMs;
 }
 
-// The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): also not beside an open Get_PPS_Status. Ok = it may go now.
+// The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): also not beside an open Get_PPS_Status or an Alert's
+// Get_Status. Ok = it may go now.
 Err Sink::ask_gate(std::uint32_t now) {
-    if (caps_ && pps_.ask == PpsAsk::Pending) return Err::Busy;
+    if (caps_ && (pps_.ask == PpsAsk::Pending || status_out_)) return Err::Busy;
     const Err e = line_gate(now);
     if (e == Err::Ok) sce_ask_ = false;
     return e;
@@ -695,6 +697,34 @@ Err Sink::ask_pd3(std::uint8_t type, std::uint32_t now) {
 }
 
 Err Sink::request_revision(std::uint32_t now) { return ask_pd3(kCtlGetRevision, now); }
+
+[[gnu::noinline]] void Sink::alert_status(std::uint32_t now) {
+    if (alert_ask_ == AlertAsk::Drop) alert_owed_ = false;
+    if (alert_ask_ != AlertAsk::Ask || (alert_at_ && now - alert_at_ < kAlertGapMs) || !slot_free()) return;
+    // Not with a keep-alive due inside the answer: its Request would land in the source's Status.
+    const std::uint32_t end = now + kStatusAnswerMs;
+    if ((st_.held && (plan_.type == PdoType::Pps || plan_.type == PdoType::Avs) && std::int32_t(end - next_keepalive_) >= 0) ||
+        (st_.epr_mode && std::int32_t(end - next_epr_ka_) >= 0))
+        return;
+    const Err e = ask_pd3(kCtlGetStatus, now);
+    if (e == Err::Busy) return;
+    alert_owed_ = false;
+    if (e != Err::Ok) return;   // PD 2.0 has no Get_Status
+    alert_at_ = now;
+    status_out_ = true;
+    status_deadline_ = end;
+    if (readout_) {   // the readout holds the answer to the latest question
+        readout_->len[kAskStatus] = 0;
+        readout_->ask[kAskStatus] = Asked::NoAnswer;
+    }
+}
+
+bool Sink::end_status(Asked how) {
+    if (!status_out_ || st_.state != SinkState::Ready) return false;
+    status_out_ = false;
+    if (readout_) readout_->ask[kAskStatus] = how;
+    return true;
+}
 
 Err Sink::request_source_cap_ext(std::uint32_t now) {
     const Err e = ask_pd3(kCtlGetSourceCapExt, now);
@@ -1168,6 +1198,9 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     const std::uint8_t id = (header >> 9) & 7, id_before = src_id_;
     if (ext || num_do != 0 || type != kCtlGoodCrc) src_id_ = std::uint8_t(id + 1);
 
+    // An Alert of the source's on our contract: one Get_Status from tick().
+    if (!ext && num_do != 0 && type == kDataAlert && (header & 0x100) && answers_sop_ && contract_) alert_owed_ = true;
+
     // Handle Vendor Defined Messages (VDM) - Xiaomi Mi Turbo Charge auth (SVID 0x2717)
     if (!ext && type == kMsgVendorDefined && num_do > 0) {
         if (answers_sop_) on_vdm(header, payload, now);   // else: another sink's conversation, never answered
@@ -1175,6 +1208,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     }
 
     if (ext) {
+        if (type == kExtStatusMsg) status_out_ = false;   // the engine keeps the answer
         if (type == kExtPpsStatusMsg) {   // the answer to our Get_PPS_Status: extended header (2) + PPSSDB (4), one chunk
             if (pps_.ask == PpsAsk::Pending && payload.size() >= 6) {
                 pps_.mv_raw = k2::le::get16(&payload[2]);
@@ -1315,7 +1349,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::NotSupported, now); break; }
             if (op_.on_not_supported(now)) break;   // the answer to the lab probe's VDM
 #endif
-            if (answers_question(type, edge_us)) break;
+            if (answers_question(type, edge_us) || end_status(Asked::NotSupported)) break;
             if (pps_.ask == PpsAsk::Pending) { pps_refused(edge_us); break; }
             if (sce_ask_) { sce_ask_ = false; bump(st_.sce_refusals); break; }
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) st_.epr_info = EprInfo::Refused;
@@ -1324,7 +1358,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
 #if K2_OPPO_PROBE
             if (swap_ == DrSwap::Pending) { end_swap(DrSwap::Rejected, now); break; }   // no Request was refused: not counted
 #endif
-            if (answers_question(type, edge_us)) break;
+            if (answers_question(type, edge_us) || end_status(Asked::Rejected)) break;
             bump(st_.rejects_rx);
             if (st_.epr_info == EprInfo::Pending && st_.state == SinkState::Ready) {
                 st_.epr_info = EprInfo::Refused;
@@ -1567,6 +1601,10 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     }
     if (st_.epr_info == EprInfo::Pending && due(info_deadline_)) st_.epr_info = EprInfo::Timeout;
     if (pps_.ask == PpsAsk::Pending && due(pps_deadline_)) { pps_.ask = PpsAsk::Timeout; ++pps_.seq; }
+    if (status_out_ && due(status_deadline_)) {
+        status_out_ = false;
+        K2LOG("[PD] Alert: Get_Status not answered\n");
+    }
     if (deferred_ != Deferred::None) {   // a Request / EPR entry held back by the Xiaomi chain guard
         const bool stale = deferred_ == Deferred::Request ? st_.state != SinkState::Requesting : st_.state != SinkState::EprEntering;
         if (stale) {
@@ -1628,6 +1666,8 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
                 next_epr_ka_ = now + kEprKeepAliveMs;
                 st_.epr_ka_at = now;
                 queue_epr_control(kEprKeepAlive);
+            } else if (alert_owed_) {
+                alert_status(now);
             }
             break;
         default: break;

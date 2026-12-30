@@ -133,6 +133,7 @@ void log_epr_info(pd::EprInfo s);
 void log_ext(unsigned type);
 void log_source_msg(std::uint16_t header, std::span<const std::uint8_t> payload);   // Source_Info, Alert
 void log_asks(unsigned asked);   // the attach questions of a finished probe / re-read that brought nothing
+void alert_policy();             // whether an Alert's Get_Status may go now (pd::Sink::set_alert_ask)
 void log_vdm(std::uint16_t header, std::span<const std::uint8_t> payload);
 void log_cable(const pd::Emarker& e);
 void log_trigger(const pd::Choice& c, pd::Err e);

@@ -2383,9 +2383,11 @@ unsigned ctl_count(unsigned type) {   // SOP control messages of the K2's since 
     return n;
 }
 void run_ms(unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; if (i % 20 == 0) fusb302::poll(); fusb302::service(); } }
+void push_alert(unsigned id) { push_frame(0xE0, std::uint16_t(0x1106 | (2u << 6) | (id << 9)), {0x10000000u}); }
 
-// Source_Info and Status behind the re-read's own step, once per attach, never inline.
-void test_the_attach_questions_on_the_wire() {
+// Source_Info and Status behind the re-read's own step, once per attach; an Alert's Get_Status goes only on the K2's own link with
+// no run on it: with a run (charger test, PD Spec, stress, twin) or an inline sink the Alert is only logged.
+void test_the_attach_questions_and_an_alert_on_the_wire() {
     reread_attach_to_ready();
     g_auto_txsent = true;
     run_ms(4000);                       // silent: every question ends on its own
@@ -2396,10 +2398,25 @@ void test_the_attach_questions_on_the_wire() {
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));   // the silence ended nothing
     CHECK_EQ(int(fusb302::source_readout().ask[pd::kAskStatus]), int(pd::Asked::NoAnswer));
     CHECK_EQ(int(fusb302::source_readout().ask[pd::kAskCountryCodes]), int(pd::Asked::No));
+    g_log.clear();
+    push_alert(2);
+    run_ms(300);
+    CHECK_EQ(int(fusb302::source_readout().alerts), 1);
+    CHECK_EQ(ctl_count(pd::kCtlGetStatus), 1u);
+    run_ms(1000);
+    g_log.clear();
+    fusb302::set_run_owner(true);
+    push_alert(3);
+    run_ms(300);
+    fusb302::set_run_owner(false);
+    run_ms(300);
+    CHECK_EQ(int(fusb302::source_readout().alerts), 2);
+    CHECK_EQ(ctl_count(pd::kCtlGetStatus), 0u);
     fusb302::set_inline(true);
     CHECK_EQ(fusb302::reread_start(1, true), false);
     CHECK_EQ(fusb302::probe_start(false, pd::kAskCount), false);
     g_log.clear();
+    push_alert(4);
     run_ms(1500);
     CHECK_EQ(ctl_count(pd::kCtlGetStatus) + ctl_count(pd::kCtlGetSourceInfo), 0u);
     fusb302::set_inline(false);
@@ -10798,7 +10815,7 @@ int main() {
     test_reread_abort_while_waiting_for_a_source_releases_rd();
     test_reread_abort_with_the_request_in_flight_releases_rd();
     test_reread_abort_inside_the_linger_releases_at_once();
-    test_the_attach_questions_on_the_wire();
+    test_the_attach_questions_and_an_alert_on_the_wire();
     test_reread_wakes_a_bank_that_slept_after_a_hard_reset();
     test_reread_on_an_empty_port_ends_and_releases_rd();
     test_reread_release_leaves_a_held_contract_alone();

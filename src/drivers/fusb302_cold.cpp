@@ -855,6 +855,7 @@ bool init() {
     g_st.pull_down = raclass::PullDown::NotProbed;
     sink().bind(&g_st.engine.caps);
     sink().bind_epr_info(&g_st.engine.epr_info);
+    sink().bind_readout(&g_st.engine.asked);
     g_st.msg_id = 0;
     g_st.rd_op = false;
     rdseek().clear();
@@ -2136,6 +2137,13 @@ bool reread_abort() {
 static bool engines_busy() {
     return ident_running() || g_st.ident_wait || probe_running() || reread_running() || g_st.prep.active() ||
            g_st.vconn.state() != pd::VconnState::Off || g_st.getcap_armed || g_st.sop_prime_hook != nullptr;
+}
+
+// A run (charger test, PD Spec, stress, twin) times the source's messages itself and a host owns a looped link: an Alert there is
+// only logged. The other sequences have the line for a moment: the question waits.
+void detail::alert_policy() {
+    using A = pd::Sink::AlertAsk;
+    sink().set_alert_ask(g_st.run_owner || g_st.lh ? A::Drop : engines_busy() ? A::Wait : A::Ask);
 }
 
 pd::IqRefusal interrogate_start(const pd::IqFacts& outside) {

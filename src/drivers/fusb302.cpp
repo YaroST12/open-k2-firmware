@@ -1095,6 +1095,7 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
     downstream_edge();
     sync_hard_reset_policy();
     prep_tick(now);
+    if (sink().alert_owed()) alert_policy();
     const pd::EprInfo info_was = sink().status().epr_info;
     sink().tick(now);
     sync_role();
