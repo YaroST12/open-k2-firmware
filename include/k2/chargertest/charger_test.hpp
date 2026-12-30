@@ -1396,7 +1396,7 @@ private:
     [[gnu::noinline]] void plan_moved_on();   // the rows changed: a new revision, and the page is told
     uint32_t hold_ms() const;
     bool rel_dip_ K2_BSS_INIT(false);         // VBUS left vSafe5V again after the release had brought it there
-    enum class Back5v : uint8_t { No, Spr, Exit };   // the evidence that the 5 V behind a PD row is a settled contract (back_at_5v)
+    enum class Back5v : uint8_t { No, Spr, Exit, Own };   // the evidence that the 5 V behind a PD row is a settled contract (back_at_5v)
     Back5v back_at_5v(const Input& in) const;
     bool last_qc_back() const;
     bool pd_proven(const Step& s, const Input& in);

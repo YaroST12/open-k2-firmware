@@ -76,7 +76,7 @@ another. The runner does this:
   the journal, which writes 600 ms behind the last PS_RDY at the earliest (`kAfterContractMs`).
 - An EPR row behind an SPR PD row enters after the same 150 ms on the same evidence. If the source refuses an early entry, or an early ask behind an EPR exit, does not answer or resets, the try leaves nothing on the row: it is asked again after 500 ms
   at 5 V (an entry after a reset: the usual 2 s settle), that result counts with its usual retries, and every later entry and ask behind an exit of the run waits 500 ms (`Runner::pd_early_`, log line `[CT] early PD ask`).
-  Behind a fixed 5 V row the release asks for no new contract, so there is no PS_RDY and the wait stays 500 ms.
+  Behind the fixed 5 V row the release asks for no new contract: an EPR entry goes by the row's own PS_RDY (150 ms behind the release), an SPR row keeps the 500 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). When the attach opens with FCP or QC, D+ already goes to 0.6 V inside that wait, after 400 ms of steady
   5 V without a PD frame or a Hard Reset (`kEarlyBiasMs`), so the charger's ~1.25 s HVDCP timer runs under it. D- goes to 0 V

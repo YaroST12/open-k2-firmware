@@ -29,6 +29,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - Ask 150 ms behind the second 5 V contract of an EPR exit ("perf(chargertest): ask 150 ms behind an EPR exit's 5 V contract", host tests only): Baseus 140W, Medium
     and Deep: the PPS row behind the 28 V row goes out about 0.16 s behind the PS_RDY (0.5 s before), the 15 V row behind the first 20 V row still with the journal's
     `wait-for-replan`; same rows and levels, no `[CT] early PD ask` line. Any other EPR charger at hand: same rows; with that line, the row shows no retry.
+  - EPR entry behind the fixed 5 V row ("perf(chargertest): enter EPR 150 ms behind the fixed 5 V row", host tests only): Baseus 140W, Medium and Deep: the 28 V row's
+    entry goes out 0.15 to 0.35 s behind "Return to 5V" (0.5 s before), passes at the same level, no `[CT] early PD ask` line.
   - First EPR row without a second list settle (b8dc99c7): Baseus 140W, the row passes about 0.3 s behind its PS_RDY; the UGREEN 65W
     (list in two steps) keeps its rows.
   - 200 ms at 5 V behind the last QC session (19e574e4): a charger with PD and QC logs the 5 V contract of the

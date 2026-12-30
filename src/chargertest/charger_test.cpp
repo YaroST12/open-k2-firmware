@@ -1864,6 +1864,7 @@ bool Runner::legacy_proven(const Step& s, const Input& in) const {
 // PDO 1's contract and VBUS never moved.
 // Exit: the release left EPR mode. Its own PS_RDY came before the Exit and proves nothing here; the source gave its SPR list again (hand_ms_), the sink
 // answered it with a second 5 V Request, and that one's PS_RDY counts.
+// Own: behind the fixed 5 V row the release asks for nothing, the contract is the row's. Its PS_RDY counts, in front of an EPR entry only.
 // A dip after the first 5 V sample, a reset of either side, a list that changed by itself and an EPR list still in hand keep the 500 ms.
 Runner::Back5v Runner::back_at_5v(const Input& in) const {
     const auto& pd = in.pd;
@@ -1871,7 +1872,9 @@ Runner::Back5v Runner::back_at_5v(const Input& in) const {
         pd.state != pd::SinkState::Ready || pd.mv != 5000 || pd.epr_mode || hand_epr_) return Back5v::No;
     const auto since = [](uint32_t at, uint32_t from) { return at && int32_t(at - from) >= 0; };
     if (int32_t(hand_ms_ - phase_ms_) >= 0) return pd.epr_left && since(pd.ps_rdy_at, hand_ms_) ? Back5v::Exit : Back5v::No;
-    return !is_epr(steps_[index_].algorithm) && since(pd.back_at, phase_ms_) ? Back5v::Spr : Back5v::No;   // not release_ms_: that one moves when the release is asked again
+    const Step& s = steps_[index_];
+    if (!is_epr(s.algorithm) && since(pd.back_at, phase_ms_)) return Back5v::Spr;   // not release_ms_: that one moves when the release is asked again
+    return s.pos == 1 && s.mv == 5000 && s.verdict == Verdict::Pass && row_ps_rdy_ && pd.pos == 1 && pd.ps_rdy_at && !pd.ps_rdy_inferred ? Back5v::Own : Back5v::No;
 }
 // The release of the run's last QC session: no unit follows that needs the 500 ms at 5 V as its D+/D- gap, only the exit and the detach. An attach
 // that set an FCP or SCP level (its exit may restart the port), a cut, a dip and a Pd attach still to come keep the 500 ms.
@@ -3735,7 +3738,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (pd_next && tail_wait) wait_caps = true;
         epr_next = pd_next && is_epr(steps_[i].algorithm);
     }
-    const Back5v back = pd_next ? back_at_5v(in) : Back5v::No;
+    Back5v back = pd_next ? back_at_5v(in) : Back5v::No;
+    if (back == Back5v::Own && !epr_next) back = Back5v::No;
     const bool netted = back != Back5v::No && (epr_next || back != Back5v::Spr);   // asked with a safety net (pd_early_)
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
                           (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&

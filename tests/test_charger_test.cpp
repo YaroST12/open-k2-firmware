@@ -346,6 +346,7 @@ struct Fake final : ct::Env {
         in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Ok;
         in.pd.accept_at = in.now;
         in.pd.ps_rdy_at = in.now + (!ps_rdy_delay_mv || int(c.mv) == ps_rdy_delay_mv ? ps_rdy_delay_ms : 0u);
+        if (no_stamps) in.pd.ps_rdy_at = 0;
         in.pd.ps_rdy_inferred = ps_rdy_inferred_fake;
         if (c.pos >= 8 && !in.pd.epr_mode && epr_caps.valid) { spr_caps = caps; caps = epr_caps; }   // the sink enters EPR first
         in.pd.held = true; in.pd.epr_mode = in.pd.epr_mode || c.pos >= 8;
@@ -449,7 +450,7 @@ struct Fake final : ct::Env {
         if (!release_ok || latched) return;
         in.vbus_mv = 5000;
         if (pd && in.pd.epr_mode && spr_caps.valid) { if (exit_list_ms) exit_list_at = in.now + exit_list_ms; else caps = spr_caps; }
-        if (pd && release_ps_rdy && in.pd.held) in.pd.back_at = in.now;   // once: a repeated release sends nothing
+        if (pd && release_ps_rdy && in.pd.held && (in.pd.epr_mode || in.pd.pos != 1)) in.pd.back_at = in.now;   // once: a repeated release sends nothing, as one at PDO 1
         if (pd && in.pd.epr_mode) { exit_rdy_at = exit_rdy_ms && !exit_list_ms ? in.now + exit_rdy_ms : 0; exited = true; }
         if (pd && in.pd.epr_mode) in.pd.epr_left = !source_exits;
         if (pd) { in.pd.held = in.pd.epr_mode = false; in.pd.state = exit_rdy_at ? pd::SinkState::Requesting : pd::SinkState::Ready; in.pd.mv = 5000; }
@@ -515,6 +516,7 @@ struct Fake final : ct::Env {
     const ct::Runner* rn = nullptr;
     std::vector<std::pair<ct::Phase, size_t>> phases;
     std::vector<std::pair<size_t, uint8_t>> attempts;   // journaled loss counters (step index, count)
+    bool no_stamps = false;   // no PS_RDY time in the sink's status: every ask waits in full
     bool release_ps_rdy = false;   // the source answers the release's 5 V Request with a PS_RDY of its own
     // Behind our EPR exit the source gives its SPR list again; its PS_RDY for the sink's answer comes exit_rdy_ms after the release (0 = never).
     // exit_list_ms: the list itself comes that late (the PS_RDY then counts from it).
@@ -2547,7 +2549,7 @@ static void test_the_way_back_with_the_real_sink() {
 }
 // An EPR row behind an SPR one enters kPdBackMs after the 5 V PS_RDY. The source that refuses that entry, says nothing or resets is asked once more behind
 // the wait a row has without the rule, and every later entry of the run has that wait. The rows read what they read when no entry is early
-// (full, no PS_RDY stamp): a source that refuses for good, or resets every time, too.
+// (full, no PS_RDY stamps): a source that refuses for good, or resets every time, too.
 static Fake epr_run_fake();
 static void test_an_early_epr_entry_that_fails_leaves_no_trace() {
     using E = Fake::RowEntry;
@@ -2564,7 +2566,7 @@ static void test_an_early_epr_entry_that_fails_leaves_no_trace() {
     for (const Case& c : cases) {
         std::vector<ct::Step> rows[2];
         for (const int full : {0, 1}) {
-            Fake f = epr_run_fake(); f.step_ms = 20; f.release_ps_rdy = !full; f.row_entries = full ? c.full : c.early;
+            Fake f = epr_run_fake(); f.step_ms = 20; f.release_ps_rdy = !full; f.no_stamps = full; f.row_entries = full ? c.full : c.early;
             ct::Runner r(f);
             CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Epr) | ct::bit(A::Pps) | ct::bit(A::EprAvs)}, f.in, true), ct::Reason::None);
             std::vector<uint32_t> gaps;   // each EPR row's entry: ms since VBUS came back to 5 V
@@ -2585,7 +2587,7 @@ static void test_an_early_epr_entry_that_fails_leaves_no_trace() {
             if (gaps.size() < 2) continue;
             if (full) { for (const uint32_t g : gaps) CHECK_EQ(g >= 460, true); continue; }
             CHECK_EQ(gaps[0] >= ct::kPdBackMs - 20 && gaps[0] <= ct::kPdBackMs + 60, true);
-            if (!c.off) {   // the second entry is behind the fixed 5 V row, whose release has no PS_RDY of its own
+            if (!c.off) {   // the first entry is behind the fixed 5 V row (its own PS_RDY), the last behind the 5 V PPS row; the second behind an EPR exit without a second PS_RDY
                 CHECK_EQ(gaps.size(), size_t(3)); CHECK_EQ(gaps[1] >= 460, true); CHECK_EQ(gaps.back() <= ct::kPdBackMs + 60, true);
                 continue;
             }
@@ -2597,6 +2599,30 @@ static void test_an_early_epr_entry_that_fails_leaves_no_trace() {
             CHECK_EQ(a.mv, b.mv); CHECK_EQ(int(a.verdict), int(b.verdict)); CHECK_EQ(int(a.reason), int(b.reason));
             CHECK_EQ(a.detail, b.detail); CHECK_EQ(a.tries, b.tries); CHECK_EQ(a.ma, b.ma); CHECK_EQ(a.measured_mv, b.measured_mv);
         }
+    }
+}
+// Behind the fixed 5 V row the release asks for nothing: the row's own PS_RDY is the evidence, in front of an EPR entry only. An inferred PS_RDY, a dip
+// and an SPR row next keep the 500 ms.
+static void test_an_epr_entry_behind_the_fixed_5v_row() {
+    enum Case { Ready, Inferred, Dip, SprNext };
+    for (const Case c : {Ready, Inferred, Dip, SprNext}) {
+        Fake f = epr_run_fake(); f.step_ms = 20; f.release_ps_rdy = true; f.ps_rdy_inferred_fake = c == Inferred;
+        ct::Runner r(f);
+        const uint32_t next = c == SprNext ? ct::bit(A::Pps) : ct::bit(A::Epr);
+        CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed) | next}, f.in, true), ct::Reason::None);
+        const auto five = [&] { const auto& s = r.steps()[r.index()]; return r.state() == ct::State::Releasing && s.algorithm == A::Pd3Fixed && s.mv == 5000 && s.verdict == ct::Verdict::Pass; };
+        for (unsigned n = 0; n < 200000 && !five(); n += 20) f.tick(r, 20);
+        CHECK_EQ(five(), true);
+        const uint32_t t0 = f.in.now; const size_t asks = f.req_times.size();
+        f.tick(r, 40);
+        if (c == Dip) { f.in.vbus_mv = 4600; f.tick(r, 20); f.in.vbus_mv = 5000; }
+        for (unsigned n = 0; n < 10000 && f.req_times.size() == asks; n += 20) f.tick(r, 20);
+        CHECK_EQ(f.req_times.size() > asks, true);
+        if (f.req_times.size() <= asks) continue;
+        const uint32_t took = f.req_times[asks] - t0;
+        CHECK_EQ(f.choices[asks].pos >= 8, c != SprNext);
+        if (c == Ready) CHECK_EQ(took >= ct::kPdBackMs - 20 && took <= ct::kPdBackMs + 40, true);
+        else CHECK_EQ(took >= 480, true);
     }
 }
 // Behind our own EPR exit the first PS_RDY proves nothing (the source has yet to give its SPR list again); the PS_RDY of the contract on that list lets the
@@ -12418,7 +12444,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_a_legacy_row_closes_on_its_evidence(); test_a_pd_row_closes_on_its_evidence(); test_the_way_back_to_5v_between_pd_rows(); test_the_way_back_with_the_real_sink(); test_an_early_epr_entry_that_fails_leaves_no_trace(); test_the_way_back_behind_an_epr_exit(); test_an_epr_entry_behind_the_fixed_5v_row(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_review_estimate_is_near_the_measured_runs(); test_own_release_watch_only_when_the_attach_goes_on(); test_a_port_without_cc_is_not_watched_after_our_release(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_early_bias_runs_in_the_settle_of_an_hvdcp_unit(); test_early_bias_runs_under_the_sources_repeats(); test_ufcs_first_is_tried_inside_the_first_wait(); test_early_bias_leaves_the_dcp_check_its_window(); test_early_bias_runs_in_the_baseline_behind_ufcs(); test_early_bias_runs_behind_a_port_restart(); test_qc3_rides_the_qc2_session(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();
