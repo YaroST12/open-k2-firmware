@@ -23,15 +23,15 @@ Rules:
 
 ## Decisions for the user
 
-- **Charger test speed: half is reached at every level, more needs a choice** 2026-12-30, 48 V K2, 1.4.3-790-352be2b1, Baseus 140W top port, START
-  to the last unit, every row the same as on 1.4.3-649 in 15 of 15 runs of this build. Huawei/Samsung off: Light 15.1 -> 5.9 s (-61 %), Medium
-  64.9 -> 29.3 s (-55 %), Deep 95.7 -> 45.0 s (-53 %). On: Light 22.7 -> 11.1 s (-51 %), Medium 84.2 -> 42.1 s (-50 %), Deep 157.9 -> 73.2 s (-54 %).
+- **Charger test speed: half is reached at every level, more needs a choice** 2026-12-30, 48 V K2, 1.4.3-793-0137d312, Baseus 140W top port, START
+  to the last unit, every row the same as on 1.4.3-649 in 19 of 19 runs of this build. Huawei/Samsung off: Light 15.1 -> 5.8 s (-61 %), Medium
+  64.9 -> 29.3 s (-55 %), Deep 95.7 -> 45.3 s (-53 %). On: Light 22.7 -> 11.1 s (-51 %), Medium 84.2 -> 42.0 s (-50 %), Deep 157.9 -> 73.2 s (-54 %).
   Seen on one charger only, the others are in ROADMAP_CHECKS.md. Estimates for more:
   - PD before the vendor modes, on START's contract (order decided 2026-11-06): about 2.7 s on every level with Huawei/Samsung on.
   - The 3 A cable read behind the PD rows, not in front (decided 2026-12-15): about 1.2 s of Deep. A power loss at 20 or 28 V then
     costs the Cable row its None and 3 A cells.
   - A 200 mV UFCS sweep in Deep instead of 100 mV: about 3 s of Deep.
-- **Image size: more needs a choice** 2026-12-30: 796476 B, 1528 B less than 1.4.3-649 (803152 B before the assembly outliner). Trial builds
+- **Image size: more needs a choice** 2026-12-30: 796500 B, 1504 B less than 1.4.3-649 (803152 B before the assembly outliner). Trial builds
   from before the outliner, each without one thing: the `lab` commands -2712 B, the UFCS tuner and its 5 V probe -1568 B, the SuperVOOC no-load trigger
   -1176 B, the QR test command -920 B. All four can go behind `K2_DIAG_CMDS=1`, like the CC probe and the flash bench (about -6.4 KB together). The web
   does not use them; some checks (`lab sniff`, `ufcs`) would need that build. Further: `std::clamp` by value (-376 B).
