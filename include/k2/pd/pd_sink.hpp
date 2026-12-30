@@ -36,7 +36,8 @@ inline constexpr std::uint32_t kVsafe5vMv = 5000;
 inline constexpr std::uint8_t kCtlGoodCrc = 1, kCtlAccept = 3, kCtlReject = 4, kCtlPsRdy = 6,
                               kCtlGetSourceCap = 7, kCtlGetSinkCap = 8, kCtlDrSwap = 9, kCtlPrSwap = 10, kCtlWait = 12,
                               kCtlSoftReset = 13, kCtlNotSupported = 16, kCtlGetSourceCapExt = 17, kCtlGetStatus = 18, kCtlFrSwap = 19,
-                              kCtlGetPpsStatus = 20, kCtlGetSinkCapExt = 22, kCtlGetRevision = 24;
+                              kCtlGetPpsStatus = 20, kCtlGetSinkCapExt = 22, kCtlGetSourceInfo = 23,
+                              kCtlGetRevision = 24;
 inline constexpr std::uint8_t kExtPpsStatusMsg = 0x0C;   // PPS_Status (pd_ext.hpp kExtPpsStatus)
 // Role-swap requests a partner can send (control messages, no data objects; type 9 with objects is EPR_Request).
 enum class SwapKind : std::uint8_t { Dr, Pr, Fr };

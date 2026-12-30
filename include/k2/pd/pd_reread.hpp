@@ -27,7 +27,8 @@ namespace k2::pd {
 
 // Modes (Discover Modes per SVID) and MfrInfo (Get_Manufacturer_Info) were added for the survey (pd_survey.hpp): the lab
 // masks (kRereadDefault, kRereadMaskAll) do not include them, and in the lab order they come after the others.
-enum class RereadStep : std::uint8_t { CapsExt, Identity, Svids, GetCap, GetCap2, Modes, MfrInfo, Done, SinkCap };
+// Ask = the tail every run with CapsExt ends on (pd::SourceAsks): no mask bit, and the masks keep their meaning.
+enum class RereadStep : std::uint8_t { CapsExt, Identity, Svids, GetCap, GetCap2, Modes, MfrInfo, Done, SinkCap, Ask };
 enum class RereadState : std::uint8_t { Idle, Running, Done, Aborted };
 
 constexpr std::uint8_t reread_bit(RereadStep s) {
@@ -65,6 +66,8 @@ struct RereadOpts {
     bool survey_order = false;
     std::uint32_t pace_ms = 0;                   // quiet time between the end of one step (or SVID) and the next message
     std::uint32_t total_ms = kRereadTotalMs;     // the whole run, from the first step
+    Engine* ask = nullptr;                      // the attach's record: its questions follow a run that asks Source_Capabilities_Extended
+    std::uint8_t asks = 0;                       // how many of them (the first of AskQ)
 };
 
 struct RereadStatus {
@@ -83,6 +86,7 @@ struct RereadStatus {
     bool attaching = false;         // waiting for the contract (and the settle time): no step has started
     bool attach_failed = false;     // no contract within kRereadAttachMs: nothing was sent
     std::uint8_t modes_silent = 0;  // Discover Modes with no answer: bit 0 Thunderbolt, bit 1 DisplayPort
+    std::uint8_t asked = 0;         // bit per AskQ sent by this run
 };
 
 // SPR AVS APDO: bits 31:30 = 11 (augmented), bits 29:28 = 10 (SPR AVS). Bits 29:28 = 01 is the EPR AVS APDO.
@@ -133,6 +137,7 @@ private:
     std::uint8_t modes_n_ = 0, modes_i_ = 0, modes_got_ = 0, modes_refused_ = 0;   // the Modes step: SVIDs, the one asked now, outcomes
     bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, settling_ = false, modes_loaded_ = false;
     RereadOpts opts_{};
+    SourceAsks asks_{};
     std::uint16_t modes_svid_[kRereadModeSvids] = {};
     std::uint32_t started_ = 0, deadline_ = 0, settle_until_ = 0, pace_until_ = 0, now_ = 0;
     TxMsg tx_{};

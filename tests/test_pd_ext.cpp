@@ -4,6 +4,7 @@
 // Engine. Byte vectors are written out by hand, field by field, from the PD 3.1 data blocks:
 // SCEDB table 6-52, PPSSDB 6-45, SDB 6-50, BCDB 6-47, MIDB 6-56, RMDO 6-26.
 #include "k2/pd/pd_engine.hpp"
+#include "k2/pd/pd_sink.hpp"   // make_header
 #include "test_util.h"
 
 using namespace k2::pd;
@@ -207,7 +208,59 @@ static void test_reset_clears_ext() {
     CHECK_EQ(e.ext.caps_ext.valid, false);
 }
 
+// Source_Info: SIDO1 (port type, max / present / reported PDP in W) and SIDO2 (type, DPS, max and guaranteed PDP in 0.5 W).
+static void test_source_info() {
+    // SIDO1: managed, max 65 W, present 45 W, reported 45 W. SIDO2: managed, DPS, max 65.0 W (130), guaranteed 45.0 W (90).
+    const std::uint8_t d[8] = {45, 45, 65, 0, 90, 0x04, 0x01, 0x40};
+    const SourceInfo two = parse_source_info(d);
+    CHECK_EQ(two.valid, true);
+    CHECK_EQ(two.two, true);
+    CHECK_EQ(two.guaranteed_port, false);
+    CHECK_EQ(int(two.max_w), 65);
+    CHECK_EQ(int(two.present_w), 45);
+    CHECK_EQ(int(two.reported_w), 45);
+    CHECK_EQ(two.dps, true);
+    CHECK_EQ(int(two.max_half_w), 130);
+    CHECK_EQ(int(two.guaranteed_half_w), 90);
+    const std::uint8_t one[4] = {100, 100, 100, 0x80};   // an older source: SIDO1 alone, DPS and the guaranteed PDP unknown
+    const SourceInfo s = parse_source_info(one);
+    CHECK_EQ(s.valid, true);
+    CHECK_EQ(s.two, false);
+    CHECK_EQ(s.guaranteed_port, true);
+    CHECK_EQ(int(s.max_w), 100);
+    CHECK_EQ(parse_source_info(std::span<const std::uint8_t>(one, 3)).valid, false);
+}
+
+// The readout keeps the source's answers as they came; a sink's message and a later chunk are not one.
+static void test_readout_keeps_the_sources_answers() {
+    Engine e;
+    const std::uint8_t si[8] = {45, 45, 65, 0, 90, 0x04, 0x01, 0x40};
+    e.on_message(Sop::Sop, make_header(kDataSourceInfo, 2, 2), si, 1);   // Port Power Role bit clear: a sink's
+    CHECK_EQ(int(e.asked.len[kAskSourceInfo]), 0);
+    e.on_message(Sop::Sop, make_header(kDataSourceInfo, 2, 2) | 0x100, si, 1);
+    CHECK_EQ(int(e.asked.len[kAskSourceInfo]), 8);
+    CHECK_EQ(int(e.asked.answer(kAskSourceInfo)[2]), 65);
+    const std::uint8_t status[] = {7, 0x80, 45, 0x06, 0, 0x04, 0x04, 0x20, 0x01, 0, 0, 0};   // ext header, 7 bytes, padding
+    e.on_message(Sop::Sop, make_header(kExtStatus, 3, 2, true) | 0x100, status, 1);
+    CHECK_EQ(int(e.asked.len[kAskStatus]), 7);
+    CHECK_EQ(int(e.asked.answer(kAskStatus)[0]), 45);
+    CHECK_EQ(int(e.asked.answer(kAskStatus)[6]), 1);
+    CHECK_EQ(int(e.ext.status.power_status), 0x20);
+    CHECK_EQ(int(e.ext.status.power_state), 1);
+    const std::uint8_t ado[4] = {0, 0, 0, 0x10};   // operating condition change
+    e.on_message(Sop::Sop, make_header(kDataAlert, 1, 2), ado, 1);           // a sink's
+    CHECK_EQ(int(e.asked.alerts), 0);
+    e.on_message(Sop::Sop, make_header(kDataAlert, 1, 2) | 0x100, ado, 1);
+    CHECK_EQ(int(e.asked.alerts), 1);
+    CHECK_EQ(int(e.asked.alert), 0x10);
+    e.reset_source();
+    CHECK_EQ(int(e.asked.alerts), 0);
+    CHECK_EQ(int(e.asked.len[kAskStatus]), 0);
+}
+
 int main() {
+    test_source_info();
+    test_readout_keeps_the_sources_answers();
     test_source_caps_ext();
     test_status();
     test_pps_status();

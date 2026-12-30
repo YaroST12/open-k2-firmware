@@ -519,7 +519,8 @@ bool limit_seed_ready();   // the sniffer holds this attach's whole contract: an
 // Get_Source_Cap_Extended on SOP, one try each, over within ~1 s whatever the charger does. False when refused
 // (no CC, inline, or the sink / Identify is busy). The answers land in vdm() and ext(); probe_status() says which.
 // reuse: what this same attach already answered (START's re-read) is taken as it is and only the rest is asked.
-bool probe_start(bool reuse = false);
+// asks: how many of the questions of pd::AskQ follow, each once per attach.
+bool probe_start(bool reuse = false, unsigned asks = pd::kAskAttach);
 void probe_abort();
 const pd::ProbeStatus& probe_status();
 
@@ -532,7 +533,8 @@ const pd::ProbeStatus& probe_status();
 // presented ([REREAD] attach released); a START, trigger or unit that took over meanwhile keeps what it has. A TX that
 // times out without TXSENT still waits for the step's answer. The result lands in reread_status(), a [REREAD] log line
 // and a Black Box mark.
-bool reread_start(std::uint8_t mask = pd::kRereadDefault);
+// every: all of pd::AskQ anew behind the steps (an explicit read), else the attach's two, once per attach.
+bool reread_start(std::uint8_t mask = pd::kRereadDefault, bool every = false);
 // `pd-reread --abort`: the lab's one way to end whatever the lab left on the link. Stops a running re-read, clears the forced
 // line and the Ra mode, and releases the Rd and contract the K2 holds for nobody: the re-read's own attach at once, and a
 // lab-held one the re-read no longer owns (after `pd attach` / `pd request`, a finished re-read another tool took over, `pd
@@ -688,6 +690,7 @@ const pd::VdmInfo& sink_vdm();
 // only decide when no PD data was seen. Passive: never transmits. Limits: k2/pd/usb_link.hpp.
 usblink::Link usb_link(std::int32_t dp_mv, std::int32_t dm_mv);
 usblink::Raw usb_raw();   // the PD facts behind it (Enter_USB, Thunderbolt / DisplayPort Enter_Mode): what a twin keeps as "observed"
+const pd::SourceReadout& source_readout();   // the source's answers to pd::AskQ on this attach, how each question ended, and its Alerts
 const pd::ExtInfo& ext();   // latest extended messages from the source (Manufacturer_Info, Source_Cap_Extended, ...)
 const pd::SinkCapsSeen& sink_caps();  // the sink's own Sink_Capabilities, only when the source asked for them
 const pd::Contract& contract();  // passively decoded Request / PS_RDY      // identity / SVIDs / modes the source sent on SOP

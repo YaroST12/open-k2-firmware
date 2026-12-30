@@ -1904,19 +1904,20 @@ bool identify_start(bool confirmed) {
     return true;
 }
 
-bool probe_start(bool reuse) {
+bool probe_start(bool reuse, unsigned asks) {
     if (g_st.active_cc == 0 || inline_now() || ident_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     if (ss != pd::SinkState::Idle && ss != pd::SinkState::Ready && ss != pd::SinkState::Failed) return false;
     g_st.probe_log_pending = true;
     const auto& e = g_st.engine;
     const std::uint8_t known = reuse ? pd::known_steps(e.vdm, e.ext, e.caps, e.epr_info) : std::uint8_t(0);
-    probe().start(e.caps.valid ? e.caps.spec_rev : 2, systick::millis(), known, std::span(e.vdm.identity.vdos).first(e.vdm.identity.num_vdos));
+    probe().start(e.caps.valid ? e.caps.spec_rev : 2, systick::millis(), known, std::span(e.vdm.identity.vdos).first(e.vdm.identity.num_vdos),
+                  ss == pd::SinkState::Ready ? &g_st.engine : nullptr, asks);
     K2LOG("[PROBE] started known=%u\n", unsigned(known));
     return true;
 }
 
-bool reread_start(std::uint8_t mask) {
+bool reread_start(std::uint8_t mask, bool every) {
     if (cmd_detach_refuses() || inline_now() || g_st.legacy_only || ident_running() || probe_running() || reread_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     const bool have_contract = ss == pd::SinkState::Ready;
@@ -1930,7 +1931,11 @@ bool reread_start(std::uint8_t mask) {
     const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
     g_st.reread_log_pending = true;
     g_st.reread_wire = false;
-    reread().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), true);
+    pd::RereadOpts opts;
+    opts.ask = &g_st.engine;
+    opts.asks = every ? pd::kAskCount : pd::kAskAttach;
+    if (every) g_st.engine.asked.ask = {}, g_st.engine.asked.len = {};   // an explicit read asks anew
+    reread().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), true, opts);
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[REREAD] started mask=0x%02X with %u PDOs held, contract %d\n", unsigned(reread().status().mask), held, int(have_contract));
     if (!have_contract) {
@@ -1960,6 +1965,8 @@ bool survey_wire_start(std::uint8_t mask, bool auto_read) {
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
     opts.total_ms = pd::kSurveyWireMs;
+    opts.ask = &g_st.engine;
+    opts.asks = pd::kAskAttach;
     reread().start(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 2, mask, std::uint8_t(held), systick::millis(), false, opts);
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[SURVEY] wire started mask=0x%02X, %u PDOs held\n", unsigned(reread().status().mask), held);
@@ -2375,8 +2382,9 @@ namespace detail {
                         x.caps_ext.hw, x.caps_ext.pdp_w, x.caps_ext.epr_pdp_w);
             break;
         case pd::kExtStatus:
-            K2LOG("[PD] Status: temp=%dC input=0x%02X events=0x%02X tstat=%d\n", x.status.internal_temp_c,
-                        x.status.present_input, x.status.event_flags, x.status.temp_status);
+            K2LOG("[PD] Status: temp=%dC input=0x%02X events=0x%02X tstat=%d pstat=0x%02X pstate=0x%02X\n",
+                        x.status.internal_temp_c, x.status.present_input, x.status.event_flags, x.status.temp_status,
+                        x.status.power_status, x.status.power_state);
             break;
         case pd::kExtBatteryCaps:
             K2LOG("[PD] Battery_Cap: design=%d.%dWh last_full=%d.%dWh\n", x.battery.design_dwh / 10,
@@ -2386,12 +2394,51 @@ namespace detail {
             K2LOG("[PD] Manufacturer_Info: VID=0x%04X PID=0x%04X \"%s\"\n", x.mfr.vid, x.mfr.pid,
                         x.mfr.name);
             break;
+        case pd::kExtCountryCodes:
+        case pd::kExtCountryInfo: {
+            const auto a = g_st.engine.asked.answer(type == pd::kExtCountryCodes ? pd::kAskCountryCodes : pd::kAskCountryInfo);
+            if (a.size() < 4) break;
+            if (type == pd::kExtCountryCodes)
+                K2LOG("[PD] Country_Codes: %u, the first %02X %02X (ASCII)\n", a[0], a[2], a[3]);
+            else
+                K2LOG("[PD] Country_Info: for %02X %02X (ASCII), %u B kept\n", a[0], a[1], unsigned(a.size()));
+            break;
+        }
         case pd::kExtPpsStatus:
             K2LOG("[PD] PPS_Status: %dmV %dmA ptf=%d omf=%d\n", x.pps.out_mv, x.pps.out_ma, x.pps.ptf,
                         x.pps.omf);
             break;
         default: K2LOG("[PD] Extended message 0x%02X\n", type); break;
     }
+}
+
+[[gnu::noinline]] void log_source_msg(std::uint16_t header, std::span<const std::uint8_t> p) {
+    if (!(header & 0x100) || p.size() < 4) return;   // a sink's (inline)
+    const unsigned type = header & 0x1F;
+    if (type == pd::kDataAlert) {
+        const unsigned t = p[3];   // Alert Data Object bits 31..24
+        K2LOG("[PD] Alert from the source: battery=%u ocp=%u otp=%u opcond=%u input=%u ovp=%u ext=%u (event %u)\n", (t >> 1) & 1, (t >> 2) & 1,
+              (t >> 3) & 1, (t >> 4) & 1, (t >> 5) & 1, (t >> 6) & 1, t >> 7, p[0] & 0xFu);
+        return;
+    }
+    if (type == pd::kDataBatteryStatus) {
+        const pd::BatteryStatus& b = g_st.engine.ext.battery_status;
+        K2LOG("[PD] Battery_Status: present=%u invalid_ref=%u state=%u (0 charging 1 discharging 2 idle 3 unknown) charge=0x%04X x 0.1 Wh (FFFF unknown)\n",
+              unsigned(b.present), unsigned(b.invalid_ref), unsigned(b.charging), unsigned(b.present_dwh));
+        return;
+    }
+    const pd::SourceInfo s = pd::parse_source_info(p);
+    K2LOG("[PD] Source_Info: max=%uW present=%uW reported=%uW guaranteed_port=%u, SIDO2=%u (0 = the rest is unknown): dps=%u max_half_w=%u "
+          "guaranteed_half_w=%u\n", s.max_w, s.present_w, s.reported_w, unsigned(s.guaranteed_port), unsigned(s.two), unsigned(s.dps),
+          s.max_half_w, s.guaranteed_half_w);
+}
+
+[[gnu::noinline]] void log_asks(unsigned asked) {
+    const pd::SourceReadout& r = g_st.engine.asked;
+    for (unsigned q = 0; q < pd::kAskCount; q++)
+        if (((asked >> q) & 1) && !r.len[q])   // an answer has its own line
+            K2LOG("[PD] question %u (0 Source_Info 1 Status 2 Battery_Cap 3 Battery_Status 4 Country_Codes 5 Country_Info): %u "
+                  "(1 no answer 2 not supported 3 rejected)\n", q, unsigned(r.ask[q]));
 }
 
 [[gnu::noinline]] void log_cable(const pd::Emarker& e) {
@@ -2509,6 +2556,7 @@ void reread_housekeeping(std::uint32_t now) {
         K2LOG("[REREAD] %s ok=0x%02X skipped=0x%02X notsup=0x%02X caps_rx=%u pdos %u -> %u (last list %u) avs=%d attach_failed=%d\n",
               rs.state == pd::RereadState::Aborted ? K2_P("aborted") : "done", unsigned(rs.ok_mask), unsigned(rs.skipped_mask),
               unsigned(rs.notsup_mask), unsigned(rs.caps_rx), unsigned(rs.pdos_before), held, unsigned(rs.pdos_last), int(rs.avs_seen), int(rs.attach_failed));
+        log_asks(rs.asked);
         // An attach run that failed or was aborted made nothing worth keeping; the survey's wire run never made the attach, so
         // stopping its questions (a load, a tool, a source Soft_Reset) keeps the linger (HW 2026-12-03: the woken attach went dark).
         const bool nothing = !g_st.reread_wire && (rs.attach_failed || rs.state == pd::RereadState::Aborted);
@@ -3092,6 +3140,7 @@ usblink::Link usb_link(std::int32_t dp_mv, std::int32_t dm_mv) {
 }
 usblink::Raw usb_raw() { return g_st.engine.usb.raw(); }
 const pd::ExtInfo& ext() { return g_st.engine.ext; }
+const pd::SourceReadout& source_readout() { return g_st.engine.asked; }
 bool cable_thunderbolt() { return g_st.engine.cable_thunderbolt(); }
 std::uint32_t rx_count() { return g_st.engine.caps.rx_count; }
 pd::fusberr::Counters error_counts() { return g_st.err.n; }

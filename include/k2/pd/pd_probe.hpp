@@ -20,6 +20,20 @@
 namespace k2::pd {
 
 inline constexpr std::uint32_t kProbeRespMs = 250, kProbeTotalMs = 900;
+// The wait for an attach question (below): SenderResponseTimer at its shortest, tSenderResponse 27 ms, +1 for the ms clock.
+inline constexpr std::uint32_t kAskRespMs = 28;
+
+// The tail the probe and the re-read share: after their own steps, the questions of pd_ext.hpp's AskQ still owed on this attach,
+// one message at a time, never retried. A refusal is recorded; silence leaves Asked::NoAnswer.
+struct SourceAsks {
+    Engine* x = nullptr;   // the attach's record; null = ask nothing
+    std::uint8_t n = 0;     // the first n of AskQ
+    std::uint8_t q = 0;     // the one being asked
+    bool next();            // picks q; false = none owed
+    TxMsg msg(std::uint8_t rev) const;
+    // -1 = the message is not about q, 1 = answered, 0 = over without an answer (Not_Supported, Reject, Wait)
+    int reply(std::uint16_t header);
+};
 
 // Get_Manufacturer_Info for the port (target 0, ref 0) as the K2 sends it: chunked, like every extended message it sends
 // (the K2 never claims unchunked extended message support, so the unchunked form is not allowed). Extended header 0x8002
@@ -36,7 +50,7 @@ inline TxMsg get_manufacturer_info_msg(std::uint8_t rev) {
     return m;
 }
 
-enum class ProbeStep : std::uint8_t { Identity, MfrInfo, CapsExt, Done };
+enum class ProbeStep : std::uint8_t { Identity, MfrInfo, CapsExt, Done, Ask };   // Ask = the tail (SourceAsks)
 enum class ProbeState : std::uint8_t { Idle, Running, Done, Aborted };
 
 // How the Discover Identity step ended. Stored with the charger card and decoded by the tools by value: new values go last.
@@ -51,6 +65,7 @@ struct ProbeStatus {
     std::uint8_t skipped_mask = 0;  // bit per ProbeStep that was refused, ignored or never asked
     IdOut id = IdOut::None;         // the Identity step's outcome (None while it is open)
     std::uint8_t id_n = 0;          // VDOs of this probe's own ACK kept in id_vdo
+    std::uint8_t asked = 0;         // bit per AskQ sent by this probe
     std::array<std::uint32_t, kIdVdos> id_vdo{};
 };
 constexpr std::uint8_t probe_bit(ProbeStep s) { return std::uint8_t(1u << unsigned(s)); }
@@ -59,7 +74,9 @@ class Probe {
 public:
     // rev = wire spec revision of the source (1 = PD 2.0: no extended messages, only Discover Identity).
     // known: steps this attach already answered (probe_bit). They count as answered and are not asked again; id_vdos = the known Identity's VDOs.
-    void start(std::uint8_t rev, std::uint32_t now, std::uint8_t known = 0, std::span<const std::uint32_t> id_vdos = {});
+    // ask / asks: the attach's record and how many of its questions follow the steps (null = none).
+    void start(std::uint8_t rev, std::uint32_t now, std::uint8_t known = 0, std::span<const std::uint32_t> id_vdos = {},
+               Engine* ask = nullptr, unsigned asks = 0);
     // why: the Identity outcome when that step was still open (Reset = a hard reset or detach cut it).
     void abort(IdOut why = IdOut::Stopped) {
         if (st_.state == ProbeState::Running) { id_end(why); st_.state = ProbeState::Aborted; }
@@ -70,7 +87,8 @@ public:
 
     void on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now);
     void on_tx_result(bool ok, std::uint32_t now);
-    void tick(std::uint32_t now, bool cc_idle);
+    // hold: the source's own conversation is still going (RereadLink::hold): no question of the tail meanwhile.
+    void tick(std::uint32_t now, bool cc_idle, bool hold = false);
     bool take_tx(TxMsg& out);
     const ProbeStatus& status() const { return st_; }
 
@@ -83,6 +101,7 @@ private:
     std::uint8_t rev_ = 2;
     std::uint32_t started_ = 0, deadline_ = 0;
     bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false;
+    SourceAsks asks_{};
     TxMsg tx_{};
 };
 

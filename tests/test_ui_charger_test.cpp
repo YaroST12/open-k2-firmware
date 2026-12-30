@@ -8786,11 +8786,14 @@ static void test_card_keeps_the_charger_identity() {
         g_stub.probe_ok = !c.refused;
         const int asked = g_stub.probes;
         Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        const bool light = c.out == IdOut::Nak;
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(light ? ct::Level::Light : ct::Level::Medium)), true);
         if (c.pd) pd_only_review(ui); else only_vivo_review(ui);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         run_to_end(ui, 1500);
         CHECK_EQ(ui.charger_test_stage(), 6);
         CHECK_EQ(g_stub.probes > asked, c.pd);
+        if (c.pd) CHECK_EQ(g_stub.probe_asks, light ? unsigned(pd::kAskAttach) : unsigned(pd::kAskCount));   // battery and country: not in Light
         std::array<uint16_t, 8> nums{};
         std::array<uint8_t, report_card::kSideIdent> rec{};
         CHECK_EQ(report_card::hw::numbers(nums), 1u);

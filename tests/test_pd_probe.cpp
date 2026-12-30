@@ -356,7 +356,53 @@ void test_resolve_vid_pid_helper() {
 
 }  // namespace
 
+// The probe's tail: Get_Source_Info then Get_Status behind its own three, once per attach, held while the source's chain runs.
+struct AskRig : Rig {
+    Engine ext;
+    void go(std::uint8_t rev = 2) { p.start(rev, now, std::uint8_t(probe_bit(ProbeStep::Identity) | probe_bit(ProbeStep::MfrInfo) | probe_bit(ProbeStep::CapsExt)), {}, &ext, kAskAttach); }
+    bool step_held() {
+        p.tick(now, true, true);
+        TxMsg m;
+        const bool out = p.take_tx(m);
+        now += 10;
+        return out;
+    }
+};
+
+void test_probe_asks_source_info_and_status_last() {
+    AskRig r;
+    r.p.start(2, r.now, 0, {}, &r.ext, kAskAttach);
+    r.next(); r.identity(2, 0, 0);
+    r.next(); r.control(kCtlNotSupported);
+    r.next(); r.control(kCtlNotSupported);
+    CHECK_EQ(r.p.running(), true);
+    CHECK_EQ(r.next(), true);
+    CHECK_EQ(r.sent[3].header, make_header(kCtlGetSourceInfo, 0, 2));
+    r.control(kCtlNotSupported);
+    CHECK_EQ(r.next(), true);
+    CHECK_EQ(r.sent[4].header, make_header(kCtlGetStatus, 0, 2));
+    CHECK_EQ(r.next(200), false);                     // silence
+    CHECK_EQ(r.p.finished(), true);
+    CHECK_EQ(int(r.ext.asked.ask[kAskSourceInfo]), int(Asked::NotSupported));
+    CHECK_EQ(int(r.ext.asked.ask[kAskStatus]), int(Asked::NoAnswer));
+    CHECK_EQ(int(r.p.status().asked), 3);
+    CHECK_EQ(r.p.status().skipped_mask, 7);           // the three of its own, nothing more
+}
+
+void test_probe_holds_the_asks_and_skips_them_on_pd2() {
+    AskRig r;
+    r.go();
+    for (int i = 0; i < 20; i++) CHECK_EQ(r.step_held(), false);
+    CHECK_EQ(r.next(), true);
+    CHECK_EQ(r.sent[0].header, make_header(kCtlGetSourceInfo, 0, 2));
+    AskRig old;
+    old.go(1);
+    CHECK_EQ(old.p.finished(), true);
+}
+
 int main() {
+    test_probe_asks_source_info_and_status_last();
+    test_probe_holds_the_asks_and_skips_them_on_pd2();
     test_known_answers_are_not_asked_again();
     test_messages_in_order();
     test_decode_answers();

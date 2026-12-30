@@ -2376,6 +2376,37 @@ AttachState reread_attach_to_ready(bool fresh_world = true) {
     return boot;
 }
 
+std::vector<unsigned> tx_headers();   // defined with the inline interrogation tests below
+unsigned ctl_count(unsigned type) {   // SOP control messages of the K2's since the last g_log.clear()
+    unsigned n = 0;
+    for (const unsigned h : tx_headers()) n += (h & 0x1F) == type && !((h >> 12) & 7);
+    return n;
+}
+void run_ms(unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; if (i % 20 == 0) fusb302::poll(); fusb302::service(); } }
+
+// Source_Info and Status behind the re-read's own step, once per attach, never inline.
+void test_the_attach_questions_on_the_wire() {
+    reread_attach_to_ready();
+    g_auto_txsent = true;
+    run_ms(4000);                       // silent: every question ends on its own
+    CHECK_EQ(int(fusb302::reread_status().state), int(pd::RereadState::Done));
+    CHECK_EQ(int(fusb302::reread_status().asked), 3);
+    CHECK_EQ(ctl_count(pd::kCtlGetSourceInfo), 1u);
+    CHECK_EQ(ctl_count(pd::kCtlGetStatus), 1u);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));   // the silence ended nothing
+    CHECK_EQ(int(fusb302::source_readout().ask[pd::kAskStatus]), int(pd::Asked::NoAnswer));
+    CHECK_EQ(int(fusb302::source_readout().ask[pd::kAskCountryCodes]), int(pd::Asked::No));
+    fusb302::set_inline(true);
+    CHECK_EQ(fusb302::reread_start(1, true), false);
+    CHECK_EQ(fusb302::probe_start(false, pd::kAskCount), false);
+    g_log.clear();
+    run_ms(1500);
+    CHECK_EQ(ctl_count(pd::kCtlGetStatus) + ctl_count(pd::kCtlGetSourceInfo), 0u);
+    fusb302::set_inline(false);
+    g_auto_txsent = false;
+    end_start_test();
+}
+
 void check_back_to_boot(const AttachState& boot) {
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Idle));   // no contract held
     CHECK_EQ(int(g_reg[0x03] & 0x04), 0);                    // Auto-CRC off again
@@ -9871,19 +9902,20 @@ std::string rec_text() {
 }
 const Charger kUgreen65{.pdos = {0x0801912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x00064145u, 0xC1A4213Cu}, .identity = {}, .svids = {}};
 const Charger kBaseus140{.pdos = {0x0881912Cu, 0x0002D12Cu, 0x0003C12Cu, 0x0004B12Cu, 0x000641F4u}, .identity = {0x6C002B01u, 0, 0x00010001u}, .svids = {0xFF0105ACu}};
-// A charger that lists none of our vendor protocols sees the traffic it saw before the vendor question existed, to the byte and the ms.
+// A charger that lists none of our vendor protocols sees the traffic it saw before the vendor question existed, to the byte and the ms
+// (since 2026-12-30 the auto read ends on Get_Source_Info and Get_Status).
 void test_other_chargers_see_no_vendor_traffic() {
     chg_world(kUgreen65);
     chg_loop(12000);
     CHECK_STR(rec_text().c_str(), "0:82102CB10413FF14FE\n224:8F12028000FFFF14FE\n816:8F1401A000FFFF14FE\n1040:8F1602A000FFFF14FE\n"
-                                  "1264:9108FF14FE\n1488:869A02800000FF14FE\n");
+                                  "1264:9108FF14FE\n1488:869A02800000FF14FE\n1712:970CFF14FE\n1936:920EFF14FE\n");
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     chg_end();
     chg_world(kBaseus140);
     chg_loop(12000);
     CHECK_STR(rec_text().c_str(), "0:82102CB14413FF14FE\n224:8F12028000FFFF14FE\n816:8F1401A000FFFF14FE\n1040:8F1602A000FFFF14FE\n"
                                   "1264:8F1803A001FFFF14FE\n1488:8F1A03A0AC05FF14FE\n1712:910CFF14FE\n1936:869E02800000FF14FE\n"
-                                  "2168:909002800100FF14FE\n");
+                                  "2160:9700FF14FE\n2384:9202FF14FE\n2612:909402800100FF14FE\n");
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     chg_end();
 }
@@ -10766,6 +10798,7 @@ int main() {
     test_reread_abort_while_waiting_for_a_source_releases_rd();
     test_reread_abort_with_the_request_in_flight_releases_rd();
     test_reread_abort_inside_the_linger_releases_at_once();
+    test_the_attach_questions_on_the_wire();
     test_reread_wakes_a_bank_that_slept_after_a_hard_reset();
     test_reread_on_an_empty_port_ends_and_releases_rd();
     test_reread_release_leaves_a_held_contract_alone();

@@ -1175,6 +1175,14 @@
   "1178": "[CT] early PD ask, row %u: result %u, asked again after the whole wait\n",
   "1179": "[CT] PD back in the legacy exit: no last PD attach\n",
   "1180": "[CT] QC3 20V early: row %u asked again\n",
-  "1181": "[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n"
+  "1181": "[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n",
+  "1182": "[PD] Status: temp=%dC input=0x%02X events=0x%02X tstat=%d pstat=0x%02X pstate=0x%02X\n",
+  "1183": "[PD] Country_Codes: %u, the first %02X %02X (ASCII)\n",
+  "1184": "[PD] Country_Info: for %02X %02X (ASCII), %u B kept\n",
+  "1185": "[PD] Alert from the source: battery=%u ocp=%u otp=%u opcond=%u input=%u ovp=%u ext=%u (event %u)\n",
+  "1186": "[PD] Battery_Status: present=%u invalid_ref=%u state=%u (0 charging 1 discharging 2 idle 3 unknown) charge=0x%04X x 0.1 Wh (FFFF unknown)\n",
+  "1187": "[PD] Source_Info: max=%uW present=%uW reported=%uW guaranteed_port=%u, SIDO2=%u (0 = the rest is unknown): dps=%u max_half_w=%u guaranteed_half_w=%u\n",
+  "1188": "[PD] question %u (0 Source_Info 1 Status 2 Battery_Cap 3 Battery_Status 4 Country_Codes 5 Country_Info): %u (1 no answer 2 not supported 3 rejected)\n",
+  "1189": "[PD] Alert: Get_Status not answered\n"
  }
 }
