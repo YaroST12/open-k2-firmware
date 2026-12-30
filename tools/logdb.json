@@ -1175,6 +1175,14 @@
   "1178": "[CT] early PD ask, row %u: result %u, asked again after the whole wait\n",
   "1179": "[CT] PD back in the legacy exit: no last PD attach\n",
   "1180": "[CT] QC3 20V early: row %u asked again\n",
-  "1181": "[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n"
+  "1181": "[CT] Get_Source_Cap: the chain's own was answered (%u PDOs), not asked again\n",
+  "1182": "[UFCS] %s: no answer\n",
+  "1183": "[UFCS] %s: refused, %s (%d)\n",
+  "1184": "[UFCS] Source_Information: %d mV %d mA, internal %d C, port %d C (-50 = not given), sink info period %d ms\n",
+  "1185": "[UFCS] Device_Information: vendor %04x id %04x hw %04x sw %04x\n",
+  "1186": "[UFCS] Cable_Information: vendor %04x id %04x, %d mohm, %d mV %d mA\n",
+  "1187": "[UFCS] Error_Information: fault bits %08x\n",
+  "1188": "[UFCS] %s: %d bytes, no layout for that length: %s\n",
+  "1189": "[UFCS] link reset or lost %u ms after %s\n"
  }
 }

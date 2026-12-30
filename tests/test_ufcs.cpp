@@ -34,9 +34,98 @@ static void test_watchdog() {
     CHECK(!w.due(5100));
 }
 
+// Table 17's neighbours (reference 4.2): Source / Device / Cable / Error_Information, big-endian.
+static void test_source_info() {
+    ufcs::SourceInfo s;
+    // sink-info period 3 x 100 ms (bits 51..48), internal 75 - 50 = 25 C, port not given (0), 9.00 V, 2.50 A
+    const std::uint8_t p[] = {0x00, 0x03, 75, 0, 0x03, 0x84, 0x00, 0xFA};
+    CHECK(ufcs::decode_source_info(p, s));
+    CHECK_EQ(s.sink_info_ms, 300);
+    CHECK_EQ(s.temp_c, 25);
+    CHECK_EQ(s.port_c, ufcs::kNoTemp);
+    CHECK_EQ(s.mv, 9000);
+    CHECK_EQ(s.ma, 2500);
+    CHECK(!ufcs::decode_source_info(std::span(p).first(7), s));
+}
+static void test_device_info() {
+    ufcs::DeviceInfo d;
+    const std::uint8_t p[] = {0x2C, 0x99, 0x00, 0x07, 0x01, 0x02, 0x03, 0x04};
+    CHECK(ufcs::decode_device_info(p, d));
+    CHECK_EQ(d.vid, 0x2C99);
+    CHECK_EQ(d.id, 0x0007);
+    CHECK_EQ(d.hw, 0x0102);
+    CHECK_EQ(d.sw, 0x0304);
+    CHECK(!ufcs::decode_device_info(std::span(p).first(4), d));
+}
+static void test_cable_info() {
+    ufcs::CableInfo c;
+    const std::uint8_t p[] = {0x12, 0x34, 0x00, 0x01, 0x00, 0xC8, 0x07, 0xD0, 0x01, 0xF4};   // 2024: 200 mohm, 20 V, 5 A
+    CHECK(ufcs::decode_cable_info(p, c));
+    CHECK_EQ(c.vid, 0x1234);
+    CHECK_EQ(c.id, 1);
+    CHECK_EQ(c.mohm, 200);
+    CHECK_EQ(c.mv, 20000);
+    CHECK_EQ(c.ma, 5000);
+    const std::uint8_t old[] = {0, 0, 0, 0, 0x00, 0x96, 20, 5};   // 2022: 8 bytes, 1 V and 1 A units
+    CHECK(ufcs::decode_cable_info(old, c));
+    CHECK_EQ(c.vid, 0);
+    CHECK_EQ(c.mohm, 150);
+    CHECK_EQ(c.mv, 20000);
+    CHECK_EQ(c.ma, 5000);
+    CHECK(!ufcs::decode_cable_info(std::span(p).first(9), c));
+}
+static void test_error_info() {
+    std::uint32_t bits = 0;
+    const std::uint8_t p[] = {0x00, 0x00, 0x01, 0x40};
+    CHECK(ufcs::decode_error_info(p, bits));
+    CHECK_EQ(bits, 0x140u);
+    CHECK(!ufcs::decode_error_info(std::span(p).first(2), bits));
+}
+
+static void test_ask_order() {
+    ufcs::Answers q;
+    CHECK_EQ(ufcs::next_ask(q), ufcs::kAskSource);
+    q.state[ufcs::kAskSource] = ufcs::Answer::Pending;
+    q.state[ufcs::kAskDevice] = ufcs::Answer::Refused;
+    CHECK_EQ(ufcs::next_ask(q), ufcs::kAskCable);
+    for (auto& s : q.state) s = ufcs::Answer::Silent;
+    CHECK_EQ(ufcs::next_ask(q), -1);
+}
+static void test_ask_matching() {
+    ufcs::Answers q;
+    CHECK_EQ(ufcs::ask_of_reply(q, ufcs::kDataSourceInfo), -1);   // not asked: not ours
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetSourceInfo, 2}), -1);
+    q.state[ufcs::kAskSource] = ufcs::Answer::Pending;
+    q.state[ufcs::kAskError] = ufcs::Answer::Silent;              // a late answer still counts
+    CHECK_EQ(ufcs::ask_of_reply(q, ufcs::kDataSourceInfo), ufcs::kAskSource);
+    CHECK_EQ(ufcs::ask_of_reply(q, ufcs::kDataErrorInfo), ufcs::kAskError);
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetSourceInfo, 2}), ufcs::kAskSource);
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 1, ufcs::kDataRequest, 4}), -1);   // a Request's refusal is never a question's
+    CHECK_EQ(ufcs::ask_of_refusal(q, {0, 0, ufcs::kCtlGetOutputCap, 2}), -1);
+}
+static void test_record() {
+    ufcs::Answers q;
+    const std::uint8_t cable[] = {0x12, 0x34, 0x00, 0x01, 0x00, 0xC8, 0x07, 0xD0, 0x01, 0xF4, 0xEE, 0xEE};
+    ufcs::record(q, ufcs::kAskCable, ufcs::Answer::Answered, 0, cable);   // longer than the layout: cut to the slot
+    CHECK(q.state[ufcs::kAskCable] == ufcs::Answer::Answered);
+    CHECK_EQ(q.payload(ufcs::kAskCable).size(), 10u);
+    CHECK_EQ(q.payload(ufcs::kAskCable)[9], 0xF4);
+    ufcs::record(q, ufcs::kAskError, ufcs::Answer::Refused, ufcs::kRefuseUnsupported, {});
+    CHECK_EQ(q.reason[ufcs::kAskError], ufcs::kRefuseUnsupported);
+    CHECK_EQ(q.payload(ufcs::kAskError).size(), 0u);
+    static_assert(sizeof(ufcs::Answers) == 42);   // the shell readout's wire form
+}
+
 int main() {
     test_units();
     test_clamp();
     test_watchdog();
+    test_source_info();
+    test_device_info();
+    test_cable_info();
+    test_error_info();
+    test_ask_order();
+    test_ask_matching();
+    test_record();
     return test_report("test_ufcs");
 }
