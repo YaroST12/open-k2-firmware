@@ -58,6 +58,10 @@ constexpr std::uint32_t kUfcsBusyRetryMs = 100;    // Refuse "busy": the Request
 constexpr std::uint32_t kUfcsExitMs = 200;         // Exit_UFCS_Mode: the sink's check window (reference 5.3), the cap on the ACK wait
 constexpr std::uint32_t kUfcsNoPingMs = 150;       // past the source's tWaitPing (110-120 ms): it left UFCS mode without us
 constexpr int kUfcsTries = 3;                      // asks per phase (Get_Output_Capabilities, Request) before "no response"
+// Quiet behind the last frame heard (our ACK goes out with it) before a question. The reference asks 12 ms at most; an Anker A120M asked
+// 1 ms behind our ACK sent its last message again without its payload, then a Soft_Reset (2026-12-30).
+constexpr std::uint32_t kUfcsAskQuietMs = 20;
+constexpr std::uint32_t kUfcsLastAsksMs = 2500;    // stop(ask): the Exit goes out this long after it at the latest
 constexpr std::uint32_t kUfcsBlameMs = 2000;       // a reset or loss this soon after a question is logged as following it
 // The opener's retransmit interval, the listen window before "no response" and the opener code are the
 // UFCS tuner's (k2/fastcharge/ufcs_tune.hpp; defaults 20 ms, 500 ms, Get_Output_Capabilities). The first
@@ -413,6 +417,7 @@ void Engine::ufcs_clear() {
 // The information questions (reference 4.2), one at a time in the gaps of the keep-alive. They are not tracked in utx_: a Request, a
 // Ping and the Exit go out as if none were in the air. No retransmit, no retry: an answer, a Refuse or kResponseWaitMs of silence ends one.
 [[gnu::noinline]] void Engine::ufcs_ask(std::uint32_t now) {
+    if (uleave_ && now - phase_ms_ >= kUfcsLastAsksMs) return ufcs_exit();   // a source that never leaves a gap
     if (uq_) {
         const bool accepted = caps_.msgs.state[uq_ - 1u] == ufcs::Answer::Accepted;   // a Verify_Request, its response due
         if (now - uq_ms_ < (accepted ? ufcs::kVerifyWaitMs : ufcs::kResponseWaitMs)) return;
@@ -420,11 +425,11 @@ void Engine::ufcs_clear() {
         else ufcs_answered(uq_ - 1, ufcs::Answer::Silent, 0, {});
         return;
     }
+    if (!uasks_ || now - ulast_rx_ < kUfcsAskQuietMs) return;
     if (uleave_ && (uq_muted_ || phase_ != Phase::UfcsKeep)) return ufcs_exit();   // the source reset the link: no more questions
-    // Holding a level, tMsgTransDelay after our last ACK, nothing in flight or owed, and the next Ping not about to be due.
-    if (phase_ != Phase::UfcsKeep || uq_muted_ || utx_n_ > 0 || uref_ || upend_ != UPend::None ||
-        now - ulast_rx_ < ufcs::kMsgTransDelayMs || now + ufcs::kAckWaitMs >= due_ms_) return;
-    const int a = ufcs::next_ask(caps_.msgs, umore_ ? ufcs::kAsks : ufcs::kAsksInfo);
+    // Holding a level, nothing in flight or owed, and the next Ping not about to be due.
+    if (phase_ != Phase::UfcsKeep || uq_muted_ || utx_n_ > 0 || uref_ || upend_ != UPend::None || now + ufcs::kAckWaitMs >= due_ms_) return;
+    const int a = ufcs::next_ask(caps_.msgs, uasks_);
     if (a < 0) {
         if (uleave_) ufcs_exit();
         return;
@@ -564,7 +569,7 @@ void Engine::ufcs_on_ack(const ufcs::Frame& f, std::uint32_t now) {
     usrc_valid_ = false;
     utries_ = 0;
     go(Phase::UfcsPing, env_.ufcs_tuner().retry_ms);
-    upend_ = UPend::Ping;
+    upend_ = uleave_ ? UPend::None : UPend::Ping;   // behind stop(ask) there is nothing to open again: the Exit follows (ufcs_ask)
     upend_ms_ = now + ufcs::kMsgTransDelayMs;
 }
 
@@ -574,7 +579,7 @@ void Engine::ufcs_on_msg(const ufcs::Frame& f, std::uint32_t now) {
     if (!f.data) {
         switch (f.cmd) {
         case ufcs::kCtlSoftReset:
-            if (usrst_) return abort(phase_ == Phase::UfcsKeep || phase_ == Phase::UfcsPower ? Fail::SourceLost : Fail::NoResponse);
+            if (usrst_) return ufcs_give_up(phase_ == Phase::UfcsKeep || phase_ == Phase::UfcsPower ? Fail::SourceLost : Fail::NoResponse);
             usrst_ = true;
             return ufcs_source_reset(now);
         case ufcs::kCtlAccept:
@@ -589,7 +594,6 @@ void Engine::ufcs_on_msg(const ufcs::Frame& f, std::uint32_t now) {
             usrst_ = false;
             band_ms_ = now;
             lost_ms_ = 0;
-            ulast_rx_ = now;
             return go(Phase::UfcsKeep, ufcs::kKeepaliveMs);
         default: break;
         }
@@ -725,6 +729,7 @@ void Engine::ufcs_poll(std::uint32_t now) {
             env_.ufcs_send({b.data(), ufcs::encode_control(b, ufcs::kCtlAck, f.id, tn)});
         }
         acked_id = f.id;
+        ulast_rx_ = env_.now_ms();   // a question counts its quiet from the end of our ACK
         usrc_valid_ = true;
         usrc_id_ = f.id;
         usrc_cmd_ = f.cmd;
@@ -733,6 +738,8 @@ void Engine::ufcs_poll(std::uint32_t now) {
         ufcs_on_msg(f, now);
         if (phase_ == Phase::Off) return;
     }
+
+    now = env_.now_ms();   // the frames above took time: a wait begun in them must not lie ahead of it
 
     // Our own opener back and nothing else by its first retransmit: the pair is still shorted, its pull-up raised D+ once D- was
     // released and the handshake only looked answered. A failed attempt like the others: again, ufcs::kHsAttempts in all. The last
@@ -959,7 +966,8 @@ void Engine::begin_protocol() {
         caps_.ufcs_n = ux_n_ = 0;
         caps_.msgs = {};
         uq_ = uq_last_ = 0;
-        uq_muted_ = umore_ = false;
+        uasks_ = 0;
+        uq_muted_ = false;
         ufcs_clear();
         utries_ = 0;
         uhs_ = 0;
@@ -1303,17 +1311,24 @@ void Engine::accp_exit_poll(std::uint32_t now) {
     env_.log_accp_exit(!high, v, now - exit_ms_);
 }
 
-bool Engine::ufcs_more() {
-    if (phase_ != Phase::UfcsKeep) return false;
-    return umore_ = true;
+bool Engine::ufcs_questions(int n) {
+    if (phase_ != Phase::UfcsKeep || uq_muted_) return false;
+    uasks_ = static_cast<std::uint8_t>(std::max<int>(uasks_, n));
+    return true;
 }
 
-void Engine::stop(bool ask) {
-    if (ask && phase_ == Phase::UfcsKeep && state_ == State::Active && pd::is_vsafe5(env_.vbus_mv())) {
-        umore_ = uleave_ = true;
+void Engine::stop(int ask) {
+    if (ask && state_ == State::Active && pd::is_vsafe5(env_.vbus_mv()) && ufcs_questions(ask)) {
+        if (!uleave_) phase_ms_ = env_.now_ms();   // kUfcsLastAsksMs; nothing else reads it in this phase
+        uleave_ = true;
         return;
     }
-    if (phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) return;   // already leaving: a repeated stop keeps the wait
+    if (phase_ == Phase::UfcsExit) {   // already leaving: the wait goes on; a session given up (ufcs_give_up) is Idle from here
+        state_ = State::Idle;
+        fail_ = Fail::None;
+        return;
+    }
+    if (phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) return;   // the same; its kept failure stays
     if (accp_quiet_ && state_ == State::Idle) return;   // the timeout exit already left the lines passive; the old repeat would reset them
     const bool accp = (proto_ == Proto::Fcp || proto_ == Proto::Scp) && (state_ == State::Negotiating || state_ == State::Active || held_);
     if (accp && accp_exit_ok(true)) return accp_exit_begin(false);
@@ -1339,6 +1354,17 @@ void Engine::ufcs_exit() {
     fail_ = Fail::None;
     target_mv_ = 0;
     go(Phase::UfcsExit, kUfcsExitMs);
+}
+
+// A source that keeps resetting still talks: it is left with the Exit, not with the bus reset of abort(), which cuts its output.
+[[gnu::noinline]] void Engine::ufcs_give_up(Fail why) {
+    const bool over = uleave_;   // behind stop(ask): the session's work is done, nothing fails
+    ufcs_blame();
+    uid_ = utx_n_ = 0;   // its Soft_Reset cleared both sides' numbering
+    ufcs_exit();
+    if (over) return;
+    state_ = State::Failed;
+    fail_ = why;
 }
 
 void Engine::stop_now() {

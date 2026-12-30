@@ -276,16 +276,26 @@ Rules:
   **Check:** A120M under a load until it cuts: one pop-up, one log line, header and Limit row; cooled down, both go without a second pop-up.
   The same charger: Scan protocols, spoof on and off, a charger test, a re-attach: no pop-up. A shared-port charger with a second device
   plugged in: `Charger cut to`. Baseus 140W, UGREEN 65W: the pages look as before. Heartbeat `stack_free` as before.
-- **UFCS: every question a sink may ask** (d687f9c6, 5aa2532b, 5e84c091; 2026-12-30). Built, **not verified** (host tests only), image +1824 B. Once per session:
-  Get_Source_Info, Get_Device_Info, Get_Cable_Info, Get_Error_Info in the keep-alive gaps, at every level, no time added. Deep only, before
-  the exit: Config_Watchdog (1000 ms, the default) and Verify_Request (random, not checked), 0.04 to 1.1 s. One `[UFCS]` line per answer;
-  `k2_remote.py --json ufcs info` has every field and tells answered, accepted, refused, no-answer, cut and not-asked apart.
+- **UFCS: every question a sink may ask** (d687f9c6, 5aa2532b, 5e84c091; moved behind the rows in a72ea16d, 16f9776e, 00a130cd). Get_Source_Info, Get_Device_Info,
+  Get_Cable_Info, Get_Error_Info, Config_Watchdog (1000 ms, the default) and Verify_Request (random, not checked), each once, only when the
+  UFCS unit's rows are done and the source is back at 5 V, before the exit. Medium: the four information ones. Deep: all six. Light: none.
+  A session held by hand or by `fc trigger` asks nothing by itself: `k2_remote.py ufcs info --ask` (the four), `--more` (all). 20 ms of quiet
+  before each. One `[UFCS]` line per answer; `k2_remote.py --json ufcs info` tells answered, accepted, refused, no-answer, cut and not-asked
+  apart. Time added: Medium 0.17 s answered or refused, 0.44 s silent; Deep 0.24 to 1.25 s (host model).
+  **Hardware, Anker A120M, 2026-12-30, the build that asked during the rows:** about 34 sessions, one Light run lost its UFCS row: 1 ms
+  behind our ACK of Source_Information we sent Get_Device_Info; the source ACKed it, sent `AA460903AD` three times (its last message again
+  without length and payload, CRC good), then Soft_Reset. The K2 ended the session at once as "no response" and cut VBUS for 1.4 s: a fault
+  of its own (a72ea16d), also possible without a question. 18 sessions without questions the same day had no failure. In 4 sessions
+  Get_Source_Info or Get_Error_Info got no answer, no harm. Deep: Config_Watchdog accepted, Verify_Request refused "not supported",
+  exit acked after 4 ms.
+  The build that asks behind the rows is **not verified** (host tests only; the frames above are replayed in `tests/test_fc_ufcs.cpp`).
   Not sent: Detect_Cable_Info, Start_Cable_Detect, End_Cable_Detect (the reference does not show that the session and the output stay as
   they are), Sink_Information and its extended form (answers, not questions), Test Request (a test mode).
-  **Check:** Baseus FH22 or 140W, then a second UFCS brand: Light, Medium and Deep give the same rows, order and verdicts as the build before;
-  `ufcs info` after each; Source_Information within 100 mV of the meter; Deep ends the unit with `exit acked`, VBUS stays at 5 V and the QC2
-  unit behind it passes; no `link reset or lost ... after` line. `fc trigger ufcs --volts 5`, then `ufcs info --more`: the session holds.
-  The web Charger page shows them (see the entry above). The K2 pages: the entry on the charger's answers. Get_Cable_Info goes to the source's address; the reference names the cable chip.
+  **Check:** A120M, 30 or more UFCS units over Light, Medium and Deep: no UFCS or QC2 row lost; Light shows no question; Medium and Deep end
+  the unit with `exit acked` and VBUS stays at 5 V. A `link reset or lost ... after` line is allowed, a changed row is not. Then Baseus FH22
+  or 140W: the same rows and verdicts as before; Source_Information within 100 mV of the meter. `fc trigger ufcs --volts 5`, then
+  `ufcs info --ask` and `--more`: the session holds.
+  The K2 pages and the web Charger page show them (see the entries above). Get_Cable_Info goes to the source's address; the reference names the cable chip.
 - **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
   recognises the load by its 5 ohm and shows `Cable 91mOhm V55 G36` (total, VBUS leg, GND leg) in the Result row; after the
   button the value stays 8 s in grey under `Last`. The same from `k2_remote.py cable-r` and the web Lines page. No menu,

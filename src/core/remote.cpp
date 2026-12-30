@@ -1863,12 +1863,12 @@ remote::Status Remote::ufcs_set(uint8_t field, uint32_t value) {
     }
 }
 
+remote::Status Remote::ufcs_ask(uint8_t n) { return remote::action_start_status(!ui_.ports_busy() && fctrig::ufcs_questions(n)); }
 remote::Status Remote::ufcs_op(uint8_t op) {
     if (op == remote::kUfcsStop) {
         fctrig::ufcs_probe_stop();
         return remote::Status::Ok;
     }
-    if (op == remote::kUfcsInfo) return remote::action_start_status(!ui_.ports_busy() && fctrig::ufcs_more());
     if (fc_ports_busy()) return remote::Status::Busy;
     if (op == remote::kUfcsReset) return fctrig::ufcs_tuner_reset() ? remote::Status::Ok : remote::Status::Busy;
     if (op != remote::kUfcsProbe) return remote::Status::BadArg;

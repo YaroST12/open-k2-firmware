@@ -125,13 +125,23 @@ class Info(unittest.TestCase):
                 sent.append(bytes(payload))
                 return type("R", (), {"payload": replies[len(sent) - 1]})()
 
-        self.assertEqual(kr.ufcs_info(Link(), more=True)["verify_request"]["status"], "answered")
-        self.assertEqual(sent, [bytes([7, 1]), bytes([7]), bytes([7])])
+        self.assertEqual(kr.ufcs_info(Link(), ask=6)["verify_request"]["status"], "answered")
+        self.assertEqual(sent, [bytes([7, 6]), bytes([7]), bytes([7])])
+        replies[:] = [info_reply(1, [2, 1, 0, 0]), info_reply(1, [2, 4, 3, 4])]   # the four: done without the other two
+        sent.clear()
+        self.assertEqual(kr.ufcs_info(Link(), ask=kr.UFCS_ASKS_INFO)["error_info"]["status"], "no-answer")
+        self.assertEqual(sent, [bytes([7, 4]), bytes([7])])
+        sent.clear()
+        replies[:] = [info_reply(1, [])]
+        self.assertEqual(kr.ufcs_info(Link())["source_info"]["status"], "not-asked")   # a plain read sends nothing
+        self.assertEqual(sent, [bytes([7])])
 
     def test_sync_with_the_firmware_header(self):
         src = (ROOT / "include/k2/fastcharge/ufcs.hpp").read_text()
         slots = re.findall(r"\{\d+, k(?:Ctl|Data)\w+, (?:kData\w+|0), (\d+), (\d+)\}", src)
         self.assertEqual([(int(a), int(b)) for a, b in slots], kr.UFCS_SLOTS)
+        order = re.search(r"enum : int \{([^}]*)\}", src).group(1).replace(" ", "").split(",")
+        self.assertEqual(order.index("kAsksInfo"), kr.UFCS_ASKS_INFO)
 
 
 class Calls(unittest.TestCase):

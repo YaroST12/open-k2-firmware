@@ -366,7 +366,7 @@ constexpr bool decode_error_info(std::span<const std::uint8_t> p, std::uint32_t&
 }
 
 // The questions of a session, in the order asked.
-// The first kAsksInfo go to every source; the rest only when asked for (Engine::ufcs_more(), a Deep test's stop()).
+// None goes out by itself: Engine::ufcs_questions(n) or stop(n) asks the first n. kAsksInfo of them only read; kAsks is all.
 enum : int { kAskSource, kAskDevice, kAskCable, kAskError, kAsksInfo, kAskWatchdog = kAsksInfo, kAskVerify, kAsks };
 struct AskDef {
     std::uint8_t data, cmd, reply, off, len;   // data: bytes of the data message we ask with (0: a control message); reply: the data
@@ -419,7 +419,7 @@ struct Answers {
 };
 
 // The next of the first `n` questions not sent yet, -1 when none is left.
-constexpr int next_ask(const Answers& q, int n = kAsksInfo) {
+constexpr int next_ask(const Answers& q, int n) {
     for (int a = 0; a < n; a++)
         if (q.state[static_cast<std::size_t>(a)] == Answer::NotAsked) return a;
     return -1;

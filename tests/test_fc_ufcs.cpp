@@ -39,7 +39,10 @@ struct FakeUfcs : FakeCharger {
     int nack_msgs = 0;                 // answers the next N messages with NCK
     int overshoot_mv = 0;              // extra volts delivered on a Request (misbehaving source)
     std::uint32_t ack_ms = 1, resp_ms = 5, power_ms = 100;   // the source's own timing
+    std::uint32_t tx_ms = 0;           // what sending a frame takes of the sink's clock (a real 5-byte frame: ~0.5 ms, its log line more)
     int info = 0;                      // the questions: 0 ACKed and no answer, 1 answered, 2 refused (unsupported), 3 a Verify_Request only accepted
+    bool a120m = false;                // Get_Device_Info upsets it as it did the Anker A120M (a120m_replay)
+    std::vector<std::uint8_t> soft_reset_wire;
     std::uint32_t verify_ms = 300;     // Accept to Verify_Response
     // Baseus FH22 charger (hardware log): 3.40-5.50 V 1.00-3.00 A and 5.50-11.00 V 1.00-4.00 A, 50 mA steps.
     std::vector<std::uint8_t> caps = {0x18, 0x02, 0x26, 0x01, 0x54, 0x01, 0x2C, 0x64, 0x28, 0x04, 0x4C, 0x02, 0x26, 0x01, 0x90, 0x64};
@@ -95,6 +98,14 @@ struct FakeUfcs : FakeCharger {
         if (f.data) {
             src_ctl(uf::kCtlAccept, t);
             if (f.cmd == uf::kDataVerifyRequest && info == 1) src_data(uf::kDataVerifyResponse, std::vector<std::uint8_t>(48, 0x5A), t + verify_ms);
+            return;
+        }
+        if (f.cmd == uf::kCtlGetDeviceInfo && a120m) {
+            static const std::uint8_t cut[] = {0xAA, 0x46, 0x09, 0x03, 0xAD};
+            for (const std::uint32_t ms : {7u, 19u, 31u}) push(now + ms, cut, sizeof cut);
+            src_ctl(uf::kCtlSoftReset, now + 53);
+            soft_reset_wire = evs.back().b;
+            sid = exp = 0;
             return;
         }
         if (f.cmd == uf::kCtlGetSourceInfo) src_data(uf::kDataSourceInfo, src, t);
@@ -212,6 +223,7 @@ struct FakeUfcs : FakeCharger {
         uf::Frame f;
         std::size_t used = 0;
         if (uf::decode(tx, f, used) != uf::Parse::Ok) return false;
+        now += tx_ms;
         wire.push_back({now, {tx.begin(), tx.end()}});
         if (loopback || opens <= false_passes) rxq.insert(rxq.end(), tx.begin(), tx.end());
         if (!f.data && f.cmd == uf::kCtlAck) {
@@ -323,7 +335,7 @@ static void happy_path() {
     CHECK(c.seen[0].cmd == uf::kCtlPing && !c.seen[0].data && c.seen[0].id == 0);
     CHECK(c.seen[1].cmd == uf::kCtlGetOutputCap && !c.seen[1].data && c.seen[1].id == 1);
     CHECK(c.seen[2].cmd == uf::kDataRequest && c.seen[2].data && c.seen[2].id == 2);
-    CHECK(c.seen[3].cmd == uf::kCtlGetSourceInfo && !c.seen[3].data && c.seen[3].id == 3);   // the first question takes the next number
+    CHECK(c.seen[3].cmd == uf::kCtlPing && !c.seen[3].data && c.seen[3].id == 3);
     CHECK(!c.sent(false, uf::kCtlPing).empty() && c.sent(false, uf::kCtlPing).size() >= 2);
     CHECK(c.id_errors == 0 && c.ack_mismatch == 0 && c.soft_resets == 0);
     CHECK(c.acks == 3);                                            // Output_Capabilities, Accept, Power_Ready
@@ -886,6 +898,21 @@ static void soft_reset_from_source() {
     CHECK(c.id_errors == 0 && c.resets == 0);
 }
 
+// The same on a clock that moves while the ACK goes out, as a real one does (Anker A120M, 2026-12-30: the session ended "no response"
+// at once, its opener never sent, and the output was cut).
+static void soft_reset_on_a_moving_clock() {
+    FakeUfcs c;
+    c.tx_ms = 1;
+    Engine e(c);
+    CHECK(e.start(Proto::Ufcs, 5000, true) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active);
+    c.src_soft_reset();
+    c.run(e, 400);
+    CHECK(e.state() == State::Active && e.fail() == Fail::None);
+    CHECK(c.requests.size() == 2 && c.hw_resets == 0 && c.resets == 0);
+}
+
 // The source drops the pending Power_Ready and restarts the session: what a real source does with a Soft_Reset.
 static void src_reset_session(FakeUfcs& c) {
     c.evs.clear();
@@ -938,6 +965,25 @@ static void soft_reset_twice_is_bounded() {
     c.run(e, 1000);
     CHECK(e.state() == State::Failed && e.fail() == Fail::SourceLost);
     CHECK(c.requests.size() == 2 && c.getcaps == 2 && c.id_errors == 0);
+    CHECK(c.exits == 1 && c.hw_resets == 0 && !e.exiting());   // it still talks: left with the Exit, which does not cut its output
+
+    FakeUfcs s;                                        // stop() inside that Exit's wait: Idle at once, the wait goes on
+    s.power_ms = 300;
+    Engine es(s);
+    CHECK(es.start(Proto::Ufcs, 11000, true) == Fail::None);
+    s.run_until(es, [&] { return s.accepted; }, 1000);
+    s.run(es, 20);
+    src_reset_session(s);
+    s.run_until(es, [&] { return s.requests.size() == 2; }, 1000);
+    s.run(es, 20);
+    s.ack_ms = 50;
+    src_reset_session(s);
+    s.run_until(es, [&] { return es.state() == State::Failed; }, 100);
+    CHECK(es.exiting() && s.exits == 1);
+    es.stop();
+    CHECK(es.state() == State::Idle && es.fail() == Fail::None && es.exiting());
+    s.run(es, 100);
+    CHECK(es.state() == State::Idle && !es.exiting() && s.exits == 1 && s.hw_resets == 0);
 
     FakeUfcs k;
     k.power_ms = 50;
@@ -1127,7 +1173,21 @@ static void range_refusal_is_not_retried() {
     CHECK(c.req_frames == 1 && c.busy_logs.empty() && !c.accepted);
 }
 
-// The four information questions: once each, in order, behind the Request, answered / refused / silent told apart, and
+// Every question goes out kQuietMs or more behind the last ACK of ours.
+static constexpr std::uint32_t kQuietMs = 20;
+static void questions_keep_the_pace(const FakeUfcs& c) {
+    std::uint32_t ack = 0;
+    for (const auto& w : c.wire) {
+        uf::Frame f;
+        std::size_t used = 0;
+        CHECK(uf::decode(w.bytes, f, used) == uf::Parse::Ok);
+        if (!f.data && f.cmd == uf::kCtlAck) ack = w.at;
+        if (f.data ? f.cmd == uf::kDataConfigWatchdog || f.cmd == uf::kDataVerifyRequest : f.cmd >= uf::kCtlGetSourceInfo && f.cmd <= uf::kCtlGetErrorInfo)
+            CHECK(w.at - ack >= kQuietMs);
+    }
+}
+
+// The four information questions, only when asked for: once each, in order, answered / refused / silent told apart, and
 // nothing else of the session changes.
 static constexpr int kQuestions[] = {uf::kCtlGetSourceInfo, uf::kCtlGetDeviceInfo, uf::kCtlGetCableInfo, uf::kCtlGetErrorInfo};
 static void questions_once(int mode, uf::Answer want) {
@@ -1135,8 +1195,13 @@ static void questions_once(int mode, uf::Answer want) {
     c.info = mode;
     Engine e(c);
     CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
-    c.run(e, 1500);
-    CHECK(e.state() == State::Active);
+    c.run(e, 1000);
+    CHECK(e.state() == State::Active && c.info_logs.empty());
+    for (const int q : kQuestions) CHECK(c.sent(false, q).empty());
+    CHECK(e.ufcs_questions(uf::kAsksInfo));
+    c.run(e, 1000);
+    questions_keep_the_pace(c);
+    CHECK(c.sent(true, uf::kDataConfigWatchdog).empty() && c.sent(true, uf::kDataVerifyRequest).empty());
     std::uint32_t last = 0;
     for (int i = 0; i < 4; i++) {
         const auto v = c.sent(false, kQuestions[i]);
@@ -1155,26 +1220,27 @@ static void questions_once(int mode, uf::Answer want) {
         CHECK(q.payload(uf::kAskSource).size() == 8 && q.payload(uf::kAskCable).size() == 10 && q.payload(uf::kAskError).size() == 4);
         uf::DeviceInfo d;
         CHECK(uf::decode_device_info(q.payload(uf::kAskDevice), d) && d.vid == 0x2C99 && d.sw == 0x0304);
-        CHECK(c.info_logs.back().at - c.sent(false, kQuestions[0])[0]->at < 50);   // answered: all four well inside one hold
+        CHECK(c.info_logs.back().at - c.sent(false, kQuestions[0])[0]->at < 150);
     }
     if (mode == 2) CHECK(e.caps().msgs.reason[uf::kAskError] == uf::kRefuseUnsupported);
     if (mode == 0 && c.info_logs.size() == 4)
         for (int i = 0; i < 4; i++) CHECK(c.info_logs[std::size_t(i)].at - c.sent(false, kQuestions[i])[0]->at <= uf::kResponseWaitMs + 1);
-    // once a session: a retarget asks nothing again, a new session does
+    // once a session: a retarget asks nothing again, and a new session nothing by itself
     CHECK(e.set_target(5000, false) == Fail::None);
     c.run(e, 800);
     CHECK(c.sent(false, uf::kCtlGetSourceInfo).size() == 1);
     e.stop();
     c.run(e, 800);
     CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
-    CHECK(e.caps().msgs.state[0] == want || e.caps().msgs.state[0] == uf::Answer::NotAsked);
     c.run(e, 2000);
-    CHECK(c.sent(false, uf::kCtlGetSourceInfo).size() == 2);
+    CHECK(e.state() == State::Active && c.sent(false, uf::kCtlGetSourceInfo).size() == 1 && e.caps().msgs.state[0] == uf::Answer::NotAsked);
 }
 
 // Up to the first question of a session on the fake's clock.
 static void up_to_first_question(FakeUfcs& c, Engine& e) {
     CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
+    c.run(e, 800);
+    CHECK(e.ufcs_questions(uf::kAsksInfo));
     c.run_until(e, [&] { return !c.sent(false, uf::kCtlGetSourceInfo).empty(); }, 2000);
 }
 
@@ -1230,64 +1296,98 @@ static void source_lost_behind_a_question() {
     CHECK(c.after_logs.size() == 1);
 }
 
-// stop(true), the end of a Deep run's unit: every question left, then the Exit. Bounded, Idle only behind the Exit, one Exit.
-static void last_questions(int mode, uf::Answer dog, uf::Answer verify, std::uint32_t lo, std::uint32_t hi) {
+// stop(n), the end of a test's unit: n questions, then the Exit. Bounded, Idle only behind the Exit, one Exit.
+static void last_questions(int n, int mode, uf::Answer dog, uf::Answer verify, std::uint32_t lo, std::uint32_t hi) {
     FakeUfcs c;
     c.info = mode;
     Engine e(c);
     CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
     c.run(e, 800);
-    CHECK(e.state() == State::Active && c.sent(true, uf::kDataConfigWatchdog).empty() && c.sent(true, uf::kDataVerifyRequest).empty());
+    CHECK(e.state() == State::Active && c.info_logs.empty());
     const std::uint32_t at = c.now;
-    e.stop(true);
+    e.stop(n);
     CHECK(e.exiting() && c.exits == 0);
     c.run_until(e, [&] { return !e.exiting(); }, 3000);
     CHECK(e.state() == State::Idle && c.exits == 1 && c.hw_resets == 0 && c.soft_resets == 0 && c.id_errors == 0 && c.retries.empty());
     CHECK(c.now - at >= lo && c.now - at <= hi);
-    std::printf("last questions, mode %d: %u ms\n", mode, unsigned(c.now - at));
+    std::printf("last %d questions, mode %d: %u ms\n", n, mode, unsigned(c.now - at));
+    questions_keep_the_pace(c);
+    for (const int q : kQuestions) CHECK(c.sent(false, q).size() == 1);
     CHECK(e.caps().msgs.state[uf::kAskWatchdog] == dog && e.caps().msgs.state[uf::kAskVerify] == verify);
     const auto w = c.sent(true, uf::kDataConfigWatchdog), v = c.sent(true, uf::kDataVerifyRequest);
-    CHECK(w.size() == 1 && v.size() == 1);
+    CHECK(w.size() == (n == uf::kAsks ? 1u : 0u) && v.size() == w.size());
     if (w.size() == 1) CHECK((w[0]->payload == std::vector<std::uint8_t>{0x03, 0xE8}));
     if (v.size() == 1) CHECK(v[0]->payload.size() == 17);
     CHECK(c.after_logs.empty());
 }
 
-// Behind stop(true): above 5 V the Exit goes at once; a second stop() does not wait; a source that resets or dies ends it Idle, not Failed.
+// Behind stop(n): above 5 V the Exit goes at once (0); a second stop() does not wait (1); a source that resets (2), dies (3), resets twice
+// (4) or never leaves a gap (5) ends it Idle, not Failed, and only a dead one meets the bus reset while it may still be in UFCS mode.
 static void last_questions_let_go() {
-    for (const int how : {0, 1, 2, 3}) {
+    for (const int how : {0, 1, 2, 3, 4, 5}) {
         FakeUfcs c;
         Engine e(c);
         CHECK(e.start(Proto::Ufcs, how == 0 ? 9000 : 5000, true) == Fail::None);
         c.run(e, 800);
         CHECK(e.state() == State::Active);
         const std::uint32_t at = c.now;
-        e.stop(true);
+        e.stop(uf::kAsks);
         if (how == 0) { CHECK(c.exits == 1); continue; }
-        c.run_until(e, [&] { return !c.sent(true, uf::kDataConfigWatchdog).empty(); }, 300);
+        c.run_until(e, [&] { return !c.sent(false, uf::kCtlGetDeviceInfo).empty(); }, 300);
+        const auto questions = c.sent(false, uf::kCtlGetCableInfo).size();
         if (how == 1) { e.stop(); CHECK(c.exits == 1); }
-        if (how == 2) c.src_soft_reset();
+        if (how == 2 || how == 4) c.src_soft_reset();
+        if (how == 4) { c.run(e, 5); c.src_soft_reset(); }
         if (how == 3) c.answers = false;
-        c.run_until(e, [&] { return !e.exiting(); }, 3000);
-        CHECK(e.state() == State::Idle && e.fail() == Fail::None && !e.exiting() && c.now - at < 1000);
-        CHECK(c.after_logs.size() == (how == 1 ? 0u : 1u));
-        if (how != 3) CHECK(c.sent(true, uf::kDataVerifyRequest).empty());
+        if (how == 5) for (std::uint32_t t = 5; t < 4000; t += 10) c.src_ctl(uf::kCtlPing, c.now + t);
+        c.run_until(e, [&] { return !e.exiting(); }, 3500);
+        CHECK(e.state() == State::Idle && e.fail() == Fail::None && !e.exiting() && c.now - at < (how == 5 ? 2600u : 1000u));
+        CHECK(c.after_logs.size() == (how == 1 || how == 5 ? 0u : 1u));
+        CHECK(c.exits == (how == 3 ? 0 : 1) && c.hw_resets == (how == 3 ? 1 : 0));
+        if (how != 5) CHECK(c.sent(false, uf::kCtlGetCableInfo).size() == questions);
+        if (how == 2 || how == 4) CHECK(c.sent(false, uf::kCtlExit)[0]->id == 0 && c.id_errors == 0);
     }
 }
 
-// ufcs_more(), the shell's read: the live session asks them in its gaps and holds its level; no session, no question.
-static void more_in_a_live_session() {
+// The shell's read: the live session asks in its gaps and holds its level; no session, no question.
+static void questions_in_a_live_session() {
     FakeUfcs c;
     c.info = 1;
     Engine e(c);
-    CHECK(!e.ufcs_more());
+    CHECK(!e.ufcs_questions(uf::kAsks));
     CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
     c.run(e, 800);
-    CHECK(e.ufcs_more());
-    c.run(e, 800);
+    CHECK(e.ufcs_questions(uf::kAsks));
+    c.run(e, 1200);
     CHECK(e.state() == State::Active && !e.exiting() && c.exits == 0);
     CHECK(e.caps().msgs.state[uf::kAskWatchdog] == uf::Answer::Accepted && e.caps().msgs.state[uf::kAskVerify] == uf::Answer::Answered);
     CHECK(c.requests.size() == 1);
+}
+
+// Anker A120M, 2026-12-30: behind Get_Device_Info it sent the message before (id 3, data command 3) three more times as five bytes
+// with a good CRC and no length, 7, 19 and 31 ms after the question, then a Soft_Reset (id 4) at 53 ms. The run lost its UFCS rows and
+// VBUS for 1.4 s. The same bytes at the same times: at a test's end the session closes Idle with one Exit, a held one takes its level
+// up again, and VBUS stays.
+static void a120m_replay() {
+    for (const bool held : {false, true}) {
+        FakeUfcs c;
+        c.info = 1;
+        c.a120m = true;
+        c.tx_ms = 1;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 800);
+        CHECK(e.state() == State::Active);
+        if (held) CHECK(e.ufcs_questions(uf::kAsksInfo)); else e.stop(uf::kAsksInfo);
+        int low = 5000;
+        for (int i = 0; i < 1500; i++) { c.run(e, 1); low = std::min(low, c.vbus_mv()); }
+        CHECK(c.soft_reset_wire == (std::vector<std::uint8_t>{0xAA, 0x48, 0x08, 0x04, 0x77}));   // the numbers are the measured ones
+        CHECK(std::count(c.drops.begin(), c.drops.end(), std::pair{uf::Why::Length, std::size_t(1)}) == 3);
+        CHECK(c.after_logs.size() == 1 && c.after_logs[0].first == uf::kAskDevice);
+        CHECK(e.fail() == Fail::None && !e.exiting() && c.hw_resets == 0 && low > 4900);
+        CHECK(e.state() == (held ? State::Active : State::Idle) && c.exits == (held ? 0 : 1) && c.requests.size() == (held ? 2u : 1u));
+        CHECK(c.sent(false, uf::kCtlGetDeviceInfo).size() == 1 && c.sent(false, uf::kCtlGetCableInfo).empty());
+    }
 }
 
 // A level the source refuses behind the questions is its answer to the Request, no loss: nothing is blamed on a question.
@@ -1331,6 +1431,7 @@ int main() {
     identical_retries_in_one_read();
     extra_polls_are_harmless();
     soft_reset_from_source();
+    soft_reset_on_a_moving_clock();
     soft_reset_in_power_wait();
     soft_reset_twice_is_bounded();
     unsupported_requests_are_refused();
@@ -1348,12 +1449,17 @@ int main() {
     source_reset_behind_a_question();
     source_lost_behind_a_question();
     refused_level_is_not_blamed_on_a_question();
-    last_questions(1, uf::Answer::Accepted, uf::Answer::Answered, 300, 360);
-    last_questions(2, uf::Answer::Refused, uf::Answer::Refused, 1, 60);
-    last_questions(0, uf::Answer::Silent, uf::Answer::Silent, 120, 190);
-    last_questions(3, uf::Answer::Accepted, uf::Answer::Accepted, 1060, 1130);
+    const auto na = uf::Answer::NotAsked;
+    last_questions(uf::kAsksInfo, 1, na, na, 100, 200);
+    last_questions(uf::kAsksInfo, 2, na, na, 80, 200);
+    last_questions(uf::kAsksInfo, 0, na, na, 240, 480);
+    last_questions(uf::kAsks, 1, uf::Answer::Accepted, uf::Answer::Answered, 440, 600);
+    last_questions(uf::kAsks, 2, uf::Answer::Refused, uf::Answer::Refused, 120, 260);
+    last_questions(uf::kAsks, 0, uf::Answer::Silent, uf::Answer::Silent, 360, 700);
+    last_questions(uf::kAsks, 3, uf::Answer::Accepted, uf::Answer::Accepted, 1200, 1700);
     last_questions_let_go();
-    more_in_a_live_session();
+    questions_in_a_live_session();
+    a120m_replay();
     std::printf("test_fc_ufcs: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

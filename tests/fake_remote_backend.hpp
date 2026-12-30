@@ -408,6 +408,8 @@ struct Fake {
     UfcsInfo ufcs_info() { calls++; UfcsInfo i = ufcs_state; i.blob_len = uint16_t(ufcs_blob.size()); return i; }
     std::uint32_t ufcs_get(uint8_t f) { calls++; return ufcs_vals[f]; }
     Status ufcs_set(uint8_t f, std::uint32_t v) { calls++; if (ufcs_busy != Status::Ok) return ufcs_busy; ufcs_vals[f] = v; return Status::Ok; }
+    std::vector<uint8_t> ufcs_asks;     // every ufcs_ask count seen
+    Status ufcs_ask(uint8_t n) { calls++; ufcs_asks.push_back(n); return ufcs_busy; }
     Status ufcs_op(uint8_t op) { calls++; ufcs_ops.push_back(op); return ufcs_busy; }
     size_t ufcs_read(uint16_t off, std::span<uint8_t> out) {
         calls++;

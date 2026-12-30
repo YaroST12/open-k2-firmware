@@ -84,15 +84,16 @@ static void test_error_info() {
 
 static void test_ask_order() {
     ufcs::Answers q;
-    CHECK_EQ(ufcs::next_ask(q), ufcs::kAskSource);
+    CHECK_EQ(ufcs::next_ask(q, ufcs::kAsksInfo), ufcs::kAskSource);
     q.state[ufcs::kAskSource] = ufcs::Answer::Pending;
     q.state[ufcs::kAskDevice] = ufcs::Answer::Refused;
-    CHECK_EQ(ufcs::next_ask(q), ufcs::kAskCable);
+    CHECK_EQ(ufcs::next_ask(q, ufcs::kAsksInfo), ufcs::kAskCable);
     for (auto& s : q.state) s = ufcs::Answer::Silent;
-    CHECK_EQ(ufcs::next_ask(q), -1);
+    CHECK_EQ(ufcs::next_ask(q, ufcs::kAsksInfo), -1);
     ufcs::Answers r;                                             // the extra ones only when asked for, behind the four
     for (int i = 0; i < ufcs::kAsksInfo; i++) r.state[std::size_t(i)] = ufcs::Answer::Refused;
-    CHECK_EQ(ufcs::next_ask(r), -1);
+    CHECK_EQ(ufcs::next_ask(r, ufcs::kAsksInfo), -1);
+    CHECK_EQ(ufcs::next_ask(ufcs::Answers{}, 0), -1);
     CHECK_EQ(ufcs::next_ask(r, ufcs::kAsks), ufcs::kAskWatchdog);
 }
 static void test_ask_data() {

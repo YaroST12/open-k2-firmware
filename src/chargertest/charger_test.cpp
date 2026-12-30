@@ -2803,6 +2803,10 @@ void Runner::skip_legacy_units(Reason r) { skip_rows(kLegacyUnits, r); }
         n += (verdicts & bit(s.verdict)) && (units & bit(unit_of(s))) && (reason < 0 || s.reason == Reason(reason));
     return n;
 }
+int Runner::ufcs_asks() const {
+    if (stopping_ || (level() != Level::Medium && level() != Level::Deep) || count_rows(bit(Unit::Ufcs), bit(Verdict::Pending) | bit(Verdict::Running))) return 0;
+    return level() == Level::Deep ? ufcs::kAsks : ufcs::kAsksInfo;
+}
 bool Runner::legacy_row_ran() const { return count_rows(kLegacyUnits, bit(Verdict::Pass) | bit(Verdict::Fail)); }
 bool Runner::unit_row_ran() const { return count_rows(bit(unit_), bit(Verdict::Pass) | bit(Verdict::Fail)); }
 bool Runner::legacy_row_cut() const { return count_rows(kLegacyUnits, bit(Verdict::Fail), int(Reason::Lost)); }
@@ -3773,8 +3777,9 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 
 [[gnu::noinline]] void Runner::poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap,
                                               bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait) {
-    // A Deep run's UFCS session still asks its last questions (Engine::stop(true)): the release counts from its end.
-    if (in.fc_exiting && in.fc_state == fc::State::Active) phase_ms_ = own_rel_ms_ = in.now;
+    // The UFCS session still asks its last questions (ufcs_asks()): the release counts from its end. A source lost on one cuts its output
+    // then, so 5 V has to stand its 500 ms whatever the levels were; a fall in them is waited out like any port restart.
+    if (in.fc_exiting && in.fc_state == fc::State::Active) { phase_ms_ = own_rel_ms_ = in.now; hot_ = true; }
     // A non-PD source that browned out (a bank asked for a level it does not have) comes back on its own:
     // wait for vSafe5V instead of ending the run. A PD contract that vanished still stops it.
     // pattern budget-reannounce-mid-run: the sink verifies the 5 V release against VBUS and, as the last resort, sends a
