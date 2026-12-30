@@ -3008,6 +3008,7 @@ pd::BusyWhy busy_why() {
 
 bool hold_unanswered() { return g_st.hold_tx == (kHoldSrNack | kHoldGscNack) && !g_st.pd_traffic; }
 bool chain_settled() { return pd_quiet_ms() >= pd::kChainSettleMs && sink().chain_settled(systick::millis()); }
+bool chain_answered() { return sink().chain_answered(systick::millis()); }
 bool vdm_chain_active() { return sink().chain_active(systick::millis()); }
 void set_vendor_free(bool free, pd::vauth::End never) { sink().set_vendor_free(free, never); }
 const pd::vauth::Chain& vendor_login() { return sink().vendor(); }

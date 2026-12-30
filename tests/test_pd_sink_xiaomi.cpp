@@ -1165,6 +1165,37 @@ static void test_the_chain_settles_only_behind_its_list() {
     CHECK_EQ(r.sink.chain_settled(r.now), false);               // a chain with no list behind it never settles
 }
 
+// Sink::chain_answered: the list answered the chain's own Get_Source_Cap and has its contract. Not a list that came by itself (a chain
+// without the login, a second list), not an ask still open, not after a reset.
+static void test_only_the_chains_own_ask_counts_as_answered() {
+    const auto chain = [](Rig& r) {
+        source_lists(r, kBeforeChain); start_chain(r); r.run(250);
+        for (std::uint8_t cmd = 1; cmd <= 7; cmd++) { xiaomi_cmd(r, cmd); r.run(10); }
+        xiaomi_cmd_w(r, 8, 1);
+    };
+    {
+        Rig r; chain_without_auth(r); r.run(490);
+        source_lists(r, kAfterChain); r.run(1000);
+        CHECK_EQ(r.sink.chain_settled(r.now), true);
+        CHECK_EQ(r.sink.chain_answered(r.now), false);
+    }
+    Rig r; chain(r);
+    CHECK_EQ(r.sink.chain_answered(r.now), false);              // asked, no answer yet
+    Rig silent = r; silent.run(5000);
+    CHECK_EQ(silent.sink.chain_answered(silent.now), false);
+    source_lists(r, kAfterChain);
+    CHECK_EQ(r.sink.chain_answered(r.now), true);               // from the PS_RDY on
+    Rig more = r; source_lists(more, kAfterChain); more.run(1000);
+    CHECK_EQ(more.sink.chain_answered(more.now), false);        // another list by itself
+    CHECK_EQ(more.sink.chain_settled(more.now), true);
+    Rig soft = r; soft.sink.soft_reset(soft.now); soft.run(20); soft.ctl(kCtlAccept);
+    source_lists(soft, kAfterChain); soft.run(1000);
+    CHECK_EQ(soft.sink.chain_answered(soft.now), false);
+    Rig hard = r; hard.sink.hard_reset(hard.now); hard.run(1000);
+    source_lists(hard, kAfterChain); hard.run(1000);
+    CHECK_EQ(hard.sink.chain_answered(hard.now), false);
+}
+
 static bool replaced_is(const XiaomiTrace& t, std::span<const std::uint32_t> want) {
     return std::ranges::equal(t.replaced(), want);
 }
@@ -1336,5 +1367,6 @@ int main() {
     test_the_replaced_list_belongs_to_one_attach_and_one_offer();
     test_an_authenticated_chain_records_the_replaced_list_too();
     test_the_chain_settles_only_behind_its_list();
+    test_only_the_chains_own_ask_counts_as_answered();
     return test_report("test_pd_sink_xiaomi");
 }
