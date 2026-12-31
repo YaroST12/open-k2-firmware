@@ -113,7 +113,6 @@ namespace sl {
     X(Arm, "Arm", "", "", false)                                                                                       \
     X(View, "View", "", "", false)                                                                                     \
     X(Save, "Save", "", "", false)                                                                                     \
-    X(Refresh, "Refresh", "", "", false)                                                                               \
     X(Scrub, "Scrub", "", "", false)                                                                                   \
     X(Delete, "Delete", "", "", false)                                                                                 \
     X(Link, "Link", "", "", false)                                                                                     \
@@ -151,11 +150,8 @@ namespace sl {
     X(ResultsShare, "Results", "Share", "", false)                                                                     \
     X(ActionsShare, "Actions", "Share", "", false)                                                                     \
     X(ConfirmShare, "Confirm", "Share", "", false)                                                                     \
-    X(RefreshShare, "Refresh", "Share", "", false)                                                                     \
     X(ResetShare, "Reset", "Share", "", false)                                                                         \
-    X(CancelShare, "Cancel", "Share", "", false)                                                                       \
     X(ViewShare, "View", "Share", "", false)                                                                           \
-    X(ShareShare, "Share", "Share", "", false)                                                                         \
     X(ReadShare, "Read", "Share", "", false)                                                                           \
     X(SaveShare, "Save", "Share", "", false)                                                                           \
     X(AskShare, "Ask", "Share", "", false)                                                                             \

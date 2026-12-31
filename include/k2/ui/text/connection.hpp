@@ -14,19 +14,19 @@ inline constexpr int kBandWordPx = 188;
 inline constexpr int kLinePx = 212;
 
 // ---- empty tabs: the band word, then the one line ------------------------------------------------------------------
-// The cable tab names the action that fills it (kReadEmarker is the Cable Actions row's label). The offers tab names no test:
+// The cable tab names the action that fills it (kReadEmarker is the Cable page's action). The offers tab names no test:
 // the "Tests: Light, PD" caption left with the untangled tests (user 2026-12-19), so its line stays empty.
 inline constexpr const char *kOffersNone = K2_P("No offers read");
 inline constexpr const char *kReadEmarker = K2_P("Read e-marker");
-inline constexpr const char *kCableNone = K2_P("Not read"),          *kCableNoneL = K2_P("Actions: Read e-marker");
+inline constexpr const char *kCableNone = K2_P("Not read"),          *kCableNoneL = K2_P("Use Read e-marker");
 // Source tab
-inline constexpr const char *kDetached = K2_P("Detached by USB");
+inline constexpr const char *kDetached = K2_P("Detached by USB"),   *kDetachedL = K2_P("Use Reset & re-read");
 inline constexpr const char *kLineInUse = K2_P("Line in use"),       *kLineInUseL = K2_P("VBUS live, no source PD");
 inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL = K2_P("Flip one of the two cables");
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
-inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Refresh or a test wakes it");
+inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Reset & re-read wakes it");
 inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = "";
-inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Actions: Read as charger");
+inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Use Reset & re-read");
 inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
@@ -43,7 +43,7 @@ inline constexpr const char *kCableNotRead = K2_P("Not read");
 // CHARGER ask on a miss), so no hint says "unplug"; a chip silent alone is the worn port or a chip that wants a charger's VCONN.
 // Inline only the charger's attach query reads it (the listen-miss toast says the same); beside a waiting charger Reset & re-read
 // wakes it so it asks at attach.
-inline constexpr const char *kReplugToRead = K2_P("Replug charger to read"), *kCableResetL = K2_P("Actions: Reset & re-read");
+inline constexpr const char *kReplugToRead = K2_P("Replug charger to read"), *kCableResetL = K2_P("Charger: Reset & re-read");
 inline constexpr const char *kChipSilent = K2_P("Chip, no answer"),  *kChipSilentL = K2_P("Wiggle, or use a charger");
 inline constexpr const char *kNoChip = K2_P("No chip"),        *kNoChipL = K2_P("Plain cable, no e-marker");
 inline constexpr const char *kNoCable = K2_P("No cable"),            *kNoCableL = K2_P("Charger plugged in direct");
@@ -54,7 +54,7 @@ inline constexpr const char *kVconnOcpL = K2_P("VCONN overcurrent"),  *kChipHotL
 inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kDetached, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
-inline constexpr const char *kLines[] = {kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
+inline constexpr const char *kLines[] = {kCableNoneL, kDetachedL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
                                          kDevInUseL, kDualRoleSinkHint, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
@@ -76,37 +76,29 @@ inline constexpr const char *kSourceUnread = K2_P("Not asked. Reset & re-read");
 inline constexpr const char *kCableUnread = K2_P("Cable not fully read yet");
 inline constexpr const char *kSinkUnread = K2_P("Sink caps not read yet");
 inline constexpr const char *kArmedBar = K2_P("Armed. Replug to apply");
-inline constexpr const char *kHoldActions = K2_P("Hold Back for Actions");
-inline constexpr const char *kHoldInfo = K2_P("Hold Back for Info");
 inline constexpr const char *kReadingCharger = K2_P("Reading charger ");   // + "n/m" while a survey runs (the survey only asks the charger)
-inline constexpr const char *kFooters[] = {kSourceUnread, kCableUnread, kSinkUnread, kArmedBar, kHoldActions, kHoldInfo};
+inline constexpr const char *kFooters[] = {kSourceUnread, kCableUnread, kSinkUnread, kArmedBar};
 static_assert(all_fit_p(kFooters, 8, 27 * 8), "a Who's attached footer is over 27 characters");
 static_assert(strpack::cells_packed(kReadingCharger) + 5 <= 27, "\"Reading charger nn/nn\" fits the status line");
 inline constexpr const char *kWakingCharger = K2_P("Waking charger");   // the Charger overview woke a sleeping source by itself (toast, 24 cells)
 static_assert(strpack::cells_packed(kWakingCharger) <= 24, "the wake toast fits the op buffer");
 
-// ---- 3-slice Overview & Actions copy (width-checked against RowList / 208 px slice canvas) --------------------------
+// ---- Overview and action row copy (width-checked against RowList / 208 px slice canvas) --------------------------
 inline constexpr int kActionLabelMaxPx = 128;   // 16 cells of S16 beside a right-side tail/pill
 inline constexpr int kActionNoteMaxPx = 174;    // kit::kNoteMaxPx (29 cells of font 12)
 inline constexpr int kSliceLineMaxPx = 192;     // 32 cells of font 12 (x8..200 on 208 px canvas)
 
 inline constexpr const char *kActResetLink = K2_P("Reset & re-read");
-inline constexpr const char *kActSpecOffers = K2_P("Spec & offers");
-inline constexpr const char *kActSinkDetails = K2_P("Sink details");
-inline constexpr const char *kActChargerLog = K2_P("Log");
-inline constexpr const char *kActionLabels[] = {kActResetLink, kActSpecOffers, kActSinkDetails, kReadEmarker, kActChargerLog};
-static_assert(all_fit_p(kActionLabels, 8, kActionLabelMaxPx), "an Actions row label is wider than the row box");
+inline constexpr const char *kActionLabels[] = {kActResetLink, kReadEmarker};
+static_assert(all_fit_p(kActionLabels, 8, kActionLabelMaxPx), "an action row label is wider than the row box");
 
 inline constexpr std::string_view kNoteResetArmed = K2_PSV("Hard Reset drops VBUS ~0.8s");
 inline constexpr std::string_view kNoteReadEpr = K2_PSV("As a 5A cable. VBUS drops");
 inline constexpr std::string_view kNoteReadEprSelf = K2_PSV("As a 5A cable. K2 reboots");   // the charger powers the K2 (Ui::present_reboots)
 inline constexpr std::string_view kNoteResetCharger = K2_PSV("Reset link and read offers");
-inline constexpr std::string_view kNoteSpecOffers = K2_PSV("Full PD spec and PDO list");
-inline constexpr std::string_view kNoteChargerLog = K2_PSV("PD queries and replies");
 inline constexpr std::string_view kNoteLearnInline = K2_PSV("Best inline: K2 on a charger");   // Save as twin (user 2026-12-01)
-inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr,    kNoteReadEprSelf, kNoteResetCharger,
-                                                    kNoteSpecOffers, kNoteChargerLog, kNoteLearnInline};
-static_assert(all_fit_p(kActionNotes, 6, kActionNoteMaxPx), "an Actions row note is wider than kit::kNoteMaxPx");
+inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr,    kNoteReadEprSelf, kNoteResetCharger, kNoteLearnInline};
+static_assert(all_fit_p(kActionNotes, 6, kActionNoteMaxPx), "an action row note is wider than kit::kNoteMaxPx");
 
 inline constexpr const char *kSliceTagCharger = K2_P("CHARGER");
 inline constexpr const char *kSliceTagCable = K2_P("CABLE");

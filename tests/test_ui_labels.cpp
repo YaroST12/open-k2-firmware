@@ -214,7 +214,7 @@ static void test_held_share() {
         char text[24];
         CHECK_EQ(label_text(text, held_label(l, true, true), label_max_chars(Button::Ok)), 5u);
     }
-    CHECK_EQ(n >= 14, true);   // the Share pairs of the pool (Open/Share, Steps/Share, Diff/Share, ...)
+    CHECK_EQ(n >= 13, true);   // the Share pairs of the pool (Open/Share, Steps/Share, Diff/Share, ...)
 }
 
 // The kit rules on a list strip: a disabled focused row dims the OK verb (text kept), and Up / Dn dim at the list's ends.

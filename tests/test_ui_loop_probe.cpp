@@ -276,21 +276,14 @@ void test_tools_row_opens_the_page() {
     Ui &ui = ui_instance();
     g_t += 1000;
     ui.init(g_t);
-    ui.goto_page(uint8_t(Page::Home), g_t + 50);
-    ui.on_button(Button::Back, ButtonEvent::Short, g_t + 55);   // Home entered -> the ring on Home
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t + 60);   // on to Link
-    ui.on_button(Button::Ok, ButtonEvent::Short, g_t + 70);     // enter Link Overview (focuses Charger)
-    CHECK_EQ(int(ui.menu()), int(Menu::Connection));
-    ui.on_button(Button::Plus, ButtonEvent::Short, g_t + 72);   // focus Cable slice
-    ui.on_button(Button::Ok, ButtonEvent::Short, g_t + 75);     // Overview -> Cable Actions
-    const ConnectionPage &cp = ui.connection_page();
-    CHECK_EQ(int(cp.tab()), int(conn::Tab::Cable));
-    const bench::Acts acts = bench::actions(bench::Place::Cable);
+    ui.context().keep.tools_sel = 0;
+    ui.goto_page(static_cast<uint8_t>(kMenuPageBase + uint8_t(Menu::Tools)), g_t + 50);
+    const bench::Acts acts = bench::tools();
     int row = 0;
-    while (row < cp.item_count() &&
-           !(cp.item(row).act == conn::Act::Bench && acts.a[cp.item(row).arg].arg == kToolLoopProbe)) row++;
-    CHECK_EQ(row < cp.item_count(), true);
-    for (int i = cp.action_row(); i < row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t + 80);   // to Loop probe
+    while (row < acts.n && !(acts.a[row].kind == bench::ActKind::Tool && acts.a[row].arg == kToolLoopProbe)) row++;
+    CHECK_EQ(row < acts.n, true);
+    if (row >= ToolsPage::kLimitRow) row++;                      // the PD limit row sits between them
+    for (int i = 0; i < row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t + 80);
     ui.on_button(Button::Ok, ButtonEvent::Short, g_t + 100);
     CHECK_EQ(int(ui.menu()), int(Menu::LoopProbe));
     CHECK_STR(tool_name(kToolLoopProbe), "Loop probe");

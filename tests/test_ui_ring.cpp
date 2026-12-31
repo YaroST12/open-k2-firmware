@@ -76,17 +76,17 @@ int main() {
     CHECK(owner(Page::Graphs, Menu::Count, 0) == Pos::Graph);
     CHECK(owner(Page::Ripple, Menu::Count, 0) == Pos::Graph);     // the Ripple view of Graphs
     CHECK(owner(Page::Settings, Menu::Count, 0) == Pos::K2);
-    CHECK(owner(Page::ChargerTest, Menu::Count, 0) == Pos::Link);
+    CHECK(owner(Page::ChargerTest, Menu::Count, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::Connection, 0) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Connection, 1) == Pos::Link);
     CHECK(owner(Page::Lines, Menu::Connection, 2) == Pos::Link);
     // Tool pages belong to the place that opens them; Share and the QR test follow the page they sit on.
     CHECK(owner(Page::Lines, Menu::Trigger, 0) == Pos::Tools && owner(Page::Lines, Menu::PdTrigger, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::Tools, 0) == Pos::Tools);
-    CHECK(owner(Page::Lines, Menu::Cards, 0) == Pos::Link && owner(Page::Lines, Menu::PdStress, 0) == Pos::Link && owner(Page::Lines, Menu::PdSpec, 0) == Pos::Link);
+    CHECK(owner(Page::Lines, Menu::Cards, 0) == Pos::Tools && owner(Page::Lines, Menu::PdStress, 0) == Pos::Tools && owner(Page::Lines, Menu::PdSpec, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::Emarker, 0) == Pos::Link && owner(Page::Lines, Menu::CableR, 0) == Pos::Numbers);   // retired: no owner of its own
-    CHECK(owner(Page::Lines, Menu::Spoof, 0) == Pos::Link && owner(Page::Lines, Menu::LoopProbe, 0) == Pos::Link);
-    CHECK(owner(Page::Lines, Menu::Twin, 0) == Pos::Link);
+    CHECK(owner(Page::Lines, Menu::Spoof, 0) == Pos::Tools && owner(Page::Lines, Menu::LoopProbe, 0) == Pos::Tools);
+    CHECK(owner(Page::Lines, Menu::Twin, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::Battery, 0) == Pos::Tools);
     CHECK(owner(Page::Lines, Menu::BlackBox, 0) == Pos::Log && owner(Page::Lines, Menu::Diagnosis, 0) == Pos::Log);
     for (Menu m : {Menu::Diag, Menu::UsbLink, Menu::Autorotate, Menu::Memory, Menu::Display}) CHECK(owner(Page::Home, m, 0) == Pos::K2);

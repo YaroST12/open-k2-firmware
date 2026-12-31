@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Connection page (Tools): the three parties on the two ports as tabs, Source / Cable / Sink, one list of
-// compact rows per tab, a status bar at the bottom and a small action pop-up on OK (the pure model is
-// ui_connection.hpp). It extends the look of the old PD page: tab row on top, hairline rows (12 px dim key
-// at x 4, 16 px value at x 64), nothing scrolls.
+// Connection page (the ring's Link): the three parties on the two ports. The Overview shows them as slices; OK opens one as a
+// place page: its identity, its actions, its facts in one list (12 px dim key at x 4, 16 px value at x 52). The pure model is
+// ui_connection.hpp.
 //
-// Passive: it only reads what the PD engine and the ADC already know. The topology word in the status bar
-// and the port-aware empty states come from raguard::classify over the CC levels the ADC already averages;
-// reading them never starts an active CC operation. Active work (Refresh, Read cable, Identify) happens only
-// from the pop-up, through Ui::run_action and its inline confirm. Opening a tab starts nothing: the tests read the offers.
+// Passive: it only reads what the PD engine and the ADC already know. The topology and the port-aware empty states come from
+// raguard::classify over the CC levels the ADC already averages; reading them never starts an active CC operation, and opening
+// a page starts nothing. Active work (Reset & re-read, Read e-marker, Ask device) happens only on OK on its row, through
+// Ui::run_action and its inline confirm.
 #include <type_traits>
 #include "k2/chargertest/pd_version.hpp"
 #include "k2/core/log.hpp"
@@ -154,172 +153,93 @@ void ConnectionPage::enter() {
     wake_asleep_ = asleep_run_ = false;
     op_.clear();
     op_until_ = 0;
-    em_read_pending_ = false;
-    reboot_ask_ = false;
+    disarm();
     id_asked_ = false;
     iq_asked_ = false;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    reset_armed_until_ = 0;
     first_ = 0;
+    anchor_ = 0;
     res_n_ = 0;
-    tot_n_ = 0;
     id_sig_ = thumb_sig_ = 0;
     slice_sig_.fill(0);
-    actions_gap_cleared_ = false;
+    list_y_ = 0;
     sense(ctx_.now);                   // facts only; the topology window starts with this one sample
     build_items();
-    if (view_ == View::Actions) {
-        act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))], 0, std::max(0, act_count() - 1));
-    } else {
-        act_sel_ = -1;
-    }
+    if (view_ == View::Place) focus_kept();
+    else act_sel_ = -1;
+}
+
+void ConnectionPage::disarm() {
+    reset_armed_until_ = 0;
+    iq_armed_until_ = 0;
+    ts_disarm();
+    em_read_pending_ = false;
+    reboot_ask_ = false;
 }
 
 void ConnectionPage::set_overview(conn::Tab focus) {
-    tab_ = focus;
+    lock(focus);
     view_ = View::Overview;
-    direct_spec_ = false;
-    spec_log_ = false;
-    act_sel_ = -1;
-    reset_armed_until_ = 0;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    em_read_pending_ = false;
-    reboot_ask_ = false;
-    first_ = 0;
-    const bench::Place p = conn::place_of(focus);
-    title_ = &rail::place(static_cast<unsigned>(p));
-    slice_sig_.fill(0);
 }
 
-// Direct Spec entry (remote / open_connection): locks to one slice's full scrollable fact sheet.
+// One slice's page at once (open_connection, the remote's page names).
 void ConnectionPage::lock(conn::Tab t) {
     tab_ = t;
-    view_ = View::Spec;
-    direct_spec_ = true;
-    spec_log_ = false;
-    act_sel_ = -1;
-    reset_armed_until_ = 0;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    em_read_pending_ = false;
-    reboot_ask_ = false;
-    first_ = 0;
-    const bench::Place p = conn::place_of(t);
-    title_ = &rail::place(static_cast<unsigned>(p));
-}
-
-void ConnectionPage::set_actions_mode(bool on) {
-    reboot_ask_ = false;
-    spec_log_ = false;
-    if (on) {
-        if (view_ == View::Actions) return;
-        view_ = View::Actions;
-        direct_spec_ = false;
-        reset_armed_until_ = 0;
-        actions_gap_cleared_ = false;
-        if (act_count() > 0)
-            act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))], 0, act_count() - 1);
-        else act_sel_ = 0;
-        invalidate();
-    } else {
-        if (view_ != View::Actions) return;
-        view_ = View::Spec;
-        act_sel_ = -1;
-        reset_armed_until_ = 0;
-        ctx_.rows.detach();
-        invalidate();
-    }
+    view_ = View::Place;
+    title_ = &rail::place(static_cast<unsigned>(conn::place_of(t)));
 }
 
 void ConnectionPage::enter_overview(conn::Tab t) {
-    if (view_ == View::Actions) ctx_.rows.detach();
-    tab_ = t;
-    view_ = View::Overview;
-    direct_spec_ = false;
-    spec_log_ = false;
+    if (view_ == View::Place) ctx_.rows.detach();
+    set_overview(t);
     act_sel_ = -1;
-    reset_armed_until_ = 0;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    em_read_pending_ = false;
-    reboot_ask_ = false;
-    const bench::Place p = conn::place_of(t);
-    title_ = &rail::place(static_cast<unsigned>(p));
+    disarm();
     invalidate();
 }
 
-void ConnectionPage::enter_actions() {
-    view_ = View::Actions;
-    spec_log_ = false;
-    reset_armed_until_ = 0;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    actions_gap_cleared_ = false;
-    const bench::Place p = conn::place_of(tab_);
-    title_ = &rail::place(static_cast<unsigned>(p));
+void ConnectionPage::enter_place() {
+    lock(tab_);
+    disarm();
     build_items();
-    act_sel_ = std::clamp<int>(ctx_.keep.place_sel[static_cast<int>(p)], 0, std::max(0, act_count() - 1));
-    ctx_.rows.detach();
-    ctx_.rows.init(ctx_.content, kit::kPlaceListY, &ConnectionPage::row_fn, this);
+    focus_kept();
     invalidate();
 }
 
-void ConnectionPage::enter_spec(bool log) {
-    if (view_ == View::Actions) ctx_.rows.detach();
-    ctx_.toast.clear();
-    view_ = View::Spec;
-    spec_log_ = log;
+void ConnectionPage::focus_kept() {
+    const int kept = ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))];
+    int at = 0;
+    for (int i = 0; i < n_items_; i++)
+        if (static_cast<int>(items_[static_cast<std::size_t>(i)].act) + 1 == kept) at = i;
+    focus_act(at);
+}
+
+void ConnectionPage::focus_act(int i) {
+    act_sel_ = std::clamp(i, 0, std::max(0, n_items_ - 1));
+    act_ = items_[static_cast<std::size_t>(act_sel_)].act;
     first_ = 0;
-    act_sel_ = -1;
-    reset_armed_until_ = 0;
-    iq_armed_until_ = 0;
-    ts_disarm();
-    em_read_pending_ = false;
-    reboot_ask_ = false;
-    const bench::Place p = conn::place_of(tab_);
-    title_ = &rail::place(static_cast<unsigned>(log ? bench::Place::Log : p));
-    invalidate();
-}
-
-void ConnectionPage::exit_actions() {
-    ctx_.toast.clear();
-    enter_spec();
+    anchor_ = 0;
 }
 
 void ConnectionPage::leave() {
     ctx_.keep.link_tab = static_cast<uint8_t>(tab_);
     presence_.reset();   // leaving the page stops the pulses
     pulse_live_ = false;
-    if (view_ == View::Actions) ctx_.rows.detach();
+    if (view_ == View::Place) ctx_.rows.detach();
     op_.clear();
     op_until_ = 0;
-    em_read_pending_ = false;
+    disarm();
     retry_stop();
-    reboot_ask_ = false;
     id_asked_ = false;
     if (iq_asked_ && fusb302::interrogate_running()) fusb302::interrogate_abort();
     iq_asked_ = false;
-    iq_armed_until_ = 0;
-    ts_disarm();
 #if K2_TWIN
     if (ts_wait_) twin_hw::inline_cancel();   // a stopped run saves nothing
     ts_wait_ = false;
-    ts_armed_until_ = 0;
 #endif
-    reset_armed_until_ = 0;
     ctx_.em_listen_until = 0;    // nor does a listen window or its "heard nothing" verdict
     ctx_.em_quiet = false;
 }
 
-void ConnectionPage::draw_static() {
-    if (view_ == View::Actions) {
-        ctx_.rows.init(ctx_.content, kit::kPlaceListY, &ConnectionPage::row_fn, this);
-        actions_gap_cleared_ = false;
-    }
-    invalidate();
-}
+void ConnectionPage::draw_static() { invalidate(); }
 
 void ConnectionPage::invalidate() {
     body_ = Body::None;
@@ -329,10 +249,9 @@ void ConnectionPage::invalidate() {
     row_sig_.fill(0);
     slice_sig_.fill(0);
     id_sig_ = thumb_sig_ = 0;
-    actions_gap_cleared_ = false;
+    list_y_ = 0;   // the next paint binds the action rows again
     status_.invalidate();
     ask_.invalidate();
-    if (view_ == View::Actions) ctx_.rows.invalidate();
 }
 
 Strip ConnectionPage::labels() const {
@@ -349,9 +268,8 @@ Strip ConnectionPage::labels() const {
         const sl::Id dn = tab_ == conn::Tab::Sink ? sl::DnDim : sl::Dn;
         return {{back, up, share ? sl::OpenShare : sl::Open, dn}};
     }
-    if (view_ == View::Spec) {
-        return list_strip({{back, sl::Up, share ? sl::ActionsShare : sl::Actions, sl::Dn}}, first_, std::max(1, res_n_ - kPlaceRows + 1));
-    }
+    if (act_sel_ < 0)   // Up at the top goes back to the actions
+        return list_strip({{back, sl::Up, share ? sl::ActionsShare : sl::Actions, sl::Dn}}, first_ + 1, std::max(1, res_n_ - kPlaceRows + 1) + 1);
     const int i = act_sel_;
     const bool valid = i >= 0 && i < n_items_;
     const bool reset_confirm = valid && items_[static_cast<std::size_t>(i)].act == conn::Act::ResetLink &&
@@ -365,11 +283,10 @@ Strip ConnectionPage::labels() const {
     constexpr bool ts_confirm = false;
 #endif
     const sl::Id ok = (reset_confirm || iq_confirm || ts_confirm) ? (share ? sl::ConfirmShare : sl::Confirm)
-                    : valid ? sl::dim_if(conn::act_slot(items_[static_cast<std::size_t>(i)].act, false, share),
+                    : valid ? sl::dim_if(conn::act_slot(items_[static_cast<std::size_t>(i)].act, share),
                                          !items_[static_cast<std::size_t>(i)].enabled)   // a greyed row: its verb greys too
                     : share ? sl::ShareLong : sl::None;
-    Strip l = list_strip({{back, sl::Up, ok, sl::Dn}}, i, act_count());
-    return l;
+    return list_strip({{back, sl::Up, ok, sl::Dn}}, i, act_count() + facts_overflow());
 }
 
 bool ConnectionPage::on_event(Event e) {
@@ -411,85 +328,47 @@ bool ConnectionPage::on_event(Event e) {
         return true;
     }
     if (shrt && e.button == Button::Back) {
-        if (view_ == View::Spec) {
-            if (!direct_spec_) {
-                enter_actions();
-                update(ctx_.now);
-                return true;
-            }
-            return false;   // direct Spec (open_connection): let Ui leave cleanly
-        }
-        if (view_ == View::Actions) {
-            ctx_.toast.clear();
-            enter_overview(tab_);
-            update(ctx_.now);
-            return true;
-        }
-        return false;   // View::Overview: let Ui leave back to ring view
+        if (view_ == View::Overview) return false;   // let Ui leave to the ring view
+        ctx_.toast.clear();
+        enter_overview(tab_);
+        update(ctx_.now);
+        return true;
     }
-    if (shrt && e.button != Button::Back) {
-        if (view_ == View::Overview) {
-            switch (e.button) {
-            case Button::Plus:
-                if (tab_ == conn::Tab::Source) tab_ = conn::Tab::Cable;
-                else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Sink;
-                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                update(ctx_.now);
-                return true;
-            case Button::Minus:
-                if (tab_ == conn::Tab::Sink) tab_ = conn::Tab::Cable;
-                else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Source;
-                title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                update(ctx_.now);
-                return true;
-            case Button::Ok:
-                enter_actions();
-                update(ctx_.now);
-                return true;
-            default: return false;
-            }
-        }
+    if (shrt && view_ == View::Overview) {
         switch (e.button) {
         case Button::Plus:
-            if (view_ == View::Actions) {
-                if (act_sel_ + 1 < act_count()) act_sel_++;
-                ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))] = static_cast<uint8_t>(act_sel_);
-            } else if (first_ + kPlaceRows < res_n_) {
-                first_++;
+            if (tab_ != conn::Tab::Sink) tab_ = static_cast<conn::Tab>(static_cast<int>(tab_) + 1);
+            break;
+        case Button::Minus:
+            if (tab_ != conn::Tab::Source) tab_ = static_cast<conn::Tab>(static_cast<int>(tab_) - 1);
+            break;
+        case Button::Ok: enter_place(); break;
+        default: return false;
+        }
+        title_ = &rail::place(static_cast<unsigned>(conn::place_of(tab_)));
+        update(ctx_.now);
+        return true;
+    }
+    if (shrt) {
+        switch (e.button) {
+        case Button::Plus:
+            if (act_sel_ < 0) {
+                if (first_ + kPlaceRows < res_n_) { first_++; anchor_ = 0; }
+            } else if (act_sel_ + 1 < act_count()) {
+                focus_act(act_sel_ + 1);
+            } else if (facts_overflow()) {
+                act_sel_ = -1;   // the actions' rows go to the facts
             }
             break;
         case Button::Minus:
-            if (view_ == View::Actions) {
-                if (act_sel_ > 0) act_sel_--;
-                ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))] = static_cast<uint8_t>(act_sel_);
-            } else if (first_ > 0) {
-                first_--;
-            }
+            if (act_sel_ > 0) focus_act(act_sel_ - 1);
+            else if (act_sel_ < 0 && first_ > 0) { first_--; anchor_ = 0; }
+            else if (act_sel_ < 0) focus_act(act_count() - 1);
             break;
         case Button::Ok: {
-            if (view_ == View::Spec) {
-                enter_actions();
-                update(ctx_.now);
-                return true;
-            }
-            const int i = act_sel_;
-            if (i < 0 || i >= n_items_) break;
-            const conn::Item &it = items_[static_cast<std::size_t>(i)];
-            if (it.act == conn::Act::Details) {
-                enter_spec();
-                update(ctx_.now);
-                return true;
-            }
-            if (it.act == conn::Act::ProbeLog) {
-                enter_spec(true);
-                update(ctx_.now);
-                return true;
-            }
-            if (it.act == conn::Act::Bench) {   // a tool or a page of the place: it may replace this page, so nothing here is touched after
-                const bench::Acts b = bench::actions(conn::place_of(tab_));
-                if (it.arg >= 0 && it.arg < b.n) open_bench_act(*ctx_.ui, b.a[it.arg], ctx_.now);   // a blocked tool opens and says why
-                return true;
-            }
+            if (act_sel_ < 0) { focus_kept(); break; }
+            if (act_sel_ >= n_items_) break;
+            const conn::Item &it = items_[static_cast<std::size_t>(act_sel_)];
             if (it.enabled) activate(it, ctx_.now);
             else set_op(it.why, ctx_.now);
             if (ctx_.ui->menu() != Menu::Connection) return true;
@@ -497,16 +376,17 @@ bool ConnectionPage::on_event(Event e) {
         }
         default: return false;
         }
-        if (view_ == View::Actions && (e.button == Button::Plus || e.button == Button::Minus)) {
-            if (act_sel_ != 0) reset_armed_until_ = 0;
-            const int at = act_sel_;
-            if (at >= 0 && at < n_items_) {
-                if (items_[static_cast<std::size_t>(at)].act != conn::Act::Identify) iq_armed_until_ = 0;
+        if (e.button != Button::Ok) {   // a step off a row disarms its confirm
+            const bool on = act_sel_ >= 0;
+            if (!on || act_ != conn::Act::ResetLink) reset_armed_until_ = 0;
+            if (!on || act_ != conn::Act::Identify) iq_armed_until_ = 0;
 #if K2_TWIN
-                if (items_[static_cast<std::size_t>(at)].act != conn::Act::TwinSave) ts_armed_until_ = 0;
+            if (!on || act_ != conn::Act::TwinSave) ts_armed_until_ = 0;
 #endif
-                if (!items_[static_cast<std::size_t>(at)].enabled)
-                    set_op(items_[static_cast<std::size_t>(at)].why, ctx_.now);
+            if (on) {
+                ctx_.keep.place_sel[static_cast<int>(conn::place_of(tab_))] = static_cast<uint8_t>(static_cast<int>(act_) + 1);
+                const conn::Item &it = items_[static_cast<std::size_t>(act_sel_)];
+                if (!it.enabled) set_op(it.why, ctx_.now);
             }
         }
         update(ctx_.now);
@@ -533,7 +413,7 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     op_until_ = now_ms + ms;
     if (op_until_ == 0) op_until_ = 1;
     const std::string_view sv = op_.view();
-    if (view_ != View::Actions && sv == "Device read") return;
+    if (view_ == View::Overview && sv == "Device read") return;
     // The messages with a tone of their own, grouped: 4 Ok, 5 Error, the rest Caution. The same packed strings the callers pass.
     static constexpr std::array<const char *, 13> kToned{
         K2_P("Cable saved"), K2_P("Cable updated"), K2_P("Device read"), K2_P("Rescanned (rebooted)"),
@@ -581,31 +461,23 @@ void ConnectionPage::build_items() {
     a.alone = pd::identify_alone(a.inline_sink, ctx_.pm_online, ctx_.pm_online ? ctx_.vbus_fast_mv : -1,
                                  fusb302::caps_this_attach(), link.wait_kind());
     a.drp_source = fusb302::source_is_drp();
-    a.caps_valid = held::shown_caps().valid;
     a.cable_valid = held::cable_em().valid;
     a.ask_5a = list_cable(held::shown_caps(), ctx_.ui->power_cut()) != rdintent::LinkCable::Free;
     // The no-PD gate (ROADMAP 2026-11-10, Row C): with the settled verdict "no PD" a device on the line
     // cannot be identified. The alone path (a dual-role phone) is PD-capable and stays offered.
     a.pd_none = verdict_ == pd::PdVerdict::None && (facts_.inline_sink || facts_.sink_seen) && !a.alone;
     n_items_ = conn::place_actions(tab_, a, items_);
-    // The place's tools carry the Bench's readiness: a blocked one is dimmed with its tag and the fact line says why.
-    const SetupState ss = setup_state(ctx_);
-    const bench::Acts b = bench::actions(conn::place_of(tab_));
-    for (int i = 0; i < n_items_; i++) {
-        conn::Item &it = items_[static_cast<std::size_t>(i)];
-        if (it.act != conn::Act::Bench || it.arg < 0 || it.arg >= b.n || b.a[it.arg].kind != bench::ActKind::Tool) continue;
-        const Readiness rd = tool_readiness(b.a[it.arg].arg, ss, ctx_.pm_online);
-        it.enabled = rd.level != ToolLevel::Blocked;
-        it.caution = rd.level == ToolLevel::Caution;
-        it.why = rd.reason;
-        it.tag = rd.level == ToolLevel::Ready ? "" : rd.tag;
-    }
+    if (act_sel_ < 0) return;
+    for (int i = 0; i < n_items_; i++)   // the list can grow over the cursor (Ask for 5A/EPR offers, an inline Reset)
+        if (items_[static_cast<std::size_t>(i)].act == act_) { act_sel_ = i; return; }
+    focus_act(act_sel_);   // its action is gone: the one in its place
 }
 
 // Inline the Vconn read is refused by the driver (an inline K2 never transmits); the sniff method stays available and
 // touches nothing.
 void ConnectionPage::read_cable(uint32_t now_ms) {
     em_read_pending_ = false;
+    pulse_live_ = false;   // a presence pulse yields to the read
     const bool ran = ctx_.ui->run_action(Action::EmarkerScan, now_ms);
     if (ran && ctx_.em_scanning) {   // the stepped read goes on from the main loop: read_cable_done() when it is over
         em_wait_ = true;
@@ -623,7 +495,7 @@ void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
         open_reboot_ask();
     } else if (ran && ctx_.em_found) {
         held::mark_cable_probed();
-        if (view_ == View::Actions) exit_actions();   // the chip details are the result of the read
+        if (view_ == View::Place) ctx_.toast.clear();   // the rows are the result
     } else if (ran && ctx_.em_listen_until != 0) {
         em_read_pending_ = true;
         set_op(K2_R("Listening..."), done_ms);
@@ -631,8 +503,7 @@ void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
                fusb302::last_cable_read().fault == pd::VconnFault::None &&
                ctx_.ui->emk_retry_ok(ctx_.ui->link().attached()) &&
                fusb302::cable_retry_start(fusb302::last_cable_read().mode != emk_attached::Mode::Alone)) {
-        held::clear_cable();   // as read_failed: the Cable view shows the miss's verdict under the toast
-        if (view_ == View::Actions) exit_actions();
+        held::clear_cable();   // as read_failed: the Cable page shows the miss's verdict under the toast
         em_retry_ = true;
         em_retry_attached_ = ctx_.ui->link().attached();
         set_op(K2_R("Reading. Wiggle cable"), done_ms, kRetryToastMs);
@@ -668,11 +539,10 @@ void ConnectionPage::retry_stop() {
     ctx_.toast.clear();
 }
 
-// A failed read clears any stale held cable data and returns to the Cable tab so the user sees the new verdict
-// ("Chip, no answer" / "No chip") with the error toast kept visible.
+// A failed read clears any stale held cable data: the Cable page shows the new verdict ("Chip, no answer" / "No chip") under the
+// error toast.
 void ConnectionPage::read_failed(uint32_t now_ms, const char *why) {
     held::clear_cable();
-    if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
     set_op(why, now_ms);
 }
 
@@ -706,7 +576,6 @@ void ConnectionPage::reboot_go(uint32_t now_ms) {
         set_op(K2_R("Listening..."), ctx_.now);
         return;
     }
-    if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
     set_op(K2_R("Reboot refused. Read again"), now_ms);   // set_op tones it Caution
 }
 
@@ -815,24 +684,6 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
             break;
         }
         break;
-    case conn::Act::Refresh:
-        wake_.spend(now_ms);
-        if (ctx_.ui->attach_detached()) {
-            set_op(conn::tx::kWakingCharger, now_ms, 2500);
-            break;
-        }
-        // Inline the K2 only listens (a re-read asks nothing of the charger or the device): say so, instead of a rescan that
-        // shows nothing. "Ask device" is what asks.
-        if (ctx_.ui->run_action(Action::PdRescan, now_ms)) {
-            if (!ctx_.ui->spoof_unshown())   // else run_action has said why
-                set_op(ctx_.ui->link().inline_mode() || ctx_.inline_mode ? K2_R("Inline. Listens only") : K2_R("Rescanning..."), now_ms, 2500);
-        } else set_op(K2_R("Busy, retry"), now_ms, 1500);   // a negotiation in flight: the refresh waits for it
-        break;
-    case conn::Act::Details:
-    case conn::Act::ProbeLog: break;
-    case conn::Act::ShareCaps:
-        share_caps(now_ms);
-        return;
     case conn::Act::ReadCable:
         read_cable(now_ms);
         break;
@@ -852,14 +703,8 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
                : r.err == emlib::Err::Invalid ? K2_P("No cable read") : K2_P("Flash error"), now_ms);
         break;
     }
-    case conn::Act::SpoofAs:
-        if (!ctx_.ui->push_menu(Menu::Spoof, now_ms)) set_op(K2_R("Test running"), now_ms);
-        return;
     case conn::Act::SavedCables:
         if (!ctx_.ui->push_menu(Menu::Emarker, now_ms)) set_op(K2_R("Test running"), now_ms);
-        return;
-    case conn::Act::ShareCable:
-        share_cable(now_ms);
         return;
     case conn::Act::Identify: {
         const bool inl = ctx_.ui->link().inline_mode() || ctx_.inline_mode;
@@ -901,7 +746,6 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         if (!started) set_op(ctx_.id_no_device ? K2_R("No sink to ask") : K2_R("Identify refused"), now_ms);
         break;
     }
-    case conn::Act::Bench: break;   // on_event opens it (it may leave this page)
 #if K2_TWIN
     case conn::Act::TwinSave: twin_save(now_ms); break;
 #endif
@@ -1023,7 +867,7 @@ conn::Facts Ui::passive_facts() const {
     return f;
 }
 
-// The Charger overview wakes a dark port (conn::wake_candidate: a sleeping source, a bank, or nothing at all) once per page open and per replug, through the Refresh path:
+// The Charger overview wakes a dark port (conn::wake_candidate: a sleeping source, a bank, or nothing at all) once per page open and per replug, through the re-read path:
 // the woken attach is a new session, so the survey's auto read runs on it once. Never while anything blocks the auto read.
 void ConnectionPage::auto_wake(uint32_t now_ms) {
     if (fusb302::line_trial().live) return;   // the direct-plug fallback is moving our Rd on this attach: its own wake, not ours
@@ -1100,7 +944,7 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
     }
     const pd::Link &link = ctx_.ui->link();
     cablepres::Gate g;
-    g.shown = (view_ == View::Overview || (view_ == View::Spec && tab_ == conn::Tab::Cable)) && ctx_.ui->paint_enabled();
+    g.shown = (view_ == View::Overview || tab_ == conn::Tab::Cable) && ctx_.ui->paint_enabled();
     g.cable_live = link.cable_scanned() && !link.cable_stale() && held::cable_em().valid;
     g.vbus_dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     g.detached = !link.attached();
@@ -1180,8 +1024,22 @@ struct Rows {
     int n = 0;       // rows stored (the window)
     int total = 0;   // rows built
     int skip = 0;    // rows before the window
-    void reset(int from) { n = 0; total = 0; skip = from; open = &spill; }
+    // A row is its key and its place in a run of that key (the second "PD"): found again after rows came or went over it.
+    uint32_t want = 0;                // the row to find (the scroll anchor), 0 = none
+    int near = 0, at = -1;            // where it was; where it is now (the nearest such row), -1 = gone
+    uint32_t top = 0;                 // the window's first row
+    uint32_t key_h = 0, key_n = 0;    // the run so far
+    void reset(int from) { n = 0; total = 0; skip = from; open = &spill; key_h = 0; }
+    [[gnu::noinline]] void name_row(const char *key) {
+        const uint32_t h = pg::mix_cstr(1u, key);
+        key_n = h == key_h ? key_n + 1 : 0;
+        key_h = h;
+        const uint32_t id = mix_u32(h, key_n) | 1u;
+        if (total == skip) top = id;
+        if (id == want && (at < 0 || std::abs(total - near) < std::abs(at - near))) at = total;
+    }
     StrBuf<28> &add(const char *key, uint16_t c) {
+        name_row(key);
         R &x = push();
         x.key = key; x.c = c;
         open = &x;
@@ -1399,6 +1257,13 @@ void limit_row(Rows &R, const pd::PowerCut &p) {
     v.put(conn::limit_word(p.why()));
 }
 
+// One survey field without a value: why (conn::sv_word), amber for a question that got no answer; "none" when the answer held nothing.
+[[gnu::noinline]] void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
+    const pd::SvEntry e = survey::state().entry(f);
+    const char *w = conn::sv_word(e);
+    R.add(key, e.state == pd::SvState::NoAnswer ? kCaution : e.state == pd::SvState::Pending ? kFocus : kFaint).put(w[0] ? w : K2_P("none"));
+}
+
 // Only one tab builder runs per paint, but inlined all three their locals add up in paint_body()'s frame,
 // which already holds the Rows (stack budget, tools/stack_depth.py).
 [[gnu::noinline]] void source_rows(Rows &R, const TabData &d) {
@@ -1424,9 +1289,8 @@ void limit_row(Rows &R, const pd::PowerCut &p) {
     if (vp.valid()) {
         const pd::VendorName vn = (id.valid && pd::real_vid(id.vid)) ? id.vendor : pd::vendor_find(vp.vid);
         put_id(R.add(K2_R("ID")), vp.vid, vp.pid, vn.c_str());
-    } else {   // the row says why it is empty: not asked yet (Refresh reads it), asking, no answer, not supported...
-        const char *w = conn::sv_word(survey::state().entry(pd::SvField::Identity));
-        R.row<kFaint, "%s">(K2_R("ID"), w[0] ? w : K2_P("n/a"));
+    } else {
+        word_row(R, K2_R("ID"), pd::SvField::Identity);
     }
     if (r.caps_seen) {
         if (caps.spec_rev != 1 && caps.spec_rev != 2) R.row<kFaint, "no PD">(K2_R("PD"));
@@ -1901,16 +1765,10 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     sink_device_rows(R, iq_ok);
 }
 
-// One survey field as a row of the Details page: what was read, else the word for why it was not (conn::sv_word).
-void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
-    const char *w = conn::sv_word(survey::state().entry(f));
-    R.row<kFaint, "%s">(key, w[0] ? w : K2_P("n/a"));
-}
-
-// The Source tab's second page: what the Refresh survey reads beyond the main rows. An answer that is in is shown whatever
+// What the survey reads beyond the offers and the ID. An answer that is in is shown whatever
 // the survey says (a sniffed one counts); a field without one says its status. Values are built to fit the 19 cells: the
 // external name is copied up to them, lists keep whole entries.
-[[gnu::noinline]] void details_rows(Rows &R) {
+[[gnu::noinline]] void details_rows(Rows &R, bool stale_cable) {
     const pd::SourceCaps &caps = held::shown_caps();
     if (!caps.valid) word_row(R, K2_R("Caps"), pd::SvField::Caps);   // the offer itself is the Source tab's rows
 
@@ -1918,11 +1776,13 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
     if (mi.valid && (mi.name[0] || mi.vid || mi.pid)) put_mfr_row(R, "Mfr", mi);
     else word_row(R, K2_R("Mfr"), pd::SvField::MfrInfo);
 
-    // The headline shows the rating; a row only when the source has a separate EPR one or a real VID.
     const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
     if (ce.valid) {
-        if (ce.epr_pdp_w) R.row<kText, "PDP %uW EPR %uW">(K2_R("Ext"), ce.pdp_w, ce.epr_pdp_w);
-        if (pd::real_vid(ce.vid)) put_id(R.add(ce.epr_pdp_w ? K2_R("Ext ID") : K2_R("Ext")), ce.vid, ce.pid, pd::vendor_find(ce.vid).c_str());
+        if (ce.pdp_w || ce.epr_pdp_w) {
+            StrBuf<28> &v = R.row<kText, "PDP %uW">(K2_R("Ext"), ce.pdp_w);
+            if (ce.epr_pdp_w) v.fmt<" EPR %uW">(ce.epr_pdp_w);
+        }
+        if (pd::real_vid(ce.vid)) put_id(R.add(K2_R("Ext ID")), ce.vid, ce.pid, pd::vendor_find(ce.vid).c_str());
     } else word_row(R, K2_R("Ext"), pd::SvField::CapsExt);
 
     const pd::VdmInfo &vdm = fusb302::vdm();
@@ -1933,10 +1793,18 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         R.row<kText, "%s %u%s">(K2_R("Modes"),
             pd::svid_name(vdm.modes_svid).c_str(), vdm.num_modes, vdm.num_modes == 1 ? K2_R(" mode") : K2_R(" modes"));
     } else word_row(R, K2_R("Modes"), pd::SvField::Modes);
+
+    if (const pd::Emarker &em = held::cable_em(); em.valid && em.max_voltage_v && em.max_current_a)
+        R.add(K2_R("Cable"), stale_cable ? kFaint : kText).fmt<"%uV %uA">(em.max_voltage_v, em.max_current_a);
+    else word_row(R, K2_R("Cable"), pd::SvField::Cable);
 }
 
-// The answers beyond the survey, one row each and none for a question without an answer; a byte that means "not reported" is left out.
-[[gnu::noinline]] void answer_rows(Rows &R) {
+// The answers beyond the survey, one row each; a byte that means "not reported" is left out. Returns the questions (1 << pd::kAsk*)
+// that have a value here: asked_rows says how the others ended.
+[[gnu::noinline]] uint32_t answer_rows(Rows &R) {
+    uint32_t given = 0;
+    int n = R.total;
+    const auto took = [&](uint32_t bits) { if (R.total != n) given |= bits; n = R.total; };
     const pd::SourceReadout &q = fusb302::source_readout();
     const pd::SourceInfo si = pd::parse_source_info(q.answer(pd::kAskSourceInfo));
     if (si.present_w) {
@@ -1944,6 +1812,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         if (si.max_w) v.fmt<" of %uW">(si.max_w);
     }
     if (si.guaranteed_half_w) R.row<kText, "%mW guaranteed">(K2_R("Min"), si.guaranteed_half_w * 500u);
+    took(1u << pd::kAskSourceInfo);
 
     // Read from the charger's own answers: ext() also takes what an inline device answers.
     if (pd::Status s; pd::parse_status(q.answer(pd::kAskStatus), s) && (s.internal_temp_c || s.temp_status)) {
@@ -1953,6 +1822,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         static constexpr const char *kWord[4] = {"", K2_P("normal"), K2_P("warning"), K2_P("too hot")};
         if (s.temp_status) put_tag(v, kWord[s.temp_status]);
     }
+    took(1u << pd::kAskStatus);
     if (pd::BatteryStatus b; pd::parse_battery_status(q.answer(pd::kAskBatteryStatus), b) && b.present && !b.invalid_ref) {
         pd::BatteryCaps cap;
         pd::parse_battery_caps(q.answer(pd::kAskBatteryCap), cap);
@@ -1963,6 +1833,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         if (b.charging < 3) put_tag(t, kWord[b.charging]);
         if (!t.empty()) R.add(K2_R("Battery")).put(t.view());
     }
+    took(1u << pd::kAskBatteryStatus | 1u << pd::kAskBatteryCap);
     const std::span<const uint8_t> cc = q.answer(pd::kAskCountryCodes);   // count, reserved, two letters each
     StrBuf<28> *v = nullptr;
     for (std::size_t i = 2; i + 1 < cc.size() && i < 2u + 2u * cc[0]; i += 2) {
@@ -1970,6 +1841,8 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         if (!v->empty()) v->put_char(' ');
         for (std::size_t k = i; k < i + 2; k++) v->put_char(cc[k] > ' ' && cc[k] < 0x7F ? char(cc[k]) : '?');
     }
+    took(1u << pd::kAskCountryCodes);
+    return given;
 }
 
 // The UFCS session's answers, under the same rule. ufcs_word: bytes `at` and `at` + 1 of an answer, 0 (not given) without one.
@@ -1977,8 +1850,11 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
     const std::span<const uint8_t> p = q->payload(ask);
     return p.size() == ufcs::kAskDefs[unsigned(ask)].len ? unsigned(ufcs::be16(p, at)) : 0u;
 }
-[[gnu::noinline]] void ufcs_rows(Rows &R, const ufcs::Answers *q) {
-    if (!q) return;
+[[gnu::noinline]] uint32_t ufcs_rows(Rows &R, const ufcs::Answers *q) {
+    if (!q) return 0;
+    uint32_t given = 0;
+    int n = R.total;
+    const auto took = [&](int ask) { if (R.total != n) given |= 1u << ask; n = R.total; };
     if (const unsigned mv = ufcs_word(q, ufcs::kAskSource, 4) * ufcs::kUnitMv)
         R.row<kText, "%mV %mA">(K2_R("UFCS"), mv, ufcs_word(q, ufcs::kAskSource, 6) * ufcs::kUnitMa);
     if (const unsigned t = ufcs_word(q, ufcs::kAskSource, 2)) {   // internal, port: C + 50, 0 = not given
@@ -1992,6 +1868,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
             v.fmt<"%uC">(unsigned(c < 0 ? -c : c));
         }
     }
+    took(ufcs::kAskSource);
     const unsigned vid = ufcs_word(q, ufcs::kAskDevice, 0), id = ufcs_word(q, ufcs::kAskDevice, 2);
     if (vid | id) R.row<kText, "%x4:%x4">(K2_R("UF ID"), vid, id);
     const unsigned hw = ufcs_word(q, ufcs::kAskDevice, 4), sw = ufcs_word(q, ufcs::kAskDevice, 6);
@@ -2000,6 +1877,7 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         if (hw) v.fmt<"hw %x4">(hw);
         if (sw) v.fmt<"%ssw %x4">(hw ? " " : "", sw);
     }
+    took(ufcs::kAskDevice);
     if (ufcs::CableInfo c; ufcs::decode_cable_info(q->payload(ufcs::kAskCable), c) && (c.mv || c.ma || c.mohm)) {
         StrBuf<28> &v = R.add(K2_R("UF cbl"));
         if (c.mv) v.fmt<"%lV ">(c.mv);
@@ -2009,193 +1887,62 @@ void word_row(Rows &R, strpack::detail::Ref key, pd::SvField f) {
         v.truncate(uint16_t(v.size() - !v.empty()));
         put_tag(v, r.view());
     }
+    took(ufcs::kAskCable);
     if (q->len[ufcs::kAskError] == 4) {
         const unsigned hi = ufcs_word(q, ufcs::kAskError, 0), lo = ufcs_word(q, ufcs::kAskError, 2);
         if (hi | lo) R.row<kCaution, "%x4%x4">(K2_R("UF err"), hi, lo);
         else R.row<kText, "none">(K2_R("UF err"));
     }
+    took(ufcs::kAskError);
+    return given;
 }
 
-// How each question ended, one row per question that was asked.
-[[gnu::noinline]] void asked_rows(Rows &R, const ufcs::Answers *u) {
+// How the questions beyond the survey ended, one row per question asked that has no value above (pd_given, uf_given).
+[[gnu::noinline]] void asked_rows(Rows &R, const ufcs::Answers *u, uint32_t pd_given, uint32_t uf_given) {
     enum : uint8_t { kAnswered, kNoAnswer, kUnsupported, kRefused, kAsking, kCut };
     const auto row = [&](const char *key, unsigned how) {
         static constexpr const char *kWord[6] = {K2_P("answered"), K2_P("no answer"), K2_P("not supported"), K2_P("refused"), K2_P("asking..."), K2_P("cut")};
-        static constexpr uint16_t kInk[6] = {kOk, kCaution, kFaint, kFaint, kFocus, kFaint};
+        static constexpr uint16_t kInk[6] = {kText, kCaution, kFaint, kFaint, kFocus, kFaint};
         R.add(key, kInk[how]).put(kWord[how]);
     };
     static constexpr const char *kPd[pd::kAskCount] = {K2_P("Power"), K2_P("Status"), K2_P("Bat cap"), K2_P("Battery"), K2_P("Country"), K2_P("Ctry")};
     const pd::SourceReadout &q = fusb302::source_readout();
     static_assert(int(pd::Asked::NoAnswer) == kNoAnswer && int(pd::Asked::NotSupported) == kUnsupported && int(pd::Asked::Rejected) == kRefused);
     for (unsigned i = 0; i < pd::kAskCount; i++)
-        if (q.len[i] || q.ask[i] != pd::Asked::No) row(kPd[i], q.len[i] ? unsigned(kAnswered) : unsigned(q.ask[i]));
+        if (!(pd_given >> i & 1u) && (q.len[i] || q.ask[i] != pd::Asked::No)) row(kPd[i], q.len[i] ? unsigned(kAnswered) : unsigned(q.ask[i]));
     if (!u) return;
     static constexpr const char *kUf[ufcs::kAsks] = {K2_P("UF src"), K2_P("UF dev"), K2_P("UF cbl"), K2_P("UF err"), K2_P("UF wdog"), K2_P("UF auth")};
     for (unsigned i = 0; i < ufcs::kAsks; i++) {
         const ufcs::Answer a = u->state[i];
-        if (a == ufcs::Answer::NotAsked) continue;
+        if (a == ufcs::Answer::NotAsked || (uf_given >> i & 1u)) continue;
         row(kUf[i], a == ufcs::Answer::Pending ? kAsking : a == ufcs::Answer::Cut ? kCut : a == ufcs::Answer::Silent ? kNoAnswer
                   : a != ufcs::Answer::Refused ? kAnswered : u->reason[i] == ufcs::kRefuseUnsupported ? kUnsupported : kRefused);
     }
 }
 
 // k2-plain-begin: constexpr fit checks over plain samples
-constexpr bool charger_log_rows_fit() {
-    for (std::string_view k : {"Read", "Caps", "ID", "SVIDs", "Modes", "Ext", "Mfr", "EPR", "Cable", "Resets"})
+constexpr bool charger_tail_rows_fit() {
+    for (std::string_view k : {"Read", "Caps", "ID", "SVIDs", "Modes", "Ext", "Ext ID", "Mfr", "Cable", "Resets"})
         if (k.size() * 6 + 4 > static_cast<std::size_t>(kValX - kKeyX)) return false;
-    return std::string_view("8 ok, 8 unsup, 8 no").size() <= static_cast<std::size_t>(kValCells) &&
-           std::string_view("8 ok, 8 no answer").size() <= static_cast<std::size_t>(kValCells) &&
+    return std::string_view("8 of 8 answered").size() <= static_cast<std::size_t>(kValCells) &&
            std::string_view("PDP 140W EPR 240W").size() <= static_cast<std::size_t>(kValCells) &&
            std::string_view("255 tx, 255 rx").size() <= static_cast<std::size_t>(kValCells);
 }
-static_assert(charger_log_rows_fit(), "Charger Log keys and summary lines fit their columns");
+static_assert(charger_tail_rows_fit(), "the Charger page's keys and summary lines fit their columns");
 // k2-plain-end
 
-// Link -> Charger -> Log: survey summary plus per-command replies and failures so the status bar stays quiet.
-[[gnu::noinline]] void charger_log_rows(Rows &R, const TabData &d) {
+// The end of the Charger page: how many of the survey's questions got an answer (each empty row above says how its own ended), and
+// the Hard Resets of this attach. `all`: a survey that never ran says so.
+[[gnu::noinline]] void read_rows(Rows &R, bool all) {
     const pd::Survey &sv = survey::state();
     if (sv.running()) {
-        R.row<kFocus, "Reading %u/%u">(K2_R("Read"), sv.resolved(), sv.planned());
+        R.row<kFocus, "reading %u/%u">(K2_R("Read"), sv.resolved(), sv.planned());
     } else if (sv.ran()) {
         const unsigned g = sv.got(), r = sv.refused(), s = sv.silent();
-        const uint16_t col = s ? kCaution : r ? kText : kOk;
-        StrBuf<28> &v = R.add(K2_R("Read"), col);
-        if (!r && !s) {
-            v.fmt<"%u replied">(g);
-        } else {
-            v.fmt<"%u ok, ">(g);
-            if (r && s) v.fmt<"%u unsup, %u no">(r, s);
-            else if (r) v.fmt<"%u unsup">(r);
-            else v.fmt<"%u no answer">(s);
-        }
-    } else {
+        R.add(K2_R("Read"), s ? kCaution : r ? kText : kOk).fmt<"%u of %u answered">(g, g + r + s);
+    } else if (all) {
         R.row<kFaint, "not asked">(K2_R("Read"));
     }
-
-    auto fallback = [&](const char *key, const pd::SvEntry &e) {
-        const char *w = conn::sv_word(e);
-        const uint16_t col = e.state == pd::SvState::NoAnswer ? kCaution : e.state == pd::SvState::Pending ? kFocus : kFaint;
-        R.add(key, col).put(w[0] ? w : K2_P("not asked"));
-    };
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::Caps);
-        if (e.state == pd::SvState::Got) {
-            if (d.caps && d.caps->valid && d.caps->num_pdos > 0) {
-                StrBuf<28> &v = R.row<kOk, "%u%s">(K2_R("Caps"), d.caps->num_pdos, d.caps->num_pdos == 1 ? K2_R(" PDO") : K2_R(" PDOs"));
-                if (d.r && d.r->src_max_mw) v.fmt<", %wW">(d.r->src_max_mw);
-            } else {
-                R.row<kOk, "replied">(K2_R("Caps"));
-            }
-        } else {
-            fallback(K2_P("Caps"), e);
-        }
-    }
-
-    const pd::VdmInfo &vdm = fusb302::vdm();
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::Identity);
-        if (e.state == pd::SvState::Got) {
-            const pd::VidPid vp = pd::resolve_vid_pid(vdm.identity, fusb302::ext());
-            if (vp.valid()) {
-                const pd::VendorName vn = (vdm.identity.valid && pd::real_vid(vdm.identity.vid))
-                                          ? vdm.identity.vendor : pd::vendor_find(vp.vid);
-                put_id(R.add(K2_R("ID"), kOk), vp.vid, vp.pid, vn.c_str());
-            } else {
-                R.row<kOk, "replied">(K2_R("ID"));
-            }
-        } else {
-            fallback("ID", e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::Svids);
-        if (e.state == pd::SvState::Got) {
-            if (vdm.num_svids > 0)
-                R.row<kOk, "%u%s">(K2_R("SVIDs"), vdm.num_svids, vdm.num_svids == 1 ? K2_R(" SVID") : K2_R(" SVIDs"));
-            else
-                R.row<kOk, "replied">(K2_R("SVIDs"));
-        } else {
-            fallback(K2_P("SVIDs"), e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::Modes);
-        if (e.state == pd::SvState::Got) {
-            if (vdm.num_modes > 0)
-                R.row<kOk, "%u%s">(K2_R("Modes"), vdm.num_modes, vdm.num_modes == 1 ? K2_R(" mode") : K2_R(" modes"));
-            else
-                R.row<kOk, "replied">(K2_R("Modes"));
-        } else {
-            fallback(K2_P("Modes"), e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::CapsExt);
-        if (e.state == pd::SvState::Got) {
-            const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-            if (ce.valid && ce.epr_pdp_w) {
-                R.row<kOk, "PDP %uW EPR %uW">(K2_R("Ext"), ce.pdp_w, ce.epr_pdp_w);
-            } else if (ce.valid && ce.pdp_w) {
-                R.row<kOk, "PDP %uW">(K2_R("Ext"), ce.pdp_w);
-            } else if (ce.valid && pd::real_vid(ce.vid)) {
-                put_id(R.add(K2_R("Ext"), kOk), ce.vid, ce.pid, nullptr);
-            } else {
-                R.row<kOk, "replied">(K2_R("Ext"));
-            }
-        } else {
-            fallback("Ext", e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::MfrInfo);
-        if (e.state == pd::SvState::Got) {
-            const pd::ManufacturerInfo &mi = fusb302::ext().mfr;
-            if (mi.valid && mi.name[0]) {
-                StrBuf<28> &v = R.add(K2_R("Mfr"), kOk);
-                for (std::size_t i = 0; i < sizeof mi.name && mi.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++)
-                    v.put_char(mi.name[i]);
-            } else if (mi.valid && (mi.vid || mi.pid)) {
-                put_id(R.add(K2_R("Mfr"), kOk), mi.vid, mi.pid, nullptr);
-            } else {
-                R.row<kOk, "replied">(K2_R("Mfr"));
-            }
-        } else {
-            fallback("Mfr", e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::EprList);
-        if (e.state == pd::SvState::Got) {
-            const std::span<const uint32_t> epr = held::epr_raw();
-            if (epr.size() > 7)
-                R.row<kOk, "%u EPR PDOs">(K2_R("EPR"), uint32_t(epr.size() - 7));
-            else
-                R.row<kOk, "replied">(K2_R("EPR"));
-        } else {
-            fallback("EPR", e);
-        }
-    }
-
-    {
-        const pd::SvEntry e = sv.entry(pd::SvField::Cable);
-        const pd::Emarker &em = held::cable_em();
-        if (e.state == pd::SvState::Got || (e.state == pd::SvState::NotAsked && em.valid)) {
-            if (em.valid && em.max_voltage_v && em.max_current_a)
-                R.row<kOk, "%uV %uA">(K2_R("Cable"), em.max_voltage_v, em.max_current_a);
-            else
-                R.row<kOk, "replied">(K2_R("Cable"));
-        } else {
-            fallback(K2_P("Cable"), e);
-        }
-    }
-
-    asked_rows(R, d.ufcs);
     const pd::SinkStatus &sk = fusb302::sink_status();
     if (sk.hard_resets > 0 || sk.source_hard_resets > 0)
         R.row<kCaution, "%u tx, %u rx">(K2_R("Resets"), sk.hard_resets, sk.source_hard_resets);
@@ -2209,15 +1956,16 @@ static_assert(charger_log_rows_fit(), "Charger Log keys and summary lines fit th
 
 namespace {
 
-// A place page's Info list: the identity block's band (y22..67, kit::kIdY) and the fact list under it, with a 4 px lane on
-// the right for the scroll thumb. Actions live on the Actions sub-page (kit::RowList).
+// A place page: the identity block's band (y22..45, kit::kIdY), the action rows, the fact list under them with a 4 px lane on the
+// right for the scroll thumb. The facts own the whole list band while they scroll (ConnectionPage::facts_y).
 using kit::kPlaceListY;
 constexpr int16_t kLane = 4;
 constexpr int kPlaceSlots = (kFooterY - kPlaceListY) / kRowPitch;   // 9
-static_assert(kPlaceSlots == ConnectionPage::kPlaceRows && kPlaceSlots <= kVisRows, "a place page shows nine list rows under its identity block");
+static_assert(kPlaceSlots == ConnectionPage::kPlaceRows && kPlaceSlots <= kVisRows && kRowPitch == ConnectionPage::kFactPitch,
+              "a place page shows nine list rows under its identity block");
 static_assert(kValX + kValCells * 8 <= 208 - kLane, "the value column ends before the scroll lane");
 
-// The window of R (already windowed by the builder), painted from kPlaceListY down to the footer: one 21 px row per
+// The window of R (already windowed by the builder), painted from y0 down to the footer: one 21 px row per
 // slot, a slot repainted alone when its hash moved (Row D), the vacated slots cleared, and a 4 px lane at the right edge
 // for its scroll thumb.
 struct ListDrawState {
@@ -2226,10 +1974,8 @@ struct ListDrawState {
     PaintBudget *bg = nullptr;
 };
 
-bool paint_list(const Surface &c, const Rows &R, bool dim,
+bool paint_list(const Surface &c, const Rows &R, int16_t y0, int slots, bool dim,
                 std::array<uint32_t, kVisRows> &sig_io, uint8_t &n_io, ListDrawState &st) {
-    constexpr int16_t y0 = kPlaceListY;
-    constexpr int slots = kPlaceSlots;
     const int n = std::clamp(R.n, 0, slots);
     const int16_t w = static_cast<int16_t>(c.w - kLane);
     constexpr int16_t kKeyDy = kit::row_text_y(kRowPitch, 12), kValDy = kit::row_text_y(kRowPitch, 16);
@@ -2281,7 +2027,7 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
         if (st.bg && !st.bg->admit(static_cast<int>(c.w) * kRowPitch, true)) return false;
         sig_io[static_cast<std::size_t>(i)] = sigs[static_cast<std::size_t>(i)];
         const Rows::R &row = R.r[i];
-        gfx_fill(c, 0, y, w, 1, kBg);
+        gfx_fill(c, 0, y, w, 1, i == 0 && y0 != kPlaceListY ? kRule : kBg);   // the actions above end in a hairline
         const kit::Box body{0, static_cast<int16_t>(y + 1), w, static_cast<int16_t>(kRowPitch - 1)};
         kit::TextRun runs[3];
         int nr = 0;
@@ -2312,26 +2058,21 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
     return true;
 }
 
-// Clamped so the Info fact list never ends above the last slot.
-int place_first(int first, int total) {
-    return std::clamp(first, 0, std::max(0, total - kPlaceSlots));
-}
-
 // The scroll thumb in the lane (x220..223 of the list band): a 3 px (ListView::kBarW) kInk3 bar for the window's share
 // of the list, only when the list overflows; the lane's ground otherwise. Painted when (first, total) moved.
-bool paint_thumb(const Surface &c, int first, int total, uint32_t &sig, PaintBudget *bg) {
+bool paint_thumb(const Surface &c, int16_t y0, int slots, int first, int total, uint32_t &sig, PaintBudget *bg) {
     const uint32_t h = (uint32_t(first) << 8 | uint32_t(total)) + 1u;
     if (h == sig) return true;
-    const int16_t x = static_cast<int16_t>(c.w - kLane), band = static_cast<int16_t>(kFooterY - kPlaceListY);
+    const int16_t x = static_cast<int16_t>(c.w - kLane), band = static_cast<int16_t>(kFooterY - y0);
     if (bg && !bg->admit(static_cast<int>(kLane) * band, true)) return false;
     sig = h;
-    const ListState st{total, kPlaceSlots, first};
-    if (!st.overflows()) { gfx_fill(c, x, kPlaceListY, kLane, band, kBg); return true; }
+    const ListState st{total, slots, first};
+    if (!st.overflows()) { gfx_fill(c, x, y0, kLane, band, kBg); return true; }
     int pos = 0, len = 0;
     st.thumb(band, pos, len);
-    const kit::Box thumb{static_cast<int16_t>(x + 1), static_cast<int16_t>(kPlaceListY + pos),
+    const kit::Box thumb{static_cast<int16_t>(x + 1), static_cast<int16_t>(y0 + pos),
                          ListView::kBarW, static_cast<int16_t>(len)};
-    kit::fill_except(c, {x, kPlaceListY, kLane, band}, &thumb, 1, kBg);
+    kit::fill_except(c, {x, y0, kLane, band}, &thumb, 1, kBg);
     gfx_fill(c, thumb.x, thumb.y, thumb.w, thumb.h, kInk3);
     return true;
 }
@@ -2371,7 +2112,7 @@ void add_soc_chip(Ident &id, const pd::BatteryCaps &bat, const pd::BatteryStatus
     }
 }
 
-// The offers with the survey's EPR list merged in (positions 8 on: 28 V, the EPR AVS), as Spec & offers and the web show them.
+// The offers with the survey's EPR list merged in (positions 8 on: 28 V, the EPR AVS), as the Charger page and the web show them.
 std::span<const pd::Pdo> link_offers(const pd::SourceCaps &caps, int rows, std::array<pd::Pdo, pd::kMaxPdos> &all) {
     std::size_t np = 0;
     for (std::size_t i = 0; i < all.size(); i++)
@@ -2560,11 +2301,14 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
 }  // namespace
 
 namespace {
-// What the Info page paints under its identity block: the fact rows `build` adds (no action rows). Built once to
-// count, then for the window.
+// What a place page paints under its actions: the fact rows `build` adds. Built once to count, then for the window. A list that
+// changed over the window's first row (a power cut, new offers) keeps that row in place.
 struct PlaceList {
+    int16_t y0;
+    int slots;
     int &first;
-    uint8_t &res_n, &tot_n;
+    uint32_t &anchor;
+    uint8_t &res_n;
     uint32_t &thumb_sig;
     std::array<uint32_t, kVisRows> &sig;
     uint8_t &n_io;
@@ -2574,15 +2318,18 @@ using BuildRowsFn = void (*)(Rows &, const void *);
 [[gnu::noinline]] bool paint_place_list(const Surface &c, bool dim, PlaceList s, BuildRowsFn build, const void *ctx) {
     Rows R;
     R.reset(Rows::kCountOnly);
+    R.want = s.anchor;
+    R.near = s.first;
     build(R, ctx);
     const int total = R.total;
-    s.first = place_first(s.first, total);
+    s.first = std::clamp(R.at >= 0 ? R.at : s.first, 0, std::max(0, total - s.slots));
     s.res_n = static_cast<uint8_t>(total);
-    s.tot_n = static_cast<uint8_t>(total);
+    R.want = 0;
     R.reset(s.first);
     build(R, ctx);
-    if (!paint_list(c, R, dim, s.sig, s.n_io, s.st)) return false;
-    return paint_thumb(c, s.first, total, s.thumb_sig, s.st.bg);
+    s.anchor = s.first > 0 ? R.top : 0;
+    if (!paint_list(c, R, s.y0, s.slots, dim, s.sig, s.n_io, s.st)) return false;
+    return paint_thumb(c, s.y0, s.slots, s.first, total, s.thumb_sig, s.st.bg);
 }
 
 // The place's heading, as the Link Overview names its section.
@@ -2616,18 +2363,22 @@ bool place_stale(conn::Tab tab, const TabData &d) {
 struct BodyBuildCtx {
     conn::Tab tab;
     const TabData *d;
-    bool log = false;
 };
 void build_body_rows(Rows &R, const void *p) {
     const auto &ctx = *static_cast<const BodyBuildCtx *>(p);
-    if (ctx.log && ctx.tab == conn::Tab::Source) {
-        charger_log_rows(R, *ctx.d);
-        return;
-    }
+    const TabData &d = *ctx.d;
     switch (ctx.tab) {
-    case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) { details_rows(R); answer_rows(R); ufcs_rows(R, ctx.d->ufcs); } break;
-    case conn::Tab::Cable: cable_rows(R, *ctx.d); break;
-    case conn::Tab::Sink: sink_rows(R, *ctx.d); break;
+    case conn::Tab::Source: {
+        source_rows(R, d);
+        if (d.waiting) { read_rows(R, false); break; }
+        details_rows(R, d.stale_cable);
+        const uint32_t pd_given = answer_rows(R), uf_given = ufcs_rows(R, d.ufcs);
+        asked_rows(R, d.ufcs, pd_given, uf_given);
+        read_rows(R, true);
+        break;
+    }
+    case conn::Tab::Cable: cable_rows(R, d); break;
+    case conn::Tab::Sink: sink_rows(R, d); break;
     }
 }
 
@@ -2655,10 +2406,18 @@ void build_no_pd_rows(Rows &R, const void *p) {
         fc_pill_text(ctx.fc, fcn);
         if (!fcn.view().empty()) R.row<kEnergy, "%s">(K2_R("Legacy"), fcn.view());
     }
-    if (ctx.tab == conn::Tab::Source) ufcs_rows(R, ctx.ufcs);
+    if (ctx.tab == conn::Tab::Source) {
+        asked_rows(R, ctx.ufcs, ~0u, ufcs_rows(R, ctx.ufcs));
+        read_rows(R, false);
+    }
 }
 
-void noop_build_rows(Rows &, const void *) {}
+// Nothing on the port: the Sink page's one row (a page never opens blank), and what is left of a read on the Charger page.
+void build_empty_rows(Rows &R, const void *p) {
+    const conn::Tab tab = *static_cast<const conn::Tab *>(p);
+    if (tab == conn::Tab::Sink) R.row<kDim, "not asked">(K2_R("Caps"));
+    else if (tab == conn::Tab::Source) read_rows(R, false);
+}
 
 // ---- The Overview: Charger, Cable, Sink as text rows (kit::Section, UI_SYSTEM 5.17), the contract pinned under them ----------
 // Unfocused, a section shows one row; the focused one takes the rows the others leave (kLinkFillRows), "+N more" only when its
@@ -2967,7 +2726,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
     };
     if (f.detached) {   // `pd detach`: the K2's own doing, before any guess from the lines
         t.head.fmt<"Detached by USB">();
-        t.line.put(text::conn::kCableResetL);
+        t.line.put(text::conn::kDetachedL);
     } else if (verdict == pd::PdVerdict::None && none_why == pd::PdNoneWhy::SourceNeverOffered) {
         if (d.vbus_mv >= 1000 && rp_ma > 0) {
             put_rp_live(K2_P("NO PD"));
@@ -3254,50 +3013,50 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
     return true;
 }
 
-bool ConnectionPage::paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink) {
-    const bool empty = conn::tab_empty(tab_, facts_) &&
-                       !(tab_ == conn::Tab::Sink && (k2_is_sink(ctx_.ui->link(), ctx_.inline_mode) || fusb302::identify_current()));
-    if (empty) {
-        const conn::Empty e = conn::empty_state(tab_, facts_);
-        return paint_ident_dim(ctx_.content, tab_, e.title, e.hint, id_sig_, ctx_.budget);
+// The action rows over the facts; while the facts scroll there are none. A new height (an action came or went, the facts took the
+// band or gave it back) starts everything under the identity afresh.
+bool ConnectionPage::paint_actions(uint32_t now_ms) {
+    if (const int16_t y = facts_y(); y != list_y_) {
+        list_y_ = y;
+        row_sig_.fill(0);
+        body_n_ = 0;
+        tail_cleared_ = false;
+        body_clear_y_ = kFooterY;
+        thumb_sig_ = 0;
+        ctx_.rows.detach();
+        if (act_sel_ >= 0) ctx_.rows.init_window(ctx_.content, kPlaceListY, &ConnectionPage::row_fn, this, n_items_);
     }
-    if (no_pd_body()) {
-        return paint_ident_dim(ctx_.content, tab_, text::conn::kNoPd, conn::no_pd_line(tab_, none_why_), id_sig_, ctx_.budget);
-    }
-    TabData d;
-    fill_tab_data(&d, r, caps, sink);
-    return paint_place_ident(ctx_.content, tab_, d, id_sig_, ctx_.budget);
+    if (act_sel_ < 0) return true;
+    ctx_.rows.set_count(act_count());
+    ctx_.rows.select(act_sel_);
+    ctx_.rows.draw(now_ms, ctx_.budget);
+    return !(ctx_.budget && ctx_.budget->more);
 }
 
 // A body kind or tab change starts the place list over (a list that leaves the empty state starts at its top).
 void ConnectionPage::open_body(Body b) {
     if (body_ == b && body_tab_ == tab_) return;
-    if (b != Body::Empty && body_ == Body::Empty) first_ = 0;
+    if (b != Body::Empty && body_ == Body::Empty) first_ = 0, anchor_ = 0;
     body_ = b; body_tab_ = tab_;
     row_sig_.fill(0); body_n_ = 0; tail_cleared_ = ctx_.blank;
     body_clear_y_ = kFooterY; id_sig_ = thumb_sig_ = 0;
 }
 
-// The empty Device page's one row: a page never opens blank.
-void build_empty_sink_rows(Rows &R, const void *) { R.row<kDim, "not asked">(K2_R("Caps")); }
-
-// An empty Info page: the dim headline and hint in its identity block; the Device page adds what is missing.
-bool ConnectionPage::paint_empty(bool) {
+// An empty place: the dim headline and hint in its identity block.
+bool ConnectionPage::paint_empty() {
     const conn::Empty e = conn::empty_state(tab_, facts_);
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
     open_body(Body::Empty);
     if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st},
-                            tab_ == conn::Tab::Sink ? build_empty_sink_rows : noop_build_rows, nullptr);
+    return paint_place_list(c, false, {facts_y(), fact_slots(), first_, anchor_, res_n_, thumb_sig_, row_sig_, body_n_, st}, build_empty_rows, &tab_);
 }
 
-bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink,
-                                bool redraw) {
+bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink) {
     // The no-PD gate (ROADMAP 2026-11-10, Row C): checked before allocating TabData / Rows on this frame.
-    if (!spec_log_ && no_pd_body()) {
-        const bool done = paint_no_pd_body(r, redraw);
+    if (no_pd_body()) {
+        const bool done = paint_no_pd_body(r);
         if (done) g_conn_body_passes++;
         return done;
     }
@@ -3312,23 +3071,18 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     const auto &d = *static_cast<const TabData *>(tab_data);
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    open_body(spec_log_ ? Body::Log : Body::Rows);
-    if (spec_log_ && conn::tab_empty(tab_, facts_)) {
-        const conn::Empty e = conn::empty_state(tab_, facts_);
-        if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
-    } else if (!paint_place_ident(c, tab_, d, id_sig_, bg)) {
-        return false;
-    }
+    open_body(Body::Rows);
+    if (!paint_place_ident(c, tab_, d, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    const BodyBuildCtx bctx{tab_, &d, spec_log_};
-    const bool dim = !spec_log_ && ((tab_ == conn::Tab::Cable && d.stale_cable) || place_stale(tab_, d));   // a LAST read: every value grey, no unit colours
-    return paint_place_list(c, dim, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
+    const BodyBuildCtx bctx{tab_, &d};
+    const bool dim = (tab_ == conn::Tab::Cable && d.stale_cable) || place_stale(tab_, d);   // a LAST read: every value grey, no unit colours
+    return paint_place_list(c, dim, {facts_y(), fact_slots(), first_, anchor_, res_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
 }
 
 // The no-PD body (ROADMAP 2026-11-10, Row C): the dim identity headline (NO PD) and its one line, then only the rows
 // that are actually measured - the Type-C advertisement (Rp level + VBUS), the draw on the Sink tab, a legacy fast-charge
 // answer on the Source tab. paint_body only calls this when the paint signature moved.
-bool ConnectionPage::paint_no_pd_body(const MatchResult &r, bool) {
+bool ConnectionPage::paint_no_pd_body(const MatchResult &r) {
     const char *line = conn::no_pd_line(tab_, none_why_);
     // The measured rows (at most three). The Type-C row uses the match's Rp reading (the active CC line driven into the
     // Rp window counts even before typec_ma()'s 3 s mark).
@@ -3344,7 +3098,7 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     // The debounced fc and current (Row D): the rows are built every tick, a raw jittering reading would repaint them.
     const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma, ctx_.ui->ufcs_answers()};
-    return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_no_pd_rows, &bctx);
+    return paint_place_list(c, false, {facts_y(), fact_slots(), first_, anchor_, res_n_, thumb_sig_, row_sig_, body_n_, st}, build_no_pd_rows, &bctx);
 }
 
 void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
@@ -3354,7 +3108,6 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
     if (idx < 0 || idx >= p->n_items_) return;
     const conn::Item &it = p->items_[static_cast<std::size_t>(idx)];
     strpack::assign_sv(out.text, it.label);
-    out.section_before = idx > 0 && p->items_[static_cast<std::size_t>(idx - 1)].act == conn::Act::ResetLink;
     if (it.act == conn::Act::ResetLink) {
         const bool armed = before(p->ctx_.now, p->reset_armed_until_);
         if (armed) {
@@ -3377,33 +3130,19 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         out.tail_color = kInk3;
         out.chevron = false;
     } else {
-        if (it.caution) {
-            strpack::assign_sv(out.tail, it.tag);
-            out.tail_color = kCaution;
-        }
-        out.chevron = !it.caution && (it.act == conn::Act::Details || it.act == conn::Act::ProbeLog ||
-                                      it.act == conn::Act::Bench || it.act == conn::Act::SavedCables ||
-                                      it.act == conn::Act::SpoofAs);
+        out.chevron = it.act == conn::Act::SavedCables;
     }
-    if (focused) {   // a blocked reason, else the setup a tool needs; no explainers
-        if ((!it.enabled || it.caution) && it.why && it.why[0]) {
-            strpack::assign_sv(out.note, it.why);
-        } else if (it.act == conn::Act::ReadEpr) {
-            out.note = Ui::present_reboots() ? text::conn::kNoteReadEprSelf : text::conn::kNoteReadEpr;
-        } else if (it.act == conn::Act::Details && p->tab_ == conn::Tab::Source) {
-            out.note = text::conn::kNoteSpecOffers;
-        } else if (it.act == conn::Act::ProbeLog) {
-            out.note = text::conn::kNoteChargerLog;
-        } else if (it.act == conn::Act::Bench) {
-            const bench::Acts b = bench::actions(conn::place_of(p->tab_));
-            if (it.arg >= 0 && it.arg < b.n) strpack::assign_sv(out.note, bench::act_hint(b.a[it.arg]));
-        }
+    if (!focused) return;   // a blocked reason, else the setup an action needs; no explainers
+    if (!it.enabled) {
+        if (it.why && it.why[0]) strpack::assign_sv(out.note, it.why);
+    } else if (it.act == conn::Act::ReadEpr) {
+        out.note = Ui::present_reboots() ? text::conn::kNoteReadEprSelf : text::conn::kNoteReadEpr;
+    }
 #if K2_TWIN
-        else if (it.act == conn::Act::TwinSave) {
-            out.note = text::conn::kNoteLearnInline;   // the setup a learn needs (user 2026-12-01)
-        }
-#endif
+    else if (it.act == conn::Act::TwinSave) {
+        out.note = text::conn::kNoteLearnInline;   // the setup a learn needs (user 2026-12-01)
     }
+#endif
 }
 
 // The bottom bar: what the last action says, else the state of the shown place and the topology word. It goes
@@ -3411,22 +3150,8 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
 void ConnectionPage::paint_status(uint32_t now_ms) {
     StrBuf<40> txt;
     const pd::IdStatus &ids = fusb302::identify_status();
-    const int focus = act_sel_ < 0 ? 0 : first_act() + act_sel_;
-    const bool focus_off = focus >= 0 && focus < n_items_ && !items_[static_cast<std::size_t>(focus)].enabled;
-    // An action row's greyed item names why; the tool's own action says it only when OK is pressed.
-    const conn::Item *row = act_sel_ >= 0 && focus < n_items_ ? &items_[static_cast<std::size_t>(focus)] : nullptr;
-    if (focus_off && act_sel_ >= 0) {
-        txt.put(items_[static_cast<std::size_t>(focus)].why);
-    } else if (row && row->caution && row->why && row->why[0]) {
-        txt.put(row->why);
-    } else if (row && row->act == conn::Act::Bench && !before(now_ms, op_until_)) {   // the focused tool's note
-        const bench::Acts b = bench::actions(conn::place_of(tab_));
-        if (row->arg >= 0 && row->arg < b.n) {   // the note in footer voice: a sentence
-            char dec[64];   // decoded first: the first letter is capitalised, a packed string cannot be sliced
-            const std::string_view hint = strpack::unpack(bench::act_hint(b.a[row->arg]), dec);
-            if (!hint.empty()) txt.fmt<"%c%s">(
-                hint[0] >= 'a' && hint[0] <= 'z' ? static_cast<char>(hint[0] - 'a' + 'A') : hint[0], hint.substr(1));
-        }
+    if (act_sel_ >= 0 && act_sel_ < n_items_ && !items_[static_cast<std::size_t>(act_sel_)].enabled) {   // the greyed row's reason
+        txt.put(items_[static_cast<std::size_t>(act_sel_)].why);
     } else if (tab_ == conn::Tab::Sink && fusb302::interrogate_running()) {
         const pd::IqPhase p = fusb302::interrogate_status().phase;
         txt.put(p == pd::IqPhase::Reset1 || p == pd::IqPhase::Sniff1 ? K2_R("Resetting link...")
@@ -3470,7 +3195,7 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
         }
     }
     // The bottom bar is not painted in the twin-rail chrome: live survey progress reaches the screen as a toast,
-    // while finished query counts and per-command replies live under Link -> Charger -> Log.
+    // the finished counts and how each question ended are rows of the Charger page.
     if (!before(now_ms, op_until_) && txt.view() != status_txt_.view()) {
         const pd::Survey &sv = survey::state();
         if (sv.running()) ctx_.toast.show(FooterTone::Info, txt.view(), now_ms, 1500);
@@ -3519,22 +3244,16 @@ void ConnectionPage::update(uint32_t now_ms) {
         if (ctx_.em_quiet) {   // a listen that heard nothing: standalone VCONN falls into the continuous loop; passive/inline replugs
             if (ctx_.ui->emarker_is_vconn() && ctx_.ui->emk_retry_ok(ctx_.ui->link().attached()) && fusb302::cable_retry_start(true)) {
                 held::clear_cable();
-                if (view_ == View::Actions) exit_actions();
+                ctx_.toast.clear();
                 em_retry_ = true;
                 em_retry_attached_ = ctx_.ui->link().attached();
                 set_op(K2_R("Reading. Wiggle cable"), now_ms, kRetryToastMs);
             } else {
                 read_failed(now_ms, text::conn::kReplugToRead);
             }
-        } else if (view_ == View::Actions) {
-            exit_actions();
+        } else if (view_ == View::Place) {
+            ctx_.toast.clear();   // the rows are the result
         }
-    }
-    if (view_ == View::Actions) {
-        if (act_sel_ < 0) act_sel_ = 0;
-        if (act_sel_ >= act_count()) act_sel_ = std::max(0, act_count() - 1);
-    } else {
-        act_sel_ = -1;
     }
     paint_status(now_ms);
     if (bg && bg->more) return;
@@ -3591,9 +3310,9 @@ void ConnectionPage::update(uint32_t now_ms) {
     // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
     // moved (paint_ident, paint_section, the place list and its thumb, RowList). A steady link writes no pixel.
     const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_current()));
-    if (view_ == View::Spec && !spec_log_ && empty) {
-        paint_empty(false);
-        return;
+    if (view_ == View::Place) {
+        if (!paint_actions(now_ms)) return;
+        if (empty) { paint_empty(); return; }
     }
     g_last_match = match_live(link);
     if (!g_last_match.caps_seen && !pd::is_fake() && link.attached() && !fusb302::pd_traffic()) {
@@ -3606,26 +3325,11 @@ void ConnectionPage::update(uint32_t now_ms) {
     }
     const bool iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     const std::span<const uint32_t> sink = wants_now(iq_ok).pdos;
-    if (view_ == View::Actions) {
-        if (!paint_actions_ident(g_last_match, page_caps(g_last_match), sink)) return;
-        if (!actions_gap_cleared_) {
-            const int16_t gap_y = kit::list_end(kit::kPlaceListY);
-            if (gap_y < kFooterY) {
-                if (bg && !bg->admit(static_cast<int>(ctx_.content.w) * (kFooterY - gap_y), true)) return;
-                gfx_fill(ctx_.content, 0, gap_y, ctx_.content.w, static_cast<int16_t>(kFooterY - gap_y), kBg);
-            }
-            actions_gap_cleared_ = true;
-        }
-        ctx_.rows.set_count(act_count());
-        ctx_.rows.select(act_sel_);
-        ctx_.rows.draw(now_ms, bg);
-        return;
-    }
     if (view_ == View::Overview) {
         paint_overview(g_last_match, page_caps(g_last_match), sink);
         return;
     }
-    paint_body(g_last_match, page_caps(g_last_match), sink, false);
+    paint_body(g_last_match, page_caps(g_last_match), sink);
 }
 
 }  // namespace k2

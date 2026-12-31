@@ -51,10 +51,9 @@ ToolHurt tool_hurt_by(int tool);
 // `pm_online`: the power monitor answers (Loop probe, PD Stress and PD Spec need it).
 Readiness tool_readiness(int tool, const SetupState &st, bool pm_online);
 
-// ---- the places: each a list of actions ---------------------------------------------------------------------------------
-// The places are the ring's Charger, Cable, Device, Battery, Log and K2 pages (ui_ring.hpp); Meter is Home. Every tool of the
-// old hub is one place's action; a place adds the pages that used to sit in the carousel (Test charger, Settings) and the
-// lists that hid behind a tool (Saved cables). Battery is the efficiency recorder's page (BatteryPage, k2/ui/ui_battery.hpp).
+// ---- the places and the Tools list ---------------------------------------------------------------------------------------
+// The places are the Link pages (Charger, Cable, Device), Battery, Log and K2; Meter is Home. Every tool is a row of the Tools
+// page (tools()). Battery is the efficiency recorder's page (BatteryPage, k2/ui/ui_battery.hpp).
 // Pure: the tables and the row texts.
 namespace bench {
 
@@ -72,19 +71,6 @@ struct Act {
 };
 struct Acts { const Act *a; int n; };
 
-Acts actions(Place p);
-// Which place's own tool list a place shows, given what the build holds (K2_LOOPPROBE, K2_TWIN): a place whose tools are built
-// out shows none, never another place's list.
-enum class PlaceList : uint8_t { None, Charger, Cable, Device };
-constexpr PlaceList place_list(Place p, bool loopprobe, bool twin) {
-    switch (p) {
-    case Place::Charger: return PlaceList::Charger;
-    case Place::Cable: return loopprobe ? PlaceList::Cable : PlaceList::None;
-    case Place::Device: return twin ? PlaceList::Device : PlaceList::None;
-    case Place::Battery: case Place::Log: case Place::K2: case Place::Meter: break;
-    }
-    return PlaceList::None;
-}
 Acts tools();
 inline constexpr int kToolsPdBase = 2 + K2_PDSPEC + K2_PDSTRESS;   // charger entries at the front of tools() (ToolsPage adds PD Limit)
 const char *place_name(Place p);

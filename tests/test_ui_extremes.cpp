@@ -199,14 +199,12 @@ static void test_pd_tabs_text() {
     g_stub.caps.pdos[0] = pd::decode_pdo(fixed);
     ui.goto_page(kPdPage, 1100);
     ui.tick(1200);
-    // Release action focus and scroll to the top of the fact list (PD at y 48, "ID" at y 132).
-    ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
+    CHECK_EQ(int(ui.connection_page().facts_y()), 114);   // under two action rows and a note: PD first, "ID" the fifth row
     ui.tick(1300);
     for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        check_text(ui, 4, 137, 50, 153, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 132; rows 0-3 wear kind badges)
+        check_text(ui, 4, 203, 50, 219, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 198; rows 0-3 wear kind badges)
         int pd = 0, off = 0;   // the offer keys are kind badges: PD in its colour, the three absent kinds grey
         for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) pd += g_panel[i] == kit::kKindFill[1], off += g_panel[i] == kInk2;
         CHECK_EQ(pd > kit::kBadgeW * kit::kBadgeH / 2 && pd <= kit::kBadgeW * kit::kBadgeH, true);
@@ -234,17 +232,15 @@ static void test_source_fixed_rows_wrap() {
     for (int i = 0; i < 7; ++i) g_stub.caps.pdos[i] = pd::decode_pdo((uint32_t(mv[i]) * 1000 / 50 << 10) | 300u);
     ui.goto_page(kPdPage, 1100);
     ui.tick(1200);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
     for (uint8_t r = 0; r < rotations(); ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        // rows: SPR (y 48), SPR (69), EPR, PPS, AVS ...; value column x 52, text 3 px below the row top; the wrapped line's
+        // rows from y 88, 21 px each: SPR, SPR, EPR, PPS, AVS ...; value column x 52, text 3 px below the row top; the wrapped line's
         // tail continues its head at a native offset (the landscape map stretches origins, never glyph advances)
-        check_text(ui, 52, 51, 204, 71, kSmall, "5/9/12/15/18/20V", kVolt, kBg);
-        check_text(ui, 52, 51, 204, 71, kSmall, " 3A", kAmp, kBg, 0, false, 16 * kSmall.adv);
-        check_text(ui, 52, 72, 204, 92, kSmall, "24V", kVolt, kBg, 15);
+        check_text(ui, 52, 91, 204, 111, kSmall, "5/9/12/15/18/20V", kVolt, kBg);
+        check_text(ui, 52, 91, 204, 111, kSmall, " 3A", kAmp, kBg, 0, false, 16 * kSmall.adv);
+        check_text(ui, 52, 112, 204, 132, kSmall, "24V", kVolt, kBg, 15);
         parity(ui, 1300);
     }
 }

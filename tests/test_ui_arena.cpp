@@ -211,15 +211,18 @@ static void test_remembered_state_survives_leaving_the_page() {
     ui.goto_page(static_cast<uint8_t>(Page::Home), 1400);
     CHECK(ui.context().keep.home_window == w);
 
-    ui.open_place(bench::Place::Cable, 1500);          // the Cable ring page, entered
+    ui.open_place(bench::Place::Cable, 1500);          // Link entered on the Cable slice
     { std::uint32_t tt = 1500; settle(ui, tt); }
-    press(ui, Button::Ok, 1825);                       // Info -> Actions (linear OK -> Actions)
+    press(ui, Button::Ok, 1825);                       // the Overview -> the Cable page
     press(ui, Button::Plus, 1830);
-    CHECK_EQ(int(ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)]), 1);   // a place remembers its own action
+    const int kept = int(conn::Act::SaveCable) + 1;    // a place remembers its own action, by name: the rows come and go
+    CHECK_EQ(int(ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)]), kept);
     ui.goto_page(static_cast<uint8_t>(Page::Home), 1840);
     ui.open_place(bench::Place::Cable, 1850);
     { std::uint32_t tt = 1850; settle(ui, tt); }
-    CHECK_EQ(int(ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)]), 1);
+    CHECK_EQ(int(ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)]), kept);
+    press(ui, Button::Ok, 1860);
+    CHECK_EQ(ui.connection_page().action_row(), 1);
 
     ui.goto_page(static_cast<uint8_t>(Page::Settings), 1900);
     press(ui, Button::Plus, 2000);
@@ -247,7 +250,7 @@ static void test_a_menu_reenters_on_its_default() {
     const conn::Tab dflt = ui.connection_page().tab();
     CHECK(ui.pop_menu(1350));
     const conn::Tab other = dflt == conn::Tab::Cable ? conn::Tab::Source : conn::Tab::Cable;
-    CHECK(ui.open_connection(other, false, 1400));
+    CHECK(ui.open_connection(other, 1400));
     CHECK(ui.connection_page().tab() == other);
     CHECK(ui.pop_menu(1500));
     CHECK(ui.push_menu(Menu::Connection, 1600));

@@ -97,15 +97,10 @@ PageIf *Ui::build_base(Page p) {
         ConnectionPage *p = pages_.push<ConnectionPage>(ctx_);
         if (p) {
             const conn::Tab t = conn_lock_ ? static_cast<conn::Tab>(conn_lock_ - 1) : conn::Tab::Source;
-            if (conn_overview_next_) {
-                p->set_overview(t);
-            } else {
-                p->lock(t);
-                if (conn_actions_next_) p->set_actions_mode(true);
-            }
+            if (conn_overview_next_) p->set_overview(t);
+            else p->lock(t);
         }
         conn_lock_ = 0;
-        conn_actions_next_ = false;
         conn_overview_next_ = false;
         return p;
     }
@@ -1373,8 +1368,7 @@ UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
     const bool top_level = depth_ <= (page_ == Page::Lines || (depth_ == 1 && stack_[0] == Menu::Tools) ? 1 : 0);
     if (d.route == Route::Pop && ring::entered_back(Press::Short, top_level) == ring::Do::None) pop_menu(now_ms);
     else if (page_ == Page::ChargerTest && !depth_ && d.route == Route::Unhandled && short_back) {   // up one level: the list it was opened from
-        if (!ct_from_tools_) open_place_actions(bench::Place::Charger, now_ms);
-        else if (ring_show(ring::Pos::Tools, now_ms)) ring_enter(now_ms);
+        if (ring_show(ring::Pos::Tools, now_ms)) ring_enter(now_ms);
     }
     else if (!depth_ && d.route == Route::Unhandled && ring::view_flip(page_, event) != Page::Count) view_switch(ring::view_flip(page_, event), now_ms);
     else if (d.route == Route::Pop || d.global == Global::ToMeter || (d.route == Route::Unhandled && short_back && !depth_)) ring_leave(now_ms);
@@ -1400,7 +1394,6 @@ UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
 ring::Pos Ui::ring_position() const {
     const Menu first = depth_ ? stack_[0] : Menu::Count;
     const uint8_t tab = first == Menu::Connection ? static_cast<uint8_t>(connection_page().tab()) : 0;
-    if (page_ == Page::ChargerTest && !depth_ && ct_from_tools_) return ring::Pos::Tools;
     return ring::owner(page_, first, tab);
 }
 
@@ -1439,12 +1432,12 @@ bool Ui::ring_show(ring::Pos pos, uint32_t now_ms) {
     if (t.menu != Menu::Count) {
         if (t.menu == Menu::Connection) {
             if (!conn_lock_) conn_lock_ = static_cast<uint8_t>(ctx_.keep.link_tab + 1);   // the card it was left on
-            conn_overview_next_ = !conn_actions_next_;
+            conn_overview_next_ = true;
         }
         place_next_ = t.menu == Menu::Diagnosis;   // the PD diagnosis opens as the Log place
         ok = push_menu(t.menu, now_ms);
         place_next_ = false;
-        if (!ok) { conn_lock_ = 0; conn_actions_next_ = false; conn_overview_next_ = false; }
+        if (!ok) { conn_lock_ = 0; conn_overview_next_ = false; }
     }
     ring_landing_ = false;
     return ok;
@@ -1538,12 +1531,6 @@ void Ui::open_place(bench::Place p, uint32_t now_ms) {
     } else if (ring::can_enter(pos)) {
         ring_enter(now_ms);
     }
-}
-
-void Ui::open_place_actions(bench::Place p, uint32_t now_ms) {
-    conn_actions_next_ = true;
-    open_place(p, now_ms);
-    conn_actions_next_ = false;
 }
 
 bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
@@ -1996,9 +1983,9 @@ bool Ui::rescan_source() {
     return res != rescan::Result::Busy;
 }
 
-bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
+bool Ui::open_connection(conn::Tab tab, uint32_t now_ms) {
     BudgetScope scope(*this);
-    if (menu() == Menu::Connection && !spoof && connection_page().spec_mode() && connection_page().tab() == tab) {   // already on this place
+    if (menu() == Menu::Connection && connection_page().place_mode() && connection_page().tab() == tab) {   // already on this place
         ContentViewport viewport = content_viewport();
         pump_paint(now_ms);
         return true;
@@ -2006,17 +1993,15 @@ bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
     if (depth_ > 0) set_page(page_, now_ms);   // a single Connection over the page, whatever was open
     ctx_.now = now_ms;
     conn_lock_ = static_cast<uint8_t>(static_cast<uint8_t>(tab) + 1);
-    conn_actions_next_ = spoof;
     conn_overview_next_ = false;
-    if (!push_menu(Menu::Connection, now_ms)) { conn_lock_ = 0; conn_actions_next_ = false; conn_overview_next_ = false; return false; }
-    if (spoof) return push_menu(Menu::Spoof, now_ms);
+    if (!push_menu(Menu::Connection, now_ms)) { conn_lock_ = 0; return false; }
     pump_paint(now_ms);
     return true;
 }
 
 bool Ui::land_rescanned(uint32_t now_ms) {
     BudgetScope scope(*this);
-    if (!open_connection(conn::Tab::Source, false, now_ms)) return false;
+    if (!open_connection(conn::Tab::Source, now_ms)) return false;
     ContentViewport viewport = content_viewport();
     ConnectionPage &conn = top_as<ConnectionPage>();
     conn.say(K2_P("Rescanned (rebooted)"), now_ms);
@@ -2161,7 +2146,7 @@ bool Ui::emk_retry_ok(bool allow_attached) const {
 
 bool Ui::land_emarker_read(uint32_t now_ms) {
     BudgetScope scope(*this);
-    if (!open_connection(conn::Tab::Cable, false, now_ms)) return false;
+    if (!open_connection(conn::Tab::Cable, now_ms)) return false;
     ConnectionPage &conn = top_as<ConnectionPage>();
     if (fusb302::emarker().valid) {
         held::mark_cable_probed();
@@ -2316,7 +2301,6 @@ ChargerTestSession::Stopped Ui::charger_test_stop(uint32_t now_ms) {
 bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (page < static_cast<uint8_t>(Page::Count)) {
-        if (page == static_cast<uint8_t>(Page::ChargerTest)) ct_from_tools_ = menu() == Menu::Tools;
         views_ = ring::note_view(views_, static_cast<Page>(page));   // "lines" / "ripple" are the views of their stops
         ring_landing_ = page == static_cast<uint8_t>(Page::Lines) || page == static_cast<uint8_t>(Page::Detail);   // asked for by name: the ring view; OK enters
         set_page(static_cast<Page>(page), now_ms);
@@ -2324,7 +2308,7 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
         return true;
     }
     if (page >= kConnTabAlias && page < kConnTabAlias + conn::kTabs)   // "pd" / "emarker" / "identify" of the old numbering
-        return open_connection(static_cast<conn::Tab>(page - kConnTabAlias), false, now_ms);
+        return open_connection(static_cast<conn::Tab>(page - kConnTabAlias), now_ms);
     if (page < kMenuPageBase + static_cast<uint8_t>(Menu::Count)) {
         const Menu m = static_cast<Menu>(page - kMenuPageBase);
         if (m == Menu::Share || m == Menu::QrTest) return false;   // Share needs a record, QrTest its params: only their openers make them

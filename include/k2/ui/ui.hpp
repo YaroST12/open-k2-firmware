@@ -87,31 +87,15 @@ inline constexpr std::size_t kMaxMenuDepth = kPageArenaDepth - 1;
 inline constexpr std::size_t kLargestBase =
     std::max({arena_bytes<HomePage>(), arena_bytes<DetailPage>(), arena_bytes<ChargerTestPage>(), arena_bytes<LinesPage>(),
               arena_bytes<SettingsPage>(), arena_bytes<GraphsPage>(), arena_bytes<RipplePage>()});
-// Every menu chain the UI can open (top of the list = nearest the rotation page), each at most kMaxMenuDepth deep. Place pages
-// (Connection) under each tool of their place (Charger: Request voltage, Fast charge, Report cards > Share, Stress test;
-// Cable: Spoof, Loop probe > Share; Device: Twins) and Connection's own Share rows, Black box > Share, Diagnosis >
-// Black box > Share, Battery > Share, the K2 page > Share (log, boot info), USB Link, QrTest,
-// and the Trigger > Emarker > Connection chain.
+// Every menu chain the UI can open (top of the list = nearest the rotation page), each at most kMaxMenuDepth deep. The Link
+// pages (Connection) under the saved cables and their own Share; every tool under Tools; Diagnosis > Share, Battery > Share, the
+// K2 page > Share (log, boot info), USB Link, QrTest, and the Trigger > Emarker > Connection chain.
 inline constexpr std::size_t kLongestMenuChain =
-    std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(), arena_bytes<ConnectionPage, SpoofPage>(),
-              arena_bytes<ConnectionPage, TriggerPage>(),
-              arena_bytes<ConnectionPage, CardsPage, SharePage>(),
+    std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(),
 #if K2_TWIN
-              arena_bytes<ConnectionPage, TwinPage>(),
-              arena_bytes<ConnectionPage, CardsPage, CompatPage>(),
               arena_bytes<ConnectionPage, EmarkerPage, CompatPage>(),
-              arena_bytes<ConnectionPage, TwinPage, CompatPage>(),
 #endif
               arena_bytes<ConnectionPage, SharePage>(),
-#if K2_LOOPPROBE
-              arena_bytes<ConnectionPage, LoopProbePage, SharePage>(), arena_bytes<LoopProbePage, SharePage>(),
-#endif
-#if K2_PDSTRESS
-              arena_bytes<ConnectionPage, PdStressPage>(),
-#endif
-#if K2_PDSPEC
-              arena_bytes<ConnectionPage, PdSpecPage>(), arena_bytes<ConnectionPage, PdSpecPage, CardsPage>(),   // + "Last result" opens Cards
-#endif
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
@@ -130,7 +114,7 @@ inline constexpr std::size_t kLongestMenuChain =
               , arena_bytes<ToolsPage, PdStressPage>()
 #endif
 #if K2_PDSPEC
-              , arena_bytes<ToolsPage, PdSpecPage>(), arena_bytes<ToolsPage, PdSpecPage, CardsPage>()
+              , arena_bytes<ToolsPage, PdSpecPage>(), arena_bytes<ToolsPage, PdSpecPage, CardsPage>()   // "Last result" opens Cards
 #endif
               });
 inline constexpr std::size_t kLongestChain = kLargestBase + kLongestMenuChain;   // the deepest rotation page + the deepest menus
@@ -138,20 +122,15 @@ inline constexpr std::size_t kPageArenaBytes = kLongestChain;
 // The named worst cases (each rotation page that has one, the review's reachable chains) hold by construction; spelled out so
 // a page that grows or a new chain shows up in the diff of this file, not as a refused menu on a device.
 #if K2_LOOPPROBE
-static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, LoopProbePage, SharePage>(), "charger test + loop probe card");
+static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, LoopProbePage, SharePage>(), "charger test + loop probe card");
 #endif
 #if K2_PDSPEC
 // The PD Spec menu pushed over the charger test page (a remote page push; its "Last result" may open Cards on top).
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, PdSpecPage, CardsPage>(), "charger test + PD Spec");
 #endif
 #if K2_TWIN
-static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, TwinPage>(), "charger test + twins");
-static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, TwinPage>(), "detail + twins");
-static_assert(arena_bytes<ConnectionPage, CardsPage, CompatPage>() <= kLongestMenuChain, "Compat fits Connection + Cards chain with 0 B .bss growth");
-#endif
-#if K2_LOOPPROBE
-static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, LoopProbePage>(), "detail + loop probe");
-static_assert(kPageArenaBytes >= arena_bytes<HomePage, ConnectionPage, LoopProbePage, SharePage>(), "home + loop probe card");
+static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, TwinPage, CompatPage>(), "charger test + twins");
+static_assert(kPageArenaBytes >= arena_bytes<DetailPage, TwinPage, CompatPage>(), "detail + twins");
 #endif
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, ConnectionPage, EmarkerPage, SharePage>(), "the deepest ring-page chain fits");
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, QrTestPage>(), "the qrtest page fits over Lines");
@@ -160,7 +139,7 @@ static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus
 #if K2_PDSPEC
 // The PD Spec page lends the arena's tail to its share record (Ui::share_lend): the deepest page chain under that Share view
 // stays clear of it. Pages above Share are refused while it is lent.
-static_assert(kLargestBase + arena_bytes<ConnectionPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes,
+static_assert(kLargestBase + arena_bytes<ToolsPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes,
               "the PD Spec share record fits the page arena's tail");
 static_assert(arena_bytes<ChargerTestPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes, "charger test > PD Spec > Share");
 #endif
@@ -266,9 +245,7 @@ public:
     bool ring_view() const { return ring_view_; }
     ring::Pos ring_position() const;
     void open_place(bench::Place p, uint32_t now_ms);         // a place, entered (Place::Meter = Home)
-    void open_place_actions(bench::Place p, uint32_t now_ms); // Place::Charger/Cable/Device opened directly on its Actions sub-page
-    // Opens the Charger / Cable / Device place (`tab`); `spoof` goes straight on to the Spoof list (the Tools shortcut).
-    bool open_connection(conn::Tab tab, bool spoof, uint32_t now_ms);
+    bool open_connection(conn::Tab tab, uint32_t now_ms);     // the Charger / Cable / Sink page itself, not the Overview
     // Reset the PD link and re-read the settlement: standalone runs Hard Reset (when K2 holds a contract and is not
     // bus-powered) or rescan + survey; inline arms a 2-press confirm then sends one Hard Reset (refused when VBUS-powered
     // with no USB host supply).
@@ -855,8 +832,6 @@ private:
     bool emk_ask_ K2_BSS_INIT(false);           // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
     bool em_cut_ K2_BSS_INIT(false);
     uint8_t conn_lock_ K2_BSS_INIT(0);          // open_connection / open_place -> build_menu: 0 = none, 1..3 = conn::Tab + 1
-    bool ct_from_tools_ K2_BSS_INIT(false);     // Scan protocols was opened from Tools: Back returns there, not to Link > Charger
-    bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
     bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
     bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place
     bool reset_gap_ K2_BSS_INIT(false);

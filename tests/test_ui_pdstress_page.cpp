@@ -436,16 +436,14 @@ void test_a_run_started_elsewhere_opens_running() {
 void test_the_tools_row_opens_the_page() {
     fixture();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
-    ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = 0;
-    ui.open_place(bench::Place::Charger, g_now);   // the Charger place's "Stress test" row (Actions sub-page)
+    ui.context().keep.tools_sel = 0;
+    ui.goto_page(static_cast<uint8_t>(kMenuPageBase + uint8_t(Menu::Tools)), g_now);
     run(ui, 120);
-    ui.on_button(Button::Ok, ButtonEvent::Short, g_now += 20);   // Info -> Actions
-    run(ui, 120);
+    const bench::Acts acts = bench::tools();
     int row = 0;
-    const ConnectionPage &cp = ui.connection_page();
-    char dec[32];
-    while (row < cp.item_count() && strpack::unpack(cp.item(row).label, dec) != "PD Stress") ++row;
-    CHECK_EQ(row < cp.item_count(), true);
+    while (row < acts.n && !(acts.a[row].kind == bench::ActKind::Tool && acts.a[row].arg == kToolPdStress)) ++row;
+    CHECK_EQ(row < acts.n, true);
+    if (row >= ToolsPage::kLimitRow) ++row;                      // the PD limit row sits between them
     presses(ui, Button::Plus, row);
     press(ui, Button::Ok);
     run(ui, 120);

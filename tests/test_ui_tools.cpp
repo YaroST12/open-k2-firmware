@@ -69,15 +69,13 @@ static void test_always_ready_tools() {
     }
 }
 
-// Slot 3 (Cable R) is retired in 1.4: never built, on no Tools or Cable row, and its old menu id never comes out of it.
+// Slot 3 (Cable R) is retired in 1.4: never built, on no Tools row, and its old menu id never comes out of it.
 static void test_cable_r_retired() {
     CHECK_EQ(tool_built(kToolRetiredCableR), false);
     CHECK_EQ(tool_readiness(kToolRetiredCableR, st(false, false, false), false).level == ToolLevel::Ready, 1);
     CHECK_EQ(tool_menu(kToolRetiredCableR) != Menu::CableR, true);
     const bench::Acts t = bench::tools();
     for (int i = 0; i < t.n; i++) CHECK_EQ(t.a[i].kind == bench::ActKind::Tool && t.a[i].arg == kToolRetiredCableR, false);
-    const bench::Acts c = bench::actions(bench::Place::Cable);
-    for (int i = 0; i < c.n; i++) CHECK_EQ(c.a[i].kind == bench::ActKind::Tool && c.a[i].arg == kToolRetiredCableR, false);
     // Out-of-range tool numbers fall back to ready, not a crash.
     CHECK_EQ(tool_readiness(kToolCount, st(false, false, false), true).level == ToolLevel::Ready, 1);
 }
@@ -171,29 +169,16 @@ static void test_hurt_table() {
     CHECK_EQ(int(tool_hurt_by(kToolCount)), int(ToolHurt::Nothing));
 }
 
-// The Bench: every tool of the old hub is exactly one place's action, the Meter has none, every name fits a row. Battery, Log
-// and K2 are pages of their own (Battery: the efficiency recorder, no tool of the old hub): the PD diagnosis (tool 8; the Black Box, tool 7, is retired), the settings with System state (tool 10).
-static void test_bench_places_cover_every_tool() {
+// The Tools page lists every tool once. Charger ID, Cable read and Device ID are the Link pages themselves (conn::place_actions),
+// PD diagnosis (8) and System state (10) are Log / K2 rows; 1, 3 and 7 are retired.
+static void test_tools_cover_every_tool() {
     using namespace bench;
     int seen[kToolSlots] = {};
-    for (int p = 0; p < kPlaces; p++) {
-        const Acts a = actions(static_cast<Place>(p));
-        const Place pl = static_cast<Place>(p);
-        if (pl == Place::Meter || pl == Place::Battery || pl == Place::Log || pl == Place::K2 || (pl == Place::Cable && !K2_LOOPPROBE)) { CHECK_EQ(a.n, 0); continue; }   // Cable: Loop probe only since Cable R went
-        CHECK_EQ(a.n > 0, true);
-        CHECK_EQ(a.n <= 6, true);   // a place's action list fits under its identity without a long scroll
-        for (int i = 0; i < a.n; i++) {
-            char nb[40], hb[40];   // names and hints are packed
-            CHECK_EQ(strpack::unpack(a.a[i].name, nb).size() <= 22, true);   // font 16 from x28 to the chevron
-            CHECK_EQ(strpack::unpack(act_hint(a.a[i]), hb).size() <= 27, true);
-            if (a.a[i].kind == ActKind::Tool) seen[a.a[i].arg]++;
-        }
-    }
-    // Trigger (0; 1 retired) lives at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
-    // themselves (conn::place_actions below); PD diagnosis (8) and System state (10) are Log / K2 rows; 7 (Black Box) is retired.
+    const Acts all = tools();
+    for (int i = 0; i < all.n; i++) if (all.a[i].kind == ActKind::Tool) seen[all.a[i].arg]++;
     for (int t = 0; t < kToolCount; t++) {
-        const int want = (t == 0 || t == 1 || t == kToolSpoof || t == kToolRetiredCableR || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
-                       : (t == kToolPdSpec && !K2_PDSPEC) ? 0 : 1;
+        const int want = (t == 1 || t == kToolRetiredCableR || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
+                       : tool_built(t) ? 1 : 0;
         CHECK_EQ(seen[t], want);
     }
     const Acts tl = tools();
@@ -221,59 +206,24 @@ static void test_bench_places_cover_every_tool() {
     CHECK_EQ(std::strcmp(place_name(Place::K2), "K2"), 0);
 }
 
-// A place page's rows: index 0 is always Reset & re-read, followed by the slice's spec/read/tool actions.
 static std::string place_rows(conn::Tab t, const conn::ActFacts &a) {
     std::array<conn::Item, conn::kMaxItems> it{};
     const int n = conn::place_actions(t, a, it);
     char b[64];
-    std::string s = std::string(strpack::unpack(it[0].label, b)) + ":";
-    for (int i = 1; i < n; i++) s += std::string(i > 1 ? "," : "") + std::string(strpack::unpack(it[static_cast<size_t>(i)].label, b));
+    std::string s;
+    for (int i = 0; i < n; i++) s += std::string(i ? "," : "") + std::string(strpack::unpack(it[static_cast<size_t>(i)].label, b));
     return s;
 }
 
+// A Link page offers what reads or resets its own port; the tools are on the Tools page alone.
 static void test_place_actions() {
     conn::ActFacts a;
-    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Scan protocols") +
-                                                      (K2_PDSPEC ? ",Validate PD Spec" : "") + ",Library" +
-                                                      (K2_PDSTRESS ? ",PD Stress" : "") + ",Log",
-             true);
-    CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker") +
-                                                    (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Library,Spoof as...",
-             true);
-    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Ask device:Sink details,Save as twin,Library" : "Ask device:Sink details"), true);
-    std::array<conn::Item, conn::kMaxItems> it{};
-    const int n = conn::place_actions(conn::Tab::Cable, a, it);
-    const int cb_n = bench::actions(bench::Place::Cable).n;
-    const int save_i = 2 + cb_n;
-    CHECK_EQ(it[2].act == conn::Act::Bench && it[2].arg == 0, true);  // Resistance: the Cable place's first tool
-    CHECK_EQ(it[static_cast<size_t>(save_i)].enabled, false);          // Save cable: no cable read
-    CHECK_EQ(it[static_cast<size_t>(save_i + 2)].act == conn::Act::SpoofAs && it[static_cast<size_t>(save_i + 2)].enabled, true);
-    CHECK_EQ(n, save_i + 3);
-    a.inline_sink = true;
-    conn::place_actions(conn::Tab::Cable, a, it);
-    CHECK_EQ(it[static_cast<size_t>(save_i + 2)].enabled, false);
-    CHECK_EQ(std::strcmp(it[static_cast<size_t>(save_i + 2)].tag, "load"), 0);
-    a.inline_sink = false;
-    a.attached = true;
-    conn::place_actions(conn::Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, true);                                    // Ask device: a device to ask (row 0 standalone)
-    a.pd_none = true;
-    conn::place_actions(conn::Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, false);
-    CHECK_EQ(std::strcmp(it[0].why, conn::kWhyNoPd), 0);
-}
-
-// The shipping build has no Loop probe (K2_LOOPPROBE=0): the Cable place then shows no tools of its own, never the Device
-// place's Library (the Sink library), which it used to fall through to (user walk 2026-12-05: "Cable library goes to Sink library").
-static void test_place_list_never_borrows() {
-    using bench::Place, bench::PlaceList, bench::place_list;
-    CHECK_EQ(place_list(Place::Cable, false, true) == PlaceList::None, true);
-    CHECK_EQ(place_list(Place::Cable, true, true) == PlaceList::Cable, true);
-    CHECK_EQ(place_list(Place::Cable, false, false) == PlaceList::None, true);
-    CHECK_EQ(place_list(Place::Device, false, true) == PlaceList::Device, true);
-    CHECK_EQ(place_list(Place::Device, true, false) == PlaceList::None, true);
-    CHECK_EQ(place_list(Place::Charger, false, false) == PlaceList::Charger, true);
-    for (const Place p : {Place::Meter, Place::Battery, Place::Log, Place::K2}) CHECK_EQ(place_list(p, true, true) == PlaceList::None, true);
+    CHECK_EQ(place_rows(conn::Tab::Source, a) == "Reset & re-read", true);
+    CHECK_EQ(place_rows(conn::Tab::Cable, a) == "Read e-marker,Save cable,Library", true);
+    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Ask device,Save as twin" : "Ask device"), true);
+    a.ask_5a = a.inline_sink = true;
+    CHECK_EQ(place_rows(conn::Tab::Source, a) == "Ask for 5A/EPR offers,Reset & re-read", true);
+    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read,Ask device,Save as twin" : "Reset & re-read,Ask device"), true);
 }
 
 static std::string brow(bench::Place p, const bench::Facts &f) {
@@ -328,9 +278,8 @@ static void test_bench_rows() {
 }
 
 int main() {
-    test_bench_places_cover_every_tool();
+    test_tools_cover_every_tool();
     test_place_actions();
-    test_place_list_never_borrows();
     test_bench_rows();
     test_hurt_table();
     test_every_tool_has_text();

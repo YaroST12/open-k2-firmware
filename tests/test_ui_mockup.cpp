@@ -993,7 +993,7 @@ int main() {
         static Ui ek;
         ts = 1000;
         open_link(ek, ts, "link_epr_kept");
-        ek.open_place_actions(bench::Place::Charger, ts += 100);
+        ek.open_connection(conn::Tab::Source, ts += 100);
         render(ek, ts, "link_epr_actions");
         emk_spoof::disarm();
         baseus(true);
