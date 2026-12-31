@@ -724,7 +724,14 @@ struct HomePage::BoxPen {
     void right(const Font &font, int16_t dy, std::string_view s, uint16_t col) {
         text(font, static_cast<int16_t>(rx + 1 - static_cast<int>(s.size()) * font.adv), static_cast<int16_t>(y0 + dy), s, col);
     }
+    // A row's volts and amps. Longer than the box is wide, they take two lines, 10 px apart, inside the row's zone.
     void fit_right(int r, std::string_view s, uint16_t col) {
+        if (const std::size_t sp = s.size() > hm::kBoxChars ? s.find(' ') : s.npos; sp != s.npos) {
+            const int16_t dy = r == 0 ? 19 : 44;
+            right(kLabelFont, dy, s.substr(0, sp), col);
+            right(kLabelFont, static_cast<int16_t>(dy + 10), s.substr(sp + 1), col);
+            return;
+        }
         const bool sm = s.size() <= 8;
         right(sm ? kSmall : kLabelFont, static_cast<int16_t>((r == 0 ? 21 : 43) + (sm ? 0 : 3)), s, col);
     }
@@ -892,7 +899,8 @@ void HomePage::paint_box(int bi, const Frame &f) {
     const int16_t cell_x1 = bi < 2 ? hm::kBoxVRuleX[bi] : x1;
     const int16_t y0 = hm::kBoxY0, y1 = hm::kBoxY1;
 
-    // At most 9 items: the divider, the title, 3 per row (a value and its unit split in two, plus the unit), the attention dot.
+    // At most 9 items: the divider, the title, 3 per row (a value and its unit split in two, plus the unit; or volts and amps on
+    // two lines), the attention dot.
     hm::Item it[10];
     StrBuf<20> sb[2];   // the rows' texts: the items view them while the cell paints
     BoxPen pen{it, sb, 0, x0, y0, static_cast<int16_t>(x1 - kBoxPadR), static_cast<int16_t>(x0 + kBoxDecDx)};

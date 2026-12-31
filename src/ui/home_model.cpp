@@ -132,11 +132,6 @@ void offer_text(const ProtoInfo &p, StrBuf<20> &out) {
     if (!o.lo_mv) o.lo_mv = o.hi_mv;
     out.clear();
     range(out, o);
-    if (out.size() > kBoxChars && o.lo_mv != o.hi_mv) {
-        o.lo_mv = o.hi_mv;
-        out.clear();
-        range(out, o);
-    }
 }
 
 void format_proto(const ProtoInfo &p, ProtoText &out) {

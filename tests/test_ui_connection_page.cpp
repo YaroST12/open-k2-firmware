@@ -755,7 +755,7 @@ static bool row_value_is(int idx, const char *text, uint16_t ink = kText) {
 // A plain 5 V source without PD (only its Rp advertises the current) plus a sink seen on CC: the Sink
 // tab's Pwr row is the Type-C default budget, labelled as a budget ("up to 2.5W" for a 500 mA Rp,
 // "up to 15W" for 3 A) -- never a bare "2W"/"15W" that reads as a measurement. With a decoded PD
-// contract the row is unchanged ("18W of 100W").
+// contract the row is what the sink asks ("18W").
 static void test_sink_tab_pwr_row_is_a_budget_without_pd() {
     {   // default-USB Rp (CC 0.41 V -> 500 mA): "up to 2.5W"
         Ui &ui = fresh_ui();
@@ -792,7 +792,7 @@ static void test_sink_tab_pwr_row_is_a_budget_without_pd() {
         CHECK(!row_value_is(2, "15W"));
         g_stub.contract = {};
     }
-    {   // a decoded PD contract: the Pwr row is unchanged
+    {   // a decoded PD contract: the watts asked; the page's line names the offer
         Ui &ui = fresh_ui();
         g_stub.pm.vbus_mv = 5000; g_stub.cc = 1;
         g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
@@ -804,7 +804,7 @@ static void test_sink_tab_pwr_row_is_a_budget_without_pd() {
         ui.tick(t);
         show(ui, 2, t);                       // Sink tab
         CHECK_EQ(cp(ui).result_rows(), 6);    // ID, Request, State, Pwr, USB, Caps
-        CHECK(row_value_is(3, "18W of 100W"));
+        CHECK(row_value_is(3, "18W"));
         CHECK(!row_value_is(3, "up to 15W"));
         g_stub.caps = {}; g_stub.contract = {};
     }
@@ -1314,6 +1314,10 @@ static void test_own_contract_is_no_sink_on_the_slice() {
         trunc::set_text_hook(nullptr);
         CHECK_COND((drawn.find("Live draw") != std::string::npos) != own);
         CHECK_COND((drawn.find("No sink") != std::string::npos) == own);
+        int bars = 0;   // the live bar on the K2's own offer too
+        for (int y = sec_y(0) + kit::kSecHeadH + 7; y < sec_rows_end(0); y += kit::kSecRowH)
+            bars += g_panel[y * LCD_WIDTH + kOppRailThickness + kit::kSecLiveX] == kInk;
+        CHECK_EQ(bars, int(own));
         g_stub.sink = {};
     }
 }

@@ -166,11 +166,11 @@ static void ring_frames(Ui& ui, uint32_t& t) {
 
 // The offer in use (Home's V box and PD CHG/SNK box, Link > Charger's mark, Link > Sink's line), a charger with SPR and EPR offers:
 // a phone on a PPS range, a fixed level inside a shared row, an EPR AVS, no contract, and the two longest ranges Home's box meets.
-// Frames: offer_<case>_{home,charger,sink}.
+// Then the K2's own contract. Frames: offer_<case>_{home,charger,sink,trends,link}.
 static void offer_frames() {
     using pd::PdoType;
-    struct Case { const char* name; int pos; uint16_t mv, ma; bool epr; pd::Pdo pps; };
-    constexpr std::size_t kCases = 6;
+    struct Case { const char* name; int pos; uint16_t mv, ma; bool epr; pd::Pdo pps; bool own = false; };
+    constexpr std::size_t kCases = 8;
     const pd::Pdo pps11 = {PdoType::Pps, 5000, 11000, 5000, 1, 0};
     const Case cases[kCases] = {
         {"phone_pps", 5, 9900, 5000, false, pps11},
@@ -178,7 +178,9 @@ static void offer_frames() {
         {"epr_avs", 9, 20000, 5000, true, pps11},
         {"no_contract", 0, 0, 0, false, pps11},
         {"long_5_21", 5, 9900, 3250, false, {PdoType::Pps, 5000, 21000, 3250, 1, 0}},
-        {"long_3v3_21", 5, 9900, 3250, false, {PdoType::Pps, 3300, 21000, 3250, 1, 0}}};
+        {"long_3v3_21", 5, 9900, 3250, false, {PdoType::Pps, 3300, 21000, 3250, 1, 0}},
+        {"long_both", 5, 20500, 3250, false, {PdoType::Pps, 3300, 21000, 3250, 1, 0}},
+        {"k2_own_9v", 2, 9000, 3000, false, pps11, true}};
     static StubState saved;
     saved = g_stub;
     static Ui uis[kCases];   // a session each: nothing of the case before is LAST here
@@ -203,7 +205,11 @@ static void offer_frames() {
             s.pdos[8] = {PdoType::Avs, 15000, 28000, 5000, 1, 140000};
         }
         g_stub.contract = {};
-        if (c.pos) {
+        g_stub.sink = {};
+        if (c.own) {
+            g_stub.sink.state = pd::SinkState::Ready;
+            g_stub.sink.pos = uint8_t(c.pos); g_stub.sink.mv = c.mv; g_stub.sink.ma = c.ma;
+        } else if (c.pos) {
             g_stub.contract.valid = g_stub.contract.ready = true;
             g_stub.contract.pos = uint8_t(c.pos); g_stub.contract.mv = c.mv;
             g_stub.contract.op_ma = g_stub.contract.max_ma = c.ma;
@@ -222,6 +228,8 @@ static void offer_frames() {
         ui.goto_page(uint8_t(Page::Home), t += 100); frame("home");
         ui.goto_page(kConnTabAlias, t += 100); frame("charger");
         ui.goto_page(kConnTabAlias + 2, t += 100); frame("sink");
+        ui.goto_page(uint8_t(Page::Graphs), t += 100); frame("trends");
+        ui.open_place(bench::Place::Charger, t += 100); frame("link");
     }
     g_stub = saved;
 }

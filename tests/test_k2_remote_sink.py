@@ -195,9 +195,9 @@ class SinkCommand(unittest.TestCase):
         self.assertIn("none seen", kr.render("sink", r))
 
     def test_power_line_mirrors_pdtabs(self):
-        # source 100 W, cable 60 W (e-marker), sink asks 27 W -> "27W of 100W"
+        # source 100 W, cable 60 W (e-marker), sink asks 27 W -> "27W"
         r = run_sink(sink_link())
-        self.assertEqual(r["pwr"], "27W of 100W")
+        self.assertEqual(r["pwr"], "27W")
         # sink asks 65 W at 20 V: the 60 W cable holds it down -> "60W by cable"
         m = match_payload(want_pos=3, want_mv=20000, want_ma=3250, src_max_w=100)
         r = run_sink(sink_link(match=m))
@@ -260,7 +260,7 @@ class SinkCommand(unittest.TestCase):
         r = run_sink(sink_link())
         text = kr.render("sink", r)
         self.assertIn("Request: PDO3 9V 3A", text)
-        self.assertIn("Pwr: 27W of 100W", text)
+        self.assertIn("Pwr: 27W\n", text)
         self.assertIn("Data: 5G of 10G", text)
         self.assertIn("USB: 5G", text)
         self.assertIn("Caps: 5V 3A 9V 3A", text)
@@ -278,7 +278,7 @@ class PdtabsMirror(unittest.TestCase):
     """The host copies of pdtabs::power_line / data_line / cable_mbps must word like the firmware."""
 
     def test_power_line(self):
-        self.assertEqual(kr._power_line({"source": 100, "cable": -1, "sink": 18}, False), "18W of 100W")
+        self.assertEqual(kr._power_line({"source": 100, "cable": -1, "sink": 18}, False), "18W")
         self.assertEqual(kr._power_line({"source": 100, "cable": 60, "sink": 65}, False), "60W by cable")
         self.assertEqual(kr._power_line({"source": 100, "cable": 60, "sink": 65}, True), "60W by cable?")
         self.assertEqual(kr._power_line({"source": 100, "cable": 100, "sink": 100}, False), "100W")

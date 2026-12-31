@@ -82,10 +82,9 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
     s.milli[3] = mwh > 0 ? static_cast<int32_t>(mwh) : 0;
     if (live || stale) {
         const hm::ProtoInfo p = live ? hm::live_proto(ctx_, pm) : ctx_.last.proto;
-        // The ceilings: the contract's power, the source's top voltage (a PPS / AVS range's top; Home's V cell reads the offer in
-        // use for a fixed level too), the current rating.
+        // The ceilings: the contract's power, the top voltage of the offer in use (Home's V cell), the current rating.
         s.max[0] = hm::contract_mw(p);
-        s.max[1] = (p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs) && p.hi_mv ? p.hi_mv : p.max_mv;
+        s.max[1] = hm::max_volts(p);
         s.max[2] = p.ma;
         hm::ProtoText pt;
         hm::format_proto(p, pt);

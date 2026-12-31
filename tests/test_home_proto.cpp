@@ -372,7 +372,9 @@ static pd::Pdo apdo(pd::PdoType t, uint16_t lo, uint16_t hi, uint16_t ma, uint32
 static std::string top_text(const pd::SourceCaps &c, uint8_t pos, uint16_t mv) {
     StrBuf<20> t;
     offer_text(derive_proto(pd_source(c, pos, mv)), t);
-    CHECK_EQ(t.view().size() <= kBoxChars, true);
+    // Whole, or the volts and the amps each on a line of the box.
+    const std::string_view v = t.view();
+    CHECK_EQ(v.size() <= kBoxChars || (v.find(' ') <= kBoxChars && v.size() - v.find(' ') - 1 <= kBoxChars), true);
     return std::string(t.view());
 }
 static void test_pd_box_without_the_offer_names_the_most_powerful() {
@@ -435,11 +437,11 @@ static void test_pd_box_and_v_cell_name_the_offer_in_use() {
     // A power cut changes the list: the same position now reads less.
     c.pdos[4].max_ma = 3250;
     CHECK_STR(top_text(c, 5, 9900).c_str(), "5-11V 3.25A");
-    // Longer than the box: the lower end goes, never the text's end.
+    // Longer than the box: whole all the same, the box breaks it over two lines.
     c.pdos[4] = apdo(pd::PdoType::Pps, 5000, 21000, 3250);
     CHECK_STR(top_text(c, 5, 9900).c_str(), "5-21V 3.25A");
     c.pdos[4] = apdo(pd::PdoType::Pps, 3300, 21000, 3250);
-    CHECK_STR(top_text(c, 5, 9900).c_str(), "21V 3.25A");
+    CHECK_STR(top_text(c, 5, 9900).c_str(), "3.3-21V 3.25A");
     c.pdos[4] = pd::decode_pdo(3u << 30 | 2u << 28 | 325);   // SPR AVS to 20 V
     CHECK_STR(top_text(c, 5, 12000).c_str(), "9-20V 3.25A");
     // A PPS keep-alive with no caps, a legacy level: no offer in use, the V cell keeps the source's highest.

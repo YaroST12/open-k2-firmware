@@ -1600,7 +1600,7 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
 }
 
 // The match summary as two list rows, worded by who holds the number down (pdtabs::power_line / data_line):
-// "Pwr 18W of 100W" (the sink draws part of the offer), "Pwr 60W by cable", "Data 5G of 10G". On a link
+// "Pwr 18W" (what the sink asks), "Pwr 60W by cable", "Data 5G of 10G". On a link
 // without a decoded PD contract the Pwr row is the Type-C default budget instead, labelled as a budget
 // ("Pwr up to 2.5W", pdtabs::budget_line): never a bare wattage that reads as a measurement. The row is
 // amber only when the cable is what limits the link; a sink that draws less than it is offered is the
@@ -2791,9 +2791,9 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     std::array<pd::Pdo, pd::kMaxPdos> all{};
     const std::span<const pd::Pdo> p = link_offers(*d.caps, d.r->offered(), all);
     charger_chips(s, d, f, p);
-    // the live contract's PDO; a contract outside the listed offers gets a row of its own
+    // the offer in use; a device's contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
-    const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
+    const int use = used_offer(*d.r), live = use < int(p.size()) ? use : -1;
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;

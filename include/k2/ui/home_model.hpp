@@ -165,8 +165,8 @@ struct ProtoText {
 };
 void format_proto(const ProtoInfo &p, ProtoText &out);
 // Home's PD box charger line: the offer in use ("5-11V 5A", "9V 3A"); with a Request whose offer is not known, the source's best
-// one; without caps, the contract's own level. A range too long for the box drops its lower end: "3.3-21V 3.25A" reads "21V 3.25A".
-inline constexpr std::size_t kBoxChars = 11;   // font 12 in the box's 66 px
+// one; without caps, the contract's own level.
+inline constexpr std::size_t kBoxChars = 11;   // font 12 in the box's 66 px; a longer text puts its amps on a second line
 void offer_text(const ProtoInfo &p, StrBuf<20> &out);
 // The V cell's maximum and scale: the top of the offer in use, else the source's highest voltage.
 constexpr uint32_t max_volts(const ProtoInfo &p) { return p.offer_used ? p.offer_mv : p.max_mv; }
