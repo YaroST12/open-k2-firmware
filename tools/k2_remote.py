@@ -225,7 +225,7 @@ STATUS_NAMES = {0: "ok", 1: "unknown command", 2: "bad length", 3: "bad argument
 BUTTONS = {"back": 0, "minus": 1, "ok": 2, "plus": 3}
 ACTIONS = {"pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
            "twin-save": 7,   # Link > Sink "Save as twin" (K2_TWIN); asking the device inline resets the link: --confirm
-           "link-reset": 8,  # the place pages' Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
+           "link-reset": 8,  # Link's Charger and Sink pages: Reset & re-read; an inline Hard Reset asks for --confirm (the K2's second press)
            "epr-read": 9}    # Link > Charger "Ask for 5A/EPR offers": the EPR 50V 5A identity presented by a re-attach
 # Actions the firmware refuses without the confirm byte (remote::action_needs_confirm): they raise VBUS above 5 V.
 ACTIONS_NEED_CONFIRM = ("fc-scan",)
@@ -268,8 +268,8 @@ EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inl
 LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                       "busy, retry", "no active link"]
 SOPS = {"sop": 0, "sop1": 1, "sop2": 2}
-# Rotation pages (settable with `page`; they land entered, not in the ring view), then the submenus (opened from a ring page's
-# actions or from Settings): the state reports a showing submenu as 7 + its index. Connection and Diag can also be opened remotely.
+# Rotation pages (settable with `page`; they land entered, not in the ring view), then the submenus (opened from Tools, Link or
+# the K2 page): the state reports a showing submenu as 7 + its index. Connection and Diag can also be opened remotely.
 PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple", "trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings", "supply", "fuse", "chargelimit"]
 ROTATION_PAGES = 7
 # Names the old numbering used, still accepted by `page`: they open Connection on the matching tab. The firmware
