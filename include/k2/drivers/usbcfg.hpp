@@ -57,8 +57,8 @@ constexpr Setting with_shell(Setting s) { s.shell = shell_wanted(s); return s; }
 // Net turns HID on and WebUSB off, HID off turns Net off, WebUSB on turns Net off.
 enum class Row : std::uint8_t { Hid, Net, Webusb };
 
-// Without the network function the Net row does not exist, without the WebUSB transport the WebUSB row does not: the page
-// shows rows(false, false) = 1 and those toggles are no-ops. The page lists HID, [Net], [WebUSB] in that order.
+// Without the network function the Net row does not exist, without the WebUSB transport the WebUSB row does not: the K2 page
+// shows rows(false, false) = 1 and those toggles are no-ops. It lists HID, [Net], [WebUSB] in that order.
 constexpr int rows(bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
     return 1 + (net_built ? 1 : 0) + (webusb_built ? 1 : 0);
 }
@@ -134,7 +134,7 @@ constexpr bool requests_webusb(const std::array<std::uint8_t, 8>& r) { return va
 // A valid record of older firmware that still carries the retired drive flag: init() rewrites it as decode() reads it.
 constexpr bool has_retired_drive(const std::array<std::uint8_t, 8>& r) { return valid_record(r) && (r[4] & kFlagRetiredDrive) != 0; }
 
-// k2-plain-begin: constexpr LinkNote copies raw bytes; tests compare
+// k2-plain-begin: tests compare
 constexpr const char* describe(Setting s) {
     if (s.net) return "HID+Net";
     if (s.webusb) return s.hid ? "HID+WebUSB" : "WebUSB";
@@ -146,29 +146,6 @@ constexpr const char* describe(Setting s) {
     return a.hid == b.hid && a.net == b.net && a.webusb == b.webusb;
 }
 
-// One line of text, at most 31 characters (the focused row's note in font 12).
-struct LinkNote {
-    char s[32] = {};
-    std::uint8_t n = 0;
-    constexpr void put(const char* t) { while (*t && n < sizeof s - 1) s[n++] = *t++; }
-    constexpr std::string_view view() const { return {s, n}; }
-    constexpr const char* c_str() const { return s; }
-};
-// The USB link in one line, from this boot's mode and the stored next-boot mode: what the USB Link page's footer says
-// ("Active this boot", "USB link off", "Replug to apply"), with the mode named. The Settings row shows it.
-constexpr LinkNote link_note(Setting now, Setting next) {
-    LinkNote t;
-    if (!same_mode(now, next)) {
-        t.put(any(next) ? describe(next) : "USB off");
-        t.put(" after a replug");
-    } else if (any(now)) {
-        t.put(describe(now));
-        t.put(" active");
-    } else {
-        t.put("USB link off");
-    }
-    return t;
-}
 // k2-plain-end
 
 // The file's record when it is there, the right size and valid.

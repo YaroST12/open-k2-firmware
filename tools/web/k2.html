@@ -1017,7 +1017,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec" id="cab-acts" aria-label="Cable actions"></section>
     <section class="k-sec k-span" id="c-cable" aria-label="Cable e-marker"><div class="k-shd"><span>E-marker</span><span class="k-shd-r" id="em-age"></span></div><div class="k-pad" id="emarker"></div></section>
     <section class="k-sec k-span" id="c-learn" aria-label="E-marker learn" hidden><div class="k-shd"><span>Learn a cable</span><span></span></div><div class="k-pad" id="learn"></div></section>
-    <section class="k-sec k-span" id="c-saved" aria-label="Saved cables"><div class="k-shd"><span>Saved cables (Tools: Spoof)</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
+    <section class="k-sec k-span" id="c-saved" aria-label="Cable library"><div class="k-shd"><span>Cable library</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
   </div>
 
     <section class="card k-pan k-wide" id="c-cards" data-page="cards" aria-label="Charger library">
@@ -1193,7 +1193,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
 
   <section class="card s12" id="c-chargertest" data-page="test" aria-label="Scan protocols results" hidden>
     <h2>Scan protocols results <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
-    <div id="ct-results" class="empty">No run yet. Start one above, or with the K2's own wizard.</div>
+    <div id="ct-results" class="empty">No run yet. Start one above, or on the K2's Scan page.</div>
     <div class="row">
       <button id="ct-publish" class="primary">Publish</button>
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
@@ -1723,9 +1723,10 @@ var K2Proto = (function () {
     return st;
   }
 
-  // GET_STATE [1], 31 bytes (src/core/remote_proto.cpp encode_session): energy, protocol, busy, topology, navigation.
+  // GET_STATE [1], 33 bytes (src/core/remote_proto.cpp encode_session): energy, protocol, busy, topology, navigation.
   // The enums follow include/k2/ui/ui_types.hpp, home_model.hpp, ra_guard.hpp, pd_verdict.hpp; same names as tools/k2_remote.py.
-  var SESSION_LEN = 31, SESSION_PC_LEN = 32;   // 31: a build before the PC-link byte
+  var SESSION_LEN = 31, SESSION_PC_LEN = 32, SESSION_RING_LEN = 33;   // 31: a build before the PC-link byte, 32: before the ring overlay
+  var RING_PAGES = ["home", "numbers", "graph", "link", "tools", "log", "k2"];   // ring::Pos: the wire numbers, not the walk order
   var PC_LINKS = ["none", "power", "host", "shell"];
   var SESSION_PROTO_KINDS = ["none", "pd-fixed", "pd-epr", "pps", "avs", "qc2", "qc3", "fcp", "scp", "ufcs", "svooc",
                              "typec", "dcp", "unknown", "detecting"];
@@ -1751,7 +1752,9 @@ var K2Proto = (function () {
              ui: { stack: stack, tab: onConn && (sub & 3) < 3 ? SESSION_TABS[sub & 3] : null, popup: !!(sub & 4), details: !!(sub & 8),
                    sel: p[27] === 0xFF ? null : p[27], count: p[28] },
              home_window: name(SESSION_HOME_WINDOWS, p[29]), flags: flags,
-             pc_link: p.length >= SESSION_PC_LEN ? name(PC_LINKS, p[31]) : "none" };
+             pc_link: p.length >= SESSION_PC_LEN ? name(PC_LINKS, p[31]) : "none",
+             // the page the ring overlay names (plus / minus in the ring view), null without one
+             ring_target: p.length >= SESSION_RING_LEN && p[32] ? name(RING_PAGES, p[32] - 1) : null };
   }
 
   // GET_STATE [2], 26 bytes (encode_diag): the Diag page counters. poll_gap_max_ms is the longest main-loop gap since the last
@@ -6302,7 +6305,7 @@ var K2Kit = (function () {
                  sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: TEST_NAMES.spec, cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: TEST_NAMES.chg, log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
-  var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];
+  var RING = ["home", "link", "numbers", "graph", "k2", "log", "tools"];   // the K2's own order (ring::kOrder)
   var KIDS = { numbers: ["lines"], graph: ["ripple"], link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {
@@ -14657,7 +14660,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     cr.hidden = !par; if (par) { cr.href = "#" + par; cr.innerHTML = "&lsaquo;<span class=\"k-ph-hide\"> " + K2Kit.esc(K2Kit.pageTitle(par)) + "</span>"; }
     paintShell(); routeNote(); kitPaint();
     if (r === "history") K2Dash.history();
-    if (r === "cable" && /:saved$/.test(location.hash) && $("c-saved").scrollIntoView) $("c-saved").scrollIntoView({ block: "start" });   // the Cable Library row: its saved cables, as on the K2
+    if (r === "cable" && /:saved$/.test(location.hash) && $("c-saved").scrollIntoView) $("c-saved").scrollIntoView({ block: "start" });   // Tools and Cable actions, Cable library: its saved cables
     if (r === "test") ctEnter();
     drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
   }
@@ -15962,13 +15965,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
     { grp: "PD", k: "spec", label: KK.TEST_NAMES.spec, href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, " + KK.TEST_NAMES.spec, "run, review, results"] },
     { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
+    { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
+    { grp: "Other", k: "cables", label: "Cable library", href: "#cable:saved", note: "Saved cables", info: ["a saved cable", "ratings, spoof state", "Tools, Cable library", "rename, spoof, delete"] },
+    { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
     { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
     { grp: "Other", k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
-    { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
-    { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
     { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] }
   ];
   function dimHtml(t) { return '<span class="k-dim">' + KK.esc(t) + "</span>"; }
@@ -16647,26 +16651,26 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function setDef(key) { return P.SETTINGS.filter(function (s) { return s.key === key; })[0]; }
   function setTail(key) { var r = setRow(key); return r ? r.text : K.setOk === false ? "not on fw" : "not read"; }
   var SET_TOGGLE_ROWS = ["rotate_buttons", "wake_port", "legacy_units"];
-  function settingRows() {
+  function settingRows() {   // the K2 page's order; Scan setup's rows stand in its place
     var w = K.power, m = S.mem, st = S.st, s = K.settings, usb = setRow("usb_link"), rot = setRow("autorotate"), dsp = setRow("dim_after");
     var dimS = dsp ? dsp.value : w ? w.dim_after_s : null;
     var dimT = dimS === null ? "not read" : dimS ? "dim " + (DIMS.filter(function (d) { return d[0] === dimS; })[0] || [0, dimS + " s"])[1] : "dim never";
     var boxes = ["home_box_1", "home_box_2", "home_box_3"].filter(function (k) { var r = setRow(k); return r && r.text !== "Off"; }).length;
     return [
-      { k: "usb_link", label: "USB Link", tail: usb ? usb.text + (s.usb_now_flags !== usb.value ? ", replug" : "") : setTail("usb_link") },
+      { k: "test_level", label: "Test level", tail: setTail("test_level") },
+      { k: "legacy_units", label: "Huawei/Samsung", tail: setTail("legacy_units") },
+      { k: "sweep_resolution", label: "Sweep step", tail: setTail("sweep_resolution") },
       { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
       { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
       { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
       { k: "wake_port", label: "Wake port", tail: setTail("wake_port") },
-      { k: "test_level", label: "Test level", tail: setTail("test_level") },
-      { k: "legacy_units", label: "Huawei/Samsung", tail: setTail("legacy_units") },
-      { k: "sweep_resolution", label: "Sweep step", tail: setTail("sweep_resolution") },
       { k: "long_back", label: "Long Back", tail: setTail("long_back") },
-      { k: "home_boxes", label: "Home boxes", tail: s ? String(boxes) : setTail("home_box_1") },
       { k: "display", label: "Display", tail: dimT },
-      { k: "state", label: "System state", tail: K.diag ? K.diag.usb_configured ? "ok" : "USB not configured" : "n/a", chev: true },
-      { k: "memory", label: "Memory", tail: m && m.ok ? Math.round(100 * m.ram_static / m.ram_total) + "% RAM" : "n/a", href: "#k2" },
+      { k: "home_boxes", label: "Home boxes", tail: s ? String(boxes) : setTail("home_box_1") },
+      { k: "usb_link", label: "USB Link", tail: usb ? usb.text + (s.usb_now_flags !== usb.value ? ", replug" : "") : setTail("usb_link") },
       { k: "boot", label: "Boot info", tail: S.ping ? S.ping.version : "n/a", chev: true },
+      { k: "memory", label: "Memory", tail: m && m.ok ? Math.round(100 * m.ram_static / m.ram_total) + "% RAM" : "n/a", href: "#k2" },
+      { k: "state", label: "System state", tail: K.diag ? K.diag.usb_configured ? "ok" : "USB not configured" : "n/a", chev: true },
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
       { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
@@ -16751,7 +16755,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The K2 Settings page's row notes.
   var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
-                    smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
+                    smoothing: "How much the readings calm", wake_port: "Wakes a sleeping charger",
                     test_level: "What " + KK.TEST_NAMES.chg + " runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
                     long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
                     state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",
@@ -17108,7 +17112,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     btnBusy("bb-clear", function () { return guarded("black box", async function () { await S.k2.blackboxClearCaptures(); BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; renderBbList(await S.k2.blackboxCaptures()); }); });
   };
 
-  // ---- Charger Test: read-only snapshots; all activation remains in the physical wizard -------------------------
+  // ---- Charger Test: read-only snapshots; all activation remains on the K2 itself -------------------------
   var ctBusy = false;
   // The picked step's evidence: what was asked, what came back, the window it was judged in, and the words why.
   // rows: the wire steps; idx: the step indexes the picked cell carries (a range cell carries its whole run of steps).
@@ -17147,7 +17151,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : "") + (r.selection && r.selection.dark ? " / Charger dark: unplug 3min" : ""));
     kv($("ct-debug-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
-      ["Wizard now", r.stage || "Unavailable in legacy firmware"],
+      ["Screen now", r.stage || "Unavailable in legacy firmware"],
       ["Run selection", r.selection ? chips(r.selection.run) : "Unavailable. The legacy schema omits some entries"],
       ["Next-run selection", r.selection ? chips(r.selection.configured) : "Unavailable"]
     ]);
@@ -17181,7 +17185,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
     box.textContent = "";
-    if (!r.run_id) { box.className = "empty"; box.textContent = "No run yet. Start one above, or with the K2's own wizard."; return; }
+    if (!r.run_id) { box.className = "empty"; box.textContent = "No run yet. Start one above, or on the K2's Scan page."; return; }
     if (r.steps.length !== r.total) {   // a status read has no rows: a schema-2 table is still being read, nothing changed
       box.className = "empty";
       box.textContent = r.schema === 2 && !r.steps.length ? "Reading the test plan from the K2." : "Results changed. Refresh to read one consistent snapshot.";
@@ -17801,7 +17805,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function resetView() {
     S.samples = []; S.st = null; S.surveyOn = false; S.kelvin = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
-    S.chargerTest = null; $("ct-results").className = "empty"; $("ct-results").textContent = "No run yet. Start one above, or with the K2's own wizard."; delete $("ct-results").dataset.sig;
+    S.chargerTest = null; $("ct-results").className = "empty"; $("ct-results").textContent = "No run yet. Start one above, or on the K2's Scan page."; delete $("ct-results").dataset.sig;
     $("ct-debug-kv").textContent = $("ct-evidence").textContent = "";
     $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; S.eprRaw = []; S.eprHeld = false; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";

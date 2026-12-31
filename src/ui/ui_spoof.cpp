@@ -102,7 +102,7 @@ Strip SpoofPage::labels() const {
     return l;
 }
 
-// One identity per row, the Cable step's look: a dim rating column, a dim "saved" tail on a clone, the amber ARMED pill and the
+// One identity per row, the Spoof list's look: a dim rating column, a dim "saved" tail on a clone, the amber ARMED pill and the
 // only filled square on the identity answering now; the charger test's pick stays hollow with the dim "test" tail. The names come from the list's cache (filled in update()),
 // so nothing is read from flash while painting.
 void SpoofPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {

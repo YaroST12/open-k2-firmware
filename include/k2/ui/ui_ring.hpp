@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The page ring: seven stops in one loop (Home, Numbers, Graph, Link, Tools, Log, K2). Numbers and Graph each carry two views
+// The page ring: seven stops in one loop (Home, Link, Numbers, Graph, K2, Log, Tools). Numbers and Graph each carry two views
 // (Readings / Lines, Trends / Ripple), each its own page; entered, a short + shows the second view and - the first.
 // Pure (host-tested in tests/test_ui_ring.cpp); the Ui owns the one flag "ring view" and acts on what these return.
 //
-// In the ring view the keys only move: + next, - previous, OK enters the page, Back goes Home, long Back jumps to the page
-// chosen in Settings. An entered page owns the keys (the page's own scroll and actions); the Back it does not take leaves to
+// In the ring view the keys only move: + and - move an aim, shown by name in a small overlay over the page that stays; the
+// aimed page opens after kPauseMs without a key, or entered on OK, and Back drops the aim. Without an overlay OK enters the
+// page, Back goes Home; long Back jumps to the page chosen in Settings. An entered page owns the keys (the page's own scroll and actions); the Back it does not take leaves to
 // the ring on the same page. The stop keeps the view last shown.
 #pragma once
 #include <cstdint>
@@ -17,8 +18,17 @@
 
 namespace k2::ring {
 
+// The numbers are stored (uiprefs) and on the wire (settings, GET_STATE): the order round the ring is kOrder's.
 enum class Pos : uint8_t { Home, Numbers, Graph, Link, Tools, Log, K2 };
 inline constexpr int kCount = 7;
+inline constexpr Pos kOrder[kCount] = {Pos::Home, Pos::Link, Pos::Numbers, Pos::Graph, Pos::K2, Pos::Log, Pos::Tools};
+constexpr int place_of(Pos p) {   // where p sits in kOrder
+    int i = 0;
+    while (i < kCount - 1 && kOrder[i] != p) i++;
+    return i;
+}
+
+inline constexpr uint32_t kPauseMs = 700;   // the overlay up and no key for this long: the aimed page opens
 
 // The kept view of each two-view stop (Ui keeps the bits; RAM only): set = the second view.
 inline constexpr uint8_t kViewLines = 1, kViewRipple = 2;
@@ -40,8 +50,8 @@ constexpr Page view_flip(Page p, Event e) {
     return Page::Count;
 }
 
-constexpr Pos next(Pos p) { return static_cast<Pos>((static_cast<int>(p) + 1) % kCount); }
-constexpr Pos prev(Pos p) { return static_cast<Pos>((static_cast<int>(p) + kCount - 1) % kCount); }
+constexpr Pos next(Pos p) { return kOrder[(place_of(p) + 1) % kCount]; }
+constexpr Pos prev(Pos p) { return kOrder[(place_of(p) + kCount - 1) % kCount]; }
 
 // Every ring page can be entered (Numbers too: entered, + / - switch its views).
 constexpr bool can_enter(Pos) { return true; }
@@ -102,29 +112,31 @@ constexpr Target target(Pos p, uint8_t views = 0) {
     return {Page::Home, Menu::Count, 0};
 }
 
-enum class Do : uint8_t { None, Show, Enter, Leave };
+enum class Do : uint8_t { None, Show, Enter, Leave, Aim, Open, Drop };   // Aim: move the overlay; Open: show and enter; Drop: close the overlay
 struct Step { Do what; Pos to; };
 
-// A key in the ring view. Every other press (long OK, long +/-, holds) is consumed with no effect.
-constexpr Step view_key(Pos cur, Event e, Pos long_back) {
+// A key in the ring view, on page cur; `up`: the overlay is up and names `aim` (else aim = cur). Every other press (long OK,
+// long +/-, holds) is consumed with no effect.
+constexpr Step view_key(Pos cur, bool up, Pos aim, Event e, Pos long_back) {
     if (e.press == Press::Short) {
-        if (e.button == Button::Plus) return {Do::Show, next(cur)};
-        if (e.button == Button::Minus) return {Do::Show, prev(cur)};
-        if (e.button == Button::Ok) return {Do::Enter, cur};
-        if (e.button == Button::Back) return {cur == Pos::Home ? Do::None : Do::Show, Pos::Home};
+        if (e.button == Button::Plus) return {Do::Aim, next(aim)};
+        if (e.button == Button::Minus) return {Do::Aim, prev(aim)};
+        if (e.button == Button::Ok) return {aim == cur ? Do::Enter : Do::Open, aim};
+        if (e.button == Button::Back) return up ? Step{Do::Drop, cur} : Step{cur == Pos::Home ? Do::None : Do::Show, Pos::Home};
     } else if (e.press == Press::Long && e.button == Button::Back) {
-        return {long_back == cur ? Do::None : Do::Show, long_back};
+        return {long_back != cur ? Do::Show : up ? Do::Drop : Do::None, long_back};
     }
     return {Do::None, cur};
 }
 
 // The strip in the ring view: Prev / Next move, Enter enters, Back goes Home and its long press
 // (named Jump) goes to the chosen page; nothing is named when the long press would land where the short one does or on the
-// page already in view.
-constexpr Strip view_strip(Pos cur, Pos long_back) {
+// page already in view. With the overlay up Back cancels it.
+constexpr Strip view_strip(Pos cur, Pos long_back, bool up = false) {
     const bool jump = long_back != cur && long_back != Pos::Home;
     sl::Id back = jump ? sl::HomeJump : sl::Home;
     if (cur == Pos::Home) back = jump ? sl::Jump : sl::None;
+    if (up) back = sl::Cancel;
     return {{back, sl::Prev, sl::Enter, sl::Next}};
 }
 

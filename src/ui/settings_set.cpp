@@ -75,7 +75,7 @@ WriteErr write(Ui& ui, Id id, std::uint16_t v, bool confirm, bool via_vendor) {
     if (ui.ports_busy()) return WriteErr::Busy;
     bool ok = true;
     switch (id) {
-    case Id::UsbLink: {   // the USB Link page's write: the next boot's mode (usbcfg::set), applied at the replug
+    case Id::UsbLink: {   // the K2 page's USB rows write the same: the next boot's mode (usbcfg::set), applied at the replug
         const usbcfg::Setting next = setwire::usb_from(v);
         if (setwire::drops_transport(next, via_vendor) && !confirm) return WriteErr::NeedConfirm;
         ok = usbcfg::set(next);

@@ -280,6 +280,7 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
+CABLE_LIBRARY = "cables"   # Tools > Cable library: its menu name, emarker, opens Connection's Cable tab since the old numbering
 # Menu pages `page` can open directly: every menu but Share (needs a record), QrTest (needs its params) and the retired Cable R
 # ("cabler", 1.4: the slot stays so later numbers hold), as Ui::goto_page refuses those (tests/test_page_names.py pins them).
 RETIRED_MENUS = {"cabler": "1.4", "blackbox": "1.4.3 (captures: k2_remote blackbox, the web)"}
@@ -360,8 +361,8 @@ TEST_ALGORITHMS = ["pd2-fixed", "pd3x-fixed", "epr", "spr-avs", "pps", "qc2", "q
                    "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"]
 TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2]
 TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail", "resume",
-               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests step (presets), "custom" = its
-                                             # per-family sub-list (still step 1/3, the "group" pages hang off it);
+               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests list (presets), "custom" = its
+                                             # per-family sub-list (the "group" pages hang off it); "cable" = the Spoof list;
                                              # "identity"/"ask" are retired numbers (kept reserved on the wire);
                                              # "refuse" = the Ra guard said no (a cable is on the plug): start anyway, or skip the spoof for this run;
                                              # "waiting" = START presented Rd and waits for the charger (OK or BACK cancels it)
@@ -780,7 +781,9 @@ SESSION_HOME_WINDOWS = ["10s", "60s", "10m"]
 SESSION_FLAGS = ["hold_card", "rotation_notice", "em_scanning", "em_listening", "em_quiet", "id_no_device", "ring_view"]
 SESSION_LEN = 31          # a build before the PC-link byte
 SESSION_PC_LEN = 32      # + pc_link(1)
+SESSION_RING_LEN = 33    # + ring_target(1)
 PC_LINKS = ["none", "power", "host", "shell"]   # k2::pclink::State
+RING_PAGES = ["home", "numbers", "graph", "link", "tools", "log", "k2"]   # ring::Pos (the wire numbers, not the walk order)
 MENU_NAMES = PAGES[ROTATION_PAGES:]                       # Menu order: the stack holds Menu indices
 
 
@@ -808,7 +811,9 @@ def decode_session(p):
             "open_cc_mv": None if u16(20) == 0xFFFF else u16(20),
             "ui": ui, "home_window": _name(dict(enumerate(SESSION_HOME_WINDOWS)), p[29]),
             "flags": {name: bool(p[30] >> i & 1) for i, name in enumerate(SESSION_FLAGS)},
-            "pc_link": _name(dict(enumerate(PC_LINKS)), p[31]) if len(p) >= SESSION_PC_LEN else "none"}
+            "pc_link": _name(dict(enumerate(PC_LINKS)), p[31]) if len(p) >= SESSION_PC_LEN else "none",
+            # the page the ring overlay names (plus / minus in the ring view); None: no overlay. `page` is the one still shown.
+            "ring_target": _name(dict(enumerate(RING_PAGES, 1)), p[32]) if len(p) >= SESSION_RING_LEN and p[32] else None}
 
 
 DIAG_LEN = 26        # a build before the HID-cable loop guard
@@ -2420,7 +2425,7 @@ def decode_charger_test(p):
                             "run": [a for i, a in enumerate(TEST_ALGORITHMS) if run_mask & (1 << i)],
                             "configured": [a for i, a in enumerate(TEST_ALGORITHMS) if draft_mask & (1 << i)]}
         out["stage"] = TEST_STAGES[stage]
-        out["cursor"] = p[39] >> 4   # setup list cursor (0-based row; a pick advances, there is no Next row), saturates at 15
+        out["cursor"] = p[39] >> 4   # setup list cursor (0-based row; a pick or BACK returns to Review), saturates at 15
         monitor, cable_mv, cable_ma = struct.unpack_from("<HHH", p, 26)
         out["evidence"] = {
             "origin": "run-start" if run_id else "no-run", "source_session": int.from_bytes(p[33:37], "little"),
@@ -2529,7 +2534,7 @@ CT_TOPOLOGIES = ["unknown", "none", "cable", "direct"]   # raguard::Topology, th
 
 
 def decode_charger_test_view(p):
-    """0x0B req [3]: the charger-test screens as data (the wizard stage, the confirmation and wait clocks, the Review preview,
+    """0x0B req [3]: the charger-test screens as data (the setup stage, the confirmation and wait clocks, the Review preview,
     the resume and guard state, the footer's words). Layout: remote_proto.cpp encode_charger_test_view."""
     if not CT_VIEW_FIXED <= len(p) <= CT_VIEW_FIXED + CT_VIEW_MESSAGE:
         raise FrameError("invalid charger-test view length")
@@ -3187,6 +3192,8 @@ def _charger_test_export(link, a):
 
 BUSY_POLL_S = 0.02      # retry step while the firmware still plays the previous virtual press
 BUSY_MARGIN_S = 0.5     # grace on top of the press time the previous request may have asked for
+RING_WAIT_S = 4.0       # the ring overlay: 0.7 s after the last key, 2 s when it says why its page is kept out
+RING_POLL_S = 0.05
 ACTION_TIMEOUT_S = 15.0  # an action's answer (an old firmware blocked in its e-marker scan) and the stepped read's wait
 
 
@@ -3206,7 +3213,19 @@ def cmd_press(link, a, sleep=time.sleep):
                 raise
             sleep(BUSY_POLL_S)
             waited += BUSY_POLL_S
-    return {"button": a.button, "ms": ms}
+    out = {"button": a.button, "ms": ms}
+    # In the ring, plus and minus move an overlay and its page opens after a pause. The command line waits for that, so the next
+    # command finds the page open; a library caller (no `no_wait` in its arguments) reads the state itself.
+    if a.button in ("plus", "minus") and not getattr(a, "no_wait", True):
+        sleep(ms / 1000 + RING_POLL_S)
+        waited = 0.0
+        while (s := _state_part(link, 1, decode_session)) and s["ring_target"]:
+            if waited >= RING_WAIT_S:
+                out["ring_target"] = s["ring_target"]   # still up: another key is held or pressed
+                break
+            sleep(RING_POLL_S)
+            waited += RING_POLL_S
+    return out
 
 
 def cmd_state(link, a):
@@ -6918,7 +6937,8 @@ def cmd_identify_device(link, a, sleep=time.sleep, clock=time.monotonic):
 
 def page_index(text):
     """Page to show, by name or index: a rotation page, `connection`/`diag`, or a Connection tab
-    (`source` `cable` `sink`; the old names `pd` `emarker` `identify` map to the tabs). ValueError otherwise."""
+    (`source` `cable` `sink`; the old names `pd` `emarker` `identify` map to the tabs), `cables` = the Cable library.
+    ValueError otherwise."""
     t = str(text).strip().lower()
     if t.startswith("connection") and len(t) > len("connection"):
         t = t[len("connection"):].strip()   # the long form "connection sink" = the Connection tab "sink"
@@ -6926,13 +6946,15 @@ def page_index(text):
         return PAGES.index(t)
     if t in CONN_ALIASES:
         return CONN_ALIASES[t]
+    if t == CABLE_LIBRARY:
+        return PAGES.index("emarker")
     if t in OPENABLE_MENUS:
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
     if t in RETIRED_MENUS:
         raise ValueError(f"{t}: removed in {RETIRED_MENUS[t]}")
-    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
+    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + [CABLE_LIBRARY] + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
 
@@ -8099,6 +8121,7 @@ def build_parser():
     g = sp.add_mutually_exclusive_group()
     g.add_argument("--long", action="store_true", help=f"hold {LONG_PRESS_MS} ms")
     g.add_argument("--ms", type=int, help="hold time in ms (30..10000); to reset the K2 use `reboot`")
+    sp.add_argument("--no-wait", action="store_true", help="plus / minus in the ring: return with the overlay up (default: wait until its page is open)")
     sub.add_parser("state", help="page, power readings, PD summary")
     st = sub.add_parser("charger-test", help="Scan protocols (the charger test): RAM suite results, the screens as data, and the device's own START / stop")
     sts = st.add_subparsers(dest="test_cmd", required=True)
@@ -8408,8 +8431,8 @@ def build_parser():
     sr.add_argument("--sink-cap-ext", choices=SINK_CAP_EXT_MODES, default=None,
                     help="before the run, set how the sink answers Get_Sink_Cap_Extended: skedb (the firmware default, "
                          "Sink_Capabilities_Extended: AVS + PPS capable), not-supported or silent; RAM only, reboot = skedb")
-    sg = sub.add_parser("page", help="switch page: home detail chargertest lines tools settings (or 0..5), connection [source cable sink], diag; "
-                     "old names pd/emarker/identify open Connection's tab; closes any open submenu")
+    sg = sub.add_parser("page", help="switch page: home detail chargertest lines tools settings (or 0..5), connection [source cable sink], diag, "
+                     "cables (the Cable library); old names pd/emarker/identify open Connection's tab; closes any open submenu")
     sg.add_argument("page", type=_page_arg, metavar="PAGE")
     sf = sub.add_parser("fc", help="active fast-charge trigger (puts up to 20 V on the output)")
     sfs = sf.add_subparsers(dest="fc_cmd", required=True)

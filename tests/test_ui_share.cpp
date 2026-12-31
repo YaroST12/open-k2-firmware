@@ -406,7 +406,7 @@ static void test_emarker_opener() {
     ui.on_button(Button::Back, ButtonEvent::Short, 23000);   // back to the cable's card, one level
     CHECK(ui.menu() == Menu::Emarker);
     CHECK_EQ(int(ui.menu_depth()), 2);
-    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Actions");
+    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Open");   // on its Compat row
     g_stub = old;
 }
 
@@ -535,9 +535,10 @@ static void test_charger_results_opener() {
     ui.goto_page(uint8_t(Page::ChargerTest), 1100);
     auto press = [&](Button b, std::uint32_t t) { ui.on_button(b, ButtonEvent::Short, t); };
     for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus, 1200);
-    press(Button::Plus, 1200);                     // row 1: All tests (row 0 is Depth)
-    press(Button::Ok, 1200);                       // Algorithms -> Cable
-    press(Button::Ok, 1200);                       // Cable -> Review
+    press(Button::Ok, 1200);                       // Review's Tests row: the list
+    for (unsigned i = 0; i < 6; ++i) press(Button::Minus, 1200);
+    press(Button::Plus, 1200);
+    press(Button::Ok, 1200);                       // PD only -> Review, on START
     CHECK_EQ(ui.charger_test_stage(), 4);
     // Before a run there is nothing to share.
     ui.on_button(Button::Ok, ButtonEvent::Long, 1250);
@@ -621,7 +622,7 @@ static void bin_push(BinLog<200>& ring, std::uint32_t ms, std::uint16_t id, std:
     va_end(ap);
 }
 
-// Diag: long OK shares the newest log entries; the record carries the build's git string and the uptime base.
+// The K2 page's Share log row shares the newest log entries; the record carries the build's git string and the uptime base.
 static void test_log_opener() {
     const auto old = g_stub;
     g_stub = {};
@@ -638,9 +639,13 @@ static void test_log_opener() {
     ui.init(1000); ui.tick(1000);
     ui.goto_page(kDiagPage, 1050);
     ui.tick(1200);
-    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");
-    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "");
-    ui.on_button(Button::Ok, ButtonEvent::Long, 1300);
+    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "");   // the System rows share nothing: the row under QR CODES does
+    ui.context().keep.settings_sel = SettingsPage::kBootRow + 1;
+    ui.goto_page(static_cast<uint8_t>(Page::Settings), 1210);
+    ui.tick(1290);
+    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Share");
+    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 1300);
     for (uint32_t ts = 1302; ui.painting(); ts += 2) ui.tick(ts);
     CHECK(ui.menu() == Menu::Share);
     CHECK(ui.share().type() == qs::Type::Log);
@@ -656,14 +661,15 @@ static void test_log_opener() {
     CHECK_EQ(int(p[1] | p[2] << 8), 55);
     CHECK(std::memcmp(p + 9, snap.data(), s.len) == 0);
     ui.on_button(Button::Back, ButtonEvent::Short, 1400);
-    CHECK_EQ(int(ui.menu_depth()), 0);   // back on the K2 page's FUSB302 row (Diag's id opens it)
+    CHECK_EQ(int(ui.menu_depth()), 0);   // back on the K2 page's Share log row
     CHECK(ui.page() == Page::Settings);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kBootRow + 1);
 
-    // An empty ring has nothing to share: the press does nothing.
+    // An empty ring has nothing to share: a toast says so.
     g_stub.bin_log.clear();
-    ui.on_button(Button::Ok, ButtonEvent::Long, 1500);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 1500);
     CHECK_EQ(int(ui.menu_depth()), 0);
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), "Nothing to share");
     g_stub = old;
 }
 

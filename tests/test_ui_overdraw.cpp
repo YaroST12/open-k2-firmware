@@ -51,7 +51,7 @@ void fixture() {
 // remains on the screenshot path (Ui::render_for_capture), which costs no wire time.
 // The walk is tests/ui_walk.h (shared with test_ui_capture); the budgets sit in the same order.
 constexpr unsigned kN = kWalkN;
-constexpr unsigned kFullMax[kN] = {0, 0, 57100, 27500, 0, 0, 0, 58600, 0, 57800, 98000, 53000, 55000, 51000, 57700, 55000, 61000, 56000};   // measured Option B twin-rail costs; Diagnosis adds its floating verdict toast, Tools is the RowList menu (54537 px). Ripple: native-pixel scope face (b4d92f10) until it opened without a clear (2026-12-22); Connection: 21 px Info rows (3614728f); 58164 -> 58572 with the 48 px identity section (k2/ui-slim-ident, same sent/unique). Spoof 49500 -> 53000 (k2/k2-pages: the counters row went, one more list row shows). BlackBox left the walk 2026-12-12 (page removed). CableR (19900) left the walk in 1.4. CtSettings (k2/ct-settings): 4 rows + the help window, 44652 px; 5 rows with Then PD Spec (k2/ct-then-spec), 50060 px; 4 rows again since it was retired (2026-12-19)
+constexpr unsigned kFullMax[kN] = {0, 0, 57100, 27500, 0, 0, 0, 58600, 0, 57800, 98000, 53000, 51000, 57700, 55000, 61000, 56000};   // measured Option B twin-rail costs; Diagnosis adds its floating verdict toast, Tools is the RowList menu (54537 px). Ripple: native-pixel scope face (b4d92f10) until it opened without a clear (2026-12-22); Connection: 21 px Info rows (3614728f); 58164 -> 58572 with the 48 px identity section (k2/ui-slim-ident, same sent/unique). Spoof 49500 -> 53000 (k2/k2-pages: the counters row went, one more list row shows). BlackBox left the walk 2026-12-12 (page removed), UsbLink 2026-12-31 (rows of the K2 page now). CableR (19900) left the walk in 1.4. CtSettings (k2/ct-settings): 4 rows + the help window, 44652 px; 5 rows with Then PD Spec (k2/ct-then-spec), 50060 px; 4 rows again since it was retired (2026-12-19)
 constexpr const WalkDest *kDests = kWalkDests;
 // The worst page switch, as a multiple of the screen (ratchet, see full_max). A menu reached from a menu is two switches
 // (goto_page pops to the base page, then pushes), which is what the worst cell is.
@@ -66,7 +66,8 @@ constexpr double kOpaqueMaxX = 1.05;
 constexpr double kScaledFullSlack = 1.25;
 constexpr double kLinesWireMaxX = 1.10;
 // A page that floats a toast over its body (the Log verdict) pays the toast's pixels twice on entry and again to erase it on the
-// way out; a switch away from it may exceed the opaque bound by that much (16 px x ~170 px = 0.05 of the screen, 0.08 in rotation 2).
+// way out; so does Charger, whose Review raises its status pill as it opens ("No VBUS", a load). A switch away from them may
+// exceed the opaque bound by that much (16 px x ~170 px = 0.05 of the screen, 0.08 in rotation 2).
 constexpr double kToastSlackX = 0.09;
 constexpr double kScaledSwitchMaxX = 3.85;
 constexpr double kScaledOpaqueMaxX = 1.36;
@@ -234,9 +235,10 @@ void check_rotation(uint8_t rotation, bool print) {
     // Ripple lays its whole ground first, then the glyphs, the frame, the grid and the trace: 1.17x asked for, but the ground that is
     // black already stays off the wire and the columns are the trace alone (1.13x and full columns until 2026-12-23).
     const auto own_ground = [](unsigned i) { return std::strcmp(kDests[i].name, "Ripple") == 0 ? 0.14 : 0.0; };
+    const auto pill = [](unsigned i) { return std::strcmp(kDests[i].name, "Charger") == 0 ? kToastSlackX : 0.0; };   // up in its own first paint too
     for (unsigned i = 0; i < kN; ++i) {
         CHECK_EQ(g_full[i].unique > 0, true);
-        const unsigned budget = kDests[i].opaque ? static_cast<unsigned>((opaque_max + own_ground(i)) * kScreenPx)
+        const unsigned budget = kDests[i].opaque ? static_cast<unsigned>((opaque_max + own_ground(i) + pill(i)) * kScreenPx)
                                 : scaled         ? static_cast<unsigned>(kFullMax[i] * kScaledFullSlack)
                                                  : kFullMax[i];
         if (g_full[i].sent > budget)
@@ -254,7 +256,7 @@ void check_rotation(uint8_t rotation, bool print) {
             if (std::strcmp(kDests[b].name, "Lines") == 0 && walk_one_switch(a, b)) CHECK_EQ(g_wire[a][b] <= kLinesWireMaxX * kScreenPx, true);
             if (kDests[b].opaque && walk_one_switch(a, b)) {
                 const double x = double(g_sw[a][b].sent) / kScreenPx;
-                const double bound = opaque_max + own_ground(b) + (std::strcmp(kDests[a].name, "Diagnosis") == 0 ? kToastSlackX : 0.0);
+                const double bound = opaque_max + own_ground(b) + pill(a) + pill(b) + (std::strcmp(kDests[a].name, "Diagnosis") == 0 ? kToastSlackX : 0.0);
                 if (x > bound) std::printf("  OPAQUE TOO DEAR %s -> %s: %.2fx the screen\n", kDests[a].name, kDests[b].name, x);
                 CHECK_EQ(x <= bound, true);
             }

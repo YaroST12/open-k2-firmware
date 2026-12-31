@@ -237,7 +237,7 @@ static void test_settings_rotation_modes() {
     ui.tick(6000);
     ui.open_place(bench::Place::K2, 6100);   // Bench > K2: the settings are the place page
     CHECK_EQ(ui.page() == Page::Settings, true);
-    CHECK_EQ(ui.list_state().count, SettingsPage::kRows);   // ... Wake sleeping port, System state, Boot info
+    CHECK_EQ(ui.list_state().count, SettingsPage::kRows);
     {   // Smoothing row: Medium by default; a value-editor row: each -/+ step applies at once, the close stores it once
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.smoothing_applied = smoothing::Preset::Medium;
         for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
@@ -262,16 +262,13 @@ static void test_settings_rotation_modes() {
         CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(g_stub.prefs.smoothing == smoothing::Preset::Medium, true);
         CHECK_EQ(ui.page() == Page::Settings, true);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 6230);   // the Wake sleeping port row follows (then System state, Boot info)
+        ui.on_button(Button::Plus, ButtonEvent::Short, 6230);   // Wake port follows
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6240 + i);   // back to the top
         g_stub.prefs = {};
     }
-    {   // Wake port (K2 page > Charger test, its last row): Off by default, OK toggles it, stores it with the other flags, applies it now
+    {   // Wake port: Off by default, OK toggles it, stores it with the other flags, applies it now
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.idle_wake = false;
-        for (int i = 0; i < SettingsPage::kCtRow; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 6255);
-        CHECK_EQ(ui.menu() == Menu::CtSettings, true);
-        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6256 + i);   // Wake is the fourth row
+        for (int i = 0; i < SettingsPage::kWakeRow; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
         CHECK_EQ(g_stub.idle_wake, false);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
         CHECK_EQ(g_stub.idle_wake, true);
@@ -280,25 +277,14 @@ static void test_settings_rotation_modes() {
         CHECK_EQ(g_stub.prefs_sets, 1);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6261);
         CHECK_EQ(g_stub.idle_wake, false); CHECK_EQ(g_stub.prefs.idle_wake, false);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 6262);   // the last row: the cursor stays
-        ui.on_button(Button::Ok, ButtonEvent::Short, 6263);
-        CHECK_EQ(g_stub.idle_wake, true);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 6264);
-        CHECK_EQ(g_stub.idle_wake, false);
-        CHECK_EQ(g_stub.prefs_sets, 4);
-        ui.on_button(Button::Back, ButtonEvent::Short, 6265);   // back on the K2 page's Charger test row
+        CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(ui.menu_depth(), 0);
-        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kCtRow);
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6270 + i);
         g_stub.prefs = {};
     }
-    ui.on_button(Button::Ok, ButtonEvent::Short, 6300);
-    CHECK_EQ(ui.menu() == Menu::UsbLink, true);
-    ui.on_button(Button::Back, ButtonEvent::Short, 6400);
-    CHECK_EQ(ui.page() == Page::Settings, true);
-    CHECK_EQ(ui.menu_depth(), 0);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 6500);   // Autorotate: an OK-cycle row (Auto, Fixed 0 .. Fixed 270)
-    CHECK_EQ(ui.context().keep.settings_sel, 1);
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 6280);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);   // an OK-cycle row (Auto, Fixed 0 .. Fixed 270)
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.menu_depth(), 0);
     uint32_t now = 7000;
@@ -323,7 +309,7 @@ static void test_settings_rotation_modes() {
         capture_end(ui, now + 600);
         now += 1000;
     }
-    CHECK_EQ(ui.context().keep.settings_sel, 1);   // the cursor held through every turn
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);   // the cursor held through every turn
     ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);   // wraps to Auto
     CHECK_EQ(ui.rotation_locked(), false);
     for (uint32_t t = now + 200; t <= now + 600; t += 50)
@@ -362,7 +348,7 @@ static void test_rotation_prefs_persist() {
         ui.init(0);
         ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
         CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);   // the retired page id: the K2 page on the Autorotate row
-        CHECK_EQ(ui.context().keep.settings_sel, 1);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
         ui.on_button(Button::Ok, ButtonEvent::Short, 1200);     // Fixed 0
         ui.on_button(Button::Ok, ButtonEvent::Short, 1300);     // Fixed 90
         while (ui.painting()) ui.tick(1300);
@@ -464,7 +450,7 @@ static void test_autorotate_ok_cycles() {
         if (c != 0) CHECK_EQ(ui.rotation(), c - 1);
         CHECK_EQ(g_stub.prefs.rotation_manual, c != 0);   // stored at once
         if (c != 0) CHECK_EQ(g_stub.prefs.rotation, c - 1);
-        CHECK_EQ(ui.context().keep.settings_sel, 1);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
         CHECK_STR(ui.labels().b[static_cast<int>(Button::Ok)].shrt, "Toggle");   // never the editor's Done
         t += 500;
     }
@@ -472,9 +458,9 @@ static void test_autorotate_ok_cycles() {
     ui.on_button(physical(Button::Ok), ButtonEvent::Short, t + 100);
     while (ui.painting()) ui.tick(t + 100);
     ui.on_button(physical(Button::Plus), ButtonEvent::Short, t + 200);
-    CHECK_EQ(ui.context().keep.settings_sel, 2);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow + 1);
     ui.on_button(physical(Button::Minus), ButtonEvent::Short, t + 300);
-    CHECK_EQ(ui.context().keep.settings_sel, 1);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
     CHECK_EQ(ui.rotation(), 1);
     const Button ok = physical(Button::Ok);   // two presses inside one tick: the second steps from the first's choice
     ui.on_button(ok, ButtonEvent::Short, t + 400);
@@ -528,17 +514,21 @@ static void test_optional_rotated_buttons() {
 
     ui.set_rotation(2, 7000);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 7100);
+    const auto aim = [](Ui &u) { return static_cast<int>(u.session().ring_target) - 1; };   // the page the ring overlay names
     ui.on_button(Button::Plus, ButtonEvent::Short, 7200);
-    CHECK_EQ(ui.page(), Page::Home);   // rotation 2 swaps the direction: Plus walks the ring back
+    CHECK_EQ(aim(ui), int(ring::Pos::Link));   // rotation 2 swaps the direction: Plus walks the ring back
     ui.on_button(Button::Minus, ButtonEvent::Short, 7300);
+    CHECK_EQ(aim(ui), int(ring::Pos::Numbers));
     CHECK_EQ(ui.page(), Page::Lines);
 
-    ui.open_place(bench::Place::Charger, 7400);
-    ui.on_button(Button::Back, ButtonEvent::Short, 7450);                // out to the ring on Link
+    ui.open_place(bench::Place::K2, 7400);
+    ui.on_button(Button::Back, ButtonEvent::Short, 7450);                // out to the ring on K2
     ui.on_button(Button::Minus, ButtonEvent::Short, 7500);
+    ui.on_button(Button::Minus, ButtonEvent::Short, 7550);
     ui.on_button(Button::Ok, ButtonEvent::Short, 7600);
-    CHECK_EQ(ui.menu() == Menu::Tools, true);                            // Tools ring page ...
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));            // rotation 2 swaps the direction: [-] walks on (Link -> Tools)
+    CHECK_EQ(ui.menu() == Menu::Tools, true);                            // Tools, entered at once ...
+    CHECK_EQ(ui.ring_view(), false);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));            // rotation 2 swaps the direction: [-] walks on (K2 -> Log -> Tools)
     ui.on_button(Button::Back, ButtonEvent::Short, 7700);
     CHECK_EQ(ui.ring_view(), true);   // Tools -> out to the ring
 
@@ -555,7 +545,7 @@ static void test_optional_rotated_buttons() {
     ui.set_pressed(Button::Plus, false, 8400);
     ui.set_pressed(Button::Plus, true, 8500);
     ui.on_button(Button::Plus, ButtonEvent::Short, 9100);   // a fresh one at rotation 0: Plus walks the ring on (Numbers -> Graph)
-    CHECK_EQ(ui.page(), Page::Graphs);
+    CHECK_EQ(aim(ui), int(ring::Pos::Graph));
     ui.set_pressed(Button::Plus, false, 9200);
 
     ui.set_rotation(2, 9300);
@@ -565,7 +555,7 @@ static void test_optional_rotated_buttons() {
     CHECK_EQ(ui.rotate_buttons(), false);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 9400);
     ui.on_button(Button::Plus, ButtonEvent::Short, 9500);
-    CHECK_EQ(ui.page(), Page::Graphs);
+    CHECK_EQ(aim(ui), int(ring::Pos::Graph));
     Ui fresh;
     fresh.init(10000);
     CHECK_EQ(fresh.rotate_buttons(), false);
@@ -575,7 +565,7 @@ static void test_optional_rotated_buttons() {
     CHECK_EQ(fresh.rotation(), 2);
     fresh.goto_page(static_cast<uint8_t>(Page::Lines), 10600);
     fresh.on_button(Button::Plus, ButtonEvent::Short, 10700);
-    CHECK_EQ(fresh.page(), Page::Home);   // rotation 2 with swapped keys: Plus walks back
+    CHECK_EQ(aim(fresh), int(ring::Pos::Link));   // rotation 2 with swapped keys: Plus walks back
 }
 
 static void test_rotated_fc_draft() {
@@ -687,7 +677,7 @@ static void test_remote_keys_are_logical() {
     CHECK_EQ(ui.rotation(), 2);
 
     // Each key goes to a fresh UI at rotation 2 with Rotate buttons on and the ring place it opens is compared. Remote plus
-    // walks on (Charger -> Cable), as in the default orientation.
+    // walks on (Link -> Numbers), as in the default orientation.
     auto pick = [](bool remote, Button key) {
         g_stub = {};
         Ui u;
@@ -701,20 +691,21 @@ static void test_remote_keys_are_logical() {
         else        { u.on_button(key, ButtonEvent::Short, 1300);        u.on_button(Button::Ok, ButtonEvent::Short, 1400); }
         return !u.ring_view() ? static_cast<int>(u.ring_position()) : -1;   // entered page opened from the ring
     };
-    const int tools = static_cast<int>(ring::Pos::Tools);
-    CHECK_EQ(pick(true, Button::Plus) == tools, true);    // remote plus = on (Link -> Tools)
-    CHECK_EQ(pick(false, Button::Minus) == tools, true);  // physical minus at rotation 2 = on
-    CHECK_EQ(pick(false, Button::Plus) == tools, false);  // physical plus at rotation 2 = back (Link -> Graph)
+    const int numbers = static_cast<int>(ring::Pos::Numbers);
+    CHECK_EQ(pick(true, Button::Plus) == numbers, true);    // remote plus = on (Link -> Numbers)
+    CHECK_EQ(pick(false, Button::Minus) == numbers, true);  // physical minus at rotation 2 = on
+    CHECK_EQ(pick(false, Button::Plus) == numbers, false);  // physical plus at rotation 2 = back (Link -> Home)
     CHECK_EQ(pick(true, Button::Minus) == pick(false, Button::Plus), true);   // remote minus = back, like physical plus
 
     // Remote plus walks the ring on (Numbers -> Graph) at rotation 2, where a physical plus walks back.
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 3000);
     ui.on_remote_button(Button::Plus, ButtonEvent::Short, 3100);
-    CHECK_EQ(ui.page(), Page::Graphs);
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Graph) + 1);
     ui.on_remote_button(Button::Minus, ButtonEvent::Short, 3200);
-    CHECK_EQ(ui.page(), Page::Lines);
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Numbers) + 1);
     ui.on_button(Button::Plus, ButtonEvent::Short, 3300);
-    CHECK_EQ(ui.page(), Page::Home);
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Link) + 1);
+    CHECK_EQ(ui.page(), Page::Lines);   // not left yet
 
     // Remote plus and minus together (overlapping long presses) are two logical keys, never the rotation gesture.
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 4000);
@@ -763,8 +754,8 @@ static void test_remote_keys_are_logical() {
     ui.on_button(Button::Back, ButtonEvent::Short, 8150);   // out to the ring on Link
     ui.on_remote_button(Button::Plus, ButtonEvent::Short, 8200);
     ui.on_remote_button(Button::Ok, ButtonEvent::Short, 8300);
-    CHECK_EQ(ui.menu() == Menu::Tools, true);   // the Tools ring page
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
+    CHECK_EQ(ui.page(), Page::Lines);   // Numbers, entered in the view it was left in
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
 }
 
 // A live Ui turned into a rotation paints the same telemetry rail as one booted there: a turn leaves no rail cell of the

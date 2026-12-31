@@ -1258,9 +1258,10 @@ var K2Proto = (function () {
     return st;
   }
 
-  // GET_STATE [1], 31 bytes (src/core/remote_proto.cpp encode_session): energy, protocol, busy, topology, navigation.
+  // GET_STATE [1], 33 bytes (src/core/remote_proto.cpp encode_session): energy, protocol, busy, topology, navigation.
   // The enums follow include/k2/ui/ui_types.hpp, home_model.hpp, ra_guard.hpp, pd_verdict.hpp; same names as tools/k2_remote.py.
-  var SESSION_LEN = 31, SESSION_PC_LEN = 32;   // 31: a build before the PC-link byte
+  var SESSION_LEN = 31, SESSION_PC_LEN = 32, SESSION_RING_LEN = 33;   // 31: a build before the PC-link byte, 32: before the ring overlay
+  var RING_PAGES = ["home", "numbers", "graph", "link", "tools", "log", "k2"];   // ring::Pos: the wire numbers, not the walk order
   var PC_LINKS = ["none", "power", "host", "shell"];
   var SESSION_PROTO_KINDS = ["none", "pd-fixed", "pd-epr", "pps", "avs", "qc2", "qc3", "fcp", "scp", "ufcs", "svooc",
                              "typec", "dcp", "unknown", "detecting"];
@@ -1286,7 +1287,9 @@ var K2Proto = (function () {
              ui: { stack: stack, tab: onConn && (sub & 3) < 3 ? SESSION_TABS[sub & 3] : null, popup: !!(sub & 4), details: !!(sub & 8),
                    sel: p[27] === 0xFF ? null : p[27], count: p[28] },
              home_window: name(SESSION_HOME_WINDOWS, p[29]), flags: flags,
-             pc_link: p.length >= SESSION_PC_LEN ? name(PC_LINKS, p[31]) : "none" };
+             pc_link: p.length >= SESSION_PC_LEN ? name(PC_LINKS, p[31]) : "none",
+             // the page the ring overlay names (plus / minus in the ring view), null without one
+             ring_target: p.length >= SESSION_RING_LEN && p[32] ? name(RING_PAGES, p[32] - 1) : null };
   }
 
   // GET_STATE [2], 26 bytes (encode_diag): the Diag page counters. poll_gap_max_ms is the longest main-loop gap since the last

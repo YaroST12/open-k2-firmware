@@ -635,16 +635,16 @@ FH22, the chain finishes and nothing changes ("done, no new modes"); CUKTECH 120
 "Mi 120W", tested on a 6 A cable, "cable limit" on a 5 A one). Remote command 0x0E (`ChargerHunt`) is retired: it always answers
 count 0.
 
-## Wizard steps and the cable identity
+## Setup and the cable identity
 
-The setup wizard has three steps, shown as `1/3`, `2/3`, `3/3` in the kit top bar (title plus the three-segment progress
-rule). It advances on a pick: there is no `Next` row, every cursor is a 0-based row, and BACK returns with the cursor on
-the pick that was made.
+The page opens on **Review** with the cursor on START and the last picks filled in (2026-12-31; it was a three-step wizard). Review's Tests,
+Depth and Spoof rows open their pickers. A pick returns to Review on START, BACK without a pick to the row that opened the picker. Every
+cursor is a 0-based row. The picks of tests last until a reboot, the level and the cable are stored. With nothing picked yet the rows
+show what START would use: `All tests`, the stored level (Medium on a new K2) and `EPR 50V 5A`.
 
-1. **Tests** (stage 0). Four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), then `Custom...`, then
-   `Last results` once a run exists (six rows).
+1. **Tests** (stage 0). Four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), then `Custom...` (five rows).
    - The solid square (hollow when not picked) marks the preset matching the mask (on `Custom...` when the mask matches no preset).
-     OK on a preset selects it and goes to Cable.
+     OK on a preset selects it and returns to Review.
    - Each preset carries a note on the focused row: `All tests` = "PD, QC, UFCS, vendor modes", `PD only` = "PD fixed, PPS, EPR,
      Xiaomi", `Legacy only` = "QC, UFCS, vendor modes" (all the D+/D- families), `Vendor modes` = "Huawei, Samsung, OPPO, vivo"
      ("OPPO, OnePlus, vivo" with Settings > Huawei/Samsung off).
@@ -700,16 +700,20 @@ the pick that was made.
      error colour (`charger_test::handover_warning`). A charger left dark by the legacy exit (`no contract (hard reset)`, the
      K2 sent the Hard Reset and no contract came back) reads `Charger dark: unplug 3min` there; a later attach that comes up
      drops it. A silent `no caps` ending is normal and is not shown. Every other handover outcome stays in the record and the shell.
-2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
-3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its rating, plain `Off` when the pick
-   is Off: a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its
-   hint). The first OK on START opens the confirm window, the second starts.
+2. **Spoof** (stage 2). The shared cable-identity list (below); OK on a row picks it and returns to Review.
+3. **Review** (stage 4). The rows are 0 `Tests` (the preset or `Custom`, and how many tests run), 1 `Depth` (opens Scan setup), 2 `Spoof` (the short identity name plus its rating, plain `Off` when the pick
+   is Off: a START with Off disarms whatever is armed), then `Peak` and `Power`, which only inform and take no cursor, 3 the START ticket
+   (the other-port reminder is its hint) and 4 `Last result`, when there is one. The first OK on START opens the confirm window, the second starts.
+
+   **Last result.** It opens the run still in RAM (the Results stage) when that run belongs to the charger on the plug, when no charger is
+   known, or when no card is stored; otherwise the newest card of this charger, else the newest of any charger. The tail says which: `In memory` or
+   `Saved`. The focused row's note names the card, or says `Not saved to a card`.
 
    **Other-port reminder (2026-11-21, the user's decision).** The START ticket's hint `other port must be empty` is the
    only reminder. The amber band `OTHER PORT FREE`, its two lines and the Caution footer `Check the other port` of 2026-11-15
    are gone, because the K2 cannot detect a device there. START's own arm + CONFIRM is the acknowledgement: one confirm per run.
 
-   **No Offers depth (2026-11-21, the user's decision).** The Depth row cycles Light, Medium, Deep. A "read offers" run (a fourth
+   **No Offers depth (2026-11-21, the user's decision).** The levels are Light, Medium, Deep. A "read offers" run (a fourth
    depth, 3b66351c) was removed: Light plus the PD pick lists the offers. Wire value 3 stays reserved. An old journal or card that
    carries it still decodes (a card reads "Old", a journal replans as Medium), and nothing plans it.
 
@@ -723,9 +727,9 @@ the pick that was made.
    START hint "other port must be empty" is the only protection. Hardware reason: the K2 reads about 1.75 V on CC2 with nothing plugged in, so a
    far Rd latched with an empty top port on the CUKTECH USB-A port (`docs/features/CHARGER_QUIRKS.md`).
 
-Back is always `Back` and retreats one level: Group -> Custom -> Tests, Cable -> Tests (cursor on the preset in force),
-Review -> Cable (cursor on the identity in force), Results -> Tests. Running (5), Results (6), Steps (7), Detail (8),
-Resume (9), Changes (10), Refuse (12) and Waiting (13) keep their numbers, and their top bar carries no step count. They
+Back is always `Back` and retreats one level: Group -> Custom -> Tests -> Review, Spoof -> Review, Results -> Review (on START).
+On Review it leaves the page. Running (5), Results (6), Steps (7), Detail (8),
+Resume (9), Changes (10), Refuse (12) and Waiting (13) keep their numbers, and their masthead is Review's. They
 are on the kit too: the Running stage is a volts ladder beside a hero readout (the unit under test, VBUS and its window), the
 Steps and Changes lists are kit rows with a verdict marker, Detail is a fixed six-row table, and Waiting is a hero readout with
 a timeout bar.
@@ -738,10 +742,10 @@ The cable identity is the one list shared with Tools -> Spoof (`CableIdentityLis
 - A row is a short name (`EPR`, `Xiaomi`, `OnePlus`) with its rating in a second column (`50V 5A`, `6A`, `100W`). `Xiaomi` 6A is the
   Xiaomi-VID 20 V 5 A identity, no EPR, and the only one that answers the source's SOP' 0x2717 cable-auth challenge. A saved clone
   shows its library name in data colour with a dim "saved" tail, so it reads apart from the built-ins.
-- The solid square marks the pick (there is no "USE" word). OK on a row of the Spoof cable step selects it and goes to Review.
+- The solid square marks the pick (there is no "USE" word). OK on a row of the Spoof list selects it and returns to Review.
   Browsing arms nothing.
 - The tail pill depends on the screen the row is built for (`CableIdentityList::fill_spec` builds the row for both). In
-  Tools -> Spoof the identity answering right now wears the amber "ARMED" pill. On the Cable step the pick wears "NEXT" and the
+  Tools -> Spoof the identity answering right now wears the amber "ARMED" pill. In the charger test the pick wears "NEXT" and the
   identity answering now "CURR" (dim amber) while they differ. The shared row keeps "ARMED" when pick and armed are the same (with
   nothing armed the pick is the radio alone). Review shows the choice as the "Spoof" row.
 - The selection is remembered across power cycles (`/cable.cfg`, `include/k2/chargertest/cablepref.hpp`). It is written only when
@@ -752,17 +756,17 @@ The cable identity is the one list shared with Tools -> Spoof (`CableIdentityLis
   `selected()` (the dialog, `Cmd::ChargerCable`, `confirmed_start`) answers the default while `chosen()` stays Off. Only `chosen()`
   feeds the boot arming, so a blank volume arms nothing at boot. The default is never written.
 - An explicit pick, `Off (real cable)` included, is a record like any other and is honoured (`tools/ct_start.py --cable off` makes
-  it too). A record that names a gone clone is removed (`[CABLE] selection cleared`). OK on the Cable step with the cursor on the
-  default row is a pick and records EPR.
-- Arming stays explicit: the wizard arms at START, Tools -> Spoof arms on OK (OK on the armed row disarms; OK on Off selects "no
+  it too). A record that names a gone clone is removed (`[CABLE] selection cleared`). OK on the default row of the Spoof list is a pick and
+  records EPR, and so is a START from Review: the cable shown there is the one that was agreed to.
+- Arming stays explicit: the charger test arms at START, Tools -> Spoof arms on OK (OK on the armed row disarms; OK on Off selects "no
   identity" and disarms). The Ra mode is the charger test's business, and Tools never switches it on.
 
 START is two OK presses on Review, in this order (reordered 2026-11-06: the confirmation first, the Rd last):
 
 1. **First OK**: opens the confirm window (`open_confirmation`, `confirm_live`; footer "No load! OK twice within 5 s"
    becomes "OK again within 5 seconds"). It touches nothing: no Rd, no identity armed, no Ra guard, no e-marker scan.
-   - Review's status pill (a refusal, or "No VBUS. START wakes it" when only the Rd is missing) floats at the top over the table, never
-     over the focused START / Last result rows; leaving Review drops it.
+   - Review's status pill (a refusal, or "No VBUS. START wakes it" when only the Rd is missing) floats at the bottom, and at the top
+     while `Last result` has the cursor, so it never covers the focused row; leaving Review drops it.
    - A preview refusal shows on the footer at once and opens no window. The exception is "no source" / "not safe 5 V" while no sink
      is inline and VBUS is below 4.5 V: the Rd is what brings the source up, so the final check is left to the end of the wait.
    - Back, a changed proposal or 5 s without the second OK close the window. Nothing needs undoing.
@@ -802,13 +806,13 @@ remote and web clients show it as "custom"). Remote `charger-cable` (`ctcable::C
 re-arms the journaled identity.
 
 `tools/ct_start.py`:
-- picks "All tests" on Tests (OK advances to Spoof cable);
+- opens Tests from Review and picks "All tests" (OK returns to Review, on START; on firmware before 2026-12-31 it walks Tests, Spoof cable, Review);
 - leaves the cable to the K2's own choice (the EPR 50 V / 5 A default, or what was picked) unless `--cable` names one, reads the
   choice back and prints it;
-- presses OK on Spoof cable (advances to Review), then OK on "review" (twice), never in "waiting";
+- presses OK on "review" (twice), never in "waiting";
 - answers "refuse" with Back, and treats Review after a "waiting" as the K2's refusal.
 
-`tools/ui_walk.py` expects a cursor of "whatever the device had" after a pick (`None`), since Back lands on the pick in force.
+`tools/ui_walk.py` tells the two setups apart by the row count of the list on screen (`0x0B req [3]`), never by a press: row 0 of the older Review is START.
 
 The Refuse stage (12) explains the guard's refusal. The band reads "Cable connected" and the lines below "the spoof won't reach the charger." It offers `Start anyway` and `Start, skip spoof` (BACK returns to Review; `Start, skip spoof` runs without the identity and leaves the stored pick in `/cable.cfg` unchanged). On a port that pulses VBUS with no sink (pattern `usb-a-sink-probe-pulse`) a spoof is refused the same way: the band reads "USB-A port", the lines "USB-A has no e-marker. The spoof won't apply.", the footer `Skip spoof on USB-A`, the cursor opens on `Start, skip spoof`, and the K2 logs `[TEST] spoof refused: VBUS pulses, a USB-A port (N ms period)`, which `ct_start` prints with exit 6.
 

@@ -17,7 +17,7 @@ enum class Pill : std::uint8_t { Page, Warning, Status, Toast, Safety };
 
 class PillHold {
 public:
-    static constexpr unsigned kSlots = 2;   // the bottom band and the top one
+    static constexpr unsigned kBottom = 0, kTop = 1, kMid = 2, kSlots = 3;   // the two pill bands, and the ring overlay's in the middle
 
     // A pill draws between these: the windows it asks for make the slot's rectangle.
     void pill_begin() {
@@ -25,25 +25,25 @@ public:
         level_ = next_ == Pill::Page ? Pill::Status : next_;
         recording_ = true;
     }
-    void pill_end(bool top) {
+    void pill_end(unsigned slot) {
         recording_ = false;
-        Slot& s = slot_[top];
+        Slot& s = slot_[slot];
         if (rec_.x1 && level_ >= s.level) s = {rec_, level_, false};
         level_ = Pill::Page;
     }
     // The pill of `level` in that slot is gone. One covered by a higher pill owes nothing: that one's restore paints the page.
-    void drop(bool top, Pill level) {
-        if (slot_[top].level == level) slot_[top].stale = true;
+    void drop(unsigned slot, Pill level) {
+        if (slot_[slot].level == level) slot_[slot].stale = true;
     }
     // A pill of `level` or higher stands in that slot: one of `level` need not be drawn again.
-    bool held(bool top, Pill level) const { return slot_[top].level >= level && !slot_[top].stale; }
+    bool held(unsigned slot, Pill level) const { return slot_[slot].level >= level && !slot_[slot].stale; }
     // The slot's area is about to be painted whole by its caller: hold nothing there.
-    void release(bool top) { slot_[top] = {}; }
+    void release(unsigned slot) { slot_[slot] = {}; }
     // Another page, a rotation, a full-screen fill: nothing on the panel is a pill's any more.
     void forget() {
         for (Slot& s : slot_) s = {};
     }
-    bool stale() const { return slot_[0].stale || slot_[1].stale; }
+    bool stale() const { return slot_[kBottom].stale || slot_[kTop].stale || slot_[kMid].stale; }
 
     // The restore pass of the dropped pills: until restore_end() only their rectangles take pixels.
     bool restore_begin() {

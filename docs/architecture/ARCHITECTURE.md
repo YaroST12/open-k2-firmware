@@ -277,7 +277,7 @@ shown as `major.minor`.
 
 **Page indices.** `include/k2/ui/ui_types.hpp`: `Page` = Home 0, Detail 1, ChargerTest 2, Lines 3, Tools 4,
 Settings 5, Graphs 6 (`Count` = 7). `Menu` (modal submenus, never in the rotation) = Trigger, Emarker (the cable
-e-marker/saved-cables list, opened from Connection), PdTrigger, CableR (retired in 1.4: the slot stays and never opens),
+Cable library, opened from Tools and Connection), PdTrigger, CableR (retired in 1.4: the slot stays and never opens),
 BlackBox (page removed 2026-12-12: the id refuses, tool slot 7 retired), Spoof, UsbLink, Autorotate, Cards, Share,
 Connection, Diag, QrTest, Twin, LoopProbe, PdStress, Diagnosis, Battery, Memory (`Count` = 19). `GET_STATE.page` reports
 `kMenuPageBase` (= `Page::Count` = 7) + `Menu` while a submenu is open, so Connection is 17, Diag 18 and PdStress 22
@@ -298,14 +298,12 @@ Connection, Diag, QrTest, Twin, LoopProbe, PdStress, Diagnosis, Battery, Memory 
 - Page names live in four places that `tests/test_page_names.py` keeps equal: `ui_types.hpp`, `tools/k2_remote.py`
   (`PAGES`), `tools/web/k2proto.js` and the copy in `tools/web/k2.html` (`make web-sync`).
 
-**Charger-test setup / wizard pages.** `ChargerTestPage` (`src/ui/ui_charger_test.cpp`) has a three-step setup body
-(Tests, Cable, Review; Custom and Group are sub-lists of Tests) and a results view; `include/k2/ui/ui_setup_page.hpp` is
-the shared look and button meaning of those pages (header "n/3  Title", footer hint, side-panel labels, list scroll
-arithmetic, Next / START always row 0) and `include/k2/chargertest/result_layout.hpp` is the pure Results layout. The cable
-identity list is one object, `CableIdentityList` (`include/k2/ui/ui_cable_list.hpp`, `UiContext::cables`): rows (Off,
-built-in chips, saved clones), cached names, the selection, the armed marker and the one arm path. The wizard's Cable
-step and Tools -> Spoof (`include/k2/ui/ui_spoof.hpp`) are two views of it. The PD trigger wizard model is
-`include/k2/ui/ui_wizard.hpp` (OFFER, VOLTAGE, CURRENT, CONFIRM, LIVE).
+**Charger-test setup pages.** `ChargerTestPage` (`src/ui/ui_charger_test.cpp`) opens on Review, whose rows open the pickers (Tests with its
+sub-lists Custom and Group, the Scan setup page, the cable identities) and take their picks back; `include/k2/chargertest/result_layout.hpp` is
+the pure Results layout. The cable identity list is one object, `CableIdentityList` (`include/k2/ui/ui_cable_list.hpp`, `UiContext::cables`):
+rows (Off, built-in chips, saved clones), cached names, the selection, the armed marker and the one arm path. Review's Spoof list and
+Tools -> Spoof (`include/k2/ui/ui_spoof.hpp`) are two views of it. The PD trigger wizard model is `include/k2/ui/ui_wizard.hpp` (OFFER,
+VOLTAGE, CURRENT, CONFIRM, LIVE).
 
 **Page arena.** `Ui` does not hold its pages as members. The base (rotation) page and up to three open menus are built in
 one `StackArena` (`include/k2/ui/page_arena.hpp`, `Ui::pages_`) when entered and destroyed when left. Arena index 0 is the
@@ -457,8 +455,7 @@ Reuse these before writing a new one. Headers under `include/k2/<group>/` unless
 | `http_api` | Pure routes and JSON for the HTTP link | `include/k2/net/http_api.hpp` |
 | `shell`, `lab` | Pure parser of the CDC shell and the data-driven protocol-lab grammar | `include/k2/core/shell.hpp`, `include/k2/core/lab.hpp` |
 | `ListState` / `ListView` | Scrolling list: fixed row height, clamped offset, scrollbar only on overflow, redraws changed rows | `include/k2/ui/list_view.hpp` |
-| Setup page helpers | Shared header / footer / side labels / scroll arithmetic of the charger-test wizard pages | `include/k2/ui/ui_setup_page.hpp` |
-| `CableIdentityList` | The one cable-identity list (Off, built-in chips, saved clones): cached names, selection, armed marker, arm / disarm; shown by the wizard Cable step and Tools -> Spoof | `include/k2/ui/ui_cable_list.hpp`, `src/ui/ui_cable_list.cpp` |
+| `CableIdentityList` | The one cable-identity list (Off, built-in chips, saved clones): cached names, selection, armed marker, arm / disarm; shown by the charger test's Spoof list and Tools -> Spoof | `include/k2/ui/ui_cable_list.hpp`, `src/ui/ui_cable_list.cpp` |
 | Widgets | Rounded fills, pills, gauges, chevrons, icons, sparklines (row-streamed) | `include/k2/ui/ui_widgets.hpp`, `include/k2/ui/ui_icons.hpp` |
 | `ui_style`, `ui_labels`, `ui_layout`, `ui_viewport` | Palette and fonts, button-panel labels, content / panel geometry for the four rotations, coordinate mapping | `include/k2/ui/ui_style.hpp`, `include/k2/ui/ui_labels.hpp`, `include/k2/ui/ui_layout.hpp`, `include/k2/ui/ui_viewport.hpp` |
 | `gfx`, `text`, `blend` | Row-streamed text and fields, UTF-8 + layout, 4-bit alpha blend | `include/k2/ui/gfx.hpp`, `include/k2/ui/text.hpp`, `include/k2/ui/blend.hpp` |
@@ -833,11 +830,11 @@ Unsigned timing works across tick wrap. Read errors discard stale data and retry
 without probing unrelated addresses or touching PD or power-monitor configuration.
 `Ui::feed_gravity` rotates only when unlocked. A physical +/- long chord locks, steps through
 four postures, then returns to AUTO; it consumes only that chord and preserves individual events.
-The seventh main page, Settings, owns USB Link and Autorotate. Autorotate offers Auto and
+The K2 page owns the USB rows and Autorotate. Autorotate offers Auto and
 Manual 0/90/180/270 deg; choices are session-only and share the chord's lock state. Applying
 a setting queues the requested angle until event rendering releases the old viewport, then
 redraws once with the new layout. Auto catches up to the latest gravity posture tracked during
-Manual. Home has no rotation-help footer; USB Link retains its existing stored/reboot behavior.
+Manual. Home has no rotation-help footer; the USB rows retain their stored/reboot behavior.
 
 `ContentViewport` installs a scoped `lcd::Sink` around every page render/update and chains any
 existing screenshot sink via `lcd::get_sink()`. It maps the fixed logical 224x240 grid into the

@@ -338,7 +338,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             ui.goto_page(static_cast<uint8_t>(Page::Settings), g_t);
             for (int i = 0; i < SettingsPage::kRows; i++) {
                 draw_for_a_while(ui, pass == 0 ? "k2-row" : c.what, rot, sc.name);
-                if (pass == 0 && ui.context().keep.settings_sel == 1) {   // Autorotate cycles on OK: each of its 5 values
+                if (pass == 0 && ui.context().keep.settings_sel == SettingsPage::kAutorotateRow) {   // Autorotate cycles on OK: each of its 5 values
                     for (int k = 0; k < 5; k++) { ui.on_button(Button::Ok, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-autorotate", rot, sc.name); }
                     ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t);
                 }
@@ -607,7 +607,7 @@ void walk_survey(Ui &ui, int rot, const Scenario &sc) {
     g_stub.ext = {}; g_stub.vdm = {}; g_stub.epr_info_caps = {};
 }
 
-// The charger-test wizard: Tests, Custom, every family Group, Cable, Review and its confirmation.
+// The charger test's setup: Review, Tests, Custom, every family Group, the identity list, Review again and its confirmation.
 void walk_wizard(Ui &ui, int rot, const Scenario &sc) {
     enter("wizard-tests", rot, sc.name);
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
@@ -618,28 +618,40 @@ void walk_wizard(Ui &ui, int rot, const Scenario &sc) {
         for (int i = 0; i < rows; ++i) { press(Button::Plus); draw_for_a_while(ui, name, rot, sc.name); }
         for (int i = 0; i < rows; ++i) press(Button::Minus);
     };
+    const auto top = [&] { for (int i = 0; i < 12; ++i) press(Button::Minus); };
+    top();
+    step_all_rows("wizard-review", 6);
+    press(Button::Ok);   // Review's first row: Tests
+    CHECK_EQ(ui.charger_test_stage(), 0);
+    top();
     step_all_rows("wizard-tests", 8);
-    // Custom: the families, then each family's Group page (OK opens, BACK leaves).
+    // Custom, the last row: the families, then each family's Group page (long OK opens, BACK leaves; Xiaomi has none).
     for (int i = 0; i < 5; ++i) press(Button::Plus);
     press(Button::Ok);
+    CHECK_EQ(ui.charger_test_stage(), 14);
     step_all_rows("wizard-custom", 10);
-    for (int row = 1; row <= 10; ++row) {
+    for (int row = 0; row < 6; ++row) {
+        top();
         for (int i = 0; i < row; ++i) press(Button::Plus);
-        press(Button::Ok);
-        draw_for_a_while(ui, "wizard-group", rot, sc.name);
+        ui.on_button(Button::Ok, ButtonEvent::Long, g_t);
+        if (ui.charger_test_stage() != 1) continue;
         step_all_rows("wizard-group", 6);
         press(Button::Back);
-        for (int i = 0; i < 12; ++i) press(Button::Minus);
     }
+    CHECK_EQ(ui.charger_test_stage(), 14);
     press(Button::Back);
-    // Next: Cable, then Review.
-    for (int i = 0; i < 12; ++i) press(Button::Minus);
+    // A preset: Review. Then its Spoof row, the third: the identity list.
+    top();
     press(Button::Ok);
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    top();
+    press(Button::Plus); press(Button::Plus); press(Button::Ok);
+    CHECK_EQ(ui.charger_test_stage(), 2);
+    top();
     step_all_rows("wizard-cable", 6);
     for (int i = 0; i < 12; ++i) press(Button::Minus);
     press(Button::Ok);
-    step_all_rows("wizard-review", 6);
-    for (int i = 0; i < 12; ++i) press(Button::Minus);
+    CHECK_EQ(ui.charger_test_stage(), 4);   // on START
     press(Button::Ok);   // the first START press opens the confirmation, nothing is touched
     draw_for_a_while(ui, "wizard-confirm", rot, sc.name);
     press(Button::Back);
@@ -683,7 +695,7 @@ void walk_limit(Ui &ui, int rot, const Scenario &sc) {
     press(Button::Back);   // Tools
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     press(Button::Back);   // Home -> the ring view; Plus walks to LINK, OK enters it
-    for (int i = 0; i < static_cast<int>(ring::Pos::Link); ++i) press(Button::Plus);
+    g_t = ring_to(ui, ring::Pos::Link, g_t);
     press(Button::Ok);
     draw_for_a_while(ui, "limit-link", rot, sc.name);
     g_stub.lim = {};
@@ -696,13 +708,14 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
     enter("ring", rot, sc.name);
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     key(Button::Back, ButtonEvent::Short);   // entered Home -> the ring view on Home
-    for (int i = 0; i < ring::kCount; ++i) {
+    for (const ring::Pos pos : ring::kOrder) {
+        const int i = int(pos);
         char nm[32];
         std::snprintf(nm, sizeof nm, "ring-%d-browse", i);
         draw_for_a_while(ui, nm, rot, sc.name);
         CHECK_EQ(ui.ring_view(), true);
-        CHECK_EQ(int(ui.ring_position()), i);   // a refused page would be skipped unwalked
-        if (ring::can_enter(static_cast<ring::Pos>(i))) {
+        CHECK_EQ(int(ui.ring_position()), i);   // a refused page would stay unwalked
+        if (ring::can_enter(pos)) {
             std::snprintf(nm, sizeof nm, "ring-%d-entered", i);
             enter(nm, rot, sc.name);
             key(Button::Ok, ButtonEvent::Short);
@@ -710,7 +723,9 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
             key(Button::Back, ButtonEvent::Long);   // out to the ring on the same page
         }
         enter("ring-step", rot, sc.name);
-        key(Button::Plus, ButtonEvent::Short);
+        key(Button::Plus, ButtonEvent::Short);   // the overlay, with the names on both sides
+        draw_for_a_while(ui, "ring-overlay", rot, sc.name);
+        ui.tick(g_t += ring::kPauseMs);
     }
 }
 
@@ -766,12 +781,12 @@ void test_long_cable_names() {
         ui.set_rotation(static_cast<uint8_t>(rot), g_t);
         auto press = [&](Button b) { g_t += 150; ui.on_button(b, ButtonEvent::Short, g_t); ui.tick(g_t + 50); g_t += 50; };
         const int hits = trunc::data_hits();
-        // The wizard: Tests -> OK on the first preset opens the Cable stage; walk its rows.
-        trunc::context("long cable names, wizard");
+        // The charger test: Review's Spoof row (one above START) opens the identity list; walk its rows.
+        trunc::context("long cable names, charger test");
         ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), g_t);
-        press(Button::Ok);
-        CHECK_EQ(ui.charger_test_stage(), 2);   // the Cable stage: a change of the flow must not leave this walk on another list
+        press(Button::Minus); press(Button::Ok);
+        CHECK_EQ(ui.charger_test_stage(), 2);   // the identity list: a change of the flow must not leave this walk on another list
         for (int i = 0; i < 8; ++i) { draw_for_a_while(ui, "wizard-cable-long", rot, "names"); press(Button::Plus); }
         // Spoof: arm each clone in turn (the amber ARMED pill on the longest name), then leave.
         trunc::context("long cable names, spoof");

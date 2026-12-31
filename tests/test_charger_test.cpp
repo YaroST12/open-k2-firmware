@@ -1179,7 +1179,7 @@ static void test_preview_counts_skips_as_results_does() {
         CHECK_EQ(unsigned(pv.runnable) + pv.skipped + none <= unsigned(pv.total), true);
     }
 }
-// The Tests step's counter: the tests a run would make at the chosen depth, from the real list or, before any charger has answered,
+// The Tests list's counter: the tests a run would make at the chosen depth, from the real list or, before any charger has answered,
 // the nominal one. PD was a flat "2" (the two unit entries) at every depth.
 static void test_planned_tests_scale_with_depth() {
     constexpr uint32_t kPdAll = ct::kPdFixedAlgorithms | ct::kPpsAlgorithms;

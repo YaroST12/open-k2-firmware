@@ -33,7 +33,7 @@ inline constexpr Title kWait{"WAITING"}, kResult{"RESULTS"}, kSteps{"STEPS"}, kD
 inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kSink{"SINK"}, kBattery{"BATTERY"}, kLog{"LOG"}, kLink{"LINK"};
 // Menus and tool pages. The cards are the Charger library; the cable read is the Cable place.
 inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"TRIGGER"}, kPdTrig{"PD TRIG"},
-    kSpoof{"SPOOF"}, kUsb{"USB LINK"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"SINK LIB"}, kProbe{"PROBE"}, kStress{"STRESS"},
+    kSpoof{"SPOOF"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"SINK LIB"}, kProbe{"PROBE"}, kStress{"STRESS"},
     kSpec{"PD SPEC"}, kMemory{"MEMORY"}, kDisplay{"DISPLAY"}, kHomeBoxes{"HOME BOX"}, kDim{"DIM"}, kOff{"OFF"}, kTools{"TOOLS"}, kLimit{"LIMIT"},
     kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"}, kChgLib{"CHG LIB"}, kCtSetup{"SETUP"},
     kSupply{"SUPPLY"}, kFuse{"FUSE"}, kChgLimit{"CHG LIM"};
@@ -46,7 +46,7 @@ inline constexpr const Title *kPlace[kPlaceCount] = {&kMeter, &kCharger, &kCable
 constexpr const Title &place(unsigned i) { return *kPlace[i < kPlaceCount ? i : 0]; }
 
 inline constexpr std::array kAll = {kHome, kNum, kTest, kLine, kK2, kGraph, kRipple, kWait, kResult, kSteps, kDetail, kMeter, kCharger, kCable,
-                                    kSink, kBattery, kLog, kLink, kSys, kDiagnosis, kFcTrig, kPdTrig, kSpoof, kUsb,
+                                    kSink, kBattery, kLog, kLink, kSys, kDiagnosis, kFcTrig, kPdTrig, kSpoof,
                                     kRotate, kShare, kTwin, kTwins, kProbe, kStress, kSpec, kMemory, kDisplay, kHomeBoxes, kDim, kOff, kTools, kLimit,
                                     kQr, kLibrary, kCompat, kChgLib, kCtSetup, kSupply, kFuse, kChgLimit};
 

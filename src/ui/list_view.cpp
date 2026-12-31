@@ -111,7 +111,7 @@ void ListView::draw_bar(uint32_t now_ms, PaintBudget *b) {
     st_.thumb(track_h, pos, len);
     // Ease the thumb towards its target so a scroll reads as a glide, not a jump. now_ms == 0
     // (no clock at this call site) jumps straight to the target.
-    // The thumb state survives a re-init, so after a page re-lays the list on a shorter track (the charger wizard's
+    // The thumb state survives a re-init, so after a page re-lays the list on a shorter track (the charger test's
     // Results look) the old position can lie below the new track; it would paint over whatever is under the list.
     if (bar_pos_ > track_h - len) bar_pos_ = track_h - len;
     if (bar_anim_from_ > track_h - len) bar_anim_from_ = track_h - len;

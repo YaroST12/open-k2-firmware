@@ -123,7 +123,7 @@ public:
     void enter() override;
     ListState list_state() const { return mode_ == Mode::List && n_ > 0 ? ctx_.rows.state() : ListState{}; }
 
-    enum class Mode : uint8_t { List, Detail, Delete, Spec, Compat };   // Spec: PD SPEC section; Compat / Delete: actions past the last row
+    enum class Mode : uint8_t { List, Detail, Delete, Spec, Compat };   // Spec: PD SPEC section; Compat / Delete: the cursor on the one stop past the last row
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, the notes
@@ -136,9 +136,8 @@ private:
     [[gnu::noinline]] void paint_detail();
     void paint_grid();              // Detail: scroll the focused unit into view, then the grid's changed rows under the budget
     static void grid_row_fn(void *self, int index, kit::ResultRowSpec &out);   // the kit ResultGrid: one line of grid_data_
-    void paint_delete(uint32_t now_ms, bool full);   // full: the head and the cell laid anew; then the cell (idle / armed, draining bar)
-    void paint_compat(bool full);
-    void paint_card_head();                     // Compat entry past the last row (before Delete)
+    void paint_tail(uint32_t now_ms, bool full);   // Compat and Delete; full: the head and the parts laid anew, else what changed
+    void paint_card_head();
     [[gnu::noinline]] void paint_spec();              // the PD SPEC section of the open card
     bool load_spec(uint16_t card_no);                 // spec_w() holds the card's section (false: none, or the arena is held)
     static void spec_row_fn(void *self, int index, kit::ResultRowSpec &out);
@@ -215,7 +214,7 @@ private:
     static void row_visit(void *self, std::uint16_t no, const report_card::Card *card, std::span<const std::uint8_t> spec);
     char note_text_[32] K2_BSS_ZERO; // the focused row's note (valid until the next row callback)
     bool spec_only();               // the open card has a section and no test: Detail has nothing to show
-    // The Compat stop between the last row and Delete: only where Compat can open (Device twins built, a menu level left; a card
+    // The Compat row above Delete: only where Compat can open (Device twins built, a menu level left; a card
     // opened from PD Spec > Last result is already the third menu).
     bool compat_stop() const;
     void drop_caches();

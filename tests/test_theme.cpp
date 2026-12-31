@@ -58,7 +58,7 @@ void test_tokens_follow_the_table() {
     CHECK_EQ(kAlarmInk, 0xFFFF);
 }
 
-// The K2 page has no Theme row: the settings, then the Display, Home boxes, Memory and System sections, then Boot info.
+// The K2 page has no Theme row: the settings, then the Display, Home boxes, USB, QR codes, Memory and System sections.
 void test_settings_has_no_theme_row() {
     auto ui = std::make_unique<Ui>();
     g_stub = StubState();
@@ -68,17 +68,16 @@ void test_settings_has_no_theme_row() {
     std::uint32_t t = 1200;
     ui->goto_page(static_cast<uint8_t>(Page::Settings), t);
     while (ui->painting()) ui->tick(t += 20);
-    CHECK_EQ(SettingsPage::kRows, 38);
+    CHECK_EQ(SettingsPage::kRows, 41 + usbcfg::rows());
     CHECK_EQ(ui->list_state().count, SettingsPage::kRows);
     for (int i = 0; i < 60; i++) ui->on_button(Button::Plus, ButtonEvent::Short, 1300 + i * 10);
-    CHECK_EQ(ui->context().keep.settings_sel, SettingsPage::kRows - 1);   // clamps at Boot info
-    CHECK_EQ(SettingsPage::kBootRow, SettingsPage::kRows - 1);
+    CHECK_EQ(ui->context().keep.settings_sel, SettingsPage::kRows - 1);   // clamps at Model
     const int ct = SettingsPage::kCtRow;
     int presses = 0;
     for (; presses < 60 && ui->context().keep.settings_sel > ct; presses++)
         ui->on_button(Button::Minus, ButtonEvent::Short, 1600 + presses * 10);   // up to the Charger test row
     CHECK_EQ(ui->context().keep.settings_sel, ct);
-    CHECK_EQ(presses, SettingsPage::kRows - 1 - ct - 4);   // the four heading rows never take the cursor
+    CHECK_EQ(presses, SettingsPage::kRows - 1 - ct - 6);   // the six heading rows never take the cursor
     ui->on_button(Button::Ok, ButtonEvent::Short, 1800);   // opens the charger test settings
     CHECK_EQ(ui->menu() == Menu::CtSettings, true);
 }

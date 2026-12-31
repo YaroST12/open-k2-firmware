@@ -13,6 +13,7 @@
 #include "k2/ui/ui.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
+#include "ui_nav.h"
 
 using namespace k2;
 namespace lp = k2::loopprobe;

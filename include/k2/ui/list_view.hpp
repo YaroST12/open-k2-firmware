@@ -115,6 +115,8 @@ public:
     void invalidate();
     // Forget only the scrollbar (its track height follows the focus expansion).
     void invalidate_bar() { bar_drawn_ = false; bar_count_ = bar_offset_ = -1; tail_used_ = -1; }
+    // Forget the last slot: the caller wiped a part of it (the focus expansion closed over it).
+    void invalidate_last() { if (st_.visible > 0) slot_[st_.visible - 1].y = -1; }
 
     const ListState &state() const { return st_; }
     // The thumb is between two places: draw() again, or it stays there.

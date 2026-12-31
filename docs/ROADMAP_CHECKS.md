@@ -161,8 +161,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   `k2_remote fc trigger qc2 --volts 9` armed the 30 s lease and the port was back at 5 V after it, 2026-12-29 (1.4.3-634).
   **Check:** the same from k2sh, which keeps the lease.
 - **Compat size pass + gate image-free floor** (2026-12-04, k2/compat-trim a88d5db6..c559a936, 20826dc8). Compat Setup,
-  Pick and Result seen 2026-12-23, 1.4.3-214-2c32dc0e.
-  **Check:** Compat with a charger that has no PD list.
+  Pick and Result seen 2026-12-23, 1.4.3-214-2c32dc0e; Setup went on 2026-12-31 (k2/library-pages).
+  **Check:** Compat with a charger that has no PD list (in that entry, under "Any K2").
 - **Kind badges narrowed to the visual areas; blue FC badge; Spoof page one filled square** (2026-12-04,
   k2/badge-scope). Partial 2026-12-04, 1.3.0-917-3fe62d09: Link badges, Results badges and best line, text rows, Spoof
   page all pass.
@@ -380,9 +380,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** the Cable row and its toast on the Baseus 140W and NOVOO 100W.
 - **VOOC-family cells name the unit, not 5V** (user 2026-12-08; k2/vooc-label b4dd18c2 and card follow-up). Seen on the K2 2026-12-31, 1.4.3-849, 48 V K2, OnePlus 120W:
   the cells read "detected" and "50W 65W 100W 120W", no "5V". **Check:** the same run on the web page.
-- **Diag: no Pinned on PPS/AVS** Built 2026-11-28 (`k2/diag-pps-pin`, `src/pd/diag.cpp`): pinned time counts only on
-  fixed, variable and battery contracts. **Check:** OnePlus 15 on PPS for 20 s or more; Diag shows no "Pinned at
-  limit".
 - **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** Built 2026-11-27 (`beff440e`,
   `94dda604`, `7adc8778`). Seen 2026-11-27 (Baseus 140W): full charger test 40 pass / 0 fail, no reboot; 2026-12-23:
   IRQ stack low 1112-1196 B of 1344 (msp_size is 1344 since 7664a86b), 11791 trace records with no backward time step.
@@ -732,11 +729,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   two twin details seen whole 2026-12-23, 1.4.3-292, 48 V K2.
   **Check:** the Device twins Learn and Prove footers, a charger-test Resume stage, and that a [SCRATCH] refusal line
   still names its owner.
-- **Link menu PPS `Accepted` transition grace window** (2026-12-06, k2/integ; kReqGraceMs = 600). Screenshots after PPS
-  steps showed no "Accepted" or "Requested" (2026-12-23, two chargers), but they cannot be timed inside the transition.
-  **Check:** by eye, a live PPS ramp with a sink (e.g. Baseus 140W + Pixel 11 Pro) on the Link page: no flicker of
-  "Accepted" / "Requested" in the Sink section, info head or State row; a stall of 600 ms or more and a Reject still
-  show.
 - **Web UI `#sink` live Sink PDO loading, standalone `Reset & re-read`, and `Revision` formatting** (2026-12-02,
   k2/integ 815d62ca). The identify command returned 3 Sink PDOs from a Pixel 11 Pro; the page was not tried over live
   WebHID.
@@ -801,6 +793,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   (docs/hardware/K2.md). It only warns, nothing changes on the wire.
   2026-12-31, 1.4.3-849, 48 V K2, 7.1 A for 4.5 minutes (10 A at the start): 41 C to 64 C, still rising by about 2 C a minute.
   **Check:** a load at 5 to 6 A for 20 to 30 min to set the final limit. A really hot K2 has not been seen.
+- **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** (seen 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad 17EF:A5B2 moved from a
+  UGREEN 65W to an Anker A120M: 7 Hard Resets and 5 unanswered Requests of ours in 8.9 s). Fixed in 8dc8bc5a: the laptop's GoodCRC to the charger's offer (sink role,
+  the offer's MessageID) takes the Rd and Auto-CRC off before our Request leaves. The fight itself was not run again: postponed by the user 2026-12-31, it means
+  moving the laptop and its dock. A lone K2 is fine on the Baseus 140W (2026-12-31, 1.4.3-854): 3 attaches and 3 Link resets, a contract each time, no
+  `Sink downstream`; Deep 39 pass, 0 fail, same rows as 1.4.3-842.
+  **Check:** laptop on the bottom port of a K2 on any PD charger, then the K2 moved to the A120M with the laptop's cable left in: `Sink downstream (inline=0 far sink=2)`
+  after the first offer, no Request of ours, no Hard Reset, 20 V for the laptop. The K2 alone, `pd attach` and Reset link three times each, on the OnePlus 120W,
+  the NOVOO 100W with an e-marked cable and a Thunderbolt 3 dock: a contract each time, no `Sink downstream`.
 - **Inline on a USB-A port under SuperVOOC: the last two looks** (48760d01; the rest verified 2026-12-31, see ROADMAP_DONE). **Check:** a PD charger with a phone
   inline: a Hard Reset still reads "from the source" and is a FAIL in Diag. A nearly full phone on an A-to-C cable: one that draws under 50 mA for 0.5 s with CC1
   under 0.8 V may still read as gone.
@@ -850,9 +850,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   also drops the last full read (CHARGER_QUIRKS, the source's cable read row): NOVOO 100W with an e-marked cable,
   `pd attach` and Link Reset & re-read x3, an `[EMARK]` line each time and the contract back.
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** Fixed on k2/fcdark-1224: the top
-  pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. **Check:** Review
-  with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up,
-  "Tests" whole after it; arm START and wait 3 s: `debug lcd` paint_px goes up by about 10,000 when the pill goes.
+  pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. Since 2026-12-31 the pill
+  is at the bottom while START has the cursor. **Check:** Review with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: with
+  "Last result" focused only the pill in the first row while it is up, "Tests" whole after it; arm START and wait 3 s: `debug lcd` paint_px goes up by about 10,000 when the pill goes.
 - **One 0 mV sample in "Return to 5V" ended the run "source lost"** Fixed in 08492f7b: VBUS has to stay dark 50 ms;
   the injected glitches are verified 2026-12-23 (1.4.3-282, Baseus 140W, 25 pass 0 fail). **Check:** a real unplug
   during "Return to 5V" still ends the run.
@@ -908,9 +908,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** with the splitter port asleep and Wake sleeping port off: the Source tab and bar say "Source asleep:
   START or Refresh wakes it"; `ct_start.py` START waits for VBUS and runs, or names "source looks asleep". Also see
   that the boot scan no longer latches the CC2 bias net first (wake about 3 s late).
-- **Charger test: "Cable OFF" says nothing about what it does** (2026-11-10, user). Step 2 is now "Spoof cable" with
+- **Charger test: "Cable OFF" says nothing about what it does** (2026-11-10, user). Its list, now behind Review's Spoof row, has
   first row "Off (real cable)", and the Refuse stage says why, with `Start anyway` and `Start, skip spoof` (2030c3b).
-  **Check:** screenshots of step 2, Review and the Refuse stage (real cable between charger and K2); "Start, skip
+  **Check:** screenshots of that list, Review and the Refuse stage (real cable between charger and K2); "Start, skip
   spoof" leaves the stored pick unchanged.
 - **Crossed CC through the K2: tell the user to flip a cable** (2026-11-10). A passive detector shows "CROSSED: flip
   one" when VBUS is dark (7d1ae17). Not reproduced that afternoon, so the cause is unproven.
@@ -961,8 +961,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Compat: Source + Cable + Sink prediction; Link libraries renamed "Library"** Built 2026-12-02
   (`2d94bce8`..`32f9418e`). Seen 2026-12-23 (1.4.3-214-2c32dc0e, 48 V K2, 5 V 3 A dock): Compat from Tools, pre-filled
   source, auto Result, twin picker, portrait and landscape. **Check:** entry from the Link Charger, Cable and Sink
-  libraries and from a saved cable (none was saved). Expected: the Setup view opens with that slot pre-filled and
-  shows Result once all 3 slots are filled.
+  libraries and from a saved cable (none was saved). Expected: Compat opens with that item filled in and shows the
+  verdict once all three are.
 - **Every-page UI pass** Built 2026-11-30 (cdcaaef9..37ed464c): Detail pages became toasts, raw ids removed, plain
   headings. Seen 2026-12-02 (1.3.0-776-df715df6): vendor card titles, NOTES, the step toast, Sweep resolution, Home
   role word; 2026-12-23: no hex ids on Cable, PD Spec groups. **Check:** the remaining toasts (b), saved cable detail
@@ -985,10 +985,10 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   a bare cable read, then Read again with it unplugged or silent: "Failed to read", Cable place grey with one LAST
   pill; read again with the cable in: colours and chips back.
 - **Lists stop at their ends** Built 2026-11-25 (`k2/cablewrap`, ca4e597d, 6ad1a089). Seen 2026-12-23: Ripple rows
-  stop with Up/Dn dim at the ends. **Check:** Saved cables with 2 or more saved cables: the ends of the list and of a
-  cable's detail.
-- **QA nits of 1.2.0-419** Built 2026-11-25 (`k2/uinits2`), verified on 1.2.0-438 except one part. **Check:** Saved
-  cables ends stop with Up/Dn dim (needs 2 or more saved cables).
+  stop with Up/Dn dim at the ends. **Check:** Cable library with 2 or more saved cables: the ends of the list and of a
+  cable's two rows.
+- **QA nits of 1.2.0-419** Built 2026-11-25 (`k2/uinits2`), verified on 1.2.0-438 except one part. **Check:** Cable
+  library ends stop with Up/Dn dim (needs 2 or more saved cables).
 - **Cable place: Read e-marker opens the chip details** Built (`k2/cable-read-merge`). Seen 2026-12-23: no Chip
   details row; a good read lands on the sheet. **Check:** a failed read with a held cable record opens the sheet with
   "Failed to read", and the same inline.
@@ -1131,8 +1131,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Review fixes for `12eb0105..059ed164`** Built 2026-12-03 (`5de57a4e`, `4a778ba9`, `e53356d1`, `48a2b4a1`,
   `62183ec9`, `78f0131e`): NACK recovery, mW offer compare, Long Back remap, PD3.x chip, Compat on kit parts, signed
   bounds. Seen 2026-12-23 (1.4.3-214-2c32dc0e, 48 V K2): the Link chip and Compat and Twins in both orientations.
-  **Check:** NACK recovery, the Long Back remap from 1.3.0 (old Battery target opens Tools, Log, K2), Saved cables >
-  Actions (none saved), Last result > Delete.
+  **Check:** NACK recovery, the Long Back remap from 1.3.0 (old Battery target opens Tools, Log, K2), a saved
+  cable's rows (none was saved), Last result > Delete.
 - **Link live-row compat mark** Built 2026-12-01 (857b6584 and follow-ups): 5 px compat bar and tint on the live row
   (`live_compat` in ui_match). Seen 2026-12-02 (1.3.0-776-df715df6): green bar and tint legible on live PPS Charger
   and Sink rows, focused too; bar width approved by the user; stale greys with LAST. **Check:** amber (a 65W laptop on
@@ -1271,6 +1271,36 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## Any K2, no special setup
 
+- **Fewer screens: Cable library in Tools, Compat on one page, one last stop on a charger card** (2026-12-31, k2/library-pages
+  f8e60b8b, 42e88121, 7d682d1e; host tests and ARM build, not verified on hardware). Image 684 B smaller.
+  **Check:** one saved cable, one charger card with a PD list, one without and one sink twin.
+  - Tools: Charger library, Cable library and Sink library stand right under the charger tools. Cable library opens the list
+    (`CBL LIB`); Link > Cable > Actions > Library opens the same page; `k2_remote page cables` too.
+  - A cable: seven facts, then Compat and Delete cable, nothing scrolls. OK on Delete cable shows `DELETE?`; +, - or Back only
+    disarms, 5 s disarm too; a second OK deletes, the list shows and the toast says "Cable deleted".
+  - A charger card, down past the last row: Compat and the Delete cell on one page, Compat focused, + goes to Delete.
+  - Compat from each of the three: the item is filled in, the band asks for the missing one, one Back leaves. With a verdict: OK
+    on Cable, another cable, OK: the verdict changes and the cursor stays on Cable.
+  - A card without a PD list: "No saved PD list" on the Source row, `SCAN CHARGER FIRST` in the band.
+
+- **Ring overlay, new ring order, USB rows on the K2 page** Built 2026-12-31 (f39591da, d55fc563, 4631468d, f856893d; host tests, renders and the ARM build), not verified on hardware.
+  PLUS / MINUS in the ring name the next page in a box, the page opens after 0.7 s or with OK. Order: Home, Link, Numbers, Graph, K2, Log, Tools.
+  The USB Link page is gone (`page usblink` opens the first USB row), Wake port is back from Scan setup, Share log is a row. Scan setup is the first row of the K2 page.
+  **Check:** quick presses from Home to Tools: the box follows each press, the page underneath stays live, one page paint at the end; 0.7 s feels neither slow nor
+  rushed. OK enters the named page, BACK cancels with no rest of the box on the panel, in all four rotations. During a fast-charge release to 5 V the box on Link says
+  why and goes after 2 s. A toast beside the box stays readable. The display off, then PLUS: only the wake, no box. `press plus` returns with the page open,
+  `press plus --no-wait` then `--json state` gives `ring_target`. K2 page: OK twice on the box after a boot opens Scan setup and changes
+  nothing; quick PLUS presses from the first row leave no half row. HID and WebUSB off and on with a replug, Wake port on wakes a sleeping charger, Boot info and
+  Share log show a QR code a phone reads. `stack_free` in the heartbeat after a walk of the ring.
+- **Scan protocols opens on Review** Built 2026-12-31 (481bf564), part of the screen consolidation: two OK presses repeat the last test,
+  and Tests, Depth and Spoof open from Review rows instead of coming first. Not verified on hardware; host tests and ARM build only.
+  **Check:**
+  - After a reboot the page opens on START with `All tests`, the stored level and the stored cable (`EPR 50V 5A` when none was picked).
+  - Each of the three rows opens its list on the pick in force. A pick comes back on START, BACK on the row, and BACK on Review leaves.
+  - START still takes two presses, and a load or a cable on the plug still refuses it.
+  - "Last result" reads `In memory` after a run and opens its Results; after a reboot `Saved`, and opens the card.
+  - With no VBUS the status pill is at the bottom, and jumps to the top when "Last result" has the cursor. No old pixels stay behind, 0 and 90 degrees.
+  - `ui_walk.py` completes 8 rounds, and `ct_start.py` runs a Light test with the same summary as before.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** Fixed in 7d1e9ec0: the Cards list
   thumb stopped one move behind the cursor (host test `test_ui_capture`). **Check:** Charger library with more cards
   than fit, walk to the end and back: the thumb ends at the bottom and at the top without a further key.

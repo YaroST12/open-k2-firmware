@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui.hpp"
-#include "k2/ui/ui_setup_page.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
@@ -98,25 +97,27 @@ static_assert(runlay::kPhaseCells == runview::kPhaseCells && runlay::kErrCells =
 // Running's keys (font 12, dim) and its cells grid, which wraps the unit's chips to the full width right of the narrowest label column.
 constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kW - kit::kResultLabelMinW - 1, .max_groups = 5,
                                              .cells = true};
-// Tests rows (wizard step 1): 0..3 the presets, 4 "Custom...", 5 "Last results" once a run exists, then "Settings" (the charger
-// test settings page, CtSettingsPage: the same page as the K2 page's Charger test row; the level is set there, 2026-12-05).
-// Custom rows: 0..kFamilyCount-1 the families, then "Done" (row kFamilyCount).
-constexpr int kFamilyCount = 6, kPresetFirst = 0, kPresets = 4, kCustomRow = 4, kViewRow = 5;
-constexpr int settings_row(bool has_run) { return kViewRow + (has_run ? 1 : 0); }
-// Review: only START (index 0).
-// Review's "Last result": the card and its title, read again when the card database or the charger's list changed. File scope,
-// not page members: the page is the arena's largest, and the state is a cache (enter() drops it).
+// Tests rows: 0..3 the presets, 4 "Custom...". Custom rows: 0..kFamilyCount-1 the families, then "Done" (row kFamilyCount).
+constexpr int kFamilyCount = 6, kPresets = 4, kCustomRow = 4;
+// Review, the page's first screen, from the top: Tests, Depth and Spoof open their pickers, then START, then "Last result" (only when
+// there is one). Peak and Power under Spoof are read only: the cursor passes them.
+constexpr int kTestsRow = 0, kDepthRow = 1, kSpoofRow = 2, kStartRow = 3, kLastRow = 4;
+// Review's "Last result": where it is, its card and that card's title, read again when the card database, the charger's list or the
+// run in RAM changed. File scope, not page members: the page is the arena's largest, and the state is a cache (enter() drops it).
 struct LastResult {
-    uint16_t no;
+    enum class In : uint8_t { None, Card, Ram };   // Ram: the run still in RAM, which the Results stage shows
+    uint16_t no;       // its card, 0 = a run in RAM that no card holds
     uint16_t open;     // the card the Cards page is asked to open on its results (take_ct_open_card)
     uint32_t gen, fp;
+    uint16_t run_card; // the run's card number and whether that run is the charger's, when the rest was read
+    bool mine;
     bool known;
+    In in;
     uint8_t len;
     char name[32];
     std::string_view title() const { return {name, len}; }
 };
 constinit LastResult g_last{};
-constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
 // along), Legacy = every D+/D- family (OEM vendor modes + QC / UFCS), Vendor modes = the OEM D+/D- families only.
 constexpr auto kPresetNames = strpack::texts<"All tests", "PD only", "Legacy only", "Vendor modes">;
@@ -177,7 +178,7 @@ bool legacy_hidden() { return !uiprefs::legacy_units_shown; }
 int fam_skip() { return legacy_hidden() ? 2 : 0; }   // Custom row 0 is family fam_skip()
 int family_rows() { return kFamilyCount - fam_skip(); }
 uint32_t preset_mask(int p) { return legacy_hidden() ? kPresetMasks[p] & ~kLegacyBits : kPresetMasks[p]; }
-// The preset row the selection equals (1-based row), 0 = none: "Custom..." carries the pill then.
+// The preset the selection equals (1-based), 0 = none: "Custom..." is the pick then.
 int preset_row_of(uint32_t selected) {
     for (int n = 0; n < kPresets; ++n) if (preset_mask(n) == selected) return n + 1;
     return 0;
@@ -198,12 +199,8 @@ int family(A a) {
 }
 // The family a result step belongs to: the Xiaomi rows are PD requests but read under Xiaomi / Redmi.
 int family(const ct::Step& s) { return s.hunt ? kFamXiaomi : family(s.algorithm); }
-// The Ra guard reads the lines while the identity can still be picked and START pressed, with the K2 passive.
-bool guard_stage(ChargerTestPage::Stage s) { return s == ChargerTestPage::Stage::Cable || s == ChargerTestPage::Stage::Review; }
-// A step-1 stage: the Tests list, its Custom sub-list, or one family's Group.
-bool tests_stage(ChargerTestPage::Stage s) {
-    return s == ChargerTestPage::Stage::Algorithms || s == ChargerTestPage::Stage::Custom || s == ChargerTestPage::Stage::Group;
-}
+// Review and its pickers, with the K2 passive: the Ra guard reads the lines there, so its window is full when START is pressed.
+bool guard_stage(ChargerTestPage::Stage s) { return s <= ChargerTestPage::Stage::Review || s == ChargerTestPage::Stage::Custom; }
 unsigned selected(uint32_t mask) { return std::popcount(mask); }
 // The footer line for a refused START. "tool busy" alone does not say which tool or what to do: Ui::busy_reason() does.
 // A wrong voltage under a live PDO 1 contract names the measured level (the log line carries the full phrase).
@@ -1326,7 +1323,7 @@ void ChargerTestSession::poll(uint32_t now) {
     else if (stage_ == Stage::Waiting) wait_step(now);
     // The confirm window ran out without the second START press: nothing was touched (no Rd, no identity), so only the window goes.
     if (confirming_ && static_cast<int32_t>(now - confirm_until_) >= 0) invalidate_confirmation();
-    if (guard_stage(stage_) && static_cast<int32_t>(now - guard_t_) >= static_cast<int32_t>(raguard::kSampleMs)) guard_sample(now);
+    if (view_ && guard_stage(stage_) && static_cast<int32_t>(now - guard_t_) >= static_cast<int32_t>(raguard::kSampleMs)) guard_sample(now);
     // A remote START is confirmed like the second OK, once the Ra guard holds a full window of passive readings (~0.8 s, as long
     // as a person takes at the least) and the window still describes the proposal it opened on.
     if (remote_confirm_ && guard_.count() >= raguard::PeakWindow::kSamples) {
@@ -1976,14 +1973,14 @@ void ChargerTestSession::enter() {
     ctx_.cables.sync();
     entering_ = true;   // the screen still shows the previous page, which the redraw erases: no body wipe here
     if (resume_pending_) set_stage(Stage::Resume);
-    else set_stage(Stage::Algorithms, kPresetFirst);
+    else set_stage(Stage::Review, kStartRow);
     entering_ = false;
 }
 void ChargerTestSession::set_stage(Stage s, int selection) {
     invalidate_confirmation();
-    // Entering the identity / review pair from elsewhere starts the Ra guard's window afresh (the Waiting stage ends in
-    // Review with the old, still passive samples: its Rd-on readings are never sampled).
-    if (guard_stage(s) && !guard_stage(stage_) && stage_ != Stage::Waiting) { guard_.clear(); guard_sample(ctx_.now); }
+    // Review or a picker from elsewhere (the page opened, a run or its results left) starts the Ra guard's window afresh (the Waiting
+    // stage ends in Review with the old, still passive samples: its Rd-on readings are never sampled).
+    if (guard_stage(s) && (entering_ || (!guard_stage(stage_) && stage_ != Stage::Waiting))) { guard_.clear(); guard_sample(ctx_.now); }
     if (s != stage_) runev::emit(runev::Code::Stage, ctx_.now, static_cast<uint8_t>(s));
     if (s == Stage::Running && stage_ != Stage::Running) run_t0_ = ctx_.now;
     stage_ = s; selection_ = selection; message_.clear();
@@ -1998,11 +1995,11 @@ ChargerTestPage::ChargerTestPage(UiContext& c, ChargerTestSession& s) : PageBase
 }
 void ChargerTestPage::on_stage(bool entering) {
     const bool laid = laid_;   // a dense stage laid out within a pass still clearing the screen (ctx_.blank) left ink all the same
-    const bool top_pill = ctx_.toast.ink_top && (ctx_.toast.drawn || ctx_.toast.ink > 0);   // Review's status, over the table
+    const bool pill = ctx_.toast.drawn || ctx_.toast.ink > 0, top = ctx_.toast.ink_top;
     ctx_.toast.clear();
-    if (top_pill) {   // the new stage's own wipe (clear_y_ below) takes the band: no second paint under Running
+    if (pill && !lcd::pill_hold.held(top, lcd::Pill::Safety)) {   // the new stage's own ground takes the band: no second paint under Running
         ctx_.toast.drop_erase();
-        lcd::pill_hold.release(true);
+        lcd::pill_hold.release(top);
     }
     invalidate();
     grid_ = kit::ResultGrid{};
@@ -2135,7 +2132,7 @@ void ChargerTestSession::update_summary(const ct::Input& in) {
         if (ctx_.vbus_pulse.active() && (summary_.refusal == ct::Reason::NoSource || summary_.refusal == ct::Reason::Release)) {
             summary_.refusal = ct::Reason::None; summary_.refusal_mv = 0;
         }
-        // No list yet: Review counts the nominal source, the same plan as the picker's "All tests N" (ct::planned_tests); refusals stay real
+        // No list yet: Review counts the nominal source, the same plan as the Tests list's counts (ct::planned_tests); refusals stay real
         if (!caps.valid) {
             const auto n = ct::Runner::preview(ct::nominal_caps(), o, in);
             summary_.total = n.total; summary_.runnable = n.runnable; summary_.skipped = n.skipped; summary_.estimate_ms = n.estimate_ms;
@@ -2232,14 +2229,14 @@ bool scp_sweep_row(int family, int row, ct::Level l) { return scp_sweep_shown(fa
 
 int ChargerTestPage::row_count() const {
     switch (s_.stage_) {
-    case Stage::Algorithms: return settings_row(s_.runner_.run_id() != 0) + 1;
+    case Stage::Algorithms: return kCustomRow + 1;
     case Stage::Custom: return family_rows() + 1;   // the families, then "Done"
     case Stage::Group: {
         if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_])) + (scp_sweep_shown(s_.family_, s_.options_.level) ? 1 : 0);
         return 2;   // PD fixed, PPS: the PPS / AVS sweeps are PD Spec's
     }
     case Stage::Cable: return ctx_.cables.count();
-    case Stage::Review: return g_last.no ? 2 : 1;   // START, then "Last result" when a card has charger test results
+    case Stage::Review: return g_last.in != LastResult::In::None ? kLastRow + 1 : kLastRow;
     case Stage::Running: return static_cast<int>(s_.runner_.steps().size());
     case Stage::Results: return delta_row() + (s_.delta_n_ ? 1 : 0);
     case Stage::Changes: return static_cast<int>(s_.delta_n_);
@@ -2355,12 +2352,6 @@ void unit_progress(const ct::Runner &runner, size_t at, unsigned &i, unsigned &n
 
 kit::OppRailSpec ChargerTestPage::opp_rail() const {
     const Stage st = s_.stage_;
-    if (st == Stage::Algorithms || st == Stage::Custom || st == Stage::Group)
-        return {rail::kTest, 3, 0, kit::OppTelemetry::Vaw};
-    if (st == Stage::Cable)
-        return {rail::kTest, 3, 1, kit::OppTelemetry::Vaw};
-    if (st == Stage::Review || st == Stage::Refuse || st == Stage::ListWarn)
-        return {rail::kTest, 3, 2, kit::OppTelemetry::Vaw};
     if (st == Stage::Running)
         return {rail::kTest, 0, 0, kit::OppTelemetry::AmpCcDp};
     if (st == Stage::Waiting)
@@ -2380,6 +2371,7 @@ void ChargerTestPage::bar() {
 static uint32_t footer_sig(FooterTone tone, std::string_view text) {
     return mix_u32(pg::mix_str(text), static_cast<uint32_t>(tone)) | 1u;
 }
+bool ChargerTestPage::last_focused() const { return s_.stage_ == Stage::Review && s_.selection_ == kLastRow; }
 bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     const bool show = !text.empty() && s_.stage_ != Stage::Running && s_.stage_ != Stage::Algorithms;
     const uint32_t sig = show ? footer_sig(tone, text) : 1u;
@@ -2387,9 +2379,8 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     if (show && sig == foot_sig_) return true;
     foot_sig_ = sig;
     if (show) {
-        // Review ends in the focused START / Last result rows, so its status floats over the table at the top (a bottom pill covered the
-        // Last result note); the other stages keep the bottom pill.
-        ctx_.toast.show(tone, text, ctx_.now, kToastDefaultMs, s_.stage_ == Stage::Review);
+        // The bottom pill covers nothing of Review but the opened Last result row: with that one focused it floats over the table.
+        ctx_.toast.show(tone, text, ctx_.now, kToastDefaultMs, last_focused());
     }
     return true;
 }
@@ -2490,24 +2481,18 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     switch (s_.stage_) {
     case Stage::Algorithms:
         if (index < kCustomRow) {
-            const int p = index - kPresetFirst;
+            const int p = index;
             out.marker = kit::Marker::Radio;
             out.state = p + 1 == preset_row_of(s_.options_.selected);
             strpack::assign_sv(out.text, kPresetNames[p]);
             row_tail_.put_u32(s_.preset_n_[p]);
             note = kPresetNotes[p == 3 && legacy_hidden() ? kPresets : p];   // the last one: Vendor modes without Huawei and Samsung
-        } else if (index == kCustomRow) {
+        } else {
             const bool custom = preset_row_of(s_.options_.selected) == 0;
             out.marker = kit::Marker::Radio;
             out.state = custom;
             out.text = K2_PSV("Custom...");
             out.text_color = custom ? kFocus : kText;
-            out.chevron = true;
-        } else if (index == settings_row(s_.runner_.run_id() != 0)) {
-            out.text = K2_PSV("Settings");
-            out.chevron = true;
-        } else {
-            out.text = K2_PSV("Last results");
             out.chevron = true;
         }
         break;
@@ -2691,10 +2676,12 @@ void ChargerTestPage::paint_warning() {
 // ====================================================================================================================
 namespace {
 using result_layout::Tone;
-// The Review table: five rows of 26 px from the body top, the key at x6 and the value from x68 (17 cells).
-constexpr kit::KvLayout kKv{kit::kBodyY, kit::kRowH, 6, nullptr, nullptr, 68, 17, Align::Left};
-// Review: five kKv rows from the body top (Tests, Depth, Spoof, Peak, Power), the rule under them, the START ticket (smaller since
-// user 2026-12-15: the screen is not touch) and the "Last result" row under it, as PD Spec's. The other port is START's hint only.
+// The Review table: five rows of 26 px from the body top, the key at x6 and the value from x54 (5-cell keys, 16 cells left of the chevron).
+constexpr kit::KvLayout kKv{.y0 = kit::kBodyY, .pitch = kit::kRowH, .label_x = 6, .value_x = 54, .value_chars = 18, .clear = true};
+constexpr int kOpenChars = kit::kv_open_chars(kKv);
+static_assert(all_fit_p(kPresetNames, 1, kOpenChars - 4), "a preset name and its three-digit count do not fit Review's Tests row");
+// Review: five kKv rows from the body top (Tests, Depth and Spoof open, Peak and Power are read only), the rule under them, the START
+// ticket (smaller since user 2026-12-15: the screen is not touch) and the "Last result" row under it. The other port is START's hint only.
 constexpr int16_t kReviewRuleY = kit::kBodyY + 5 * kit::kRowH, kReviewCellY = kReviewRuleY + 2, kReviewCellH = 48;   // 48: the landscape squeeze keeps the hint's glyphs inside it
 constexpr int16_t kReviewLastY = kReviewCellY + kReviewCellH + 4;
 constexpr const char *kLastText = K2_P("Last result");
@@ -2859,15 +2846,17 @@ Win window_of(const ct::Runner &r, const ct::Step *st) {
 }
 }  // namespace
 
-[[gnu::noinline]] bool ChargerTestPage::review_kv(int i, const char *key, std::string_view v, uint16_t color) {
-    const uint32_t h = mix_u32(pg::mix_str(pg::mix_cstr(mix_init(), key), v), color) | 1u;
+// Row `i` of the Review table: up to kSpoofRow a row that opens (`tail` its dim second word, `data` a saved name), then a read-only one.
+[[gnu::noinline]] bool ChargerTestPage::review_kv(int i, const char *key, std::string_view v, uint16_t color, std::string_view tail, bool data) {
+    const bool lit = i == s_.selection_ && i <= kSpoofRow && !kit::browsing();
+    const uint32_t h = mix_u32(pg::mix_str(pg::mix_str(pg::mix_cstr(mix_init(), key), v), tail), color << 1 | uint32_t(lit)) | 1u;
     if (h == cell_sig_[i]) return true;
     const Surface &c = ctx_.content;
     if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * kit::kRowH, true)) return false;
     cell_sig_[i] = h;
     const int16_t y = kit::kv_row_y(kKv, i);
-    gfx_fill(c, 0, static_cast<int16_t>(y + 1), c.w, kit::kRowH - 1, kBg);
-    kit::kv_row(c, kKv, y, key, v, color);
+    if (i <= kSpoofRow) kit::kv_row_open(c, kKv, y, key, v, color, tail, lit, !data);
+    else kit::kv_row(c, kKv, y, key, v, color, true);
     return true;
 }
 
@@ -2880,42 +2869,47 @@ uint16_t take_ct_open_card() { const uint16_t n = g_last.open; g_last.open = 0; 
     cards_title_text(card, out);
     return true;
 }
-// Read again when the card database was written or the charger's list changed; a held scratch arena asks again at the next paint.
+// The run in RAM is the one of the charger `id`, or no charger is known on the port.
+bool ChargerTestSession::ram_run_of(const report_card::Identity &id) const {
+    if (runner_.run_id() == 0) return false;
+    const auto &c = card_id_;
+    return id.fp == 0 || id.fp == c.fp || (id.fp_alt != 0 && id.fp_alt == c.fp) || (id.sid != 0 && id.sid == c.sid);
+}
+// The run in RAM when it is this charger's (or no card keeps any result), else the saved card. Read again when the card database was
+// written, the charger's list changed or a run took the RAM; a held scratch arena asks again at the next paint.
 void ChargerTestPage::sync_last() {
+    using In = LastResult::In;
     const uint32_t gen = report_card::hw::generation();
     const auto id = live_card_identity();
-    if (g_last.known && gen == g_last.gen && id.fp == g_last.fp) return;
+    const bool mine = s_.ram_run_of(id);
+    if (g_last.known && gen == g_last.gen && id.fp == g_last.fp && mine == g_last.mine && s_.card_no_ == g_last.run_card) return;
     uint16_t no = 0;
     if (!report_card::hw::last_ct(id, no)) return;
+    const In in = mine || (no == 0 && s_.runner_.run_id() != 0) ? In::Ram : no != 0 ? In::Card : In::None;
+    if (in == In::Ram) no = s_.card_no_;
     StrBuf<32> name;
     if (no != 0 && !ct_title_of(no, name)) return;
     g_last.known = true;
     g_last.gen = gen;
     g_last.fp = id.fp;
-    if (no == g_last.no && name.view() == g_last.title()) return;
+    g_last.mine = mine;
+    g_last.run_card = s_.card_no_;
+    if (in == g_last.in && no == g_last.no && name.view() == g_last.title()) return;
+    g_last.in = in;
     g_last.no = no;
     g_last.len = static_cast<uint8_t>(std::min(name.view().size(), sizeof g_last.name));
     std::copy_n(name.view().data(), g_last.len, g_last.name);
-    if (no == 0 && s_.selection_ > 0) s_.selection_ = 0;
+    if (in == In::None && s_.selection_ > kStartRow) s_.selection_ = kStartRow;
     laid_ = false;
 }
 void ChargerTestPage::last_row_fn(void *, int, bool, kit::RowSpec &out) {
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Report;
+    // Which one opens is the tail, whose it is the note: the run still in RAM (its Results), or the card's saved results.
     out.text = kLastText;
-    out.tail = g_last.title();
-    out.tail_yields = true;   // a long name goes to the note, under the focused row
-    out.data = true;
-    constexpr int kTextPx = 11 * kSmallAdvPx;   // "Last result"
-    static_assert(fits_px_p(kSmallAdvPx, kLastText, kTextPx));
-    const bool fits = kit::kTextX + kTextPx + kit::kTailGap + static_cast<int>(g_last.len) * kSmallAdvPx <= kit::kTailX;
-    out.note = fits ? std::string_view{} : g_last.title();
-}
-bool ChargerTestPage::open_last() {
-    g_last.open = g_last.no;
-    if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
-    g_last.open = 0;
-    return false;
+    out.tail = g_last.in == LastResult::In::Ram ? K2_PSV("In memory") : K2_PSV("Saved");
+    out.data = g_last.no != 0;
+    out.note = g_last.no != 0 ? g_last.title() : K2_PSV("Not saved to a card");
 }
 
 void ChargerTestPage::paint_review() {
@@ -2924,34 +2918,43 @@ void ChargerTestPage::paint_review() {
     sync_last();
     if (!laid_) {
         if (pbg && !pbg->admit(300, true)) return;
+        // The page lays its own ground (paints_opaque): what the table, START and the row under it leave bare
+        gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
         gfx_fill(c, 0, kReviewRuleY, c.w, 1, kRule);
-        gfx_fill(c, 0, kReviewCellY + kReviewCellH, c.w, kReviewLastY - kReviewCellY - kReviewCellH, kBg);   // the gap under START
+        gfx_fill(c, 0, kReviewRuleY + 1, c.w, kReviewCellY - kReviewRuleY - 1, kBg);
+        gfx_fill(c, 0, kReviewCellY + kReviewCellH, c.w, kReviewLastY - kReviewCellY - kReviewCellH, kBg);
         action_.init(c, kReviewCellY, kReviewCellH);
-        if (g_last.no != 0) {
+        const bool last = g_last.in != LastResult::In::None;
+        const int16_t below = last ? kReviewLastY + kit::kRowH + kit::kFocusExtra : kReviewLastY;
+        gfx_fill(c, 0, below, c.w, static_cast<int16_t>(kFooterY - below), kBg);
+        if (last) {
             ctx_.rows.init(c, kReviewLastY, &ChargerTestPage::last_row_fn, this);
             ctx_.rows.restart();
             ctx_.rows.invalidate();
-        } else {
-            gfx_fill(c, 0, kReviewLastY, c.w, static_cast<int16_t>(kFooterY - kReviewLastY), kBg);
         }
         laid_ = true;
     }
     StrBuf<48> buf;
-    buf.fmt<"%u run, %u skip">(s_.summary_.runnable, s_.summary_.skipped);
-    if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
+    // The picks, by name: a K2 where nobody picked anything shows its defaults here (all tests, the stored level, the EPR cable).
+    const int preset = preset_row_of(s_.options_.selected);
+    buf.set<"%s">(preset ? kPresetNames[preset - 1] : K2_P("Custom"));
+    row_tail_.clear();
+    row_tail_.put_u32(s_.summary_.runnable);   // as the Tests list counts them
+    if (!review_kv(kTestsRow, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution, row_tail_.view())) return;
     buf.set<"%s">(kLevelItems[level_segment(s_.options_.level)]);
-    if (s_.options_.level == ct::Level::Deep) buf.fmt<" %s">(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
-    if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
+    row_tail_.clear();
+    if (s_.options_.level == ct::Level::Deep) row_tail_.put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
+    if (!review_kv(kDepthRow, K2_P("Depth"), buf.view(), kText, row_tail_.view())) return;
 
-    buf.clear();
     const auto sel = ctx_.cables.selected();
-    if (sel.kind == ctcable::Kind::Off) buf.fmt<"Off">();   // plain: a START with Off disarms whatever is armed
-    else {
+    if (sel.kind == ctcable::Kind::Off) {   // plain: a START with Off disarms whatever is armed
+        if (!review_kv(kSpoofRow, K2_P("Spoof"), "Off", kText)) return;
+    } else {
         row_ = ctx_.cables.row(ctx_.cables.index_of(sel), CableIdentityList::View::CableStep);
-        buf.put(row_.text.view());
-        if (!row_.rating.empty()) buf.fmt<" %s">(row_.rating);
+        const char *const name = ctx_.cables.selected_name();   // a clone's: row() knows only the names the list has shown
+        const std::string_view v = row_.clone && *name ? std::string_view(name) : row_.text.view();
+        if (!review_kv(kSpoofRow, K2_P("Spoof"), v, kText, row_.rating, row_.clone)) return;
     }
-    if (!review_kv(2, K2_P("Spoof"), buf.view(), kText)) return;
 
     // The best advertised level (what the charger offers), then who powers the K2.
     buf.clear();
@@ -2976,11 +2979,11 @@ void ChargerTestPage::paint_review() {
         pg::draw_countdown(action_, K2_PSV("START?"), s_.confirm_until_, ctx_.now, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
-                          K2_PSV("Other port must be empty"), pbg, s_.selection_ == 0);
+                          K2_PSV("Other port must be empty"), pbg, s_.selection_ == kStartRow);
     }
-    if (g_last.no != 0) {
+    if (g_last.in != LastResult::In::None) {
         ctx_.rows.set_count(1);
-        ctx_.rows.select(s_.selection_ == 1 ? 0 : -1);
+        ctx_.rows.select(s_.selection_ == kLastRow ? 0 : -1);
         ctx_.rows.draw(ctx_.now, pbg);
     }
 }
@@ -3492,7 +3495,7 @@ void ChargerTestPage::draw_static() {
     const uint32_t shown = foot_sig_;
     invalidate();
     if (ctx_.keep_status) foot_sig_ = shown;   // a restore under a lapsed pill: the status that raised it is not raised again
-    if (!ctx_.blank && s_.stage_ != Stage::Algorithms) clear_y_ = kit::kBelowBar;
+    if (!ctx_.blank && !s_.paints_opaque(false)) clear_y_ = kit::kBelowBar;
     if (!ctx_.blank && s_.stage_ == Stage::Algorithms) kit::RowList::clear_body_around(ctx_.content);
     if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(ctx_.content.w) * kit::kBelowBar, true)) return;
     bar();
@@ -3575,36 +3578,26 @@ bool ChargerTestPage::on_event(Event e) {
     }
     if (e.button == Button::Back) {
         // The stop first (a resume offer, a run, the confirm window, the wait, the Refuse warning: the remote CANCEL is the same
-        // call); with nothing to stop BACK walks the wizard back.
+        // call); with nothing to stop BACK closes a picker without a pick, back on the row that opened it, and leaves from Review.
         if (s_.stop() != ChargerTestSession::Stopped::Nothing) { update(ctx_.now); return true; }
         switch (s_.stage_) {
-        case Stage::Algorithms: return false;   // the Ui leaves to the ring
+        case Stage::Review: return false;   // the Ui leaves
         case Stage::Group: set_stage(Stage::Custom, s_.family_ - fam_skip()); break;
         case Stage::Custom: set_stage(Stage::Algorithms, kCustomRow); break;
-        case Stage::Cable: {
-            const int pr = preset_row_of(s_.options_.selected);
-            set_stage(Stage::Algorithms, pr ? kPresetFirst + pr - 1 : kCustomRow);
-            break;
-        }
-        case Stage::Review: set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected())); break;
-        case Stage::Identity: case Stage::Ask: set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected())); break;   // retired, never entered
+        case Stage::Algorithms: set_stage(Stage::Review, kTestsRow); break;
+        case Stage::Cable: set_stage(Stage::Review, kSpoofRow); break;
         case Stage::Steps: set_stage(Stage::Results, results_row_); break;
         case Stage::Changes: set_stage(Stage::Results, delta_row()); break;
-        default: set_stage(Stage::Algorithms, kPresetFirst); break;
+        default: set_stage(Stage::Review, kStartRow); break;
         }
         update(ctx_.now);
         return true;
     }
     if (e.button == Button::Plus || e.button == Button::Minus) {
-        if (s_.stage_ == Stage::Review) {   // any key disarms START; -/+ move between START and "Last result"
-            invalidate_confirmation();
-            s_.message_.clear();
-            s_.selection_ = clamp_row(s_.selection_ + (e.button == Button::Plus ? 1 : -1), row_count() - 1);
-            update(ctx_.now);
-            return true;
-        }
         const int dir = e.button == Button::Plus ? 1 : -1;
         s_.selection_ = s_.stage_ == Stage::Results ? results_step(dir) : clamp_row(s_.selection_ + dir, last_row());
+        if (Toast &t = ctx_.toast; s_.stage_ == Stage::Review && t.active(ctx_.now) && t.top != last_focused())   // off the focused row
+            t.show(t.tone, t.view(), ctx_.now, t.until_ms - ctx_.now, last_focused());
         invalidate_confirmation();
         s_.message_.clear();
         update(ctx_.now);
@@ -3676,6 +3669,27 @@ bool ChargerTestPage::on_event(Event e) {
     return tone;
 }
 
+// OK on a Review row other than START: its picker, on the pick in force, or the last result.
+[[gnu::noinline]] void ChargerTestPage::open_review_row() {
+    switch (s_.selection_) {
+    case kTestsRow: {
+        const int pr = preset_row_of(s_.options_.selected);
+        set_stage(Stage::Algorithms, pr ? pr - 1 : kCustomRow);
+        break;
+    }
+    case kDepthRow: ctx_.ui->push_menu(Menu::CtSettings, ctx_.now); return;   // over this page (no update here): Back comes back to this row
+    case kSpoofRow: set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected())); break;
+    default:
+        if (g_last.in == LastResult::In::Card) {   // the Cards page on that card's results, over this one
+            g_last.open = g_last.no;
+            if (!ctx_.ui->push_menu(Menu::Cards, ctx_.now)) g_last.open = 0;
+            return;
+        }
+        set_stage(Stage::Results);
+    }
+    update(ctx_.now);
+}
+
 __attribute__((noinline)) void ChargerTestPage::ok_event() {
     if (s_.stage_ == Stage::Resume) {
         if (s_.resume_hold_) { s_.resume_hold_ = false; s_.auto_resume_ = true; }   // the identity / Rd that could not go on: try again, on OK's say
@@ -3685,23 +3699,17 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
     }
     if (s_.runner_.busy() || s_.vid_read_ == 1) return;   // BACK reads Stop while a run (or START's ID read) is live (UI_SYSTEM.md 7.13.1); OK is free
     switch (s_.stage_) {
-    case Stage::Algorithms:   // a preset picks and advances; "Custom..." opens the per-family list; Settings opens its page
+    case Stage::Algorithms:   // a preset is the pick, back to START; "Custom..." opens the per-family list
         if (s_.selection_ < kCustomRow) {
-            s_.options_.selected = preset_mask(s_.selection_ - kPresetFirst);
-            invalidate_confirmation();
-            set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected()));
-        } else if (s_.selection_ == kCustomRow) {
-            set_stage(Stage::Custom, 0);
-        } else if (s_.selection_ == settings_row(s_.runner_.run_id() != 0)) {
-            ctx_.ui->push_menu(Menu::CtSettings, ctx_.now);   // over this page: Back comes back to this row
-            return;
+            s_.options_.selected = preset_mask(s_.selection_);
+            set_stage(Stage::Review, kStartRow);
         } else {
-            set_stage(Stage::Results);
+            set_stage(Stage::Custom, 0);
         }
         break;
     case Stage::Custom:
         if (s_.selection_ >= family_rows()) {   // Done
-            set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected()));
+            set_stage(Stage::Review, kStartRow);
         } else if (s_.selection_ + fam_skip() != kFamXiaomi) {   // Xiaomi rides the PD unit: nothing to toggle
             const uint32_t mask = kFamilies[s_.selection_ + fam_skip()];
             s_.options_.selected = (s_.options_.selected & mask) == mask ? s_.options_.selected & ~mask : s_.options_.selected | mask;
@@ -3718,15 +3726,17 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             invalidate_confirmation();
         }
         break;
-    case Stage::Cable:   // a pick selects and advances: nothing is armed until START
+    case Stage::Cable:   // the pick, back to START: nothing is armed until then
         ctx_.cables.select(ctx_.cables.choice_at(s_.selection_));
         invalidate_confirmation();
         set_stage(Stage::Review, kStartRow);
         break;
     case Stage::Review:
-        if (s_.selection_ == 1 && g_last.no) { open_last(); break; }   // the Cards page on that card's results
-        if (confirm_live()) confirmed_start();   // the second press: guard, identity, then Rd and the wait last
-        else open_confirmation();                // the first press: the confirm window, nothing touched
+        if (s_.selection_ != kStartRow) { open_review_row(); return; }
+        if (confirm_live()) {   // the second press: guard, identity, then Rd and the wait last
+            ctx_.cables.select(ctx_.cables.selected());   // the identity on Review is a pick now, the default too: it is remembered
+            confirmed_start();
+        } else open_confirmation();                // the first press: the confirm window, nothing touched
         break;
     case Stage::Waiting: break;   // BACK stops the wait (it reads Stop); OK is free
     case Stage::Identity: case Stage::Ask: break;   // retired, never entered
@@ -3803,11 +3813,11 @@ Strip ChargerTestPage::labels() const {
         switch (s_.stage_) {
         case Stage::Algorithms: ok = s_.selection_ < kCustomRow ? sl::Pick : sl::Open; break;
         case Stage::Custom:
-            ok = s_.selection_ >= family_rows() ? sl::Next : s_.selection_ + fam_skip() == kFamXiaomi ? sl::None : sl::ToggleOpen;
+            ok = s_.selection_ >= family_rows() ? sl::Done : s_.selection_ + fam_skip() == kFamXiaomi ? sl::None : sl::ToggleOpen;
             break;
         case Stage::Group: ok = sl::SetGrp; break;
         case Stage::Cable: ok = sl::Pick; break;
-        case Stage::Review: ok = s_.selection_ == 1 && g_last.no ? sl::Open : s_.confirming_ ? sl::Confirm : sl::Start; break;
+        case Stage::Review: ok = s_.selection_ != kStartRow ? sl::Open : s_.confirming_ ? sl::Confirm : sl::Start; break;
         case Stage::Refuse: ok = sl::Start; break;
         case Stage::ListWarn: ok = s_.selection_ == 0 ? sl::Start : sl::Cancel; break;
         case Stage::Waiting: break;   // BACK reads Stop
@@ -3822,15 +3832,16 @@ Strip ChargerTestPage::labels() const {
         default: break;   // Identity / Ask are retired
         }
     }
-    Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
+    Strip l = base_labels();
+    l[Button::Ok] = ok;
+    l[Button::Back] = sl::Back;
     if (s_.stage_ == Stage::Results) {   // an arrow is lit when its press moves the cursor
         l[Button::Minus] = results_step(-1) == s_.selection_ ? sl::UpDim : sl::Up;
         l[Button::Plus] = results_step(1) == s_.selection_ ? sl::DnDim : sl::Dn;
     } else if (s_.stage_ != Stage::Running) {
         l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
     }
-    if ((s_.stage_ == Stage::Review && row_count() < 2) || s_.stage_ == Stage::Waiting ||
-        s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
+    if (s_.stage_ == Stage::Waiting || s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;
     }

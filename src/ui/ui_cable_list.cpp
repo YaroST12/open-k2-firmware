@@ -212,7 +212,7 @@ CableIdentityList::Style CableIdentityList::style(Mark m) {
     case Mark::Use:
     case Mark::Test: return {kText, {}, kDim, kDimT};   // the picked row is the radio (Spoof: the tail word), not a pill
     case Mark::Armed: return {kCaution, "ARMED", kCaution, kCautionT};   // k2-plain: pill measured
-    case Mark::Next: return {kOk, "NEXT", kOk, kOkT};   // the pick of the next run (the Cable step)
+    case Mark::Next: return {kOk, "NEXT", kOk, kOkT};   // the pick of the next run (the Spoof list)
     case Mark::Curr: return {kCaution, "CURR", kCaution, kDimT};   // answering now, but not the pick: dim amber
     case Mark::None: break;
     }

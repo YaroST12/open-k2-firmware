@@ -297,14 +297,18 @@ static void test_charger_wizard_scenes() {
         CHECK_EQ(wizard.charger_test_stage(), stage);
         test_screen(wizard, name, now); now += 300;
     };
-    shot("ct_tests", kTests);
-    const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };   // rows are 0-based: there is no Next row
+    const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };   // rows are 0-based
+    shot("ct_open", kReview);                                         // the first page: START has the cursor
+    top(); shot("ct_open_tests_row", kReview);
+    press(Button::Ok); shot("ct_tests", kTests);
     const auto long_ok = [&] { wizard.on_button(Button::Ok, ButtonEvent::Long, now); };
     move(4); press(Button::Ok); shot("ct_custom", kCustom);          // "Custom..." opens the per-family list
     move(4); long_ok(); shot("ct_pd_algorithms", kGroup);           // the USB PD family row, long OK: PD fixed + PPS
     move(1); shot("ct_pd_pps", kGroup);
-    press(Button::Back); top(); move(6); press(Button::Ok); shot("ct_cable", kCable);   // Done (row 6) goes on to the cable
-    top(); move(5); shot("ct_cable_identity", kCable);               // the saved clone is the sixth row; a pick selects and advances
+    press(Button::Back); top(); move(6); press(Button::Ok);           // Done (row 6) returns to Review
+    press(Button::Minus); shot("ct_spoof_row", kReview);
+    press(Button::Ok); shot("ct_cable", kCable);
+    top(); move(5); shot("ct_cable_identity", kCable);               // the saved clone is the sixth row; a pick selects and returns
     wizard.set_rotation(1, now); shot("ct_cable_identity_rot90", kCable); wizard.set_rotation(0, now);
     press(Button::Plus); shot("ct_cable_long_name", kCable); press(Button::Minus);   // the 24-cell clone under the cursor, then back
     press(Button::Ok); shot("ct_review", kReview);                    // Review shows the chosen identity; nothing is armed yet
@@ -312,7 +316,7 @@ static void test_charger_wizard_scenes() {
     g_stub.spoof_err = emk_spoof::Err::Inline; wizard.tick(now); press(Button::Ok); press(Button::Ok);   // the second START arms the clone: refused
     shot("ct_spoof_refused", kReview); CHECK_EQ(g_stub.spoof_on, false);
     g_stub.spoof_err = emk_spoof::Err::Ok; wizard.tick(now);
-    press(Button::Back); top(); press(Button::Ok); wizard.tick(now);   // back on the list: pick OFF (the top row), which advances to Review
+    press(Button::Minus); press(Button::Ok); top(); press(Button::Ok); wizard.tick(now);   // the list again: pick OFF (the top row)
     press(Button::Ok); shot("ct_confirmation", kReview);   // OFF: START opens the confirm window on Review (no dialog)
     press(Button::Ok); shot("ct_running", kRunning);
     press(Button::Back);
@@ -327,9 +331,9 @@ static void test_charger_wizard_scenes() {
     g_stub = old;
 }
 
-// The review gallery of the three-step wizard and Tools -> Spoof, on the same shared cable list, at both landscape rotations
+// The review gallery of the charger test's setup and Tools -> Spoof, on the same shared cable list, at both landscape rotations
 // (0 and 3): K2_DUMP=dir host-build/test_ui_capture, then tools/panel2png.py dir out wiz3_*. The Spoof page arms a built-in chip,
-// so the Cable step that follows shows the same ARMED marker (one list, one marker).
+// so the identity list that follows shows the same ARMED marker (one list, one marker).
 // The Connection review gallery: the three tabs filled and empty (the port-aware hints), the action pop-up per tab and Tools,
 // at both landscape rotations. K2_DUMP=dir host-build/test_ui_capture, then the k2_conn_gal_*_direct.ppm files.
 static void test_connection_gallery() {
@@ -426,17 +430,20 @@ static void test_wizard_gallery() {
         const auto move = [&](unsigned n) { for (unsigned i = 0; i < n; ++i) press(Button::Plus); };
         const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };
         ui.tick(now += 100);
-        shot("1_tests");
-        move(2); press(Button::Ok);                                   // PD only: the USE pill moves
-        move(3); press(Button::Ok); shot("1_custom");                 // Custom...
-        press(Button::Back); top(); press(Button::Ok); shot("2_cable");
+        shot("0_open");                                               // Review, START focused
+        const auto open_row = [&](unsigned row) { top(); move(row); press(Button::Ok); };   // 0 Tests, 1 Depth, 2 Spoof
+        open_row(0); shot("1_tests");
+        move(1); press(Button::Ok); shot("1_pd_only");                // the pick returns to Review
+        open_row(0); move(3); press(Button::Ok); shot("1_custom");    // Custom...
+        press(Button::Back); top(); press(Button::Ok);                // All tests
+        open_row(2); shot("2_cable");
         move(1); shot("2_cable_cursor");
-        move(5); press(Button::Ok); shot("2_cable_clone");            // the saved clone is picked: USE
-        top(); press(Button::Ok); shot("3_review");
+        top(); move(8); press(Button::Ok); shot("2_cable_clone");     // the saved clone is picked: its name on Review
+        open_row(2); top(); press(Button::Ok); shot("3_review");
         press(Button::Ok); shot("3_review_confirm");                  // the first START OK: the confirm window, nothing touched
         CHECK_EQ(g_stub.spoof_arms, 0);
         press(Button::Back);                                          // closes the window only
-        // Tools -> Spoof: arm the first built-in chip at once, then the wizard's Cable step shows the same marker.
+        // Tools -> Spoof: arm the first built-in chip at once, then the charger test's list shows the same marker.
         ui.goto_page(static_cast<uint8_t>(Page::Lines), now += 100);
         ui.tick(now += 100);
         CHECK_EQ(ui.push_menu(Menu::Spoof, now += 100), true);
@@ -448,7 +455,7 @@ static void test_wizard_gallery() {
         ui.pop_menu(now += 100);
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), now += 100);
         ui.tick(now += 100);
-        top(); press(Button::Ok);                                     // Tests -> Cable (the wizard resumes on the Tests step)
+        open_row(2);
         shot("2_cable_armed");
     }
     g_stub = old;
@@ -482,7 +489,7 @@ static void test_spoof_focus_and_active() {
     ui.on_button(Button::Plus, ButtonEvent::Short, 1420);
     test_screen(ui, "spoof_armed_unfocused", 1500);
     CHECK_EQ(g_panel[(kList + 2 * 26 + 10) * 240 + kOx + 1], kFocus);
-    unsigned amber = 0;                                   // the armed row's name is amber (kCaution), as on the wizard's Cable step
+    unsigned amber = 0;                                   // the armed row's name is amber (kCaution), as on the charger test's Spoof list
     for (int y = kList + 26 + 5; y < kList + 26 + 5 + kSmall.height; ++y)
         for (int x = 28; x < 110; ++x) amber += g_panel[y * 240 + x] == kCaution;
     CHECK_EQ(amber > 0, true);
@@ -739,18 +746,34 @@ void walk_settle(Ui &ui) {
     while (ui.painting()) ui.tick(g_walk_t);
 }
 
-// Goes to destination `b` and returns how many pixels differ from a clean paint of it at the same instant (a clear, then a
-// repaint: the repaint of an opaque page alone paints over what is there).
-int walk_switch_diff(Ui &ui, unsigned b) {
-    ui.goto_page(kWalkDests[b].index, g_walk_t += 10);
-    while (ui.painting()) ui.tick(g_walk_t);
-    const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
+// A clear, then a repaint. The repaint raises a page's status pill again (the charger test's Review): one that was not up goes at once,
+// so the page under it is what is compared.
+void clean_repaint(Ui &ui) {
+    const bool had = ui.context().toast.active(g_walk_t);
     k2::lcd::fill(kBg);
     ui.repaint(g_walk_t);
     while (ui.painting()) ui.tick(g_walk_t);
+    if (had || !ui.context().toast.active(g_walk_t)) return;
+    ui.context().toast.clear();
+    ui.tick(g_walk_t += 120);
+    while (ui.painting()) ui.tick(g_walk_t);
+}
+
+// How many pixels of the panel differ from a clean paint at the same instant (a clear, then a repaint: the repaint of an opaque
+// page alone paints over what is there).
+int clean_diff(Ui &ui) {
+    const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
+    clean_repaint(ui);
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) diff += got[i] != g_panel[i];
     return diff;
+}
+
+// Goes to destination `b`, then clean_diff.
+int walk_switch_diff(Ui &ui, unsigned b) {
+    ui.goto_page(kWalkDests[b].index, g_walk_t += 10);
+    while (ui.painting()) ui.tick(g_walk_t);
+    return clean_diff(ui);
 }
 
 void walk_open(Ui &ui, unsigned a) {
@@ -829,13 +852,13 @@ void test_switch_exact() {
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 20030; g_stub.pm.current_ma = 1520; g_stub.pm.power_mw = 30456;
     g_stub.pm.flow = k2::power::Flow::Forward;
     int bad_overlay = 0;
-    const unsigned from[] = {0, 1, 2, 4, 12};   // Home, Detail, Charger, Tools, Spoof
+    const unsigned from[] = {0, 1, 2, 4, 11};   // Home, Detail, Charger, Settings, Spoof
     for (uint8_t r = 0; r < 4; r += 3) {
         ui.set_rotation(r, g_walk_t += 10);
         for (unsigned a : from)
             for (unsigned b = 0; b < kWalkN; ++b) {
                 if (a == b || (!wide_run() && (a + b) % 2 != r % 2)) continue;   // quick: each pair in one of the two rotations
-                for (int overlay = 0; overlay < 3; ++overlay) {
+                for (int overlay = 0; overlay < 4; ++overlay) {
                     if (overlay == 2 && kWalkDests[b].index >= 6) continue;   // a menu refuses to open while the release runs
                     walk_open(ui, a);
                     const char *what = "hold card";
@@ -853,6 +876,13 @@ void test_switch_exact() {
                         ui.set_pressed(Button::Minus, false, g_walk_t += 10);
                         ui.set_pressed(Button::Plus, false, g_walk_t += 10);
                         g_walk_t += 5000;
+                    } else if (overlay == 3) {                             // the ring overlay over a page in the ring view
+                        what = "ring overlay";
+                        if (kWalkDests[a].index == 2 || kWalkDests[a].index >= kMenuPageBase) continue;
+                        if (!ui.ring_view()) ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+                        while (ui.painting()) ui.tick(g_walk_t += 2);
+                        ui.on_button(Button::Plus, ButtonEvent::Short, g_walk_t += 10);
+                        if (!ui.session().ring_target) { std::printf("  no ring overlay on %s\n", kWalkDests[a].name); ++bad_overlay; }
                     } else {                                               // the 5 V release monitor
                         what = "release notice";
                         ui.stop_fc(g_walk_t += 10);
@@ -875,6 +905,57 @@ void test_switch_exact() {
             }
     }
     CHECK_EQ(bad_overlay, 0);
+    ui.set_rotation(0, g_walk_t += 10);
+    g_stub = old;
+}
+
+// The ring overlay (Ui::draw_ring_aim): over every ring page, in every rotation, the panel is what a screenshot of
+// the same state draws, a press sends the overlay and the changed key labels alone, and cancelling it brings the page back whole for
+// little more than the overlay's own rectangle.
+void test_ring_overlay_exact() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    constexpr unsigned kBox = 208 * 44, kStrip = 16 * 240;
+    unsigned most_press = 0, most_restore = 0;
+    for (uint8_t r = 0; r < rotations(); ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), g_walk_t += 10);
+        ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+        for (const ring::Pos pos : ring::kOrder) {
+            g_walk_t = ring_to(ui, pos, g_walk_t);
+            while (ui.painting()) ui.tick(g_walk_t += 2);
+            char page[16];
+            const std::string name = "ringaim_" + std::string(strpack::unpack_rt(ring::name(pos), page, sizeof page)) + "_r" + std::to_string(r);
+            for (const Button b : {Button::Plus, Button::Plus, Button::Minus}) {   // the overlay comes, moves on, moves back
+                const unsigned px = g_lcd_pixels;
+                ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+                most_press = std::max(most_press, g_lcd_pixels - px);
+            }
+            CHECK_EQ(int(ui.session().ring_target), int(ring::next(pos)) + 1);
+            CHECK_EQ(int(ui.ring_position()), int(pos));
+            ui.tick(g_walk_t += 1);   // the page underneath stays live
+            while (ui.painting()) ui.tick(g_walk_t += 1);
+            if (pos == ring::Pos::Graph) clean_diff(ui);   // a repaint adds the newest sample to the traces: once, before the comparison
+            const int d = clean_diff(ui);   // a repaint of the page under it (the display wakes, a run ends) keeps it
+            if (d) std::printf("%s: %d px differ from a clean paint\n", name.c_str(), d);
+            CHECK_EQ(d, 0);
+            test_screen(ui, name.c_str(), g_walk_t);   // the panel against a screenshot, which paints from nothing
+            const unsigned px = g_lcd_pixels;
+            ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+            CHECK_EQ(int(ui.session().ring_target), 0);
+            ui.tick(g_walk_t += 1);
+            while (ui.painting()) ui.tick(g_walk_t += 1);
+            most_restore = std::max(most_restore, g_lcd_pixels - px);
+            const int left = clean_diff(ui);
+            if (left) std::printf("%s: %d px of the overlay stay\n", name.c_str(), left);
+            CHECK_EQ(left, 0);
+        }
+    }
+    std::printf("ring overlay: at most %u px a press, %u px to take it away\n", most_press, most_restore);
+    CHECK_EQ(most_press <= kBox + kStrip / 2, true);   // the labels that change: Back and OK
+    CHECK_EQ(most_restore <= 2 * kBox + kStrip, true);
     ui.set_rotation(0, g_walk_t += 10);
     g_stub = old;
 }
@@ -914,6 +995,39 @@ void test_ct_settings_moves() {
         if (r == 0) test_screen(ui, "ctsettings", g_walk_t += 10);
     }
     uiprefs::legacy_units_shown = units0;
+    g_stub = old;
+}
+
+// Quick keys on the K2 page: each press comes before the last one's budgeted paint is done, over rows with and without a note
+// (the list's end moves with the note). Once the keys stop, the panel equals a clean paint of the page, in every rotation.
+void test_quick_list_moves() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    for (uint8_t r = 0; r < rotations(); ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        for (int presses = 1; presses <= SettingsPage::kDisplayRow; ++presses) {
+            for (int ticks = 0; ticks < 3; ++ticks) {   // painting passes between two presses
+                ui.goto_page(static_cast<uint8_t>(Page::Lines), g_walk_t += 100);
+                ui.context().keep.settings_sel = 0;
+                ui.goto_page(static_cast<uint8_t>(Page::Settings), g_walk_t += 100);
+                walk_settle(ui);
+                for (const Button b : {Button::Plus, Button::Minus}) {
+                    for (int k = 0; k < presses; ++k) {
+                        ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+                        for (int i = 0; i < ticks; ++i) ui.tick(g_walk_t += 1);
+                    }
+                    walk_settle(ui);
+                    const int d = clean_diff(ui);
+                    if (d) std::printf("k2 page: %d px differ from a clean paint (rotation %u, %d quick %s, %d ticks between)\n", d,
+                                       unsigned(r), presses, b == Button::Plus ? "+" : "-", ticks);
+                    CHECK_EQ(d, 0);
+                }
+            }
+        }
+    }
+    ui.set_rotation(0, g_walk_t += 10);
     g_stub = old;
 }
 
@@ -1020,9 +1134,7 @@ bool in_opp_band(unsigned rot, int i) {
 // band_only: the Diag pages print live counters that move between two paints; only the rail band is compared there.
 int link_clean_diff(Ui &ui, unsigned rot, bool band_only) {
     const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
-    k2::lcd::fill(kBg);
-    ui.repaint(g_walk_t);
-    while (ui.painting()) ui.tick(g_walk_t);
+    clean_repaint(ui);
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) {
         const int x = int(i) % 240, y = int(i) / 240;
@@ -1690,13 +1802,11 @@ int main() {
     // USB link submenu: everything off, then HID switched on (reboot pending).
     g_stub.usb_stored = {};
     k2::usbcfg::current = {};
-    ui.goto_page(static_cast<uint8_t>(k2::Page::Settings), 5400);
-    ui.push_menu(k2::Menu::UsbLink, 5401);
+    ui.goto_page(k2::kMenuPageBase + static_cast<uint8_t>(k2::Menu::UsbLink), 5400);   // the K2 page's USB rows
     test_screen(ui, "usblink_off", 5410);
     ui.on_button(k2::Button::Ok, k2::ButtonEvent::Short, 5420);
     test_screen(ui, "usblink_hid_pending", 5430);
     CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.pop_menu(5440);
     k2::usbcfg::current = {.hid = true};
     g_stub.usb_stored = {};
     g_stub.pm_online = true;
@@ -1855,8 +1965,10 @@ int main() {
     ui.goto_page(0, 9900);
     CHECK_EQ(k2::g_missing_glyphs, 0u);
     test_switch_exact();
+    test_ring_overlay_exact();
     test_ct_settings_moves();
     test_list_moves();
+    test_quick_list_moves();
     test_repaint_opaque();
     test_pc_link_icon();
     test_rail_reading_order();

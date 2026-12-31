@@ -435,7 +435,7 @@ void test_ripple_page_navigation_and_settings() {
     t += 100; ui.tick(t);
     CHECK_COND(g_capture_calls > held_calls);
 
-    // Back leaves the entered page for the ring (still Ripple, still boosted); Plus then steps on to the Charger place,
+    // Back leaves the entered page for the ring (still Ripple, still boosted); Plus and the pause then step on to the K2 page,
     // which leaves Ripple and restores the SPI3 divider to /4.
     ui.on_button(Button::Back, ButtonEvent::Short, t);
     CHECK_COND(ui.ring_view());
@@ -443,6 +443,8 @@ void test_ripple_page_navigation_and_settings() {
     CHECK_EQ(lcd::spi_div(), 2u);
     ui.on_button(Button::Plus, ButtonEvent::Short, t);
     t += 100; ui.tick(t);
+    CHECK_COND(ui.page() == Page::Ripple);   // the overlay is up over it
+    t += ring::kPauseMs; ui.tick(t);
     CHECK_COND(ui.page() != Page::Ripple);
     CHECK_EQ(lcd::spi_div(), 4u);
 }

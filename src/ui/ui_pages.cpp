@@ -351,34 +351,30 @@ SetupState setup_state(const UiContext &c) {
 }
 
 
-// ---- Saved cables: the list (kit RowList), one cable's table (kit KvTable) and the delete question (kit AlertBand) ----------
+// ---- Cable library: the list (kit RowList), and a cable's page: its facts (kit KvTable) over the Compat and Delete rows ----------
 namespace {
-// Detail table: S12 keys at x28, S16 values at x104 (14 chars, to x216). Row 0 is the name, which spans the width under the
+// The facts: S12 keys at x28, S16 values at x104 (14 chars, to x216). Row 0 is the name, which spans the width under the
 // e-marker icon instead of a key.
 constexpr kit::KvLayout kEmKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 104, 14, Align::Left};
 constexpr kit::KvLayout kEmNameKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, kit::kTextX, 24, Align::Left};
 constexpr auto kEmKey = strpack::texts<"", "VID:PID", "Vendor", "PD", "Rating", "Type", "Speed">;
 static_assert(all_fit_p(kEmKey, kLabelAdv, 104 - kit::kTextX - 4), "a saved-cable key is wider than its column");
-static_assert(kit::kBodyY + kEmDetailRows * kit::kRowH < kFooterY, "the saved-cable table reaches the footer");
-constexpr int16_t kEmConfirmY = kit::kBodyY + kit::kAlertH + 10;   // first line under the delete band
+constexpr int16_t kEmRuleY = kit::kBodyY + kEmDetailRows * kit::kRowH, kEmActY = kEmRuleY + 1;
+static_assert(kEmActY + 2 * kit::kRowH <= kFooterY, "the facts and both rows fit: nothing scrolls (so neither row has a note)");
 }  // namespace
 
 void EmarkerPage::draw_static() {
     title_bar();
-    view_sig_ = ~0u;   // a repaint wipes and redraws the body of the current view
-    body_.invalidate();
-    foot_.invalidate();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.invalidate();
+    invalidate();   // the next update wipes and redraws the body of the current view
 }
 
-// The saved cable's name for list row `i`, from the slot cache (a window is at most 7 rows, so i % 7 never collides).
+// The saved cable's name for list row `i`, from the slot cache (one slot per row of the window).
 std::string_view EmarkerPage::name_of(int i) {
     const int slot = i % kNameSlots;
     if (name_idx_[slot] != i) {
         name_idx_[slot] = static_cast<uint8_t>(i);
         names_[slot][0] = 0;
-        cur_seq_ = 0;   // cur_ is the read buffer: the detail reloads it
+        cur_seq_ = 0;   // cur_ is the read buffer: the cable's page reloads it
         if (i >= 0 && i < n_seqs_ && storage::lib_get(seqs_[i], cur_)) {
             for (std::size_t k = 0; k < sizeof names_[slot]; k++) names_[slot][k] = cur_.name[k];
             names_[slot][sizeof names_[slot] - 1] = 0;
@@ -389,10 +385,15 @@ std::string_view EmarkerPage::name_of(int i) {
 
 void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     auto *self = static_cast<EmarkerPage *>(ctx);
-    if (self->menu_.view == EmView::Actions) {   // the shown cable's actions: Compat drills in, Delete cable asks first
+    if (self->menu_.view == EmView::Cable) {
         const bool compat = i + self->menu_.act_lo == 0;
         out.text = compat ? K2_PSV("Compat") : K2_PSV("Delete cable");
         out.chevron = compat;
+        if (!compat && self->menu_.armed) {   // the kit ActionCell in a row, as the K2 page's Reset boxes
+            out.tail = K2_PSV("DELETE?");
+            out.tail_color = kSpotInk;
+            out.tail_tint = kCaution;
+        }
         return;
     }
     out.marker = kit::Marker::Icon;
@@ -411,66 +412,44 @@ void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 
 void EmarkerPage::update(uint32_t now_ms) {
     title_badge(false);
-    if (note_until_ && static_cast<int32_t>(now_ms - note_until_) >= 0) { note_until_ = 0; note_.clear(); }
+    end_arm(now_ms);
     const Surface &c = ctx_.content;
-    const int n = n_seqs_;
-    const int idx = menu_.idx;
+    const bool list = menu_.view == EmView::List;
     const uint32_t vsig = static_cast<uint32_t>(menu_.view);
     if (vsig != view_sig_) {   // a view change wipes the body once and forgets every cached piece
         view_sig_ = vsig;
         pg::clear_body(c, kit::kBodyY);
         body_.invalidate();
+        if (list) ctx_.rows.init(c, kit::kBodyY, row_fn, this);
+        else ctx_.rows.init_rows(c, kEmActY, row_fn, this, 2);
+        ctx_.rows.restart();
         ctx_.rows.invalidate();
     }
-    if (menu_.view != EmView::List) load_cur();
-    if (menu_.view == EmView::List || menu_.view == EmView::Actions) {
-        const bool acts = menu_.view == EmView::Actions;
-        ctx_.rows.set_count(acts ? 2 - menu_.act_lo : n > 0 ? n : 1);
-        ctx_.rows.select(acts ? menu_.act - menu_.act_lo : n > 0 ? idx : 0);
-        ctx_.rows.draw(now_ms, ctx_.budget);
+    if (list) {
+        ctx_.rows.set_count(std::max(n_seqs_, 1));
+        ctx_.rows.select(menu_.idx);
     } else {
-        const bool confirm = menu_.view == EmView::Confirm;
-        uint32_t sg = vsig + static_cast<uint32_t>(have_cur_) * 3u;
-        if (have_cur_) sg = pg::mix_str(mix_u32(sg, cur_.seq), cur_.name.data());
-        body_.paint(sg, [&] {
+        load_cur();
+        body_.paint(have_cur_ ? pg::mix_str(cur_.seq, cur_.name.data()) : 0u, [&] {
             if (!have_cur_) return;
-            if (confirm) {
-                kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("DELETE CABLE?"));
-                char buf[kFitBuf];
-                gfx_text(c, kSmall, kit::text_x(false), kEmConfirmY, fit_data(kSmall, cur_.name.data(), 192, buf), kText, kBg);
-                gfx_text(c, kSmall, kit::text_x(false), static_cast<int16_t>(kEmConfirmY + 22), K2_PSV("Erased for good"), kDim, kBg);
-                return;
-            }
             StrBuf<24> v;
             for (int i = 0; i < kEmDetailRows; i++) {
                 v.clear();
                 em_detail_value(i, cur_, v);
                 kit::kv_row(c, i == 0 ? kEmNameKv : kEmKv, kit::kv_row_y(kEmKv, i), kEmKey[i], v.view(), kText);
             }
-            const int16_t rule_y = kit::kv_row_y(kEmKv, kEmDetailRows);
-            gfx_fill(c, 0, rule_y, c.w, 1, kRule);
+            gfx_fill(c, 0, kEmRuleY, c.w, 1, kRule);
             draw_icon(c, kit::kMarkX, static_cast<int16_t>(kit::kBodyY + 7), Icon::Emark, kDim, kBg);
         });
+        ctx_.rows.set_count(2 - menu_.act_lo);
+        ctx_.rows.select(menu_.act - menu_.act_lo);
     }
-    if (ctx_.budget && ctx_.budget->more) return;
-    StrBuf<27> st;
-    FooterTone tone = FooterTone::Info;   // counts and positions are neutral facts
-    if (note_until_) {
-        st.put(note_.view());
-        tone = note_caution_ ? FooterTone::Caution : FooterTone::Info;
-    } else if (n == 0) {
-        st.fmt<"Nothing saved yet">();
-    } else {
-        st.fmt<"Cable %u of %u">(static_cast<uint32_t>(idx + 1), static_cast<uint32_t>(n));
-        if (menu_.view == EmView::Confirm) { st.fmt<". Not deleted">(); tone = FooterTone::Caution; }
-    }
-    if (note_until_ || menu_.view == EmView::Confirm) {
-        draw_footer_cached(c, tone, st.view(), foot_);
-    } else {
-        foot_.paint_budgeted(1, ctx_.budget, static_cast<int>(c.w) * 20, [&] {
-            gfx_fill(c, 0, static_cast<int16_t>(c.h - 20), c.w, 20, kBg);
-        });
-    }
+    ctx_.rows.draw(now_ms, ctx_.budget);
+}
+
+// The confirm window of an armed Delete ran out.
+void EmarkerPage::end_arm(uint32_t now_ms) {
+    if (now_ms - armed_at_ >= Ui::kConfirmWindowMs) menu_.armed = false;
 }
 
 // The shown cable's entry, re-read when the selection or the library changed.
@@ -540,86 +519,53 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
 }
 
 void EmarkerPage::run_cmd(EmCmd cmd) {
-    if (cmd == EmCmd::Compat) {
 #if K2_TWIN
+    if (cmd == EmCmd::Compat) {
         load_cur();
         if (have_cur_) ctx_.ui->open_compat(Ui::CompatSeed::cable(cur_.seq), ctx_.now);
-#endif
         return;
     }
-    if (cmd != EmCmd::Delete) return;
-    const int i = menu_.idx;
-    if (i >= 0 && i < n_seqs_) {
-        const bool ok = storage::lib_remove(seqs_[i]) == emlib::Err::Ok;
-        note_.set<"%s">(ok ? K2_R("Deleted") : K2_R("Flash error"));
-        note_caution_ = !ok;
-        note_until_ = ctx_.now + 2500;
-        if (note_until_ == 0) note_until_ = 1;
-    }
+#endif
+    if (cmd != EmCmd::Delete || menu_.idx >= n_seqs_) return;
+    const bool ok = storage::lib_remove(seqs_[menu_.idx]) == emlib::Err::Ok;
+    ctx_.toast.show(ok ? FooterTone::Ok : FooterTone::Error, ok ? K2_PSV("Cable deleted") : K2_PSV("Flash error"), ctx_.now);
     refresh_lib();
 }
 
-// Pushed from Connection's "Saved cables": the list view, a fresh library read, the first cable selected.
+// Opened from Tools, or from the Cable place's Library row: the list, a fresh library read, the first cable selected.
 void EmarkerPage::enter() {
     menu_ = EmMenu();
-    menu_.act_lo = K2_TWIN ? 0 : 1;   // Compat ships with Device twins
-    note_.clear();
-    note_until_ = 0;
+    menu_.act_lo = K2_TWIN && ctx_.ui->menu_room() ? 0 : 1;   // Compat ships with Device twins and needs a menu level
     refresh_lib();
 }
 
 bool EmarkerPage::on_event(Event e) {
-    // BACK in the list leaves the page (the Ui pops it); deeper views step out one level at a time.
-    if (menu_.view == EmView::Detail && e.button == Button::Ok && e.press == Press::Long) {   // Share: the saved cable as QR
-        share_cur();
-        return true;
-    }
+    end_arm(ctx_.now);
+    const bool was = menu_.armed;
     EmCmd cmd;
-    if (menu_.on_event(e, cmd)) {
-        run_cmd(cmd);
+    if (!menu_.on_event(e, cmd)) {
+        if (menu_.view != EmView::Cable || e.button != Button::Ok || e.press != Press::Long) return false;
+        share_cur();   // long OK: the saved cable as QR
         return true;
     }
-    return false;
+    if (menu_.armed && !was) armed_at_ = ctx_.now;
+    run_cmd(cmd);
+    return true;
 }
 
 Strip EmarkerPage::labels() const {
     Strip l = base_labels();
-    switch (menu_.view) {
-    case EmView::List:
+    if (menu_.view == EmView::List) {
         l = list_strip(l, menu_.idx, menu_.count);
         l[Button::Ok] = n_seqs_ > 0 ? sl::View : sl::None;
-        break;
-    case EmView::Detail:
-        l = list_strip(l, menu_.idx, menu_.count);
-        l[Button::Ok] = sl::ActionsShare;
-        break;
-    case EmView::Actions:
+    } else {
         l = list_strip(l, menu_.act - menu_.act_lo, 2 - menu_.act_lo);
-        l[Button::Ok] = menu_.act == 0 ? sl::Open : sl::Delete;
-        break;
-    case EmView::Confirm:
-        l[Button::Ok] = sl::Delete;
-        l[Button::Minus] = l[Button::Plus] = sl::None;
-        break;
+        l[Button::Ok] = menu_.act == 0 ? sl::OpenShare : menu_.armed ? sl::Confirm : sl::DeleteShare;
     }
     return l;
 }
 
-// BACK or the remote's set-page: the next visit starts on the list again.
-void EmarkerPage::leave() {
-    const int lo = menu_.act_lo;
-    menu_ = EmMenu();
-    menu_.act_lo = lo;
-    note_.clear();
-    note_until_ = 0;
-}
-
-void EmarkerPage::invalidate() {
-    ctx_.rows.invalidate();
-    body_.invalidate();
-    foot_.invalidate();
-    view_sig_ = ~0u;
-}
+void EmarkerPage::invalidate() { view_sig_ = ~0u; }
 
 // The ground under a KvTable's last row; false = the budget refused it.
 bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
@@ -801,48 +747,63 @@ int rotation_choice(const Ui &ui) {
 }
 
 enum class K2Row : uint8_t {
-    UsbLink,
+    ChargerTest,
     Autorotate,
     RotateButtons,
     Smoothing,
-    ChargerTest,
+    WakePort,
     LongBack,
     HeadDisplay, Brightness, DimAfter, ScreenOff,
     HeadBoxes, Box1, Box2, Box3, ResetBoxes,
+    HeadUsb, UsbFirst, UsbLast = UsbFirst + usbcfg::rows() - 1,
+    HeadQr, BootInfo, ShareLog,
     HeadMemory, MemFirst, MemLast = MemFirst + memstat::kRows - 1, Scrub,
     HeadSystem, UsbState, Resets, Isrs, LogSent, LogDropped, Fusb, Rx, PollGap, Meter, Model,
-    BootInfo,
     Count
 };
 constexpr int kK2Rows = static_cast<int>(K2Row::Count);
 // The page's public constants must follow the enum.
 static_assert(kK2Rows == SettingsPage::kRows);
 static_assert(static_cast<int>(K2Row::ChargerTest) == SettingsPage::kCtRow);
+static_assert(static_cast<int>(K2Row::Autorotate) == SettingsPage::kAutorotateRow);
+static_assert(static_cast<int>(K2Row::WakePort) == SettingsPage::kWakeRow);
 static_assert(static_cast<int>(K2Row::LongBack) == SettingsPage::kLongBackRow);
 static_assert(static_cast<int>(K2Row::Brightness) == SettingsPage::kDisplayRow);
 static_assert(static_cast<int>(K2Row::Box1) == SettingsPage::kHomeBoxesRow);
 static_assert(static_cast<int>(K2Row::ResetBoxes) == SettingsPage::kResetBoxesRow);
+static_assert(static_cast<int>(K2Row::UsbFirst) == SettingsPage::kUsbRow);
+static_assert(static_cast<int>(K2Row::BootInfo) == SettingsPage::kBootRow);
 static_assert(static_cast<int>(K2Row::MemFirst) == SettingsPage::kMemoryRow);
 static_assert(static_cast<int>(K2Row::Scrub) == SettingsPage::kScrubRow);
 static_assert(static_cast<int>(K2Row::UsbState) == SettingsPage::kSystemRow);
 static_assert(static_cast<int>(K2Row::Fusb) == SettingsPage::kDiagRow);
-static_assert(static_cast<int>(K2Row::BootInfo) == SettingsPage::kBootRow);
 
 constexpr bool is_head(K2Row r) {
-    return r == K2Row::HeadDisplay || r == K2Row::HeadBoxes || r == K2Row::HeadMemory || r == K2Row::HeadSystem;
+    return r == K2Row::HeadDisplay || r == K2Row::HeadBoxes || r == K2Row::HeadUsb || r == K2Row::HeadQr || r == K2Row::HeadMemory ||
+           r == K2Row::HeadSystem;
 }
 constexpr bool is_box(K2Row r) { return r >= K2Row::Box1 && r <= K2Row::Box3; }
+constexpr bool is_usb(K2Row r) { return r >= K2Row::UsbFirst && r <= K2Row::UsbLast; }
+constexpr usbcfg::Row usb_row(K2Row r) { return usbcfg::row_at(static_cast<int>(r) - static_cast<int>(K2Row::UsbFirst)); }
 constexpr bool is_value(K2Row r) {
     return r == K2Row::Smoothing || r == K2Row::LongBack ||
            (r >= K2Row::Brightness && r <= K2Row::ScreenOff) || is_box(r);
 }
 constexpr bool is_toggle(K2Row r) {
     // Autorotate cycles on OK: a live -/+ editor under Rotate buttons swapped the keys at 180 under the user's thumb.
-    return r == K2Row::Autorotate || r == K2Row::RotateButtons;
+    return r == K2Row::Autorotate || r == K2Row::RotateButtons || r == K2Row::WakePort || is_usb(r);
 }
-constexpr bool is_system(K2Row r) { return r >= K2Row::UsbState && r <= K2Row::Model; }
 
 constexpr auto kRotNames = strpack::texts<"Auto", "Fixed 0", "Fixed 90", "Fixed 180", "Fixed 270">;
+
+// The USB functions that enumerate at the next boot, by usbcfg::Row: the name and what it carries.
+struct UsbMeta { const char *name, *hint; };
+constexpr UsbMeta kUsbMeta[3] = {
+    {"HID", K2_P("Logs and remote")},
+    {K2_P("Network"), K2_P("Web at 192.168.7.1")},
+    {K2_P("WebUSB"), K2_P("Web and remote")},
+};
+bool usb_on(const usbcfg::Setting &s, usbcfg::Row r) { return r == usbcfg::Row::Hid ? s.hid : r == usbcfg::Row::Net ? s.net : s.webusb; }
 
 // One flash write per close, and none when the value came back to the stored one.
 void store_prefs(const uiprefs::Prefs &p) {
@@ -852,9 +813,10 @@ void store_prefs(const uiprefs::Prefs &p) {
 
 int SettingsPage::alias_row(Menu m) {
     switch (m) {
-    case Menu::Autorotate: return static_cast<int>(K2Row::Autorotate);
+    case Menu::Autorotate: return kAutorotateRow;
     case Menu::Display: return kDisplayRow;
     case Menu::HomeBoxes: return kHomeBoxesRow;
+    case Menu::UsbLink: return kUsbRow;
     case Menu::Memory: return kMemoryRow;
     case Menu::Diag: return kDiagRow;
     default: return -1;
@@ -951,7 +913,7 @@ bool SettingsPage::share_boot_info() {
     return ctx_.ui->open_share(qrshare::Type::BootInfo, qrshare::kSchemaBootInfo, "Boot info", len, ctx_.now);   // k2-plain: share title is memcpy'd
 }
 
-// The newest log entries as QR codes (k2/core/binlog.hpp): long OK on a System row.
+// The newest log entries as QR codes (k2/core/binlog.hpp).
 bool SettingsPage::share_log() {
     std::span<std::uint8_t> buf = ctx_.ui->share_buffer();
     if (buf.size() <= qrshare::records::kLogHeadMax) return false;
@@ -979,24 +941,31 @@ void SettingsPage::sample() {
 void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr auto kTitles = strpack::texts<
-        "USB Link", "Autorotate", "Rotate buttons",
-        "Smoothing", "Scan setup", "Long Back",
+        "Scan setup", "Autorotate", "Rotate buttons",
+        "Smoothing", "Wake port", "Long Back",
         "DISPLAY", "Brightness", "Dim after", "Screen off",
-        "HOME BOXES", "Box 1", "Box 2", "Box 3", "Reset boxes",
+        "HOME BOXES", "Box 1", "Box 2", "Box 3", "Reset boxes">;
+    static constexpr auto kQrTitles = strpack::texts<"QR CODES", "Boot info", "Share log">;
+    static constexpr auto kLowTitles = strpack::texts<
         "MEMORY", "", "", "", "", "", "", "", "", "", "Scrub storage",
         "SYSTEM", "PC link", "Resets", "ISRs", "Log sent", "Log dropped", "FUSB302", "RX", "Poll gap",
-        "Meter", "Model",
-        "Boot info">;
+        "Meter", "Model">;
     static constexpr auto kPresets = strpack::texts<"Off", "Low", "Medium", "High">;
     static constexpr auto kPresetNotes = strpack::texts<"Raw readings", "Light calming", "Balanced", "Steady, slower">;
     // The Charger test row's note: what its page holds (the help window there explains each value).
-    static constexpr const char *kCtNote = K2_P("Level, sweep, AFC/FCP, wake");
-    static_assert(fits_px_p(kLabelAdv, kCtNote, kit::kNoteMaxPx), "the Charger test note is wider than the row note");
+    static constexpr const char *kCtNote = K2_P("Level, sweep, AFC/FCP");
+    // Wake port off, on: what wakes a sleeping charger at the top port.
+    static constexpr auto kWakeNotes = strpack::texts<"Only Refresh wakes a charger", "Wakes a sleeping charger">;
+    static_assert(fits_px_p(kLabelAdv, kCtNote, kit::kNoteMaxPx) && all_fit_p(kWakeNotes, kLabelAdv, kit::kNoteMaxPx), "a note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     const auto row = static_cast<K2Row>(i);
     const bool mem = row >= K2Row::MemFirst && row <= K2Row::MemLast;
     if (mem) strpack::assign_sv(out.text, memstat::row_label(static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst))));
-    else strpack::assign_sv(out.text, kTitles[i]);
+    else if (is_usb(row)) strpack::assign_sv(out.text, kUsbMeta[static_cast<unsigned>(usb_row(row))].name);
+    else if (row == K2Row::HeadUsb) out.text = "USB"sv;
+    else if (row < K2Row::HeadUsb) strpack::assign_sv(out.text, kTitles[i]);
+    else if (row < K2Row::HeadMemory) strpack::assign_sv(out.text, kQrTitles[i - static_cast<int>(K2Row::HeadQr)]);
+    else strpack::assign_sv(out.text, kLowTitles[i - static_cast<int>(K2Row::HeadMemory)]);
     if (is_head(row)) {   // a group heading under a 2 px divider (as Tools' PD / OTHER)
         out.section_before = out.head = true;
         return;
@@ -1010,12 +979,6 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     StrBuf<24> t;
     std::uint16_t color = kDim;
     switch (row) {
-    case K2Row::UsbLink:
-        out.chevron = true;
-        // The truth the USB Link page shows: this boot's mode against the stored one (its "Replug to apply" footer).
-        self->usb_note_ = usbcfg::link_note(usbcfg::current, usbcfg::stored());
-        out.note = self->usb_note_.view();
-        break;
     case K2Row::Autorotate: {
         strpack::assign_sv(out.tail, kRotNames[rotation_choice(*self->ctx_.ui)]);
         break;
@@ -1033,10 +996,17 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         strpack::assign_sv(out.note, kPresetNotes[idx]);
         break;
     }
-    case K2Row::ChargerTest:   // Test level, Sweep step, Huawei/Samsung, Wake port: their own page
+    case K2Row::ChargerTest:   // Test level, Sweep step, Huawei/Samsung: their own page
         out.chevron = true;
         strpack::assign_sv(out.note, kCtNote);
         break;
+    case K2Row::WakePort: {   // the opt-in exception to "no Rd at idle"
+        const bool on = fusb302::idle_wake();
+        word = on ? "On"sv : "Off"sv;
+        if (on) color = kOk;
+        strpack::assign_sv(out.note, kWakeNotes[on]);
+        break;
+    }
     case K2Row::LongBack:   // the ring view's long Back target (ring::view_key)
         strpack::assign_sv(out.tail, ring::name(ring::sanitize_target(self->ctx_.keep.long_back)));
         break;
@@ -1053,7 +1023,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
             out.tail_tint = kCaution;
         }
         break;
-    case K2Row::Scrub: case K2Row::BootInfo: break;
+    case K2Row::Scrub: case K2Row::BootInfo: case K2Row::ShareLog: break;
     case K2Row::UsbState: {
         const usbcfg::Setting u = usbcfg::current;
         if (!u.hid && !u.net && !u.webusb) word = "off";   // the user turned USB off: nothing to configure
@@ -1091,7 +1061,16 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         break;
     }
     case K2Row::Model: model_row_text(t); break;
-    default: {   // a Memory row: the compact value; FS free takes the exception colour and says what to do
+    default: {
+        if (is_usb(row)) {   // the stored mode: it applies at the next boot, the descriptor is built once
+            const usbcfg::Setting next = usbcfg::stored();
+            const bool on = usb_on(next, usb_row(row));
+            word = on ? "On"sv : "Off"sv;
+            if (on) color = kOk;
+            strpack::assign_sv(out.note, usbcfg::same_mode(next, usbcfg::current) ? kUsbMeta[static_cast<unsigned>(usb_row(row))].hint : K2_P("Replug to apply"));
+            break;
+        }
+        // a Memory row: the compact value; FS free takes the exception colour and says what to do
         const auto r = static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst));
         out.tail = {tb.data(), memstat::row_short(r, self->mem_, tb)};
         const memstat::Level lv = memstat::row_level(r, self->mem_);
@@ -1158,7 +1137,7 @@ int SettingsPage::value_index() const {
     const idle::Config &c = idle_hw::config();
     switch (static_cast<K2Row>(sel_)) {
     case K2Row::Smoothing: return static_cast<int>(power::smoothing_preset());
-    case K2Row::LongBack: return static_cast<int>(ring::sanitize_target(ctx_.keep.long_back));
+    case K2Row::LongBack: return ring::place_of(ring::sanitize_target(ctx_.keep.long_back));   // -/+ in the ring's order
     case K2Row::DimAfter: return uidisp::index_of(uidisp::kDimAfter, c.dim_after_s);
     case K2Row::ScreenOff: return uidisp::index_of(uidisp::kOffAfter, c.off_after_s);
     case K2Row::Box1: case K2Row::Box2: case K2Row::Box3:
@@ -1178,7 +1157,7 @@ void SettingsPage::step(int dir) {
     idle::Config c = idle_hw::config();   // the Display rows: idle_hw keeps them and saves them itself, later
     switch (row) {
     case K2Row::Smoothing: power::set_smoothing(smoothing::preset_from_index(static_cast<unsigned>(i))); break;
-    case K2Row::LongBack: ctx_.keep.long_back = static_cast<uint8_t>(i); break;   // in force at once; stored on close
+    case K2Row::LongBack: ctx_.keep.long_back = static_cast<uint8_t>(ring::kOrder[i]); break;   // in force at once; stored on close
     case K2Row::Brightness: c.brightness = uidisp::step_brightness(c.brightness, dir); idle_hw::set_config(c); break;
     case K2Row::DimAfter: c.dim_after_s = uidisp::kDimAfter[static_cast<std::size_t>(i)]; idle_hw::set_config(c); break;
     case K2Row::ScreenOff: c.off_after_s = uidisp::kOffAfter[static_cast<std::size_t>(i)]; idle_hw::set_config(c); break;
@@ -1223,7 +1202,6 @@ bool SettingsPage::on_event(Event e) {
     }
     const bool confirm = armed_at_ && row == K2Row::ResetBoxes && e.press == Press::Short && e.button == Button::Ok;
     if (armed_at_ && !confirm) disarm();   // any other key disarms (kit ActionCell)
-    if (e.press == Press::Long && e.button == Button::Ok && is_system(row)) return share_log();
     if (e.press != Press::Short) return false;
     if (e.button == Button::Plus || e.button == Button::Minus) {
         move(e.button == Button::Plus ? 1 : -1);
@@ -1235,12 +1213,19 @@ bool SettingsPage::on_event(Event e) {
         if (row == K2Row::Autorotate) {   // Auto, Fixed 0 .. Fixed 270, wrapping; applied and stored at once
             const int c = (rotation_choice(*ctx_.ui) + 1) % static_cast<int>(std::size(kRotNames));
             ctx_.ui->configure_rotation(c == 0, c == 0 ? 0 : static_cast<uint8_t>(c - 1));
-        } else {   // RotateButtons
+        } else if (row == K2Row::RotateButtons) {
             ctx_.ui->set_rotate_buttons(!ctx_.ui->rotate_buttons());   // stores it with the orientation
+        } else if (row == K2Row::WakePort) {
+            uiprefs::Prefs prefs = uiprefs::stored();
+            prefs.idle_wake = !fusb302::idle_wake();
+            fusb302::set_idle_wake(prefs.idle_wake);
+            uiprefs::set(prefs);
+        } else {
+            if (!usbcfg::set(usbcfg::toggle(usbcfg::stored(), usb_row(row))))   // the row keeps showing what is stored
+                ctx_.toast.show(FooterTone::Error, K2_PSV("Flash error"), ctx_.now);
         }
     } else {
         switch (row) {
-        case K2Row::UsbLink: ctx_.ui->push_menu(Menu::UsbLink, ctx_.now); return true;
         case K2Row::ChargerTest: ctx_.ui->push_menu(Menu::CtSettings, ctx_.now); return true;
         case K2Row::ResetBoxes:
             if (confirm) {
@@ -1263,7 +1248,15 @@ bool SettingsPage::on_event(Event e) {
             }
             break;
         }
-        case K2Row::BootInfo: share_boot_info(); return true;
+        case K2Row::BootInfo: case K2Row::ShareLog:
+            if (row == K2Row::BootInfo ? share_boot_info() : share_log()) return true;
+            {   // a run owns the ports (no page opens over it), or there is no entry yet
+                const char *const why = ctx_.ui->busy_reason();
+                std::string_view text;
+                strpack::assign_sv(text, why ? why : K2_P("Nothing to share"));
+                ctx_.toast.show(FooterTone::Caution, text, ctx_.now);
+            }
+            break;
         default: return true;   // a read-only row: OK does nothing
         }
     }
@@ -1276,9 +1269,9 @@ Strip SettingsPage::labels() const {
     Strip l = base_labels();
     if (editing_) return kit::edit_strip(l, can_step(-1), can_step(1));
     l = list_strip(l, sel_, kK2Rows);
-    l[Button::Ok] = is_toggle(row) ? sl::Toggle : is_value(row) ? sl::Set : row == K2Row::UsbLink || row == K2Row::ChargerTest ? sl::Open
+    l[Button::Ok] = is_toggle(row) ? sl::Toggle : is_value(row) ? sl::Set : row == K2Row::ChargerTest ? sl::Open
                   : row == K2Row::ResetBoxes ? (armed_at_ ? sl::Confirm : sl::Reset) : row == K2Row::Scrub ? sl::Scrub
-                  : is_system(row) ? sl::ShareLong : row == K2Row::BootInfo ? sl::Share : sl::None;
+                  : row == K2Row::BootInfo || row == K2Row::ShareLog ? sl::Share : sl::None;
     return l;
 }
 
@@ -1463,96 +1456,6 @@ Strip ToolsPage::labels() const {
         blocked = tool_readiness(b.a[ti].arg, setup_state(ctx_), ctx_.pm_online).level == ToolLevel::Blocked;
     l[Button::Ok] = sel_ == kLimitRow ? sl::Open : sl::dim_if(sl::Open, blocked);
     return l;
-}
-
-// ---------------------------------------------------------------------------------------
-// USB link submenu (what enumerates at the next boot)
-// ---------------------------------------------------------------------------------------
-
-namespace {
-constexpr int kUlRows = usbcfg::rows();   // 1 without the network function (K2_NET=0) and the WebUSB transport (K2_WEBUSB=0)
-constexpr usbcfg::Row ul_row(int i) { return usbcfg::row_at(i); }
-struct UlMeta { const char *name, *hint; };
-constexpr UlMeta kUlMeta[3] = {
-    {"HID", K2_P("logs and remote")},
-    {K2_P("Network"), K2_P("web 192.168.7.1")},
-    {K2_P("WebUSB"), K2_P("web + remote")},
-};
-bool ul_on(const usbcfg::Setting &s, usbcfg::Row r) {
-    switch (r) {
-        case usbcfg::Row::Hid: return s.hid;
-        case usbcfg::Row::Net: return s.net;
-        case usbcfg::Row::Webusb: return s.webusb;
-    }
-    return false;
-}
-}  // namespace
-
-void UsbLinkPage::enter() {
-    pending_ = usbcfg::stored();
-    epoch_ = settings::remote_epoch;
-    sel_ = 0;
-}
-
-void UsbLinkPage::draw_static() {
-    pick_list_init(row_fn, kUlRows, sel_);
-    foot_.invalidate();
-}
-
-// One row per USB function: the name, ON / OFF at the right and, focused, what it carries.
-void UsbLinkPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
-    using namespace std::string_view_literals;
-    const auto *self = static_cast<const UsbLinkPage *>(ctx);
-    const usbcfg::Row r = ul_row(i);
-    const UlMeta &m = kUlMeta[static_cast<unsigned>(r)];
-    const bool on = ul_on(self->pending_, r);
-    strpack::assign_sv(out.text, m.name);
-    out.tail = on ? "On"sv : "Off"sv;
-    out.tail_color = on ? kOk : kDim;
-    if (usbcfg::same_mode(self->pending_, usbcfg::current)) strpack::assign_sv(out.note, m.hint);
-    else out.note = K2_PSV("Replug to apply");
-}
-
-void UsbLinkPage::sync_stored() {
-    if (epoch_ == settings::remote_epoch) return;   // the remote wrote the next-boot mode
-    pending_ = usbcfg::stored();
-    epoch_ = settings::remote_epoch;
-    ctx_.rows.invalidate();
-}
-
-void UsbLinkPage::update(uint32_t) {
-    sync_stored();
-    title_badge(false);
-    ctx_.rows.select(sel_);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
-
-bool UsbLinkPage::on_event(Event e) {
-    if (e.press != Press::Short) return false;
-    sync_stored();
-    if (e.button == Button::Plus || e.button == Button::Minus) {
-        sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, kUlRows - 1);   // stops at the ends, as every list
-        update(ctx_.now);
-        return true;
-    }
-    if (e.button == Button::Ok) {
-        const usbcfg::Setting n = usbcfg::toggle(pending_, ul_row(sel_));
-        if (usbcfg::set(n)) pending_ = n;   // flash refused: keep showing what is stored
-        update(ctx_.now);
-        return true;
-    }
-    return false;
-}
-
-Strip UsbLinkPage::labels() const {
-    Strip l = list_strip(base_labels(), sel_, kUlRows);
-    l[Button::Ok] = sl::Toggle;
-    return l;
-}
-
-void UsbLinkPage::invalidate() {
-    ctx_.rows.invalidate();
-    foot_.invalidate();
 }
 
 // ---------------------------------------------------------------------------------------

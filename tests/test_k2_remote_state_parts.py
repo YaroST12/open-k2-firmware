@@ -17,7 +17,7 @@ import k2_remote as kr
 BASE = bytes([2, 2, 2, 4, 1, 2, 1, 1,
               0x20, 0x4E, 0, 0, 0x24, 0xFA, 0xFF, 0xFF, 0x45, 0x23, 0x01, 0, 7, 0, 0, 0]) + bytes(29)
 
-# Part 1, field by field (32 bytes): the same offsets the C++ test checks.
+# Part 1, field by field (33 bytes): the same offsets the C++ test checks.
 SESSION = bytes([0x02, 0x01, 0, 0,                # 258 mAh
                  0x04, 0x03, 0, 0,                # 772 s
                  1, 0x88, 0x13, 0x20, 0x4E, 0xB8, 0x0B,   # PD fixed, 5000 mA, 20000 mV, Type-C 3000 mA
@@ -25,7 +25,7 @@ SESSION = bytes([0x02, 0x01, 0, 0,                # 258 mAh
                  0x54, 0x0B,                      # open CC 2900 mV
                  1, 10, 0xFF, 0xFF,               # depth 1, stack [connection]
                  0x05, 3, 7, 2, 0x14,            # sub 5 = Cable tab + popup, sel 3, count 7, window 10m, flags 0x14
-                 2])                              # PC link: host
+                 2, 4])                           # PC link: host; the ring overlay aims at Link
 
 
 # Part 2 (29 bytes): the same literal as test_state_diag_part in tests/test_remote_proto.cpp. The last three bytes are the
@@ -91,6 +91,11 @@ class SessionDecode(unittest.TestCase):
         self.assertEqual(s["home_window"], "10m")
         self.assertEqual({k for k, v in s["flags"].items() if v}, {"em_scanning", "em_quiet"})
         self.assertEqual(s["pc_link"], "host")
+        self.assertEqual(s["ring_target"], "link")
+
+    def test_no_ring_overlay_and_old_firmware(self):
+        self.assertIsNone(kr.decode_session(SESSION[:32] + b"\0")["ring_target"])
+        self.assertIsNone(kr.decode_session(SESSION[:32])["ring_target"])   # a build before the byte
 
     def test_pc_link_names_and_old_firmware(self):
         p = bytearray(SESSION)

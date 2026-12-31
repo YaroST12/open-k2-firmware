@@ -38,10 +38,10 @@ Other ways: pick a `.k2` file with the page's file picker, or use the Python fla
 
 ## USB link
 
-USB Link is **HID+WebUSB** on a fresh K2, so the remote control and the browser tools work after the first flash. You can turn it off, or pick another mode, in Settings > USB Link:
+USB Link is **HID+WebUSB** on a fresh K2, so the remote control and the browser tools work after the first flash. You can turn it off, or pick another mode, on the K2 page:
 
-1. On the K2 press MINUS once from Home. This opens the **K2** page, the last page of the ring. Press OK to enter it.
-2. Open **USB Link**, select **HID** or **WebUSB**, press OK to toggle.
+1. On the K2 press PLUS until the box in the middle says **K2** (4 times from Home), then OK. This opens the K2 page.
+2. Go down to **USB**, select **HID** or **WebUSB**, press OK to toggle.
 3. Unplug and replug the K2 (the left port, C-to-A or C-to-C).
 
 ## The four buttons
@@ -63,25 +63,25 @@ The strip along the button edge **always shows what each button does right now**
 
 ## Navigation map
 
-Nine pages in one ring. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
+Seven pages in one ring; Numbers and Graph hold two views each. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
+
+A press on PLUS or MINUS does not switch the page at once. A small box names the page you are about to open, with its neighbours. Press again to go on, press OK to open and enter it, press BACK to stay. With no press for 0.7 s the page opens. When a running test keeps a page closed, the box says why.
 
 ```
-Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
+Home > Link > Numbers > Graph > K2 > Log > Tools > (Home)
 
  Home ......... W, V, A, three info boxes; entered: hero W/V/A, trend window, reset energy
- Lines ........ D+, D-, CC1, CC2 levels, Rp, PD revision
- Numbers ...... every reading in a grid
- Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
- Ripple ....... VBUS ripple scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
    Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
+ Numbers ...... every reading in a grid; entered, PLUS shows Lines: D+, D-, CC1, CC2 levels, Rp, PD revision
+ Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom, and PLUS shows Ripple, the VBUS ripple scope
+ K2 ........... version, serial, uptime, USB mode and the settings
+ Log .......... the PD diagnosis
  Tools ........ Charger (Scan protocols, Trigger, [PD Limit], Validate PD Spec, [PD Stress])
                 Other (Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
- Log .......... the PD diagnosis
- K2 ........... version, serial, uptime, USB mode and the settings
 ```
 
 ![Home](img/ui/home.png) ![Link](img/ui/link.png) ![Tools](img/ui/tools.png)
@@ -113,7 +113,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**. When the read ends, the chip details open. The record stays through sleep and unplug until the K2 reads a different cable identity. With a device inline the K2 never transmits. The cable read only listens and uses no VCONN.
    - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
    - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
-3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
+3. **Save cable** keeps it. Saved cables are listed in **Tools > Cable library** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage
 
@@ -124,8 +124,8 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 ### Check the system
 
-1. Enter the **K2** page, then **System state** (Diag): the link, PD chip, power meter, uptime and model, with the detected hardware revision (for example `HW Q6.03`).
-2. Long OK shares the log as a QR code. The **Log** page holds the PD diagnosis.
+1. Enter the **K2** page and go down to **System**: the link, PD chip, power meter, uptime and model, with the detected hardware revision (for example `HW Q6.03`).
+2. **Share log**, under QR codes on the same page, shows the log as a QR code. The **Log** page holds the PD diagnosis.
 
 ## Safety in one place
 
@@ -144,7 +144,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 - [Controls in detail](#controls-in-detail)
 - [The ring pages](#the-ring-pages): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines), [Ripple](#ripple), [Link](#link), [Tools](#tools), [Charger test](#charger-test), [Settings](#settings)
-- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box) (web and tools only), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
+- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Cable library](#cable-library), [Black Box](#black-box) (web and tools only), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
@@ -293,13 +293,13 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ### Charger test
 
-![Charger test, Tests step](img/ui/ct-tests.png)
+![Charger test: Review](img/ui/ct-review.png)
 
 Start it from **Tools > Scan protocols** or **Link > Charger > Scan protocols**. It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
-Steps of the wizard:
+The page opens on **Review**, on START, with your last picks filled in: two OK presses run the same test again. To change a pick, move up to **Tests**, **Depth** or **Spoof** and press OK. A pick brings you back to START; BACK without a pick brings you back to the row. BACK on Review leaves the page.
 
-1. **Tests** (first of three step dots on the rail): the **Depth** row, then the presets. OK picks a preset and moves to Spoof cable.
+1. **Tests**: the presets. OK picks one. The pick lasts until the K2 restarts, which goes back to All tests.
 
    | Preset | What |
    | :--- | :--- |
@@ -308,9 +308,8 @@ Steps of the wizard:
    | Legacy only | D+/D- protocols: vendor modes, QC, UFCS |
    | Vendor modes | OPPO, vivo; with Settings > Huawei/Samsung ON also Huawei, Samsung |
    | Custom... | Pick families and individual tests |
-   | Last results | Appears once a run exists; opens the last Results |
 
-   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep; OK on the Depth row cycles it), so PD only grows from Light to Medium (for a typical charger 1 at Light, 17 at Medium). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
+   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep), so PD only grows from Light to Medium (for a typical charger 1 at Light, 17 at Medium). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
 
 **FCP, SCP and AFC are hidden by default** (Settings > Huawei/Samsung, OFF on a fresh K2). They take a long time to run.
 - Hidden means they are not in any preset, in Custom or in the plan. The step counts leave them out, and Results has no rows for them.
@@ -320,17 +319,17 @@ Steps of the wizard:
 
    **Custom**: six families (Huawei/Honor, Samsung, OPPO/OnePlus/vivo, Xiaomi/Redmi, USB PD, QC/UFCS; four with the switch OFF, without Huawei/Honor and Samsung) with counts as ON, OFF or PART. Short OK toggles a family, long OK opens its group (inside, short OK sets one test, long OK toggles the whole group). The Xiaomi family cannot be toggled on its own because it rides on PD. The last row is Done.
 
-2. **Spoof cable**: the cable identity the K2 presents to the charger (it answers the charger's cable query).
+2. **Spoof**: the cable identity the K2 presents to the charger (it answers the charger's cable query).
    - The list is the shared one: **Off (real cable)** (no identity), built-ins (for example EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W) and your saved cables.
    - **Xiaomi 6A** is a Xiaomi-branded 20 V 5 A cable without EPR. The K2 still tries EPR entry with it. An EPR charger that checks the cable is expected to refuse, so its EPR levels usually end skipped. It also answers the charger's Xiaomi cable check, which some Xiaomi-family chargers ask before they offer their 6 A mode.
-   - The dialog opens on **EPR 50 V 5 A** (the default). With nothing picked yet, the K2 presents that cable. A charger that advertises EPR then gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable.
-   - OK picks the row under the cursor and goes to Review. The choice is remembered, **Off (real cable)** included (an explicit Off stays Off).
-   - The default itself is never written to flash, and a boot that has nothing remembered arms nothing.
+   - The default is **EPR 50 V 5 A**: with nothing picked yet, Review shows that cable and the K2 presents it. A charger that advertises EPR then gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable.
+   - OK picks the row under the cursor and goes back to Review. The choice is remembered, **Off (real cable)** included (an explicit Off stays Off).
+   - The default is remembered from the first START you confirm on the K2. A boot that has nothing remembered arms nothing.
    - The spoof applies to the PD units only.
 
-3. **Review**: a short summary (Tests, Depth, Spoof, Peak, Power) and START. START is the only control; the depth is picked on the Tests step (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
-   - The level of each new run starts at Settings > Test level.
-   - The first OK on START arms it: an orange CONFIRM cell with a bar that drains over 5 s, and the toast "Press again to start".
+3. **Review**: Tests, Depth and Spoof (OK opens each), Peak and Power for information, START and **Last result**. Depth opens Scan setup, where Test level is (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
+   - The first OK on START arms it: the cell turns orange and reads `START?`, with a bar that drains over 5 s, and the toast "Press again to start".
+   - **Last result** opens the results of the last run. Its tail says which: "In memory" is the run the K2 still holds for this charger, "Saved" is the card in Charger library. Move to the row to see the name of the card.
    - The second OK starts the test. BACK, a changed setting, or 5 s with no OK closes the window.
 - If a real cable is between the charger and the K2 (an Ra guard check), the screen says "Cable connected: the spoof won't reach the charger." It offers **Start anyway** or **Start, skip spoof**. Skip spoof runs without the identity, and the remembered pick stays. BACK also returns to Review. On a USB-A port that pulses VBUS with no sink, the same screen reads "USB-A port": its A-to-C cable has no e-marker, so the spoof won't apply. Home shows "Port pulses" and "No sink" while the pulses last.
 
@@ -381,25 +380,25 @@ Notes:
 
 ![Settings](img/ui/settings.png)
 
-The **K2** page, the last of the ring. The top shows the firmware version, this K2's serial, uptime and the USB mode; it scrolls away as you go down the rows:
+The **K2** page. The top shows the firmware version, this K2's serial, uptime and the USB mode; it scrolls away as you go down the rows:
 
 | Row | Value | Kept |
 | :--- | :--- | :--- |
-| USB Link | opens a submenu | across boots |
-| Autorotate | Auto / Locked, opens a submenu | across boots |
-| Rotate buttons | On / Off | across boots |
-| Smoothing | Off / Low / Medium / High | across boots |
-| Scan setup | opens the next four rows | |
-| Wake port | On / Off (default Off) | across boots |
+| Scan setup | opens the next three rows | |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
 | Sweep step | the Deep UFCS and SCP sweep step: 100mV (default), 200mV, 20mV | across boots |
+| Autorotate | Auto, or Fixed 0 / 90 / 180 / 270 deg: OK cycles | across boots |
+| Rotate buttons | On / Off | across boots |
+| Smoothing | Off / Low / Medium / High | across boots |
+| Wake port | On / Off (default Off) | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
-| Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
-| System state | opens [Diag](#diag) | |
-| Memory | opens the memory page | |
-| Boot info | opens the boot record as a QR code to share | |
+| Home boxes | the three info boxes on Home | across boots |
+| USB | HID, WebUSB: On / Off ([USB Link](#usb-link)) | across boots |
+| QR codes | Boot info, Share log: OK shows the QR code | |
+| Memory | RAM, stack and file system use; Scrub storage | |
+| System | the [Diag](#diag) rows | |
 
 Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK button says which). BACK returns to the ring.
 
@@ -487,15 +486,15 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 - **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port or on a charger, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
 - A blocked action says why when chosen: "No caps yet", "No cable read", "Live sink. Unplug load", "No device seen".
 
-### Saved cables
+### Cable library
 
-![Saved cables](guide/img/saved-cables.png)
+![Cable library](guide/img/saved-cables.png)
 
-Reached from **Link > Cable > Saved cables**. A list of your library, which holds up to 140 cables. Labels: Back, Up, **View**, Dn. OK opens the detail:
+Open it from **Tools > Cable library**, or from **Link > Cable > Actions > Library**. It lists your saved cables, up to 140. Labels: Back, Up, **View**, Dn. OK opens a cable:
 
 ![Saved cable detail](guide/img/saved-cable-detail.png)
 
-The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](features/EMARKER_JSON.md). Saving and deleting write flash.
+The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. Two rows follow: **Compat** checks the cable with a charger and a sink, **Delete cable** asks with `DELETE?` and deletes on a second OK. Any other key keeps the cable. Long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](features/EMARKER_JSON.md). Saving and deleting write flash.
 
 ### Black Box
 
@@ -556,9 +555,10 @@ Shell: `twin list | predict | run n confirm | status | cancel | learn | rename |
 
 ### Compat
 
-Opens from a saved **Charger card** (Compat before Delete), **Saved cable** Detail (`Compat`), or **Sink twin** Detail (`Compat`).
-- A 3-slice setup picks a **Source**, a **Cable** (default `Plain 3A`) and a **Sink**. It pre-fills the caller's slot and any live-port Library matches.
-- As soon as all three slots are filled, it evaluates into the **Result** view. The view shows the verdict band, predicted contract, bottleneck, and per-PDO breakdown (`Pick`, `Ok`, `CableCaps`, `Unused`).
+Opens from a saved **charger card** (past its last row), a **saved cable** or a **sink twin**, each with a `Compat` row.
+- One page: the verdict, the predicted contract (`Pick`) and what limits it (`Limit`), then the **Source**, **Cable** (default `Plain 3A`) and **Sink** rows and the charger's offers. The item it was opened from is filled in, and so is anything attached that the libraries know.
+- OK on one of the three rows picks another item, and the verdict follows at once.
+- While something is missing, the top line says what to do: `PICK A CHARGER`, `PICK A SINK`, or `SCAN CHARGER FIRST` when the saved charger has no PD list.
 - Nothing is sent on CC.
 
 ### PD Stress
@@ -594,9 +594,9 @@ From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `
 
 ![Diag](guide/img/diag.png)
 
-Opens from **K2 > System state**.
+The **System** rows at the end of the K2 page.
 
-Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. Each healthy row carries a green tick. Long OK shares the recent log as a QR code. The page has no cursor: MINUS and PLUS do nothing.
+Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. Each healthy row carries a green tick. **Share log**, higher on the page, shares the recent log as a QR code.
 
 ### Battery recorder
 
@@ -634,11 +634,7 @@ Captions say what the code contains: "Scan: full results" (card), "Scan: cable d
 
 ![USB Link](img/ui/usblink.png)
 
-Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, WebUSB, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row's note says:
-
-- "Replug to apply" (amber): the stored choice differs from what is running,
-- "Active this boot" (green): matches,
-- "USB link off": both off (you turned it off).
+The **USB** rows of the K2 page. Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, WebUSB, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row says "Replug to apply" while the stored choice differs from what is running. The top of the page names the mode of this boot.
 
 A network row exists only in `K2_NET=1` builds, which are not released. Stored in flash; a fresh K2 starts as HID + WebUSB. If the flash write is refused the row keeps showing the stored value.
 
@@ -656,7 +652,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
   - ON lets an idle K2 hold its own Rd on one line at a time (2 s each) when that line reads like a sleeping source (about 3.0 to 3.3 V open, for example a splitter port with nothing plugged in). The source can then wake and the PD list appears without any pin.
   - With it ON, every waiting charger also sees the K2 as a sink for a moment. Turn it off again when you do not need it.
   - It never acts during a charger test or a cable/source tool. Turning it off lets go of the line at once.
-- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
+- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK opens the row, - and + change it. Remembered. The Depth row of the charger test's Review opens this page too. See [Test levels](#test-levels).
 - **Sweep step**: the step of the Deep UFCS and SCP sweeps: **100mV** (default), **200mV** (fewest points) or **20mV** (20 mV on SCP, 100 mV on UFCS; most points). Remembered. A K2 that already had saved preferences when 100mV became the default stays on 200mV until you change this row. The Phone step was removed on 2026-12-19, and a K2 that stored it uses 100mV.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.
@@ -674,7 +670,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
 | WebUSB, HID + WebUSB | the remote over a vendor interface: the browser dashboard (desktop and Android Chrome) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network | only in `K2_NET=1` builds; HID plus a network link serving a dashboard at `http://192.168.7.1/` |
 
-HID and WebUSB are toggles in Settings > USB Link. The read-only USB drive was removed in 1.4: a stored Drive setting runs as HID (WebUSB when that was on too). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
+HID and WebUSB are toggles under USB on the K2 page. The read-only USB drive was removed in 1.4: a stored Drive setting runs as HID (WebUSB when that was on too). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
 
 ## Remote control and dashboards
 
@@ -777,7 +773,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 
 | Problem | Do |
 | :--- | :--- |
-| The K2 does not appear on the computer | USB Link may be off: K2 > USB Link, enable HID (or WebUSB), replug. Use the left port. |
+| The K2 does not appear on the computer | USB Link may be off: K2 > USB, enable HID (or WebUSB), replug. Use the left port. |
 | `k2_remote.py` finds no device | Enable HID and replug. Close other tools (one at a time). On Linux check the udev rule. |
 | Web flasher does not list the K2 | Use Chrome or Edge, press **Connect**, pick the K2. After a flash or DFU entry press **Connect** again once the K2 re-enumerates. |
 | WRONG APP, or the K2 does not boot | Hold **MINUS** while plugging in, then reflash a good `.k2`. |

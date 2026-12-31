@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Sweep step, Huawei/Samsung, Wake port)
+// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Sweep step, Huawei/Samsung)
 // over the kit help window. Opened from the K2
-// page's Charger test row and from the charger test's Tests > Settings; Back pops to whichever opened it.
+// page's Charger test row and from the Depth row of the charger test's Review; Back pops to whichever opened it.
 #include "k2/ui/ui_pages.hpp"
 
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/chargertest/sweep.hpp"
-#include "k2/drivers/fusb302.hpp"
 #include "k2/ui/settings_set.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -37,13 +36,13 @@ int order_of(const uint8_t *order, int n, uint8_t v) {
     return -1;
 }
 
-constexpr auto kNames = strpack::texts<"Test level", "Sweep step", "Huawei/Samsung", "Wake port">;
+constexpr auto kNames = strpack::texts<"Test level", "Sweep step", "Huawei/Samsung">;
 constexpr const char *kLevelWords[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};   // kLevelOrder
 constexpr const char *kOnOff[2] = {"Off", "On"};
 
 // What the shown value does, checked against the code: charger_test.hpp with_level (Light keeps VBUS at 5 V, Deep adds the
 // QC3, UFCS and SCP sweeps; the PPS / AVS sweeps are PD Spec's since 2026-12-19), sweep.hpp depth_step (QC3 always steps 200 mV,
-// SCP 20 mV at 20mV, the rest 100 mV), the legacy families the switch hides, fusb302 set_idle_wake.
+// SCP 20 mV at 20mV, the rest 100 mV), the legacy families the switch hides.
 struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
 constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
@@ -59,10 +58,6 @@ constexpr Text kUnitsHelp[2] = {
     {{K2_P("The test leaves out AFC,"), K2_P("FCP and SCP.")}, 2},
     {{K2_P("Adds AFC (Samsung), FCP and"), K2_P("SCP (Huawei) to the test.")}, 2},
 };
-constexpr Text kWakeHelp[2] = {
-    {{K2_P("At idle the top port stays"), K2_P("open. Only Refresh or a"), K2_P("test wakes a sleeping"), K2_P("charger.")}, 4},
-    {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
-};
 
 template <std::size_t N>
 constexpr bool all_fit(const Text (&t)[N]) {
@@ -71,7 +66,7 @@ constexpr bool all_fit(const Text (&t)[N]) {
             if (!fits_px_p(kLabelAdv, x.l[i], kit::kHelpMaxPx)) return false;
     return true;
 }
-static_assert(all_fit(kLevelHelp) && all_fit(kDepthHelp) && all_fit(kUnitsHelp) && all_fit(kWakeHelp), "a help line is wider than the window");
+static_assert(all_fit(kLevelHelp) && all_fit(kDepthHelp) && all_fit(kUnitsHelp), "a help line is wider than the window");
 // The head: the longest name, ": " and the longest value ("Medium") in the window.
 static_assert(all_fit_p(kNames, kLabelAdv, kit::kHelpMaxPx - 8 * static_cast<int>(kLabelAdv)), "a help head is wider than the window");
 // The rows: the longest name beside an open (boxed) 6-cell value ("Medium").
@@ -125,8 +120,7 @@ int CtSettingsPage::value_index() const {
     switch (row()) {
     case Row::Level: return order_of(kLevelOrder, ct::kLevelCount, level_);
     case Row::Sweep: return order_of(kDepthOrder, kDepths, depth_);
-    case Row::Units: return uiprefs::legacy_units_shown ? 1 : 0;
-    default: return fusb302::idle_wake() ? 1 : 0;
+    default: return uiprefs::legacy_units_shown ? 1 : 0;
     }
 }
 
@@ -147,8 +141,7 @@ CtSettingsPage::Help CtSettingsPage::help() const {
         t = &kDepthHelp[k];
         break;
     }
-    case Row::Units: value = kOnOff[i]; t = &kUnitsHelp[i]; break;
-    default: value = kOnOff[i]; t = &kWakeHelp[i]; break;
+    default: value = kOnOff[i]; t = &kUnitsHelp[i]; break;
     }
     return {kNames[sel_], value, t->l, t->n};
 }
@@ -214,15 +207,10 @@ bool CtSettingsPage::on_event(Event e) {
         return true;
     }
     if (e.button != Button::Ok) return false;   // Back: the page pops to its opener
-    uiprefs::Prefs p = uiprefs::stored();
-    if (row() == Row::Units) {   // FCP, SCP and AFC leave or rejoin the presets, the Custom list and the draft
-        p.legacy_units = !uiprefs::legacy_units_shown;
-        uiprefs::legacy_units_shown = p.legacy_units;
-        ctx_.ui->charger_test_legacy_changed();
-    } else {   // the opt-in exception to "no Rd at idle"
-        p.idle_wake = !fusb302::idle_wake();
-        fusb302::set_idle_wake(p.idle_wake);
-    }
+    uiprefs::Prefs p = uiprefs::stored();   // Huawei/Samsung: FCP, SCP and AFC leave or rejoin the presets, the Custom list and the draft
+    p.legacy_units = !uiprefs::legacy_units_shown;
+    uiprefs::legacy_units_shown = p.legacy_units;
+    ctx_.ui->charger_test_legacy_changed();
     uiprefs::set(p);
     update(ctx_.now);
     return true;

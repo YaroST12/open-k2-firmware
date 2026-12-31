@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Tools -> Spoof: make the K2 answer as a cable. The list is the one cable-identity list the charger wizard's Cable step
+// Tools -> Spoof: make the K2 answer as a cable. The list is the one cable-identity list the charger test's Spoof list
 // shows (ui_cable_list.hpp): Off, the built-in chips, the saved clones, with the same names and the same USE / ARMED pills.
-// OK here arms the row at once (the wizard only selects and arms at START); OK on the armed row disarms. Two key/value rows
+// OK here arms the row at once (the charger test only selects and arms at START); OK on the armed row disarms. Two key/value rows
 // on top show what the K2 answers with (state, requests asked / replies sent) and the kit RowList below is the identity list;
 // a live sink inline refuses the arm.
 // Own header and source so the tool stays out of the ui_pages.* files other branches edit.

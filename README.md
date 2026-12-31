@@ -36,9 +36,9 @@ The Link, Scan protocols, Validate PD Spec, Tools, Charger library and K2 pictur
 
 ### The page ring
 
-Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers and Graph each hold two views.
+Seven stops in one loop: **Home, Link, Numbers, Graph, K2, Log, Tools**. Numbers and Graph each hold two views.
 
-- **PLUS** / **MINUS**: next / previous page, wrapping round.
+- **PLUS** / **MINUS**: a small box names the next / previous page. Press on to go further; after 0.7 s without a press the page opens. **OK** opens it at once, **BACK** cancels.
 - **OK** enters the page; its own rows and actions take the keys, and the page name on the rail turns navy.
 - **BACK** steps up one level, then out to the ring; in the ring it goes Home.
 - **Long BACK** jumps to the page chosen in K2 > Long Back (Home by default).
@@ -117,33 +117,35 @@ Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers
 | Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage, or for a QC, AFC, FCP/SCP or VOOC level on D+/D- (**Scan** finds what it speaks) |
 | Validate PD Spec | no-load checks of a PD charger against the specification limits, with the PPS and AVS sweeps |
 | **Other** | |
+| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger and offer list, shareable as a QR code |
+| Cable library | saved e-marker identities: facts, Compat checks, delete, shareable as a QR code |
+| Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
-| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger and offer list, shareable as a QR code |
-| Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
 A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Limit (`K2_PDLIMIT=1`), PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image. The Black Box captures are read on the web dashboard (see Log and K2).
 
 ### Scan protocols
 
-Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
+Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It opens on Review with your last picks filled in, steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="Scan protocols: pick the tests"></td>
-<td align="center"><img src="docs/img/ui/ct-review.png" width="240" alt="Review step with START"></td>
-<td align="center"><img src="docs/img/ui/ct-confirm.png" width="240" alt="START armed: CONFIRM"></td>
+<td align="center"><img src="docs/img/ui/ct-review.png" width="240" alt="Scan protocols opens on Review, on START"></td>
+<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="The Tests list behind Review's Tests row"></td>
+<td align="center"><img src="docs/img/ui/ct-confirm.png" width="240" alt="START armed: START?"></td>
 </tr>
 <tr>
-<td align="center"><sub>Tests: pick a preset</sub></td>
 <td align="center"><sub>Review: the plan and START</sub></td>
+<td align="center"><sub>Tests: pick a preset</sub></td>
 <td align="center"><sub>OK again within 5 s</sub></td>
 </tr>
 </table>
 
-- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...) and opens Last results and Settings. The depth comes from K2 > Scan setup > Test level: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
-- **Spoof cable** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
-- **Review** shows the plan; the first **OK** arms START (orange CONFIRM, a 5 s bar), the second starts the run.
+- **Review** shows the plan. The first **OK** arms START (orange, a 5 s bar), the second starts the run. Its rows Tests, Depth and Spoof open the picks, and **Last result** opens the last run, from memory or from its saved card.
+- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...).
+- **Depth** opens Scan setup, where Test level is: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
+- **Spoof** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
 
 <table>
 <tr>
@@ -243,18 +245,17 @@ One card per charger and offer list (a charger whose list changes with the cable
 <tr>
 <td align="center"><img src="docs/img/ui/log.png" width="240" alt="Log: PD diagnosis"></td>
 <td align="center"><img src="docs/img/ui/settings.png" width="240" alt="K2: version and settings"></td>
-<td align="center"><img src="docs/img/ui/usblink.png" width="240" alt="USB Link page"></td>
+<td align="center"><img src="docs/img/ui/usblink.png" width="240" alt="K2 page: the USB rows"></td>
 </tr>
 <tr>
 <td align="center"><sub>Log: PD diagnosis</sub></td>
 <td align="center"><sub>K2: version and settings</sub></td>
-<td align="center"><sub>USB Link: replug to apply</sub></td>
+<td align="center"><sub>K2: the USB rows</sub></td>
 </tr>
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Scan setup (Test level, Sweep step, Huawei/Samsung, which shows the FCP, SCP and AFC tests, and Wake port), Long Back, Display (brightness, dim and screen-off times) and Home boxes, then Memory, Scrub storage, System state and Boot info.
-- **USB Link** turns HID and WebUSB on; the change applies after a replug.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: Scan setup (Test level, Sweep step and Huawei/Samsung, which shows the FCP, SCP and AFC tests), Autorotate, Rotate buttons, Smoothing, Wake port, Long Back, Display (brightness, dim and screen-off times) and Home boxes, then USB (HID and WebUSB; a change applies after a replug), the QR codes (Boot info, Share log), Memory, Scrub storage and System.
 
 ### Regenerating the pictures
 
@@ -302,7 +303,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | Picture in `docs/guide/img` | Frame | Driver |
 | :--- | :--- | :--- |
 | `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring03_link_act` | `test_ui_mockup` |
-| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
+| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_page_r0` | `test_ui_pages` |
 | `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
 | `charger-results` | `cards_list` | `test_ui_cards` |
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
@@ -365,7 +366,7 @@ The ARM compiler is not on the host. The first `make docker-build` therefore als
 
 ## USB link modes
 
-**USB Link defaults to HID+WebUSB.** A fresh K2 enumerates on the HID port with HID and WebUSB on; you can turn it off or pick another mode in Settings > USB Link. The choices apply after a replug and persist in flash:
+**USB Link defaults to HID+WebUSB.** A fresh K2 enumerates on the HID port with HID and WebUSB on; you can turn it off or pick another mode in K2 > USB. The choices apply after a replug and persist in flash:
 
 | Mode | What the host sees |
 | :--- | :--- |
@@ -374,9 +375,9 @@ The ARM compiler is not on the host. The first `make docker-build` therefore als
 | WebUSB, HID + WebUSB (default) | the vendor interface carrying the remote protocol, for the browser dashboard (the only way on Android) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network (**`K2_NET=1` builds only**) | HID plus a CDC-NCM network link; the K2 serves the dashboard at `http://192.168.7.1/` (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver) |
 
-The network mode is not in the default build (`K2_NET=0`: no lwIP, no NCM, no HTTP server, no embedded dashboard; Settings > USB Link shows only HID and WebUSB, and a stored "network" setting runs as HID). To get it back, build with `make docker-build K2_NET=1` and flash that image. `make gate` also builds that variant in `build-net/`, so it keeps compiling. The WebHID dashboard in `tools/web` works in every build.
+The network mode is not in the default build (`K2_NET=0`: no lwIP, no NCM, no HTTP server, no embedded dashboard; K2 > USB shows only HID and WebUSB, and a stored "network" setting runs as HID). To get it back, build with `make docker-build K2_NET=1` and flash that image. `make gate` also builds that variant in `build-net/`, so it keeps compiling. The WebHID dashboard in `tools/web` works in every build.
 
-The mass-storage drive (`K2 DRIVE`) was removed in 1.4; a stored Drive setting from older firmware runs as HID (WebUSB when that was on too). The `tools/k2_remote.py` commands and `make smoke` need HID or WebUSB on (the default); if you turned USB Link off, turn HID back on in Settings > USB Link first.
+The mass-storage drive (`K2 DRIVE`) was removed in 1.4; a stored Drive setting from older firmware runs as HID (WebUSB when that was on too). The `tools/k2_remote.py` commands and `make smoke` need HID or WebUSB on (the default); if you turned USB Link off, turn HID back on in K2 > USB first.
 
 **Orientation:** open Settings > Autorotate, select Auto or
 Manual 0/90/180/270 deg with short PLUS/MINUS, then press OK to apply. Auto follows gravity;
@@ -419,7 +420,7 @@ so the signature comes back with the next firmware.
 ## Saved data
 
 You read everything the K2 keeps over the remote (HID or WebUSB) or the browser dashboard. The USB drive is gone since 1.4.
-In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB Link > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver).
+In the network mode (a `make docker-build K2_NET=1` image only; K2 > USB > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver).
 
 - Live readings and the log: `python3 tools/k2_remote.py state`, `log`
 - Saved cables (JSON, see `docs/features/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
@@ -434,7 +435,7 @@ Save the cable the K2 currently reads with `python3 tools/k2_remote.py store sav
 
 ## Browser dashboard
 
-`tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
+`tools/web/k2.html` mirrors the K2's page ring in Chrome or Edge, on desktop and Android: Home, Link (Charger, Cable, Sink), Numbers, Lines, Graph, Ripple, K2, Log, Tools and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal**. A live strip sits on every page; on a phone a MENU button opens the page list.
 
 The web is the full report; the K2 screen keeps a shorter one and the QR card the shortest. Reports on the web show every
 recorded field: per-check measured, pass window and where it happened, every step with its window, offset and raw PDO,
@@ -467,7 +468,7 @@ and the curves the K2 stored.
   The outputs go up to 28 V on an EPR charger. **Details** keeps the manual controls.
   The page shows one timeline, the react, renegotiate and dark times of each change, and the watts every port was offered. It exports JSON.
   A charger offers more than 3 A only behind a 5 A cable: the **Cable** choice makes the K2 present one (needs a firmware with a port cable).
-- **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.
+- **Connect**: **Connect** uses WebHID (K2 > USB > HID). **Connect via WebUSB** uses the vendor interface (K2 > USB > WebUSB); it is the only way on Android Chrome.
 - **Terminal**: the `k2_remote.py` commands (state, pdos, emarker, identity, memory, press, page, stop, ...) with help, Tab completion, history and watch, plus Stop and key buttons for phones.
 - **Reports**: Charger library and Validate PD Spec read the K2's cards and draw the same report as the results page (one
   renderer, `tools/web/k2report.js`), plus live charts of the run in progress and the stored curves of failed steps.

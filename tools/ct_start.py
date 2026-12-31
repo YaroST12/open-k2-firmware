@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Start a full Scan protocols run (the charger test) from the UI and wait for it: preflight (VBUS >= 4.5 V or no sink inline: START presents Rd; PD caps rescanned),
-Algorithms -> restore all selected -> Next (Spoof cable) -> Next (Review, START on top) -> OK (opens the confirmation window,
+Tests -> All tests -> Review, on START (ui_walk.py knows the older firmware's order too) -> OK (opens the confirmation window,
 nothing is touched) -> OK (confirms: Ra guard, identity, then Rd as the last stage) -> the "waiting" stage (the K2 stays
 responsive) -> the run starts by itself, then the run id must go up. The presses follow the stage, they are never
 blind: OK in "waiting" would cancel the START. When the Ra guard refuses the chosen identity ("refuse": the plug
@@ -26,7 +26,7 @@ deep run, the ceiling stage's words.
 
 --units sends the unit list (names and order) with `charger-units` before START: only those test units run, in that
 order, each one detach -> attach -> rows -> detach. Without it the full default order runs: vendor modes (FCP, SCP, AFC, VOOC...), PD, then QC/UFCS.
---cable picks the Spoof cable step's identity (`charger-cable`): off (no spoof, no Ra), builtin
+--cable picks the Spoof row's identity (`charger-cable`): off (no spoof, no Ra), builtin
 (the built-in EPR 50 V / 5 A cable), builtin:<id|name> (1 epr-50v, 2 xiaomi-6a (older name cuktech-6a), 4 oneplus, 8 lenovo-135w, 9 lenovo-140w, 10 lenovo-150w, 11 lenovo-170w; 3 is the retired oneplus-mag, read as 4: the list's
 captured-cable rows) or saved:<library id>. Any identity arms that spoof and runs in Ra mode (PC13 high,
 Rd on CC2 alone) until the run ends. Without --cable the device's own choice runs: the EPR spoof (builtin) on a K2 where nobody
@@ -51,7 +51,7 @@ import k2_lock
 import k2_select
 import k2_remote as kr
 import logdb
-from ui_walk import START_ROW, Walk
+from ui_walk import Walk
 
 MIN_VBUS_MV = 4500
 START_WAIT_S = 45.0     # the K2's own wait is <= ~21 s (VBUS 5-10 s, caps 2 s, one Rd re-present), plus the presses
@@ -429,9 +429,7 @@ def _main(argv, held):
         if why:
             print(f"refusing to start: {why}", file=sys.stderr)
             return 4
-        # The wizard advances on a pick: "All tests" -> Cable, the identity in force -> Review (no Next row).
-        ok = (w.to_algorithms() and w.pick_all() and w.press("ok", ("review", START_ROW)))
-        if not ok:
+        if not w.to_start():
             print("\n".join(w.log))
             print("could not reach Review START", file=sys.stderr)
             return 1

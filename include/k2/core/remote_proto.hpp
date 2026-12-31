@@ -45,14 +45,16 @@
 //                                    page; counts clamp at 255) (57 bytes in all, see encode_state)
 //                         req [part(1)] part 0 = the reply above; any other payload: BadLength (more than
 //                                    one byte) or BadArg (unknown part), so a host can tell an old build
-//                                    part 1, 32 bytes: mah(i32) elapsed_s(u32) proto_kind(1) limit_ma(2)
+//                                    part 1, 33 bytes: mah(i32) elapsed_s(u32) proto_kind(1) limit_ma(2)
 //                                    max_mv(2) typec_ma(2) busy(1) fc_release(1) topology(1) wait_kind(1)
 //                                    pd_none_why(1) open_cc_mv(2, 0xFFFF = unknown) depth(1) stack(3, Menu
 //                                    indices, 0xFF = none) sub(1: bits 1:0 Connection tab, bit2 popup, bit3
 //                                    details) sel(1, 0xFF = none) count(1) home_window(1) flags(1: bit0 hold
 //                                    card, 1 rotation notice, 2 e-marker scanning, 3 listening, 4 quiet,
 //                                    5 identify: no device, 6 ring view) pc_link(1: 0 none, 1 power, 2 host,
-//                                    3 shell: the PC-link icon);
+//                                    3 shell: the PC-link icon) ring_target(1: the ring page the
+//                                    overlay is about to open + 1, ring::Pos, 0 = no overlay; page is
+//                                    the one still on screen);
 //                                    enums: ui_types.hpp, home_model.hpp
 //                                    part 2, 29 bytes: fusb_id(1) pd_rx(4) usb_resets(4) usb_isrs(4)
 //                                    log_sent(4) log_dropped(4) poll_gap_max_ms(4) usb_configured(1)
@@ -1235,7 +1237,7 @@ static_assert(kChargerTestHeader + kChargerTestRow * kChargerTestPage <= kMaxRsp
 static_assert(kChargerTestHeader2 + kChargerTestRow * kChargerTestPage2 <= kMaxRspPayload);
 size_t charger_test_count(const ChargerTestSnapshot&, uint8_t schema);
 
-// The charger-test view (`0x0B req [3]`): the chrome of the wizard and the run screens that the schema-2 reply has no room for.
+// The charger-test view (`0x0B req [3]`): the chrome of the setup and the run screens that the schema-2 reply has no room for.
 // Plain data the firmware fills from the resident session and, while the page is on screen, from the page itself; the
 // words in `message` are the footer's, character for character. `rows` and `message` are page things: 0 and empty with no page
 // (kCtViewOnScreen clear). Timers saturate at 65535. The reply is kChargerTestViewFixed bytes plus message_len (<= 27).
@@ -1254,7 +1256,7 @@ constexpr uint16_t kCtViewOnScreen = 1u << 0,       // the page is on screen (ro
                    kCtViewResumeRd = 1u << 9,       // the resume presented the Rd and waits for the charger
                    kCtViewWaitPaused = 1u << 10,    // Waiting: the Rd is off between the two attempts
                    kCtViewWaitRetry = 1u << 11,     // Waiting: the second attempt is running
-                   kCtViewArmedIsPick = 1u << 12,   // the identity the Spoof tool armed is the one the Cable step has picked
+                   kCtViewArmedIsPick = 1u << 12,   // the identity the Spoof tool armed is the one the Spoof list has picked
                    kCtViewRmdoValid = 1u << 13,     // `rmdo` holds the live source's Revision message
                    kCtViewCableArmed = 1u << 14,    // some identity is armed (the ARMED / CURR pills exist)
                    kCtViewLegacyShown = 1u << 15;   // Settings > Huawei/Samsung is on: FCP, SCP, AFC are in the tests (clear = hidden, the default)
@@ -1341,7 +1343,7 @@ constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 <<
                   kLinkNoPd = 1 << 7;       // the settled "PD present" verdict is None this attach (ROADMAP 2026-11-10, Row C)
 // GET_STATE part 1 (session): the chrome and the derived session facts the screens show (Ui::Session, field for field).
 // sel = 0xFF and count = 0 when the page has no list; open_cc_mv = 0xFFFF when there is no standby reading.
-constexpr size_t kSessionLen = 32;
+constexpr size_t kSessionLen = 33;
 struct SessionInfo {
     int32_t mah = 0;
     uint32_t elapsed_s = 0;
@@ -1353,6 +1355,7 @@ struct SessionInfo {
     std::array<uint8_t, 3> stack{0xFF, 0xFF, 0xFF};
     uint8_t sub = 0, sel = 0xFF, count = 0, home_window = 0, flags = 0;
     uint8_t pc_link = 0;   // pclink::State: none / power / host / shell
+    uint8_t ring_target = 0;   // the ring overlay aims at this ring::Pos + 1; 0 = no overlay
 };
 size_t encode_session(std::span<uint8_t> out, const SessionInfo&);
 // GET_STATE part 2 (diag): the counters the Diag page prints. poll_gap_max_ms is the longest main-loop gap since the last

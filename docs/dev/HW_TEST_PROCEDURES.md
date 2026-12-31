@@ -84,9 +84,10 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
 
 ## 1. Setup
 
-1. **USB link: HID on.** A fresh K2 has HID+WebUSB on; check Settings > `USB Link` shows HID on. If it was turned off: OK, then
-   toggle the **HID** row with OK (footer `Replug to apply`), then replug. Tools and keys: see section 2 of
+1. **USB link: HID on.** A fresh K2 has HID+WebUSB on; check that the K2 page's `USB` rows show HID on. If it was turned off,
+   toggle the **HID** row with OK (note `Replug to apply`), then replug. Tools and keys: see section 2 of
    each test for the exact presses; a `press` takes `back`, `minus`, `ok`, `plus`.
+   In the ring, `plus` and `minus` move the overlay; the command returns when its page is open (`--no-wait`: with the overlay up).
 2. **Cable:** the left port needs a **USB C-to-A cable** to the PC. A C-to-C cable does not enumerate there.
 3. **Check the link:**
    ```bash
@@ -116,7 +117,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    Stop the background `live` (`kill %1`). `T decode FILE` re-reads a `--raw` dump later.
 7. **Page and menu names.** Rotation pages: `R page home|detail|chargertest|pd|diag|lines|tools|settings` (or 0..7). Menus open from
    Tools: select with short `minus`/`plus` (Up/Down), `ok` opens, short `back` returns. Menu order:
-   FC trigger, E-marker, Identify, PD trigger, Spoof (USB Link and Autorotate are under Settings).
+   FC trigger, E-marker, Identify, PD trigger, Spoof (the USB rows and Autorotate are on the K2 page).
 8. **Remote vs on-device.** Each test lists both. The remote variants never replace looking at the screen once
    per release: take the screenshot.
 9. **Equipment, minimum set:** one known USB-C PD charger with a PPS APDO; a Type-C-only 5 V source (plain
@@ -603,7 +604,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   cable. Read: the cable alone, **no charger**.
 - **Read, on-device:** Tools, `E-marker`; connect the cable between the two ports (the K2 powers VCONN);
   OK = `Scan` (or `Listen` when a charger is present: listen only). Result: `5A 50V 240W` plus pills.
-  Long OK opens the `Menu`: `Save cable`, `Saved cables N`.
+  Long OK opens the `Menu`: `Save cable`, `Library` (also Tools, `Cable library`).
 - **Read, remote:**
   ```bash
   R action emarker                   # run the scan (15 s timeout inside the CLI)
@@ -679,9 +680,9 @@ The cable resistance test went with the meter in 1.4. The number stays so T17 an
 - **Risk:** low (USB packet memory budget only). **Status:** HID and Network **verified** (2026-11-01). The
   drive (`K2 DRIVE`) was removed in 1.4: a stored Drive setting must come up as HID (WebUSB when that was on too).
 - **There is no remote command to change the mode**: it is a setting, kept in flash, applied on replug.
-- **Steps, on-device:** Settings, `USB Link`: rows HID, [Network], WebUSB with ON/OFF pills; OK toggles the
+- **Steps, on-device:** the K2 page's `USB` rows (`R page usblink`): HID, [Network], WebUSB with On/Off; OK toggles the
   selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off);
-  `plus`/`minus` pick the row; footer `Replug to apply`. Replug the PC cable after each change.
+  `plus`/`minus` pick the row; note `Replug to apply`. Replug the PC cable after each change.
 - **Checks:**
   ```bash
   # HID: R ping works. No mode shows a disk (no mass-storage interface since 1.4)
@@ -785,7 +786,7 @@ B0. The 5 V contract at boot (host-tested only, see `docs/features/CHARGER_QUIRK
    - Fail: no Request, `pdo_count 0` at 30 s (the old fault), a Hard Reset, or VBUS below 4 V.
    - Also run once with the brick unplugged and replugged WITHOUT PLUS (HID-powered K2). The boot must stay passive: no Request, no GoodCRC (T24).
    B0b. Gave up anyway: if a source stops announcing mid-attach, START with a PD unit shows the skip reason "PD gave up before START" (not "not advertised"); the card says the same. Needs a source that does that (the old OnePlus fault before this change); otherwise only the host test covers it.
-   B0c. Boot Ra: run B on the brick with a cable identity chosen in the Cable list (pick a cable, then PLUS-boot: choose it in the wizard's Cable step or Tools -> Spoof, unplug, replug with PLUS held; the selection is remembered in `/cable.cfg` and read back at boot, so the boot arms it with no run started and no resume needed. A saved clone deleted since reads as Off, a HID-powered boot restores the selection but does not arm). Expect `[BOOTRA] arm cc1=<~3300> pin=2 journaled=1` and `[EMKRA] on` before the first `[PD]` caps line, the boot info text (Tools, boot QR, or `k2_remote bootinfo`) with `ra=1:arm`, and PC13 in the first boot notes (`n=` entry `c<mask+4>`, e.g. `c6`). Fail: `ra=0:noread` (no ADC reading at that moment, the resume's own re-arm then does it), `ra=0:cable` on a direct brick (the cc1 level read below 2400 mV), or VBUS dropping when the Ra goes on. Answered 2026-11-09 (CUKTECH 120 W C1): the brick reads the cable only at its own attach and only when the Ra was already there, so a boot-armed Ra on a self-powered K2 gets no SOP' and no 6 A caps (pattern `cable-look-at-attach`). Still record, per brick, whether it sends SOP' Discover Identity after this boot arming.
+   B0c. Boot Ra: run B on the brick with a cable identity chosen in the Cable list (pick a cable, then PLUS-boot: choose it in the Spoof list of the charger test's Review or in Tools -> Spoof, unplug, replug with PLUS held; the selection is remembered in `/cable.cfg` and read back at boot, so the boot arms it with no run started and no resume needed. A saved clone deleted since reads as Off, a HID-powered boot restores the selection but does not arm). Expect `[BOOTRA] arm cc1=<~3300> pin=2 journaled=1` and `[EMKRA] on` before the first `[PD]` caps line, the boot info text (Tools, boot QR, or `k2_remote bootinfo`) with `ra=1:arm`, and PC13 in the first boot notes (`n=` entry `c<mask+4>`, e.g. `c6`). Fail: `ra=0:noread` (no ADC reading at that moment, the resume's own re-arm then does it), `ra=0:cable` on a direct brick (the cc1 level read below 2400 mV), or VBUS dropping when the Ra goes on. Answered 2026-11-09 (CUKTECH 120 W C1): the brick reads the cable only at its own attach and only when the Ra was already there, so a boot-armed Ra on a self-powered K2 gets no SOP' and no 6 A caps (pattern `cable-look-at-attach`). Still record, per brick, whether it sends SOP' Discover Identity after this boot arming.
    B0d. Planned re-attach (host-tested only; recipe measured by hand 2026-11-09).
    - Setup: CUKTECH 10 GaN Ultra 120 W on the TOP plug, PLUS-boot, USB unplugged, the 6 A cable in the Cable list (the built-in "CUKTECH 6A"), no load. The Review confirmation footer reads "Press again. K2 blinks once". START (all units).
    - Expect `[TEST] journal armed in N ms`, then `[RDI] ...` / `[TEST] planned re-attach` lines.
@@ -808,12 +809,12 @@ B. Full run, VBUS kept up (built on the host only, 2026-11-06; the first hardwar
 C. Result: read the card over HID. Pass: all steps present, same verdicts as an uninterrupted run, footer "resumed N" with N > 0 after real power losses. A unit that took the K2 down 3 times shows its remaining rows "skipped, rebooted 3x" and the run goes on with the next unit.
 D. Cancel: after a reboot mid-run, hold BACK while plugging in: log `[TEST] journal: ... cancelled (BACK held)`, no resume, the next boot shows nothing to resume.
 E. Cable identity on a PLUS boot (host-tested only: `emkra::check` accepts a pin of CC2 alone, refuses CC1 or both).
-   - Setup: charger on the top plug directly, hold PLUS at plug-in, pick a built-in cable on the Cable step, START.
+   - Setup: charger on the top plug directly, hold PLUS at plug-in, pick a built-in cable on Review's Spoof row, START.
    - Expect no Ra-guard refusal (`[GUARD] ... passive 0 -> unknown`) and no warning screen at all. A K2 that boots from the charger cannot present the Ra before the charger's attach, so the START just goes on.
    - Against a source whose offer is held at 3 A below its claim (pattern `cable-limited-offer`, no SVID needed), the run plans the re-attach of B0d. The confirmation footer "Press again. K2 blinks once" announces it only when the claim is already in hand at START. Otherwise the run's arm step awaits the claim and the blink follows without the announcement.
    - Expect `[EMKRA] on: PC13 high (Ra on CC1), Rd on CC2 only` (never `refused: contract`: the self-hold is not a contract). VBUS stays up through the START (the pinned Rd on CC2 is not dropped by the mode).
    - Pass: the run starts, and the card header names the cable and records the bypass. A charger that reads the cable at attach (CUKTECH 120 W) still offers only its unmarked-cable caps. That is the documented limit, not a failure.
-   - HID-powered check of the same brick (no load): enable HID, pick "CUKTECH 6A" at the Cable step. `k2_remote pdos` shows the PPS 6 A caps.
+   - HID-powered check of the same brick (no load): enable HID, pick "Xiaomi 6A" on Review's Spoof row. `k2_remote pdos` shows the PPS 6 A caps.
    - Fail: `[EMKRA] refused: pinned-rd`, or VBUS drops when the Ra goes on.
    - A reboot mid-run resumes with the same identity re-armed (`[TEST] cable identity: ... (Ra mode)` right after the resume).
 

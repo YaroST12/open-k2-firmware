@@ -458,7 +458,7 @@ struct Options {
     else if (o.svooc_cap == svooc_ceiling::Mode::Off) o.svooc_cap = svooc_ceiling::Mode::On;
     return o;
 }
-// The Depth cycle (Settings and the Tests step): Light, Medium, Deep; a stray value re-enters at Light.
+// The Depth cycle (Settings and the Tests list): Light, Medium, Deep; a stray value re-enters at Light.
 constexpr Level next_level(Level l) { return l == Level::Light ? Level::Medium : l == Level::Medium ? Level::Deep : Level::Light; }
 const char* name(Level);
 struct Step {

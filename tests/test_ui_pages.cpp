@@ -61,18 +61,18 @@ static const char *label(Ui &ui, Button b) {
 
 static void test_label_sets() {
     Ui &ui = fresh_ui();
-    ui.context().keep.settings_sel = 0;   // K2 opens on USB Link
+    ui.context().keep.settings_sel = 0;   // K2 opens on Scan setup
     // goto_page lands entered, except on the view-only pages (Numbers, Lines): those read Home / Prev / Enter (dim) / Next.
     const char *expect[9][4] = {   // Back, Minus, Ok, Plus
         {"Back", "Hero-", "Zoom", "Hero+"},        // Home entered: hero and span
         {"Home", "Prev", "Enter", "Next"},         // Numbers: the ring only
-        {"Back", "Up", "Pick",   "Dn"},            // Charger test: a preset picks and advances
+        {"Back", "Up", "Start",  "Dn"},            // Charger test: Review, on START
         {"Home", "Prev", "Enter", "Next"},         // Lines: the ring only
-        {"Back", "Up", "Open",   "Dn"},            // K2 (Settings)
+        {"Back", "Up", "Open", "Dn"},              // K2 (Settings)
         {"Back", "", "Zoom", "Ripple"},            // Graph entered: + the Ripple view
         {"Back", "Trends", "Set/Hold", ""},        // Ripple entered: - the Trends view
         {"Back", "Up", "Reset", "Dn"},             // Connection (Charger place): Reset & re-read over the facts
-        {"Back", "Up", "Share*", "Dn"},            // Diag's id: the K2 page's System rows, long OK shares the log
+        {"Back", "Up", "", "Dn"},                  // Diag's id: the K2 page's System rows, read only
     };
     static constexpr uint8_t kPages[9] = {0, 1, 2, 3, 4, 5, 6, kPdPage, kDiagPage};
     for (uint8_t i = 0; i < 9; i++) {
@@ -89,28 +89,33 @@ static void test_label_sets() {
     }
 }
 
-// Ring navigation (the carousel of seven stops): + / - walk it with a wrap, OK enters a page with something to do, Back
+// Ring navigation (the carousel of seven stops): + / - and the pause walk it with a wrap, OK enters a page with something to do, Back
 // goes Home, long Back jumps to the page chosen in Settings. An entered page owns the keys; the Back it does not take leaves to
 // the ring on the same page. Long + / - never do anything.
 static void test_ring_navigation() {
     Ui &ui = fresh_ui();
     uint32_t t = 20000;
-    const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 50); t = settle(ui, t); };
+    const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) {
+        ui.on_button(b, e, t += 50);
+        if (ui.session().ring_target) ui.tick(t += ring::kPauseMs);   // the pause opens the overlay's page
+        t = settle(ui, t);
+    };
     CHECK_EQ(ui.page() == Page::Home, 1);
     CHECK_EQ(ui.ring_view(), true);                                    // boot: Home in the ring
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
     CHECK_EQ(static_cast<int>(ui.on_button(Button::Plus, ButtonEvent::Short, t)), static_cast<int>(UiAction::None));
+    ui.tick(t += ring::kPauseMs);
     for (int i = 1; i < ring::kCount; i++) {
         if (i > 1) key(Button::Plus);
         t = settle(ui, t);
-        CHECK_EQ(int(ui.ring_position()), i);
+        CHECK_EQ(int(ui.ring_position()), int(ring::kOrder[i]));
         CHECK_EQ(ui.ring_view(), true);
     }
-    CHECK_EQ(ui.page() == Page::Settings, 1);                          // 7 K2
+    CHECK_EQ(ui.menu() == Menu::Tools, 1);                             // the last stop
     key(Button::Plus);
     CHECK_EQ(ui.page() == Page::Home, 1);                              // wraps
     key(Button::Minus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));             // and back the other way
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));          // and back the other way
     key(Button::Minus);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
     key(Button::Plus, ButtonEvent::Long);                              // long presses move nothing
@@ -119,6 +124,8 @@ static void test_ring_navigation() {
     // Back goes Home; OK enters the page in view, Numbers too.
     key(Button::Back);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    key(Button::Plus);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     key(Button::Plus);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
     CHECK_EQ(ui.page() == Page::Detail, 1);                            // the Readings view
@@ -211,7 +218,7 @@ static void test_ring_navigation() {
     key(Button::Back);
     CHECK_EQ(ui.ring_view(), true);
     // Link -> the Charger page, then Back climbs: the page to the Overview, the Overview to the ring.
-    for (int i = 0; i < int(ring::Pos::Link); i++) key(Button::Plus);
+    t = ring_to(ui, ring::Pos::Link, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = 0;
     key(Button::Ok);
@@ -227,7 +234,7 @@ static void test_ring_navigation() {
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     // Tools -> Scan protocols (its first row), then Back climbs to Tools and to the ring.
     ui.context().keep.tools_sel = 0;
-    key(Button::Plus);
+    t = ring_to(ui, ring::Pos::Tools, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     key(Button::Ok);
     key(Button::Ok);
@@ -250,44 +257,169 @@ static void test_ring_navigation() {
     ui.set_home_hero(home::Qty::W);   // the Ui carries over between cases
 }
 
-// The ring state rides the session snapshot, and a run that owns the ports makes +/- skip the pages that are menus (they would
-// be refused) in the key's direction; the pages that are not menus stay reachable.
-static void test_ring_flag_and_busy_skip() {
+// The overlay: + and - move its aim at once and the page underneath stays; the pause opens the aimed page in the ring view, OK opens
+// it entered, Back drops the overlay. Coming back round to the page in view closes it with nothing opened.
+static void test_ring_overlay() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 25000;
+    const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 50); };
+    const auto aim = [&] { return int(ui.session().ring_target) - 1; };
+    const auto wait = [&](uint32_t ms) { ui.tick(t += ms); t = settle(ui, t); };
+    CHECK_EQ(aim(), -1);
+    // Presses add up while the page stays; the pause counts from the last one.
+    key(Button::Plus);
+    CHECK_EQ(aim(), int(ring::Pos::Link));
+    CHECK_STR(label(ui, Button::Back), "Cancel");
+    CHECK_STR(label(ui, Button::Ok), "Enter");
+    wait(ring::kPauseMs - 60);
+    key(Button::Plus);
+    CHECK_EQ(aim(), int(ring::Pos::Numbers));
+    wait(ring::kPauseMs - 60);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    wait(60);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    CHECK_EQ(ui.ring_view(), true);
+    CHECK_STR(label(ui, Button::Back), "Home");
+    // Back cancels, and the next Back is Home again.
+    key(Button::Plus);
+    key(Button::Back);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    wait(5000);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
+    // Back round to the page in view: nothing opens, the overlay goes; OK there enters it as without an overlay.
+    key(Button::Plus);
+    key(Button::Minus);
+    CHECK_EQ(aim(), int(ring::Pos::Numbers));
+    wait(ring::kPauseMs);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(ui.ring_view(), true);
+    key(Button::Plus);
+    key(Button::Minus);
+    key(Button::Ok);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(ui.ring_view(), false);
+    CHECK_EQ(ui.page() == Page::Detail, true);
+    key(Button::Back);
+    t = settle(ui, t);
+    // OK switches at once and enters.
+    key(Button::Minus);
+    key(Button::Ok);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(ui.menu() == Menu::Connection && !ui.ring_view(), true);
+    key(Button::Back);
+    CHECK_EQ(ui.ring_view(), true);
+    // A long Back jumps, overlay or not (Home by default).
+    key(Button::Plus);
+    key(Button::Back, ButtonEvent::Long);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    t = settle(ui, t);
+    // A key that stays down holds the pause off: a long + does nothing, and the page opens after its release.
+    key(Button::Plus);
+    ui.set_pressed(Button::Plus, true, t += 10);
+    for (int i = 0; i < 20; i++) wait(100);
+    CHECK_EQ(aim(), int(ring::Pos::Link));
+    ui.set_pressed(Button::Plus, false, t += 10);
+    wait(ring::kPauseMs - 200);
+    CHECK_EQ(aim(), int(ring::Pos::Link));
+    wait(300);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    // OK + Back (the reboot chord) takes the overlay away before its card.
+    key(Button::Plus);
+    ui.set_pressed(Button::Ok, true, t += 10);
+    ui.set_pressed(Button::Back, true, t += 10);
+    CHECK_EQ(aim(), -1);
+    ui.set_pressed(Button::Ok, false, t += 10);
+    ui.set_pressed(Button::Back, false, t += 10);
+    for (Button k : {Button::Ok, Button::Back}) { ui.set_pressed(k, true, t += 10); ui.set_pressed(k, false, t += 10); }
+    wait(1000);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    // A turn of the screen keeps it, the remote's page command closes it: also the one that names the page in view.
+    key(Button::Plus);
+    ui.set_rotation(static_cast<uint8_t>((ui.rotation() + 1) & 3), t += 10);
+    CHECK_EQ(aim(), int(ring::Pos::Numbers));
+    ui.set_rotation(static_cast<uint8_t>((ui.rotation() + 3) & 3), t += 10);
+    CHECK_EQ(ui.goto_page(uint8_t(kMenuPageBase + uint8_t(Menu::Connection)), t += 10), true);
+    CHECK_EQ(aim(), -1);
+    wait(5000);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    key(Button::Plus);
+    ui.goto_page(uint8_t(Page::Graphs), t += 10);
+    CHECK_EQ(aim(), -1);
+    CHECK_EQ(ui.page() == Page::Graphs, true);
+    ui.goto_page(uint8_t(Page::Home), t += 10);
+    // A toast that comes up beside the overlay stays, and the overlay still opens its page.
+    key(Button::Back);
+    key(Button::Plus);
+    ui.context().toast.show(FooterTone::Caution, "Cable saved", t);
+    wait(200);
+    CHECK_EQ(aim(), int(ring::Pos::Link));
+    CHECK_EQ(ui.context().toast.drawn, true);
+    wait(ring::kPauseMs);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    ui.goto_page(uint8_t(Page::Home), t += 10);
+}
+
+// The ring state rides the session snapshot, and a run that owns the ports keeps the pages that are menus out: the overlay stops on
+// them and says why, and neither the pause nor OK opens them; the pages that are not menus stay reachable.
+static void test_ring_flag_and_busy_pages() {
     Ui &ui = fresh_ui();
     uint32_t t = 30000;
-    const auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 50); t = settle(ui, t); };
+    const auto key = [&](Button b) {
+        ui.on_button(b, ButtonEvent::Short, t += 50);
+        if (ui.session().ring_target) ui.tick(t += ring::kPauseMs);
+        t = settle(ui, t);
+    };
     CHECK_EQ((ui.session().flags & kSessionRingView) != 0, true);       // boot: the ring has the keys
     key(Button::Ok);                                                     // Home entered
     CHECK_EQ((ui.session().flags & kSessionRingView) == 0, true);
     key(Button::Back);
     CHECK_EQ((ui.session().flags & kSessionRingView) != 0, true);
-    for (int i = 0; i < int(ring::Pos::Graph); i++) key(Button::Plus);   // Graph
+    t = ring_to(ui, ring::Pos::Graph, t);   // Graph
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
     g_stub.pm.vbus_mv = 9000;                                            // a QC level was stopped with VBUS still raised: the
     ui.stop_fc(t += 100);                                                // 5 V release guard owns the ports until it is back at 5 V
     ui.tick(t += 100);
     CHECK_EQ(ui.ports_busy(), true);
-    key(Button::Plus);                                                   // Link..Log are menus: skipped, K2 is a page
+    key(Button::Plus);                                                   // K2 is a page
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
     CHECK_EQ(ui.ring_view(), true);
-    key(Button::Plus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
-    key(Button::Minus);                                                  // and the other way round
+    key(Button::Plus);                                                   // Log is a menu: the overlay stays on it past the pause
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Log) + 1);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
-    key(Button::Minus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);               // OK opens nothing, the reason stays up
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Log) + 1);
+    CHECK_EQ(ui.ring_view(), true);
+    ui.tick(t += kToastDefaultMs);                                       // long enough to read, then it goes
+    CHECK_EQ(int(ui.session().ring_target), 0);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    key(Button::Plus);                                                   // past Log and Tools to Home
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    ui.context().keep.long_back = uint8_t(ring::Pos::Tools);             // a long Back to a page kept out says why too
+    ui.on_button(Button::Back, ButtonEvent::Long, t += 50);
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Tools) + 1);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
+    ui.context().keep.long_back = 0;
+    // The run ends while the overlay is up: the page opens after the usual pause.
     g_stub.pm.vbus_mv = 5000;
     for (int i = 0; i < 6; i++) ui.tick(t += 100);
     CHECK_EQ(ui.ports_busy(), false);
-    key(Button::Plus);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));             // free again: the menu shows
+    ui.tick(t += 100);
+    CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);                 // OK would open it now
+    ui.tick(t += ring::kPauseMs);
+    t = settle(ui, t);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));            // free again: the menu shows
     // A leave the ring refuses (a Link page while a run owns the ports): the menu goes and the base page shows in the
     // ring as the Numbers stop on its kept view, Readings or Lines.
     for (const Page kept : {Page::Detail, Page::Lines}) {
         ui.goto_page(uint8_t(kept), t += 100);                           // keeps that view
         ui.goto_page(uint8_t(Page::Home), t += 100);
         key(Button::Back);
-        for (int i = 0; i < int(ring::Pos::Link); i++) key(Button::Plus);
+        t = ring_to(ui, ring::Pos::Link, t);
         CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
         key(Button::Ok);                                                 // Overview
         key(Button::Ok);                                                 // the Charger page: not at rest
@@ -357,13 +489,17 @@ static void test_fc_release_ends_without_source() {
 }
 
 // The Link keeps its card through the ring as the other ring pages keep their row: leave it on Cable (Overview or the Cable
-// page), walk to Tools and back, and OK opens the Cable card again.
+// page), walk to Numbers and back, and OK opens the Cable card again.
 static void test_ring_link_keeps_card() {
     Ui &ui = fresh_ui();
     uint32_t t = 30000;
-    const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 50); t = settle(ui, t); };
+    const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) {
+        ui.on_button(b, e, t += 50);
+        if (ui.session().ring_target) ui.tick(t += ring::kPauseMs);
+        t = settle(ui, t);
+    };
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t);
-    for (int i = 0; i < 2; i++) key(Button::Plus);       // Numbers (Lines view) -> Graph -> Link
+    key(Button::Minus);                                  // Numbers (Lines view) -> Link
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     key(Button::Ok);
     key(Button::Plus);                                   // Overview: the Cable card
@@ -376,7 +512,7 @@ static void test_ring_link_keeps_card() {
         key(Button::Back, ButtonEvent::Long);
         CHECK_EQ(ui.ring_view(), true);
         key(Button::Plus);
-        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
+        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Numbers));
         key(Button::Minus);
         CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
         key(Button::Ok);
@@ -398,11 +534,11 @@ static void test_still_pages_dim_arrows() {
         CHECK_EQ(dim(Button::Minus), true);
         CHECK_EQ(dim(Button::Plus), true);
     };
-    ui.context().keep.settings_sel = 0;   // the K2 page: Up dims on its first row, Dn on Boot info
+    ui.context().keep.settings_sel = 0;   // the K2 page: Up dims on its first row, Dn on its last
     ui.goto_page(static_cast<uint8_t>(Page::Settings), t += 100);
     CHECK_EQ(dim(Button::Minus), true);
     CHECK_EQ(dim(Button::Plus), false);
-    ui.context().keep.settings_sel = SettingsPage::kBootRow;
+    ui.context().keep.settings_sel = SettingsPage::kRows - 1;
     ui.goto_page(static_cast<uint8_t>(Page::Settings), t += 100);
     CHECK_EQ(dim(Button::Plus), true);
     ui.context().keep.settings_sel = 0;
@@ -696,11 +832,7 @@ static void test_cable_tab_save_and_list() {
     CHECK_STR(label(ui, Button::Ok), "View");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);   // one cable: nothing to move to
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // detail card: +/- step the cables (one here), OK its actions
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24320);    // the action list opens on Compat
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // the cable's page opens on Compat
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, false);
@@ -708,27 +840,35 @@ static void test_cable_tab_save_and_list() {
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, false);
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24400);    // ask
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24400);    // arms the row
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // any other key only disarms: Delete still focused
+    CHECK_STR(label(ui, Button::Ok), "Delete");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24600);    // armed, and the window runs out
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    ui.tick(24600 + Ui::kConfirmWindowMs);
+    ui.tick(24620 + Ui::kConfirmWindowMs);
+    CHECK_STR(label(ui, Button::Ok), "Delete");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 29700);    // so this OK arms again
     CHECK_EQ(g_stub.lib_removes, 0);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // keep: back on the action list, Delete still focused
-    CHECK_EQ(g_stub.lib_removes, 0);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24600);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24700);    // confirm
+    ui.tick(29720);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 29800);    // the second OK deletes and shows the list
     CHECK_EQ(g_stub.lib_removes, 1);
     CHECK_EQ(int(g_stub.lib.size()), 0);
-    ui.tick(24750);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24800);  // list -> back to Connection
-    ui.tick(24850);
+    CHECK_STR(ui.context().toast.text, "Cable deleted");
+    ui.tick(29850);
+    ui.on_button(Button::Back, ButtonEvent::Short, 29900);  // list -> back to Connection
+    ui.tick(29950);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
     // Library full and flash failures reach the user as a toast, not a state change.
-    ui.on_button(Button::Minus, ButtonEvent::Short, 25000); // back to Save cable
+    ui.on_button(Button::Minus, ButtonEvent::Short, 30000); // back to Save cable
     g_stub.lib_err = emlib::Err::Full;
-    ui.on_button(Button::Ok, ButtonEvent::Short, 25100);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
     CHECK_EQ(int(g_stub.lib.size()), 0);
     g_stub = StubState();
 }
 
-// Two saved cables: the list and the detail stop at their ends, Up dim on the first cable, Dn on the last.
+// Two saved cables: the list and a cable's two rows stop at their ends, Up dim on the first, Dn on the last.
 static void test_saved_cables_stop_at_ends() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
@@ -750,17 +890,7 @@ static void test_saved_cables_stop_at_ends() {
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     key(Button::Plus);                                      // no wrap to the first
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Ok);                                        // the last cable's detail
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Plus);
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Minus);                                     // the first cable, still in the detail
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
-    key(Button::Minus);
-    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
-    key(Button::Ok);                                        // its actions: Compat, Delete cable
+    key(Button::Ok);                                        // the last cable: Compat, Delete cable
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
     key(Button::Plus);
@@ -780,7 +910,7 @@ static void test_spoof_tool() {
     const auto builtin = [](uint16_t id) { return ctcable::Choice{ctcable::Kind::Builtin, id}; };
     ui.push_menu(Menu::Spoof, 30000);
     ui.tick(30050);
-    const CableIdentityList &cl = ui.context().cables;           // the one list the wizard's Cable step shares
+    const CableIdentityList &cl = ui.context().cables;           // the one list the charger test's Spoof list shares
     CHECK_EQ(cl.count(), CableIdentityList::kFirstSaved);        // Off + the built-in chips, nothing saved
     CHECK_STR(label(ui, Button::Ok), "");                        // the cursor starts on Off: nothing armed, nothing to do
     ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
@@ -1218,7 +1348,7 @@ static void test_every_label_fits_its_slot() {
     auto check_all = [&](const char *what) {
         // The strip vocabulary (Up/Dn on lists, -/+ on values, OK a verb, BACK always Back).
         const char *bad = label_violation(ui.labels());
-        if (bad) printf("strip vocabulary: %s: %s\n", what, bad);
+        if (bad) printf("strip vocabulary: %s %d: %s \"%s\"\n", what, int(ui.menu()), bad, ui.labels().b[int(Button::Ok)].shrt);
         CHECK_EQ(bad == nullptr, 1);
         for (int b = 0; b < 4; b++) {
             const SlotLabel &l = ui.labels().b[b];
@@ -1295,9 +1425,9 @@ static void test_tools_hub() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), kT0);
     CHECK_EQ(ui.list_state().count, 0);   // fixed rows, no scroll
     CHECK_EQ(ui.menu_depth(), 0u);
-    // The ring: + / - walk the seven stops, OK enters one. Numbers (on its Lines view) to Link is two steps on.
-    for (int i = 0; i < 2; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    // The ring: + / - walk the seven stops, OK enters one. Numbers (on its Lines view) to Link is one step back.
+    press(ui, Button::Minus, ButtonEvent::Short, kT0 + 20);
+    CHECK_EQ(int(ui.session().ring_target), int(ring::Pos::Link) + 1);
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Cable)] = 0;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 35);
     CHECK_EQ(ui.page() == Page::Lines, 1);
@@ -2741,42 +2871,69 @@ static void test_ct_settings_units() {
     uiprefs::legacy_units_shown = true;
 }
 
-// Wake port: off out of the box; OK flips the driver's idle wake and stores it.
-static void test_ct_settings_wake() {
+// Wake port, a row of the K2 page: off out of the box; OK flips the driver's idle wake and stores it.
+static void test_k2_wake_row() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     g_stub.idle_wake = false;
-    CtSettingsPage &p = open_ct_settings(ui, kT0);
-    for (int i = 0; i < 6; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // stops on the last row
-    CHECK_EQ(p.selected(), 3);
-    CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
-    CHECK_STR(unpacked(p.help().name).c_str(), "Wake port");
-    CHECK_STR(unpacked(p.help().value).c_str(), "Off");   // Off and On each say what they do (QA 2026-12-20: Off read like On)
-    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "At idle the top port stays");
-    CHECK_STR(unpacked(p.help().lines[3]).c_str(), "charger.");
-    CHECK_EQ(p.help().n, 4);
+    ui.context().keep.settings_sel = SettingsPage::kWakeRow;
+    ui.open_place(bench::Place::K2, kT0);
+    CHECK_STR(label(ui, Button::Ok), "Toggle");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(g_stub.idle_wake, true);
     CHECK_EQ(g_stub.prefs.idle_wake, true);
-    CHECK_STR(unpacked(p.help().value).c_str(), "On");
-    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "At idle the top port holds");
-    CHECK_EQ(p.help().n, 4);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);
     CHECK_EQ(g_stub.idle_wake, false);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 90);
+    CHECK_EQ(g_stub.prefs.idle_wake, false);
+    ui.context().keep.settings_sel = 0;
 }
 
-// The charger test's Tests list: "Settings" after Custom... (and Last results) opens the same page over the charger test; a change
-// there reaches the draft, and Back comes back to the Settings row of the Tests list.
+// OK on the ring overlay enters the K2 page at once, so an impatient second OK lands on its first row: that row may open a page,
+// but it changes no setting.
+static void test_k2_first_row_changes_nothing() {
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    ui.context().keep.settings_sel = 0;
+    ui.goto_page(1, kT0);   // Numbers, in the ring
+    uint32_t t = kT0;
+    for (int i = 0; i < ring::kCount && ui.session().ring_target != static_cast<uint8_t>(ring::Pos::K2) + 1; ++i)
+        press(ui, Button::Plus, ButtonEvent::Short, t += 50);
+    const uiprefs::Prefs prefs = g_stub.prefs;
+    const int prefs_sets = g_stub.prefs_sets, usb_sets = g_stub.usb_sets, rotation = ui.rotation();
+    const bool locked = ui.rotation_locked(), rotated_keys = ui.rotate_buttons(), wake = g_stub.idle_wake;
+    press(ui, Button::Ok, ButtonEvent::Short, t += 50);   // the overlay's OK: the page, entered
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.ring_view(), false);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
+    press(ui, Button::Ok, ButtonEvent::Short, t += 50);   // the impatient one
+    ui.tick(t += 100);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    CHECK_EQ(g_stub.prefs == prefs, true);
+    CHECK_EQ(g_stub.prefs_sets, prefs_sets);
+    CHECK_EQ(g_stub.usb_sets, usb_sets);
+    CHECK_EQ(g_stub.idle_wake, wake);
+    CHECK_EQ(ui.rotation(), rotation);
+    CHECK_EQ(ui.rotation_locked(), locked);
+    CHECK_EQ(ui.rotate_buttons(), rotated_keys);
+    press(ui, Button::Back, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
+}
+
+// Review's Depth row opens the charger-test settings over the charger test; a change there reaches the draft, and Back comes back to
+// that row.
 static void test_ct_settings_from_charger_test() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     ui.charger_test_set_level(0);   // Medium
     ui.goto_page(uint8_t(Page::ChargerTest), kT0);
-    CHECK_EQ(ui.charger_test_stage(), 0);
-    for (int i = 0; i < 12; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // the last row
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    for (int i = 0; i < 12; i++) press(ui, Button::Minus, ButtonEvent::Short, kT0 + 10 + i);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 30);   // the second row
     const int row = ui.charger_test_cursor();
-    CHECK_EQ(row, ui.list_state().count - 1);
+    CHECK_EQ(row, 1);
     CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
@@ -2788,7 +2945,7 @@ static void test_ct_settings_from_charger_test() {
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 80);
     CHECK_EQ(ui.menu() == Menu::Count, true);
     CHECK_EQ(ui.page() == Page::ChargerTest, true);
-    CHECK_EQ(ui.charger_test_stage(), 0);
+    CHECK_EQ(ui.charger_test_stage(), 4);
     CHECK_EQ(ui.charger_test_cursor(), row);
     CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // the draft runs Deep
     ui.charger_test_set_level(0);
@@ -2901,27 +3058,31 @@ static void test_k2_place() {
     ui.open_place(bench::Place::K2, kT0);
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.list_state().count, SettingsPage::kRows);
+    while (ui.context().keep.settings_sel < SettingsPage::kBootRow) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 5);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kBootRow);
+    CHECK_STR(label(ui, Button::Ok), "Share");   // Boot info as a QR code
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 6);
+    CHECK_EQ(ui.menu() == Menu::Share, 1);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 7);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kBootRow);
     while (ui.context().keep.settings_sel < SettingsPage::kScrubRow) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10);
     CHECK_STR(label(ui, Button::Ok), "Scrub");   // Memory's Scrub storage: its own action row, the result as a toast
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 20);
     CHECK_EQ(ui.menu_depth(), 0u);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 22);   // the System heading is skipped
     CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
-    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");   // long OK on any System row shares the newest log
+    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "");   // read only: Share log is a row of its own
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);      // a short OK on a read-only row does nothing
     CHECK_EQ(ui.menu_depth(), 0u);
-    while (ui.context().keep.settings_sel < SettingsPage::kBootRow) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 50);   // stops at Boot info
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kBootRow);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
-    CHECK_EQ(ui.menu() == Menu::Share, 1);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 70);
-    CHECK_EQ(ui.menu_depth(), 0u);
+    for (int i = 0; i < SettingsPage::kRows; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40);   // stops at the last System row
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kRows - 1);
+    CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 80);   // the page leaves to the ring, K2 in view
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
     // The retired ids open the K2 page on their section's first row, entered.
-    const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, 1}, {Menu::Display, SettingsPage::kDisplayRow},
+    const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, SettingsPage::kAutorotateRow}, {Menu::UsbLink, SettingsPage::kUsbRow}, {Menu::Display, SettingsPage::kDisplayRow},
                                                  {Menu::HomeBoxes, SettingsPage::kHomeBoxesRow}, {Menu::Memory, SettingsPage::kMemoryRow},
                                                  {Menu::Diag, SettingsPage::kDiagRow}};
     for (const auto &a : alias) {
@@ -3129,83 +3290,44 @@ static void test_detail_is_live_while_home_holds_last() {
     g_stub.adc.reset();
 }
 
-static void test_usb_link_toggles() {
+// The K2 page's USB rows: page usblink lands on the first (HID); each OK flips one flag and stores it.
+static void test_k2_usb_rows() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
     g_stub.usb_stored = {};
     k2::usbcfg::current = {};
+    CHECK_EQ(k2::usbcfg::rows(), 3);   // host builds have Network and WebUSB
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 21000);
-    ui.push_menu(Menu::UsbLink, 21100);
-    CHECK_EQ(ui.menu() == Menu::UsbLink, 1);
+    CHECK_EQ(ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), 21100), true);
+    CHECK_EQ(ui.page() == Page::Settings && ui.menu_depth() == 0, true);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kUsbRow);
+    uint32_t t = 21200;
+    const auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 10); };
     CHECK_STR(label(ui, Button::Ok), "Toggle");
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21200);          // HID on
+    key(Button::Ok);                                              // HID on
     CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.net, 0);
     CHECK_EQ(g_stub.usb_sets, 1);
-    // The longest hint must clear the "OFF" pill (right edge 214).
-    CHECK_EQ(44 + static_cast<int>(strlen("web 192.168.7.1")) * kLabelFont.adv <= 214 - (3 * 7 + 8) - 4, 1);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21530);        // select Network (the row after HID)
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21540);          // Net on: HID stays
+    key(Button::Plus);                                            // Network, the row after HID
+    key(Button::Ok);                                              // Net on: HID stays
     CHECK_EQ(g_stub.usb_stored.net, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 21570);       // up to HID: the list stops there (no wrap)
-    ui.on_button(Button::Minus, ButtonEvent::Short, 21575);
-    CHECK_STR(label(ui, Button::Minus), "Up");
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21590);          // HID off takes Net with it
+    key(Button::Minus);
+    key(Button::Ok);                                              // HID off takes Net with it
     CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.net, 0);
     CHECK_EQ(g_stub.usb_sets, 3);
-    g_stub.usb_set_ok = false;                                    // flash refuses: nothing changes
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21600);
+    g_stub.usb_set_ok = false;                                    // flash refuses: nothing changes, a toast says so
+    key(Button::Ok);
     CHECK_EQ(g_stub.usb_stored.hid, 0);
-    ui.pop_menu(21700);
-    k2::usbcfg::current = {.hid = true};
-    g_stub = StubState();
-}
-
-// The WebUSB row (K2_WEBUSB builds, the host build has it): the last row, flips the webusb flag; HID can join beside it.
-static void test_usb_link_webusb_row() {
-    Ui &ui = fresh_ui();
-    g_stub = StubState();
-    g_stub.usb_stored = {};
-    k2::usbcfg::current = {};
-    CHECK_EQ(k2::usbcfg::rows(), 3);
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), 23000);
-    ui.push_menu(Menu::UsbLink, 23100);
-    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 23200 + i);   // down to WebUSB, the last row: it stops
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 23300);
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), "Flash error");
+    g_stub.usb_set_ok = true;
+    key(Button::Plus);
+    key(Button::Plus);                                            // WebUSB
+    key(Button::Ok);
     CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0);
-    for (int i = 0; i < 2; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 23400 + i);   // up to HID: the fallback joins
-    ui.on_button(Button::Ok, ButtonEvent::Short, 23500);
+    key(Button::Minus);
+    key(Button::Minus);
+    key(Button::Ok);                                              // HID joins beside it
     CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.tick(23800); ui.tick(23900);
-    ui.pop_menu(24000);
-    k2::usbcfg::current = {.hid = true};
-    g_stub = StubState();
-}
-
-// Option B carries USB state in the row icons/tails, not a permanent footer pill.
-static void test_usb_link_footer_icon_tone() {
-    Ui &ui = fresh_ui();
-    auto fill_at = [](uint16_t col) { int n = 0; for (int y = 0; y < 120; y++) for (int x = 0; x < 240; x++) n += g_panel[y * 240 + x] == col; return n; };   // row icons/tails in the list
-    auto icon_count = fill_at;
-    g_stub = StubState();
-    g_stub.usb_stored = {};
-    k2::usbcfg::current = {};
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), 22000);
-    ui.push_menu(Menu::UsbLink, 22100);
-    ui.tick(22200); ui.tick(22300);
-    CHECK_EQ(icon_count(kOkT), 0);                      // off: no green
-    CHECK_EQ(icon_count(kBar), 0);
-    ui.pop_menu(22400);
-    g_stub = StubState();
-    g_stub.usb_stored = {.hid = true};
-    k2::usbcfg::current = {.hid = true};
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), 22500);
-    ui.push_menu(Menu::UsbLink, 22600);
-    ui.tick(22700); ui.tick(22800);
-    while (ui.painting()) ui.tick(22900);
-    CHECK_EQ(icon_count(kOk) > 10, 1);                  // active row icon/tail
-    ui.pop_menu(22900);
+    ui.context().keep.settings_sel = 0;
     k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
@@ -4287,7 +4409,7 @@ static void test_rx_row_renders() {
     }
 }
 
-// K2_DUMP=dir: Saved cables and Ripple settings at their ends (k2/cablewrap), every rotation.
+// K2_DUMP=dir: the Cable library and Ripple settings at their ends (k2/cablewrap), every rotation.
 static void test_list_end_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < rotations(); rot++) {
@@ -4312,9 +4434,14 @@ static void test_list_end_renders() {
         key(Button::Plus); key(Button::Plus);
         shot("saved_cables_last");
         key(Button::Ok);
-        shot("saved_cable_detail_last");
-        key(Button::Minus); key(Button::Minus);
-        shot("saved_cable_detail_first");
+        shot("saved_cable_page");
+        key(Button::Plus); key(Button::Ok);
+        shot("saved_cable_delete_armed");
+        key(Button::Ok);
+        shot("saved_cable_deleted");
+        ui.context().keep.tools_sel = ToolsPage::kPdItems + 1;   // the Cable library's row
+        ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), t += 100);
+        shot("tools_libraries");
         ui.goto_page(static_cast<uint8_t>(Page::Ripple), t += 100);
         key(Button::Ok);                                     // the settings rows
         shot("ripple_settings_first");
@@ -4459,7 +4586,7 @@ static void test_strip_fix_renders() {
         g_stub.pm_online = true;
         g_stub.pm = {};
         ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);   // Link left on Cable, the ring walked, OK: Cable again
-        for (int i = 0; i < 2; i++) key(Button::Plus);
+        t = ring_to(ui, ring::Pos::Link, t);
         key(Button::Ok);
         key(Button::Plus);
         ui.on_button(Button::Back, ButtonEvent::Long, t += 50);
@@ -4643,9 +4770,7 @@ int main() {
     test_pd_limit_off_resets_while_the_sink_holds_the_list();
     test_pd_limit_picker_offers_held_and_reset_row();
     test_over_load_above_5v_needs_confirm();
-    test_usb_link_footer_icon_tone();
-    test_usb_link_toggles();
-    test_usb_link_webusb_row();
+    test_k2_usb_rows();
     test_home_flow_arrow();
     test_home_animation();
     test_home_stale();
@@ -4698,7 +4823,8 @@ int main() {
     test_fake_pdos_on_the_page();
     test_label_sets();
     test_ring_navigation();
-    test_ring_flag_and_busy_skip();
+    test_ring_overlay();
+    test_ring_flag_and_busy_pages();
     test_fc_release_ends_without_source();
     test_ring_link_keeps_card();
     test_still_pages_dim_arrows();
@@ -4738,7 +4864,8 @@ int main() {
     test_ct_settings_test_level();
     test_ct_settings_sweep_step();
     test_ct_settings_units();
-    test_ct_settings_wake();
+    test_k2_wake_row();
+    test_k2_first_row_changes_nothing();
     test_ct_settings_from_charger_test();
     test_ct_settings_by_name();
     test_settings_long_back_row();
