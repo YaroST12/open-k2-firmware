@@ -52,11 +52,11 @@ static void test_only_the_visible_pages_exist() {
     CHECK_EQ(int(ui.page_bytes()), int(sizeof(HomePage)));
 }
 
-// The deepest chain of the UI fits: Tools > Connection > Saved cables > Share.
+// The deepest chain of the UI fits: a rotation page > Tools > Cable library > Share.
 static void test_the_deepest_chain_fits() {
     Ui &ui = fresh();
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 1200);
-    CHECK(ui.push_menu(Menu::Connection, 1300));
+    CHECK(ui.push_menu(Menu::Tools, 1300));
     CHECK(ui.push_menu(Menu::Emarker, 1400));
     CHECK(ui.push_menu(Menu::Share, 1500));
     CHECK_EQ(int(ui.live_pages()), 4);
@@ -76,7 +76,7 @@ static void fill_record(Ui &ui, std::size_t n) {
     for (std::size_t i = 0; i < n; i++) ui.share_buffer()[i] = static_cast<std::uint8_t>(i * 7 + 3);
 }
 
-// Every rotation page under every menu chain the UI can open (goto_page / open_connection / the Connection place tools push
+// Every rotation page under every menu chain the UI can open (goto_page / open_connection / the Tools rows push
 // them over whatever page is current). A refused push is never silent, so each step must succeed here.
 static void test_every_base_fits_every_reachable_chain() {
     const Page bases[] = {Page::Home, Page::Detail, Page::ChargerTest, Page::Lines, Page::Settings};
@@ -88,7 +88,7 @@ static void test_every_base_fits_every_reachable_chain() {
                 if (share && tool != Menu::LoopProbe && tool != Menu::Emarker && tool != Menu::Cards) continue;
                 Ui &ui = fresh();
                 ui.goto_page(static_cast<uint8_t>(base), t += 100);
-                CHECK(ui.push_menu(Menu::Connection, t += 100));
+                CHECK(ui.push_menu(Menu::Tools, t += 100));
                 CHECK(ui.push_menu(tool, t += 100));
                 if (share) {
                     fill_record(ui, 120);
@@ -113,7 +113,7 @@ static void test_a_refused_menu_is_not_silent() {
     Ui &ui = fresh();
     std::uint32_t t = 3000;
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
-    CHECK(ui.push_menu(Menu::Connection, t += 100));
+    CHECK(ui.push_menu(Menu::Tools, t += 100));
     CHECK(ui.push_menu(Menu::Emarker, t += 100));
     fill_record(ui, 64);
     CHECK(ui.open_share(qs::Type::Card, 1, "Full", 64, t += 100));

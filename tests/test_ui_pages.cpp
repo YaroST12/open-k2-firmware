@@ -824,11 +824,9 @@ static void test_cable_tab_save_and_list() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 20420);    // the same cable again: nothing new
     CHECK_EQ(int(g_stub.lib.size()), 1);
     ui.tick(24000);                                         // toast expired
-    ui.on_button(Button::Plus, ButtonEvent::Short, 24110);  // Saved cables is right after Save cable
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24200);
+    ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Emarker), 24200);   // the Cable library
     ui.tick(24250);
     CHECK_EQ(ui.menu() == Menu::Emarker, 1);
-    CHECK_EQ(ui.menu_depth(), 2u);                          // Connection > Saved cables (opened from Home, no Tools under it)
     CHECK_STR(label(ui, Button::Ok), "View");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);   // one cable: nothing to move to
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
@@ -857,11 +855,11 @@ static void test_cable_tab_save_and_list() {
     CHECK_EQ(int(g_stub.lib.size()), 0);
     CHECK_STR(ui.context().toast.text, "Cable deleted");
     ui.tick(29850);
-    ui.on_button(Button::Back, ButtonEvent::Short, 29900);  // list -> back to Connection
+    ui.goto_page(kPdPage + 1, 29900);                       // the Cable page again
     ui.tick(29950);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
     // Library full and flash failures reach the user as a toast, not a state change.
-    ui.on_button(Button::Minus, ButtonEvent::Short, 30000); // back to Save cable
+    ui.on_button(Button::Plus, ButtonEvent::Short, 30000);  // Save cable
     g_stub.lib_err = emlib::Err::Full;
     ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
     CHECK_EQ(int(g_stub.lib.size()), 0);
@@ -1524,7 +1522,7 @@ static void test_submenu_is_modal() {
     CHECK_EQ(g_stub.fc_stops, s2 + 1);
     g_stub.fc_state = 0;
     for (int n = 0; n < 6; ++n) ui.tick(kT0 + 1100 + n * 100);
-    // The stack is three deep at most (Tools > Connection > Saved cables / Spoof / Share).
+    // The stack is three deep at most (Trigger > Emarker > Connection, Tools > Cable library > Share).
     CHECK_EQ(ui.push_menu(Menu::Trigger, kT0 + 1700), 1);
     CHECK_EQ(ui.push_menu(Menu::Emarker, kT0 + 1710), 1);
     CHECK_EQ(ui.push_menu(Menu::Connection, kT0 + 1715), 1);

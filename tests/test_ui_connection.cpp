@@ -623,7 +623,7 @@ static void test_no_pd_gate() {
     a.pd_none = true;
     CHECK_EQ(place_actions(Tab::Source, a, it), 1);
     CHECK_EQ(it[0].enabled, true);
-    CHECK_EQ(place_actions(Tab::Cable, a, it), 3);
+    CHECK_EQ(place_actions(Tab::Cable, a, it), 2);
     CHECK_EQ(it[0].enabled, true);
 }
 
@@ -709,8 +709,8 @@ static void test_place_actions() {
     CHECK_EQ(it[1].enabled, true);                                            // Reset asks twice instead (ConnectionPage)
     a.ask_5a = a.inline_sink = false;
 
-    // Cable: Read e-marker, Save cable, the saved cables. No reset here.
-    CHECK_EQ(place_actions(Tab::Cable, a, it), 3);
+    // Cable: Read e-marker, Save cable. No reset here, and the saved cables are in Tools.
+    CHECK_EQ(place_actions(Tab::Cable, a, it), 2);
     CHECK_EQ(int(it[0].act), int(Act::ReadCable));
     CHECK_STR(it[0].label, "Read e-marker");
     { char b[64]; const std::string exp = std::string("Use ") + std::string(strpack::unpack(it[0].label, b)); CHECK_STR(tx::kCableNoneL, exp.c_str()); }
@@ -720,8 +720,6 @@ static void test_place_actions() {
     CHECK_STR(it[1].label, "Save cable");
     CHECK_EQ(it[1].enabled, true);
     CHECK_STR(it[1].tag, "");
-    CHECK_EQ(int(it[2].act), int(Act::SavedCables));
-    CHECK_STR(it[2].label, "Library");
     a.cable_valid = false;                                                    // a blocked row carries a lower-case tail word
     place_actions(Tab::Cable, a, it);
     CHECK_EQ(it[1].enabled, false);

@@ -421,7 +421,7 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
 // ---- the actions of a place page ---------------------------------------------------------------------
 // TwinSave: Sink "Save as twin" (K2_TWIN only). ReadEpr: Charger, maybe cable-limited: present the EPR identity and re-attach
 // (Ui::present_cable).
-enum class Act : std::uint8_t { ResetLink, ReadEpr, ReadCable, SaveCable, SavedCables, Identify,
+enum class Act : std::uint8_t { ResetLink, ReadEpr, ReadCable, SaveCable, Identify,
 #if K2_TWIN
                                 TwinSave,
 #endif
@@ -454,7 +454,6 @@ constexpr sl::Id act_slot(Act a, bool share) {
 #if K2_TWIN
     case Act::TwinSave: return share ? sl::SaveShare : sl::Save;
 #endif
-    case Act::SavedCables: return share ? sl::OpenShare : sl::Open;
     case Act::Identify: case Act::ReadEpr: return share ? sl::AskShare : sl::Ask;
     case Act::ResetLink: return share ? sl::ResetShare : sl::Reset;
     }
@@ -482,7 +481,6 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     if (t == Tab::Cable) {
         put({Act::ReadCable, tx::kReadEmarker});
         put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), a.cable_valid ? "" : K2_P("no cable")});
-        put({Act::SavedCables, K2_P("Library")});
     }
     if (t == Tab::Sink) {
         const bool seen = a.attached || a.alone || a.drp_source;

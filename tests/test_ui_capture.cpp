@@ -706,13 +706,7 @@ static void test_emarker_menu_scenes() {
     ui.goto_page(kConnTabAlias + 1, 1200);                        // Connection, Cable place
     ui.run_action(Action::EmarkerScan, 1300); ui.tick(1350);
     test_screen(ui, "conn_cable", 1380);
-    // Navigate to Saved cables action row on the Cable Actions sub-page
-    ui.on_button(Button::Ok, ButtonEvent::Short, 1420);
-    uint32_t ct = 1440;
-    while (ui.connection_page().action_row() >= 0 &&
-           ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::SavedCables)
-        ui.on_button(Button::Plus, ButtonEvent::Short, ct += 5);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 1550);           // Saved cables
+    ui.goto_page(static_cast<uint8_t>(kMenuPageBase + uint8_t(Menu::Emarker)), 1550);   // the Cable library
     test_screen(ui, "em_saved", 1600);
     CHECK_EQ(g_panel[12 * 240 + kOx + 1], kFocus);
     CHECK_EQ(g_panel[12 * 240 + kOx + 134], kFocusT);
@@ -1930,7 +1924,7 @@ int main() {
         for (int y = ui.connection_page().facts_y(); y < k2::kFooterY; y++)
             for (int x = kOx + 8; x < kOx + 192; x++) body_ink += g_panel[y * 240 + x] != k2::kBg;
         CHECK_EQ(body_ink, 0);                                 // the actions, and no fact under them
-        CHECK_EQ(ui.list_state().count, 3);
+        CHECK_EQ(ui.list_state().count, 2);
         g_stub.em = saved;
         g_stub.pm.vbus_mv = saved_vbus;
     }

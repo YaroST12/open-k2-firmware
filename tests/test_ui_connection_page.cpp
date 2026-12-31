@@ -211,7 +211,7 @@ static void test_place_items_per_tab() {
         ui.goto_page(kConnTabAlias + 1, t += 100);
         ui.tick(t += 50);
         CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
-        check_acts(ui, {A::ReadCable, A::SaveCable, A::SavedCables});   // no Reset: that is the charger's (and the sink's inline)
+        check_acts(ui, {A::ReadCable, A::SaveCable});   // no Reset: that is the charger's (and the sink's inline)
         ui.goto_page(kConnTabAlias + 2, t += 100);
         ui.tick(t += 50);
         CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
@@ -1219,7 +1219,7 @@ static void bank_port(Ui &ui) {
     (void)ui;
 }
 
-// The Who's attached overview on its Charger tab, the way the ring opens it (the page aliases open the Spec sheet).
+// The Who's attached overview on its Charger tab, the way the ring opens it (the page aliases open the Charger page itself).
 static uint32_t open_overview(Ui &ui, uint32_t t) {
     ui.open_place(bench::Place::Charger, t);
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
@@ -2933,7 +2933,7 @@ static void test_single_tools_lock_one_tab() {
     CHECK_STR(ok_label(ui), "Save");
     for (int i = 0; i < 10; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20150 + i * 10);
     CHECK_EQ(cp(ui).action_row(), cp(ui).act_count() - 1);             // no facts to scroll: stops on the last action
-    CHECK_STR(ok_label(ui), "Open");
+    CHECK_STR(ok_label(ui), "Save");
     for (int i = 0; i < 10; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 20300 + i * 10);
     CHECK_EQ(cp(ui).action_row(), 0);
     CHECK_STR(ok_label(ui), "Read");
@@ -4357,7 +4357,7 @@ static void test_device_scroll_toast_stays_on_top() {
     }
 }
 
-// Track 2B: 3-slice Overview, Direct Slice Focus, Spec drill-in & full Back chain (Spec -> Actions -> Overview -> Ring).
+// Track 2B: 3-slice Overview, Direct Slice Focus, the page of a slice & the Back chain (page -> Overview -> Ring).
 static void test_overview_3slice_focus_and_navigation() {
     Ui &ui = fresh_ui();
     uint32_t t = 20000;
@@ -7355,7 +7355,7 @@ int main() {
         make_inline(ui, t += 50);
         ui.goto_page(kMenuPageBase + uint8_t(Menu::Connection), t += 50);
         settle(ui, t);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> Actions (row 0 = Reset & re-read)
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> the Charger page (row 0 = Reset & re-read)
         settle(ui, t);
         CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::ResetLink));
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // 1st press arms confirmation

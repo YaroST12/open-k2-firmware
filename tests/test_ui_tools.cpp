@@ -222,7 +222,7 @@ static std::string place_rows(conn::Tab t, const conn::ActFacts &a) {
 static void test_place_actions() {
     conn::ActFacts a;
     CHECK_EQ(place_rows(conn::Tab::Source, a) == "Reset & re-read", true);
-    CHECK_EQ(place_rows(conn::Tab::Cable, a) == "Read e-marker,Save cable,Library", true);
+    CHECK_EQ(place_rows(conn::Tab::Cable, a) == "Read e-marker,Save cable", true);
     CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Ask device,Save as twin" : "Ask device"), true);
     a.ask_5a = a.inline_sink = true;
     CHECK_EQ(place_rows(conn::Tab::Source, a) == "Ask for 5A/EPR offers,Reset & re-read", true);

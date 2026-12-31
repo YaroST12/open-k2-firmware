@@ -86,8 +86,8 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     case Menu::Trigger: case Menu::PdTrigger: case Menu::Tools: case Menu::Battery:
     case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
     case Menu::Cards: case Menu::PdStress: case Menu::PdSpec: case Menu::Spoof: case Menu::LoopProbe:
-    case Menu::Twin: case Menu::Compat: return Pos::Tools;
-    case Menu::Emarker: case Menu::Connection: return Pos::Link;
+    case Menu::Twin: case Menu::Emarker: case Menu::Compat: return Pos::Tools;
+    case Menu::Connection: return Pos::Link;
     case Menu::BlackBox: case Menu::Diagnosis: return Pos::Log;
     case Menu::Diag: case Menu::UsbLink: case Menu::Autorotate: case Menu::Memory: case Menu::Display: case Menu::HomeBoxes: return Pos::K2;
     case Menu::Share: case Menu::QrTest: case Menu::CableR: case Menu::Count: break;

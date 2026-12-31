@@ -703,9 +703,6 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
                : r.err == emlib::Err::Invalid ? K2_P("No cable read") : K2_P("Flash error"), now_ms);
         break;
     }
-    case conn::Act::SavedCables:
-        if (!ctx_.ui->push_menu(Menu::Emarker, now_ms)) set_op(K2_R("Test running"), now_ms);
-        return;
     case conn::Act::Identify: {
         const bool inl = ctx_.ui->link().inline_mode() || ctx_.inline_mode;
         if (inl) {
@@ -3128,9 +3125,6 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         out.text_color = kInk3;
         strpack::assign_sv(out.tail, it.tag);
         out.tail_color = kInk3;
-        out.chevron = false;
-    } else {
-        out.chevron = it.act == conn::Act::SavedCables;
     }
     if (!focused) return;   // a blocked reason, else the setup an action needs; no explainers
     if (!it.enabled) {

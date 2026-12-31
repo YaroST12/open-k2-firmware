@@ -88,14 +88,10 @@ inline constexpr std::size_t kLargestBase =
     std::max({arena_bytes<HomePage>(), arena_bytes<DetailPage>(), arena_bytes<ChargerTestPage>(), arena_bytes<LinesPage>(),
               arena_bytes<SettingsPage>(), arena_bytes<GraphsPage>(), arena_bytes<RipplePage>()});
 // Every menu chain the UI can open (top of the list = nearest the rotation page), each at most kMaxMenuDepth deep. The Link
-// pages (Connection) under the saved cables and their own Share; every tool under Tools; Diagnosis > Share, Battery > Share, the
+// pages (Connection) and their Share; every tool under Tools; Diagnosis > Share, Battery > Share, the
 // K2 page > Share (log, boot info), USB Link, QrTest, and the Trigger > Emarker > Connection chain.
 inline constexpr std::size_t kLongestMenuChain =
-    std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(),
-#if K2_TWIN
-              arena_bytes<ConnectionPage, EmarkerPage, CompatPage>(),
-#endif
-              arena_bytes<ConnectionPage, SharePage>(),
+    std::max({arena_bytes<ConnectionPage, SharePage>(),
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
@@ -132,7 +128,7 @@ static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, PdSpecPage, CardsP
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, TwinPage, CompatPage>(), "charger test + twins");
 static_assert(kPageArenaBytes >= arena_bytes<DetailPage, TwinPage, CompatPage>(), "detail + twins");
 #endif
-static_assert(kPageArenaBytes >= arena_bytes<LinesPage, ConnectionPage, EmarkerPage, SharePage>(), "the deepest ring-page chain fits");
+static_assert(kPageArenaBytes >= arena_bytes<LinesPage, ToolsPage, EmarkerPage, SharePage>(), "the deepest ring-page chain fits");
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, QrTestPage>(), "the qrtest page fits over Lines");
 static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, SharePage>(), "K2 page > share (log, boot info) fits");
 static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus deep");
@@ -283,7 +279,7 @@ public:
     // The last PdRescan ran plain with a spoof armed: why the charger was not shown it (the caller's toast), else null.
     const char *spoof_unshown() const;
     bool present_active() const { return present_.active(); }
-    // Submenus: a small stack (depth 3: Tools > Connection > Saved cables > Share). While one is open it gets every event,
+    // Submenus: a small stack (depth 3: Tools > Cable library > Share). While one is open it gets every event,
     // the global paging is off and a short BACK pops it. push_menu fails when the stack is full.
     bool push_menu(Menu m, uint32_t now_ms);
     bool pop_menu(uint32_t now_ms);
