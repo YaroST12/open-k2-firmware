@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Offline compatibility checker UI (Charger x Cable x Sink): 3-section kit::Section Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
+// Offline compatibility checker UI (Charger x Cable x Sink) on one page: the verdict band and its Pick / Limit lines, then one list,
+// the Source, Cable and Sink rows (OK opens a picker) over the charger's offers. While an item is missing the band says what to do.
 #pragma once
 #include <cstdint>
 
@@ -25,7 +25,9 @@ static_assert(sizeof(CompatSeed) == 4, "CompatSeed stays 4 bytes");
 
 class CompatPage final : public PageBase {
 public:
-    enum class View : std::uint8_t { Setup, Pick, Result };
+    enum class View : std::uint8_t { Result, Pick };
+    enum class Need : std::uint8_t { None, Charger, List, Sink };   // what the verdict waits for (List: the charger has no saved PD list)
+    static constexpr int kItems = 3;                                // the first rows: Source, Cable, Sink; the offers follow
 
     CompatPage(UiContext &c, CompatSeed seed = {})
         : PageBase(c, Page::Count, rail::kCompat), seed_(seed) {}
@@ -40,7 +42,8 @@ public:
 
     ListState list_state() const;
     View view() const { return view_; }
-    std::uint8_t slot() const { return slot_; }
+    Need need() const { return need_; }
+    int row() const { return sel_; }
     std::uint16_t source_no() const { return src_no_; }
     std::uint16_t cable_seq() const { return cab_seq_; }
     std::uint8_t cable_builtin() const { return cab_builtin_; }
@@ -61,26 +64,22 @@ private:
     void select_picked(std::uint8_t idx);
     unsigned list_saved(std::uint16_t (&ids)[kMaxPickIds]) const;
     void fill_pick(int first);
-    void evaluate_and_show();
-    void show_filled();
-    bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
-    std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
-
-    static void fill_section(kit::Section &s, kit::SecOut &o, const void *ctx);   // ctx: the page and the slot
-    void paint_setup(bool full);
+    void show_result(bool stay);   // stay: the cursor on the item just picked, else where the user goes on
+    int rows() const { return view_ == View::Pick ? pick_n_ : kItems + u_.res.res.n_rows; }
     void paint_result_head(bool full);
+    void item_row(int i, kit::RowSpec &out);
 
     static void pick_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     static void res_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
 
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     CompatSeed seed_ K2_BSS_ZERO;
-    View view_ K2_BSS_INIT(View::Setup);
-    std::uint8_t slot_ K2_BSS_INIT(0);        // Setup focus: 0 = Source, 1 = Cable, 2 = Sink
-    std::uint8_t pick_slot_ K2_BSS_INIT(0);   // Active picker slot
+    View view_ K2_BSS_INIT(View::Result);
+    Need need_ K2_BSS_INIT(Need::None);
+    std::uint8_t pick_slot_ K2_BSS_INIT(0);   // Active picker slot: 0 = Source, 1 = Cable, 2 = Sink
     std::uint8_t pick_sel_ K2_BSS_INIT(0);    // Picker cursor
     std::uint8_t pick_n_ K2_BSS_INIT(0);      // Picker total rows (for Cable includes 3 built-ins)
-    std::uint8_t res_sel_ K2_BSS_INIT(0);     // Result PDO list cursor
+    std::uint8_t sel_ K2_BSS_INIT(0);         // Result cursor: an item row, then the offers
     bool src_has_caps_ K2_BSS_INIT(false);
 
     std::uint16_t src_no_ K2_BSS_INIT(0);
@@ -96,7 +95,6 @@ private:
     char cab_name_[kNameBytes] K2_BSS_ZERO;
     char sink_name_[kNameBytes] K2_BSS_ZERO;
 
-    std::uint32_t end_sig_ K2_BSS_INIT(0);    // the ground under the sections: their end + 1
     K2_BSS_OBJ(Elem, head_elem_);
     std::uint32_t view_sig_ K2_BSS_INIT(0);
 
@@ -111,7 +109,6 @@ private:
     };
     struct PickData {
         PickRow rows[kPickSlots]{};
-        char tail[8]{};
     };
     struct ResData {
         compat::Result res{};
@@ -123,7 +120,7 @@ private:
         Payload() : pick{} {}
     } u_{};
     char src_name_[kTitleBytes] K2_BSS_ZERO;
-    std::uint32_t slice_sig_[3] K2_BSS_ZERO;
+    char tail_[8] K2_BSS_ZERO;                // a row's watts (valid until the next row callback)
 };
 
 static_assert(sizeof(CompatPage) <= 496, "CompatPage fits the Connection + Cards + Compat arena budget (ui.hpp checks the chain)");
