@@ -90,8 +90,10 @@ Rules:
 ## Current bugs
 
 - **Sink page: `Ask device` names the charger as the sink** 2026-12-31, 48 V K2, 1.4.3-893, Anker A120M alone on the top plug: after a press the Sink
-  page showed `XIAOMI 2717:0000, standalone`, the charger's own identity. **Left:** find out whether the A120M answers as a dual-role port. If it does not,
-  a charger alone has to be refused there, as the Identify command does.
+  page showed `XIAOMI 2717:0000, standalone`, the charger's own identity. It is no dual-role port: identity, SVIDs, Status and Revision answered, no sink
+  caps, PDO1 0x0A01912C with bit 29 clear. **Fixed** (bbbab00c), **not verified on hardware** (host tests and ARM build only): the press stays allowed, and an
+  attached source without a sign of a sink side reads `No sink`, `Charger only, no sink side` on the Sink page, Link, `k2_remote sink` and the web page.
+  **Check:** A120M alone on the top plug, Sink > Ask device: `Asking`, then that line, no `XIAOMI`; a power bank and a phone alone still show their caps.
 - **Link's CONTRACT box shows a refused Request as the contract** 2026-12-31, found by reading the code, not seen on a K2: after a Reject the box keeps
   the volts, amps and watts of the refused Request; only the Sink section says `Rejected`. Home, the Charger page and the offer mark already leave it out
   (`pd::Contract::refused()`). **Left:** show the contract that still stands, or `refused`.
