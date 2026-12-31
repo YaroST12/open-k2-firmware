@@ -375,18 +375,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   separate again; since 2026-12-19 the charger test runs no PD sweeps. Built and verified 2026-12-24: the upward QC3
   and UFCS sweeps, the Cable, D+/D- and Switch rows (9ee30a52, d46624f8), and Last result on Review (d4c74907). The
   QC3 floor handling (0ebc2332) is verified 2026-12-15 and 16.
-  **Check:** Trigger tool, QC3 3.6 V on the OnePlus 120W: State reads "Floor 5.0V". Deep runs with an e-marked cable
-  on the Baseus 140W, OnePlus 120W and NOVOO 100W: the Cable row is labelled and its OK toast matches.
-- **VOOC-family cells name the unit, not 5V** (user 2026-12-08; k2/vooc-label b4dd18c2 and card follow-up).
-  **Check:** an OPPO / OnePlus charger run: the chip and grid cells read "VOOC" / "SVOOC" / "SVOOC65" with no "5V", on
-  K2, card and web.
+  Seen 2026-12-31, 1.4.3-849, OnePlus 120W: QC3 at 3.6 V reads "Floor 5.0V"; the Cable row reads none / 3A / EPR and OK says
+  "Offers follow the cable".
+  **Check:** the Cable row and its toast on the Baseus 140W and NOVOO 100W.
+- **VOOC-family cells name the unit, not 5V** (user 2026-12-08; k2/vooc-label b4dd18c2 and card follow-up). Seen on the K2 2026-12-31, 1.4.3-849, 48 V K2, OnePlus 120W:
+  the cells read "detected" and "50W 65W 100W 120W", no "5V". **Check:** the same run on the web page.
 - **Diag: no Pinned on PPS/AVS** Built 2026-11-28 (`k2/diag-pps-pin`, `src/pd/diag.cpp`): pinned time counts only on
   fixed, variable and battery contracts. **Check:** OnePlus 15 on PPS for 20 s or more; Diag shows no "Pinned at
   limit".
-- **Results: fact rows list their protocol's steps** Built 2026-11-30 (`e8df9f1f`, `0f30f17f`, `46604887`). Seen
-  2026-11-30 on the first version (OnePlus 120W) and 2026-12-24 (1.4.3-419-30b05689, UGREEN 65W): QC2B / QC3B / QC3+
-  note rows list only their protocol. **Check:** VOOC and OEM rows (OPPO / SV cap): OK lists only that protocol under
-  the fact's lines, BACK lands on the same row; a Deep VOOC run's `SV cap` reads two lines.
 - **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** Built 2026-11-27 (`beff440e`,
   `94dda604`, `7adc8778`). Seen 2026-11-27 (Baseus 140W): full charger test 40 pass / 0 fail, no reboot; 2026-12-23:
   IRQ stack low 1112-1196 B of 1344 (msp_size is 1344 since 7664a86b), 11791 trace records with no backward time step.
@@ -395,9 +391,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   [--auth-words HEX x4] [--repeat N]`, `pd oppo-power MV [MA] --confirm`), host-tested only. **Check:** OnePlus 120 W
   on the top plug, genuine cable dangling in the bottom port, spoof off, with and without `--skip-swap`, then cable
   unplugged; `oppo-power` above 5 V needs `--confirm`.
-- **Lab listen attach** Built: forced detach, Rd on, Auto-CRC off, never transmits; then `k2_stream timeline`. The
-  first version heard 0 frames in 15 s on the OnePlus 120 W (2026-11-18); the detach version is host-tested only.
-  **Check:** run it on the OnePlus 120 W (bottom or top port, no load) and see its SOP' cable traffic.
 
 ## Another particular charger or bank (named in the entry)
 
