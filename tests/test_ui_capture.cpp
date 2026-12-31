@@ -982,6 +982,39 @@ void test_ct_settings_moves() {
     g_stub = old;
 }
 
+// Quick keys on the K2 page: each press comes before the last one's budgeted paint is done, over rows with and without a note
+// (the list's end moves with the note). Once the keys stop, the panel equals a clean paint of the page, in every rotation.
+void test_quick_list_moves() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    for (uint8_t r = 0; r < rotations(); ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        for (int presses = 1; presses <= SettingsPage::kDisplayRow; ++presses) {
+            for (int ticks = 0; ticks < 3; ++ticks) {   // painting passes between two presses
+                ui.goto_page(static_cast<uint8_t>(Page::Lines), g_walk_t += 100);
+                ui.context().keep.settings_sel = 0;
+                ui.goto_page(static_cast<uint8_t>(Page::Settings), g_walk_t += 100);
+                walk_settle(ui);
+                for (const Button b : {Button::Plus, Button::Minus}) {
+                    for (int k = 0; k < presses; ++k) {
+                        ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+                        for (int i = 0; i < ticks; ++i) ui.tick(g_walk_t += 1);
+                    }
+                    walk_settle(ui);
+                    const int d = clean_diff(ui);
+                    if (d) std::printf("k2 page: %d px differ from a clean paint (rotation %u, %d quick %s, %d ticks between)\n", d,
+                                       unsigned(r), presses, b == Button::Plus ? "+" : "-", ticks);
+                    CHECK_EQ(d, 0);
+                }
+            }
+        }
+    }
+    ui.set_rotation(0, g_walk_t += 10);
+    g_stub = old;
+}
+
 // A key move on the Cards list and on Spoof leaves the panel as a clean paint of the same state, in every rotation: the
 // scroll thumb finishes its glide although no further key comes.
 void test_list_moves() {
@@ -1923,6 +1956,7 @@ int main() {
     test_ring_overlay_exact();
     test_ct_settings_moves();
     test_list_moves();
+    test_quick_list_moves();
     test_repaint_opaque();
     test_pc_link_icon();
     test_rail_reading_order();

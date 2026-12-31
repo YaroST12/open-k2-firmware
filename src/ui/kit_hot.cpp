@@ -605,9 +605,13 @@ void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
         if (want < extra() && bg && !bg->admit(static_cast<int>(surf_.w) * (extra() - want), true)) return;
         list_.set_focus_extra(want);
         if (known) list_.invalidate_bar();   // the rows below the focus moved: ListView repaints them by position
-        if (want < extra())
+        if (want < extra()) {
             gfx_fill(surf_, 0, static_cast<int16_t>(y_ + st.visible * pitch_ + want), surf_.w,
                      static_cast<int16_t>(extra() - want), kBg);
+            // The last row still stands there. Its cache must not say so: a budget may end this pass before its turn, and a focus
+            // that opens again by then puts it back at the same place.
+            list_.invalidate_last();
+        }
         extra_ = want;
     }
     list_.draw(now_ms, bg);
