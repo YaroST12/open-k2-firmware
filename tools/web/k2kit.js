@@ -350,7 +350,7 @@ var K2Kit = (function () {
                  sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: TEST_NAMES.spec, cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: TEST_NAMES.chg, log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
-  var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];
+  var RING = ["home", "link", "numbers", "graph", "k2", "log", "tools"];   // the K2's own order (ring::kOrder)
   var KIDS = { numbers: ["lines"], graph: ["ripple"], link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
   function hashParts(hash) {

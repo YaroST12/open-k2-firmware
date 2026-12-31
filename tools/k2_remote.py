@@ -780,7 +780,9 @@ SESSION_HOME_WINDOWS = ["10s", "60s", "10m"]
 SESSION_FLAGS = ["hold_card", "rotation_notice", "em_scanning", "em_listening", "em_quiet", "id_no_device", "ring_view"]
 SESSION_LEN = 31          # a build before the PC-link byte
 SESSION_PC_LEN = 32      # + pc_link(1)
+SESSION_RING_LEN = 33    # + ring_target(1)
 PC_LINKS = ["none", "power", "host", "shell"]   # k2::pclink::State
+RING_PAGES = ["home", "numbers", "graph", "link", "tools", "log", "k2"]   # ring::Pos (the wire numbers, not the walk order)
 MENU_NAMES = PAGES[ROTATION_PAGES:]                       # Menu order: the stack holds Menu indices
 
 
@@ -808,7 +810,9 @@ def decode_session(p):
             "open_cc_mv": None if u16(20) == 0xFFFF else u16(20),
             "ui": ui, "home_window": _name(dict(enumerate(SESSION_HOME_WINDOWS)), p[29]),
             "flags": {name: bool(p[30] >> i & 1) for i, name in enumerate(SESSION_FLAGS)},
-            "pc_link": _name(dict(enumerate(PC_LINKS)), p[31]) if len(p) >= SESSION_PC_LEN else "none"}
+            "pc_link": _name(dict(enumerate(PC_LINKS)), p[31]) if len(p) >= SESSION_PC_LEN else "none",
+            # the page the ring overlay names (plus / minus in the ring view); None: no overlay. `page` is the one still shown.
+            "ring_target": _name(dict(enumerate(RING_PAGES, 1)), p[32]) if len(p) >= SESSION_RING_LEN and p[32] else None}
 
 
 DIAG_LEN = 26        # a build before the HID-cable loop guard
@@ -3189,6 +3193,8 @@ def _charger_test_export(link, a):
 
 BUSY_POLL_S = 0.02      # retry step while the firmware still plays the previous virtual press
 BUSY_MARGIN_S = 0.5     # grace on top of the press time the previous request may have asked for
+RING_WAIT_S = 4.0       # the ring overlay: 0.7 s after the last key, 2 s when it says why its page is kept out
+RING_POLL_S = 0.05
 ACTION_TIMEOUT_S = 15.0  # an action's answer (an old firmware blocked in its e-marker scan) and the stepped read's wait
 
 
@@ -3208,7 +3214,19 @@ def cmd_press(link, a, sleep=time.sleep):
                 raise
             sleep(BUSY_POLL_S)
             waited += BUSY_POLL_S
-    return {"button": a.button, "ms": ms}
+    out = {"button": a.button, "ms": ms}
+    # In the ring, plus and minus move an overlay and its page opens after a pause. The command line waits for that, so the next
+    # command finds the page open; a library caller (no `no_wait` in its arguments) reads the state itself.
+    if a.button in ("plus", "minus") and not getattr(a, "no_wait", True):
+        sleep(ms / 1000 + RING_POLL_S)
+        waited = 0.0
+        while (s := _state_part(link, 1, decode_session)) and s["ring_target"]:
+            if waited >= RING_WAIT_S:
+                out["ring_target"] = s["ring_target"]   # still up: another key is held or pressed
+                break
+            sleep(RING_POLL_S)
+            waited += RING_POLL_S
+    return out
 
 
 def cmd_state(link, a):
@@ -8101,6 +8119,7 @@ def build_parser():
     g = sp.add_mutually_exclusive_group()
     g.add_argument("--long", action="store_true", help=f"hold {LONG_PRESS_MS} ms")
     g.add_argument("--ms", type=int, help="hold time in ms (30..10000); to reset the K2 use `reboot`")
+    sp.add_argument("--no-wait", action="store_true", help="plus / minus in the ring: return with the overlay up (default: wait until its page is open)")
     sub.add_parser("state", help="page, power readings, PD summary")
     st = sub.add_parser("charger-test", help="Scan protocols (the charger test): RAM suite results, the screens as data, and the device's own START / stop")
     sts = st.add_subparsers(dest="test_cmd", required=True)
