@@ -61,14 +61,14 @@ static const char *label(Ui &ui, Button b) {
 
 static void test_label_sets() {
     Ui &ui = fresh_ui();
-    ui.context().keep.settings_sel = 0;   // K2 opens on Autorotate
+    ui.context().keep.settings_sel = 0;   // K2 opens on Scan setup
     // goto_page lands entered, except on the view-only pages (Numbers, Lines): those read Home / Prev / Enter (dim) / Next.
     const char *expect[9][4] = {   // Back, Minus, Ok, Plus
         {"Back", "Hero-", "Zoom", "Hero+"},        // Home entered: hero and span
         {"Home", "Prev", "Enter", "Next"},         // Numbers: the ring only
         {"Back", "Up", "Pick",   "Dn"},            // Charger test: a preset picks and advances
         {"Home", "Prev", "Enter", "Next"},         // Lines: the ring only
-        {"Back", "Up", "Toggle", "Dn"},            // K2 (Settings)
+        {"Back", "Up", "Open", "Dn"},              // K2 (Settings)
         {"Back", "", "Zoom", "Ripple"},            // Graph entered: + the Ripple view
         {"Back", "Trends", "Set/Hold", ""},        // Ripple entered: - the Trends view
         {"Back", "Up", "Actions", "Dn"},           // Connection (Charger place): Info page (OK opens the Actions page, Back leaves it)
@@ -2934,7 +2934,7 @@ static void test_k2_wake_row() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     g_stub.idle_wake = false;
-    ui.context().keep.settings_sel = SettingsPage::kCtRow + 1;
+    ui.context().keep.settings_sel = SettingsPage::kWakeRow;
     ui.open_place(bench::Place::K2, kT0);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
@@ -2944,6 +2944,40 @@ static void test_k2_wake_row() {
     CHECK_EQ(g_stub.idle_wake, false);
     CHECK_EQ(g_stub.prefs.idle_wake, false);
     ui.context().keep.settings_sel = 0;
+}
+
+// OK on the ring overlay enters the K2 page at once, so an impatient second OK lands on its first row: that row may open a page,
+// but it changes no setting.
+static void test_k2_first_row_changes_nothing() {
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    ui.context().keep.settings_sel = 0;
+    ui.goto_page(1, kT0);   // Numbers, in the ring
+    uint32_t t = kT0;
+    for (int i = 0; i < ring::kCount && ui.session().ring_target != static_cast<uint8_t>(ring::Pos::K2) + 1; ++i)
+        press(ui, Button::Plus, ButtonEvent::Short, t += 50);
+    const uiprefs::Prefs prefs = g_stub.prefs;
+    const int prefs_sets = g_stub.prefs_sets, usb_sets = g_stub.usb_sets, rotation = ui.rotation();
+    const bool locked = ui.rotation_locked(), rotated_keys = ui.rotate_buttons(), wake = g_stub.idle_wake;
+    press(ui, Button::Ok, ButtonEvent::Short, t += 50);   // the overlay's OK: the page, entered
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.ring_view(), false);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
+    press(ui, Button::Ok, ButtonEvent::Short, t += 50);   // the impatient one
+    ui.tick(t += 100);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    CHECK_EQ(g_stub.prefs == prefs, true);
+    CHECK_EQ(g_stub.prefs_sets, prefs_sets);
+    CHECK_EQ(g_stub.usb_sets, usb_sets);
+    CHECK_EQ(g_stub.idle_wake, wake);
+    CHECK_EQ(ui.rotation(), rotation);
+    CHECK_EQ(ui.rotation_locked(), locked);
+    CHECK_EQ(ui.rotate_buttons(), rotated_keys);
+    press(ui, Button::Back, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.menu_depth(), 0u);
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
 }
 
 // The charger test's Tests list: "Settings" after Custom... (and Last results) opens the same page over the charger test; a change
@@ -3126,7 +3160,7 @@ static void test_k2_place() {
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
     // The retired ids open the K2 page on their section's first row, entered.
-    const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, 0}, {Menu::UsbLink, SettingsPage::kUsbRow}, {Menu::Display, SettingsPage::kDisplayRow},
+    const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, SettingsPage::kAutorotateRow}, {Menu::UsbLink, SettingsPage::kUsbRow}, {Menu::Display, SettingsPage::kDisplayRow},
                                                  {Menu::HomeBoxes, SettingsPage::kHomeBoxesRow}, {Menu::Memory, SettingsPage::kMemoryRow},
                                                  {Menu::Diag, SettingsPage::kDiagRow}};
     for (const auto &a : alias) {
@@ -4904,6 +4938,7 @@ int main() {
     test_ct_settings_sweep_step();
     test_ct_settings_units();
     test_k2_wake_row();
+    test_k2_first_row_changes_nothing();
     test_ct_settings_from_charger_test();
     test_ct_settings_by_name();
     test_settings_long_back_row();

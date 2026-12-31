@@ -16656,12 +16656,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var dimT = dimS === null ? "not read" : dimS ? "dim " + (DIMS.filter(function (d) { return d[0] === dimS; })[0] || [0, dimS + " s"])[1] : "dim never";
     var boxes = ["home_box_1", "home_box_2", "home_box_3"].filter(function (k) { var r = setRow(k); return r && r.text !== "Off"; }).length;
     return [
-      { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
-      { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
-      { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
       { k: "test_level", label: "Test level", tail: setTail("test_level") },
       { k: "legacy_units", label: "Huawei/Samsung", tail: setTail("legacy_units") },
       { k: "sweep_resolution", label: "Sweep step", tail: setTail("sweep_resolution") },
+      { k: "autorotate", label: "Autorotate", tail: rot ? rot.value ? "Locked" : "Auto" : setTail("autorotate") },
+      { k: "rotate_buttons", label: "Rotate buttons", tail: setTail("rotate_buttons") },
+      { k: "smoothing", label: "Smoothing", tail: setTail("smoothing") },
       { k: "wake_port", label: "Wake port", tail: setTail("wake_port") },
       { k: "long_back", label: "Long Back", tail: setTail("long_back") },
       { k: "display", label: "Display", tail: dimT },

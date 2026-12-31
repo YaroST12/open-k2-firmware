@@ -1221,8 +1221,9 @@ with dim section headings (`section_before`): settings, `Display`, `Home boxes`,
 The Memory, Display, Autorotate, Home boxes, Diag and (2026-12-31) USB Link sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-- The first row is `Autorotate`: a stray OK there turns the screen and nothing else. The USB toggles sit lower, because switching HID off ends the remote.
-- **Scan setup** (chevron, note `Level, sweep, AFC/FCP`): opens the charger test settings (7.10a).
+- **Scan setup** (chevron, note `Level, sweep, AFC/FCP`) opens the charger test settings (7.10a). It is the first row because OK on the ring overlay enters
+  the page at once, so a second OK must change no setting. (The page keeps its cursor until a reboot: after a visit OK acts on the row last used.)
+  The USB toggles sit lower, because switching HID off ends the remote.
 - **Wake port** (OK toggle; back from Scan setup 2026-12-31, it is about the port at idle, not about the test): the note is `Wakes a sleeping charger` when on,
   `Only Refresh wakes a charger` when off.
 - **USB**: `HID` (`Logs and remote`), `Network` (only with `K2_NET`), `WebUSB` (`Web and remote`), `On` / `Off` as the tail. OK flips the row and stores it; Network turns HID on and

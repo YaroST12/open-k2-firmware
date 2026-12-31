@@ -1398,7 +1398,11 @@ public:
     static constexpr int kSystemRow = kScrubRow + 2;    // PC link (the System section's first row)
     static constexpr int kDiagRow = kSystemRow + 5;     // FUSB302: the row Diag's id (remote "page diag") opens on
     static constexpr int kRows = kDiagRow + 5;
-    static constexpr int kCtRow = 3;           // Scan setup: opens the charger test settings (CtSettingsPage)
+    // Scan setup opens the charger test settings (CtSettingsPage). It is first because OK on the ring overlay enters this page at
+    // once: a second, impatient OK must change no setting.
+    static constexpr int kCtRow = 0;
+    static constexpr int kAutorotateRow = 1;
+    static constexpr int kWakeRow = 4;
     static constexpr int kLongBackRow = 5;
     static constexpr int kDisplayRow = 7;      // Brightness, the Display section's first row
     static constexpr int kHomeBoxesRow = 11;   // Box 1

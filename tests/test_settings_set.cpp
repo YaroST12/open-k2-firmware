@@ -203,7 +203,7 @@ static void test_open_settings_page_takes_the_remote_write() {
     ui.open_place(bench::Place::K2, g_now);
     run(ui, 50);
     CHECK_EQ(ui.page() == Page::Settings, true);
-    for (int i = 0; i < SettingsPage::kCtRow; i++) key(ui, Button::Plus);   // Autorotate, Rotate buttons, Smoothing, Scan setup
+    // Scan setup is the page's first row.
     CHECK_EQ(int(ui.context().keep.settings_sel), SettingsPage::kCtRow);
     key(ui, Button::Ok);   // the charger test settings, on Test level
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);

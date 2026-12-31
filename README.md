@@ -253,7 +253,7 @@ One card per charger and offer list (a charger whose list changes with the cable
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: Autorotate, Rotate buttons, Smoothing, Scan setup (Test level, Sweep step and Huawei/Samsung, which shows the FCP, SCP and AFC tests), Wake port, Long Back, Display (brightness, dim and screen-off times) and Home boxes, then USB (HID and WebUSB; a change applies after a replug), the QR codes (Boot info, Share log), Memory, Scrub storage and System.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: Scan setup (Test level, Sweep step and Huawei/Samsung, which shows the FCP, SCP and AFC tests), Autorotate, Rotate buttons, Smoothing, Wake port, Long Back, Display (brightness, dim and screen-off times) and Home boxes, then USB (HID and WebUSB; a change applies after a replug), the QR codes (Boot info, Share log), Memory, Scrub storage and System.
 
 ### Regenerating the pictures
 

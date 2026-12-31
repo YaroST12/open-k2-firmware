@@ -801,10 +801,10 @@ int rotation_choice(const Ui &ui) {
 }
 
 enum class K2Row : uint8_t {
+    ChargerTest,
     Autorotate,
     RotateButtons,
     Smoothing,
-    ChargerTest,
     WakePort,
     LongBack,
     HeadDisplay, Brightness, DimAfter, ScreenOff,
@@ -819,6 +819,8 @@ constexpr int kK2Rows = static_cast<int>(K2Row::Count);
 // The page's public constants must follow the enum.
 static_assert(kK2Rows == SettingsPage::kRows);
 static_assert(static_cast<int>(K2Row::ChargerTest) == SettingsPage::kCtRow);
+static_assert(static_cast<int>(K2Row::Autorotate) == SettingsPage::kAutorotateRow);
+static_assert(static_cast<int>(K2Row::WakePort) == SettingsPage::kWakeRow);
 static_assert(static_cast<int>(K2Row::LongBack) == SettingsPage::kLongBackRow);
 static_assert(static_cast<int>(K2Row::Brightness) == SettingsPage::kDisplayRow);
 static_assert(static_cast<int>(K2Row::Box1) == SettingsPage::kHomeBoxesRow);
@@ -865,7 +867,7 @@ void store_prefs(const uiprefs::Prefs &p) {
 
 int SettingsPage::alias_row(Menu m) {
     switch (m) {
-    case Menu::Autorotate: return static_cast<int>(K2Row::Autorotate);
+    case Menu::Autorotate: return kAutorotateRow;
     case Menu::Display: return kDisplayRow;
     case Menu::HomeBoxes: return kHomeBoxesRow;
     case Menu::UsbLink: return kUsbRow;
@@ -993,8 +995,8 @@ void SettingsPage::sample() {
 void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr auto kTitles = strpack::texts<
-        "Autorotate", "Rotate buttons",
-        "Smoothing", "Scan setup", "Wake port", "Long Back",
+        "Scan setup", "Autorotate", "Rotate buttons",
+        "Smoothing", "Wake port", "Long Back",
         "DISPLAY", "Brightness", "Dim after", "Screen off",
         "HOME BOXES", "Box 1", "Box 2", "Box 3", "Reset boxes">;
     static constexpr auto kQrTitles = strpack::texts<"QR CODES", "Boot info", "Share log">;

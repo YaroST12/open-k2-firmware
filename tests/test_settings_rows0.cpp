@@ -18,7 +18,9 @@ using namespace k2;
 // QR codes (heading + Boot info, Share log), Memory (heading + 9 + Scrub), System (heading + 10).
 constexpr int kUsb = usbcfg::rows();
 static_assert(SettingsPage::kRows == 41 + kUsb, "the K2 page rows without Screenshot");
-static_assert(SettingsPage::kCtRow == 3);
+static_assert(SettingsPage::kCtRow == 0);
+static_assert(SettingsPage::kAutorotateRow == 1);
+static_assert(SettingsPage::kWakeRow == 4);
 static_assert(SettingsPage::kLongBackRow == 5);
 static_assert(SettingsPage::kDisplayRow == 7);
 static_assert(SettingsPage::kHomeBoxesRow == 11);

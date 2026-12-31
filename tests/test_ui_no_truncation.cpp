@@ -338,7 +338,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             ui.goto_page(static_cast<uint8_t>(Page::Settings), g_t);
             for (int i = 0; i < SettingsPage::kRows; i++) {
                 draw_for_a_while(ui, pass == 0 ? "k2-row" : c.what, rot, sc.name);
-                if (pass == 0 && ui.context().keep.settings_sel == 0) {   // Autorotate cycles on OK: each of its 5 values
+                if (pass == 0 && ui.context().keep.settings_sel == SettingsPage::kAutorotateRow) {   // Autorotate cycles on OK: each of its 5 values
                     for (int k = 0; k < 5; k++) { ui.on_button(Button::Ok, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-autorotate", rot, sc.name); }
                     ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t);
                 }

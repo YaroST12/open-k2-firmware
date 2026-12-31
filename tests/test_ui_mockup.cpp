@@ -279,7 +279,7 @@ int main() {
     {   // Autorotate at its widest value, Fixed 270 (OK cycles; the panel turns with it); then the run's rotation again
         const uint8_t rot0 = ui.rotation();
         const bool locked0 = ui.rotation_locked();
-        go_row(0);
+        go_row(SettingsPage::kAutorotateRow);
         ui.configure_rotation(false, 2);   // Fixed 180: the next OK steps to Fixed 270
         kk(Button::Ok);
         render(ui, t, "k2_autorotate");
@@ -308,7 +308,7 @@ int main() {
         uiprefs::legacy_units_shown = units0; ui.charger_test_legacy_changed();
         kk(Button::Back);                                                       // the K2 page again, on the Charger test row
     }
-    go_row(SettingsPage::kCtRow + 1); render(ui, t, "k2_wake_off");
+    go_row(SettingsPage::kWakeRow); render(ui, t, "k2_wake_off");
     kk(Button::Ok); render(ui, t, "k2_wake_on");
     kk(Button::Ok);
     go_row(SettingsPage::kDisplayRow); render(ui, t, "k2_display");

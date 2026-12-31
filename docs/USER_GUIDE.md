@@ -385,13 +385,13 @@ The **K2** page. The top shows the firmware version, this K2's serial, uptime an
 
 | Row | Value | Kept |
 | :--- | :--- | :--- |
-| Autorotate | Auto / Locked, opens a submenu | across boots |
-| Rotate buttons | On / Off | across boots |
-| Smoothing | Off / Low / Medium / High | across boots |
 | Scan setup | opens the next three rows | |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
 | Sweep step | the Deep UFCS and SCP sweep step: 100mV (default), 200mV, 20mV | across boots |
+| Autorotate | Auto, or Fixed 0 / 90 / 180 / 270 deg: OK cycles | across boots |
+| Rotate buttons | On / Off | across boots |
+| Smoothing | Off / Low / Medium / High | across boots |
 | Wake port | On / Off (default Off) | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |

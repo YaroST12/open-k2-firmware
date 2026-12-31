@@ -480,7 +480,7 @@ Tests step:
   - Format and tools: docs/features/QR_SHARE.md.
 
   **Settings:** short -/+ selects.
-  - OK cycles Autorotate, toggles Rotate buttons, Wake port and the USB rows, opens Scan setup and edits the value rows (UI_SYSTEM.md 7.10).
+  - OK opens Scan setup, cycles Autorotate, toggles Rotate buttons, Wake port and the USB rows, and edits the value rows (UI_SYSTEM.md 7.10).
   - BACK returns to Settings (selection kept).
 
   **Other pages:**

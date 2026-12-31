@@ -240,7 +240,7 @@ static void test_settings_rotation_modes() {
     CHECK_EQ(ui.list_state().count, SettingsPage::kRows);
     {   // Smoothing row: Medium by default; a value-editor row: each -/+ step applies at once, the close stores it once
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.smoothing_applied = smoothing::Preset::Medium;
-        for (int i = 0; i < 2; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
+        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6210);   // opens
         const struct { Button b; smoothing::Preset want; } steps[] = {
             {Button::Plus, smoothing::Preset::High}, {Button::Plus, smoothing::Preset::High},   // stops at the end
@@ -262,13 +262,13 @@ static void test_settings_rotation_modes() {
         CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(g_stub.prefs.smoothing == smoothing::Preset::Medium, true);
         CHECK_EQ(ui.page() == Page::Settings, true);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 6230);   // Scan setup follows
+        ui.on_button(Button::Plus, ButtonEvent::Short, 6230);   // Wake port follows
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6240 + i);   // back to the top
         g_stub.prefs = {};
     }
-    {   // Wake port, the row after Scan setup: Off by default, OK toggles it, stores it with the other flags, applies it now
+    {   // Wake port: Off by default, OK toggles it, stores it with the other flags, applies it now
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.idle_wake = false;
-        for (int i = 0; i < SettingsPage::kCtRow + 1; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
+        for (int i = 0; i < SettingsPage::kWakeRow; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
         CHECK_EQ(g_stub.idle_wake, false);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
         CHECK_EQ(g_stub.idle_wake, true);
@@ -282,7 +282,9 @@ static void test_settings_rotation_modes() {
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6270 + i);
         g_stub.prefs = {};
     }
-    CHECK_EQ(ui.context().keep.settings_sel, 0);   // Autorotate: an OK-cycle row (Auto, Fixed 0 .. Fixed 270)
+    CHECK_EQ(ui.context().keep.settings_sel, 0);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 6280);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);   // an OK-cycle row (Auto, Fixed 0 .. Fixed 270)
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.menu_depth(), 0);
     uint32_t now = 7000;
@@ -307,7 +309,7 @@ static void test_settings_rotation_modes() {
         capture_end(ui, now + 600);
         now += 1000;
     }
-    CHECK_EQ(ui.context().keep.settings_sel, 0);   // the cursor held through every turn
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);   // the cursor held through every turn
     ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);   // wraps to Auto
     CHECK_EQ(ui.rotation_locked(), false);
     for (uint32_t t = now + 200; t <= now + 600; t += 50)
@@ -328,6 +330,7 @@ static void test_rotation_prefs_persist() {
         ui.init(0);
         ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
         ui.on_button(Button::Plus, ButtonEvent::Short, 1100);
+        ui.on_button(Button::Plus, ButtonEvent::Short, 1200);
         ui.on_button(Button::Ok, ButtonEvent::Short, 1300);
         CHECK_EQ(ui.rotate_buttons(), true);
         CHECK_EQ(g_stub.prefs_sets, 1);
@@ -345,7 +348,7 @@ static void test_rotation_prefs_persist() {
         ui.init(0);
         ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
         CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);   // the retired page id: the K2 page on the Autorotate row
-        CHECK_EQ(ui.context().keep.settings_sel, 0);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
         ui.on_button(Button::Ok, ButtonEvent::Short, 1200);     // Fixed 0
         ui.on_button(Button::Ok, ButtonEvent::Short, 1300);     // Fixed 90
         while (ui.painting()) ui.tick(1300);
@@ -447,7 +450,7 @@ static void test_autorotate_ok_cycles() {
         if (c != 0) CHECK_EQ(ui.rotation(), c - 1);
         CHECK_EQ(g_stub.prefs.rotation_manual, c != 0);   // stored at once
         if (c != 0) CHECK_EQ(g_stub.prefs.rotation, c - 1);
-        CHECK_EQ(ui.context().keep.settings_sel, 0);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
         CHECK_STR(ui.labels().b[static_cast<int>(Button::Ok)].shrt, "Toggle");   // never the editor's Done
         t += 500;
     }
@@ -455,9 +458,9 @@ static void test_autorotate_ok_cycles() {
     ui.on_button(physical(Button::Ok), ButtonEvent::Short, t + 100);
     while (ui.painting()) ui.tick(t + 100);
     ui.on_button(physical(Button::Plus), ButtonEvent::Short, t + 200);
-    CHECK_EQ(ui.context().keep.settings_sel, 1);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow + 1);
     ui.on_button(physical(Button::Minus), ButtonEvent::Short, t + 300);
-    CHECK_EQ(ui.context().keep.settings_sel, 0);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kAutorotateRow);
     CHECK_EQ(ui.rotation(), 1);
     const Button ok = physical(Button::Ok);   // two presses inside one tick: the second steps from the first's choice
     ui.on_button(ok, ButtonEvent::Short, t + 400);
@@ -474,6 +477,7 @@ static void test_optional_rotated_buttons() {
     CHECK_EQ(ui.rotate_buttons(), false);
     ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
     ui.on_button(Button::Plus, ButtonEvent::Short, 1100);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 1200);
     CHECK_STR(ui.labels().b[static_cast<int>(Button::Ok)].shrt, "Toggle");
     ui.on_button(Button::Ok, ButtonEvent::Short, 1300);
     CHECK_EQ(ui.rotate_buttons(), true);
