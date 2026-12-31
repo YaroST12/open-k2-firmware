@@ -2875,7 +2875,14 @@ static void test_k2_wake_row() {
     g_stub.prefs = {};
     g_stub.idle_wake = false;
     ui.context().keep.settings_sel = SettingsPage::kWakeRow;
+    static std::string drawn;
+    drawn.clear();
+    trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { drawn += s; drawn += '\n'; });
     ui.open_place(bench::Place::K2, kT0);
+    for (int i = 0; i < 60 && ui.painting(); i++) ui.tick(kT0 + 1 + i / 4);
+    trunc::set_text_hook(nullptr);
+    CHECK_EQ(drawn.find("Wake port\n") != std::string::npos, true);
+    CHECK_EQ(drawn.find("Reset & re-read wakes it\n") != std::string::npos, true);   // the action on Link > Charger, by its name there
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(g_stub.idle_wake, true);

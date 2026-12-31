@@ -2081,6 +2081,7 @@ bool Ui::land_rescanned(uint32_t now_ms) {
     if (!open_connection(conn::Tab::Source, now_ms)) return false;
     ContentViewport viewport = content_viewport();
     ConnectionPage &conn = top_as<ConnectionPage>();
+    conn.show_facts();   // no action under an OK pressed over the dark screen: it would reboot the K2 again
     conn.say(K2_P("Rescanned (rebooted)"), now_ms);
     // A presented read's comeback (rescan::present): the boot armed the identity and the Ra, the charger has read the cable.
     if (rdcomeback::found().cable.kind != ctcable::Kind::Off && fusb302::ra_active()) {

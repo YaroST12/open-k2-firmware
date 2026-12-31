@@ -72,6 +72,8 @@ struct Contract {
     bool waited = false;      // that answer was a Wait (rejected is set too)
     bool epr = false;         // latest Request used EPR_Request (0x09) rather than SPR Request (0x02)
     std::uint32_t requests = 0;  // sink Requests decoded since boot (never cleared by reset_source)
+    // The latest Request itself was refused. `rejected` alone is also a refused role swap's, under a contract that stands.
+    bool refused() const { return rejected && !ready; }
 };
 
 // The sink's own Sink_Capabilities (power role sink), seen only when something asked for them: we never

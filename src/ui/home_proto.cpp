@@ -50,7 +50,7 @@ ProtoInfo from_pd(const ProtoSource &s) {
     p.ma = s.ctr.max_ma;
     if (!p.max_mv) p.max_mv = s.ctr.mv;
     const pd::Pdo &o = c->pdos[s.ctr.pos - 1];
-    if (const uint32_t ma = pd::rated_ma(o); ma && o.type != pd::PdoType::Battery) {   // a battery offer has no one current
+    if (const uint32_t ma = pd::rated_ma(o); ma && o.type != pd::PdoType::Battery && !s.ctr.refused()) {   // a battery offer has no one current
         p.offer_lo_mv = o.min_mv < o.max_mv ? o.min_mv : 0;
         p.offer_mv = o.max_mv;
         p.offer_ma = ma;

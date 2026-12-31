@@ -219,6 +219,12 @@ void ConnectionPage::focus_act(int i) {
     anchor_ = 0;
 }
 
+void ConnectionPage::show_facts() {
+    act_sel_ = -1;
+    first_ = 0;
+    anchor_ = 0;
+}
+
 void ConnectionPage::leave() {
     ctx_.keep.link_tab = static_cast<uint8_t>(tab_);
     presence_.reset();   // leaving the page stops the pulses
@@ -1233,9 +1239,9 @@ void put_line(void *rows, const offers::Line &l) {
 }
 
 // The 0-based position of the offer in use: a device's Request, else the K2's own contract (its trigger's or its PDO 1 hold);
-// -1 for none.
+// -1 for none, and for a Request the charger refused.
 int used_offer(const MatchResult &r) {
-    if (r.request_seen) return r.want_pos - 1;
+    if (r.request_seen) return fusb302::contract().refused() ? -1 : r.want_pos - 1;
     const pd::SinkStatus &sk = fusb302::sink_status();
     return (sk.state == pd::SinkState::Ready || sk.held) && sk.mv > 0 ? int(sk.pos) - 1 : -1;
 }
@@ -1279,8 +1285,9 @@ void limit_row(Rows &R, const pd::PowerCut &p) {
         const std::span<const uint32_t> epr = held::epr_raw();
         const char *word = conn::sv_word(survey::state().entry(pd::SvField::EprList));
         if (!word[0] && epr.empty()) word = K2_P("not asked");   // answered beside other offers than these (a power cut)
-        offers::rows(caps, static_cast<std::size_t>(r.offered()), epr, offers::epr_capable(caps), word, kValCells, emit, used_offer(r));
-        if (r.request_seen) request_row(R, "Used", r, caps);
+        offers::rows(caps, static_cast<std::size_t>(r.offered()), epr, offers::epr_capable(caps), word, kValCells, emit,
+                     d.stale_charger || d.stale_sink ? -1 : used_offer(r));
+        if (r.request_seen && !fusb302::contract().refused()) request_row(R, "Used", r, caps);
     }
     const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
     if (vp.valid()) {
@@ -1780,7 +1787,8 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
             if (ce.epr_pdp_w) v.fmt<" EPR %uW">(ce.epr_pdp_w);
         }
         if (pd::real_vid(ce.vid)) put_id(R.add(K2_R("Ext ID")), ce.vid, ce.pid, pd::vendor_find(ce.vid).c_str());
-    } else word_row(R, K2_R("Ext"), pd::SvField::CapsExt);
+    }
+    if (!ce.valid || !(ce.pdp_w || ce.epr_pdp_w || pd::real_vid(ce.vid))) word_row(R, K2_R("Ext"), pd::SvField::CapsExt);
 
     const pd::VdmInfo &vdm = fusb302::vdm();
     if (vdm.num_svids > 0) put_svid_list(R.add(K2_R("SVIDs")), vdm.svids.data(), vdm.num_svids);
@@ -1830,7 +1838,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
         if (b.charging < 3) put_tag(t, kWord[b.charging]);
         if (!t.empty()) R.add(K2_R("Battery")).put(t.view());
     }
-    took(1u << pd::kAskBatteryStatus | 1u << pd::kAskBatteryCap);
+    took(1u << pd::kAskBatteryStatus | (q.len[pd::kAskBatteryCap] ? 1u << pd::kAskBatteryCap : 0u));   // refused: a row of its own
     const std::span<const uint8_t> cc = q.answer(pd::kAskCountryCodes);   // count, reserved, two letters each
     StrBuf<28> *v = nullptr;
     for (std::size_t i = 2; i + 1 < cc.size() && i < 2u + 2u * cc[0]; i += 2) {
@@ -2551,7 +2559,7 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     const pd::Contract &ct = fusb302::contract();
     const int use = used_offer(*d.r), live = use < int(p.size()) ? use : -1;
     offers::StackModel m = offers::build_stack(p, live);
-    if (live < 0 && ct.valid && ct.mv > 0) {
+    if (live < 0 && ct.valid && ct.mv > 0 && !ct.refused()) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;
         offers::stack_add(m, {request_kind(pd::PdoType::Fixed, ct.mv), true, 0, uint16_t(ma), ct.mv, round::mv_ma_to_mw(ct.mv, ma)});
     }

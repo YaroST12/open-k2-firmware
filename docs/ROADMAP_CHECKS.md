@@ -1282,6 +1282,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   - A cable read before: the Cable page shows it at once. Read e-marker ends on the same page, a failed read too.
   - The offers change while the cursor is on an action (a hot charger, or a second device on a two-port one): the cursor stays on that action.
   - Unplugged: LAST on the pages. A sleeping charger: the page says that Reset & re-read wakes it. A K2 the charger powers: the note of the 5A/EPR ask names the reboot.
+  - Such a K2 after Reset & re-read or the 5A/EPR ask: it reboots once and opens Charger on the facts with `Rescanned (rebooted)`; OK pressed at once
+    only brings the actions back.
   - `k2_remote page source`, `cable`, `sink`, `pd`, `emarker` and `identify` open the three pages. `stack_free` in the heartbeat after a walk over all three.
 
 - **Fewer screens: Cable library in Tools, Compat on one page, one last stop on a charger card** (2026-12-31, k2/library-pages

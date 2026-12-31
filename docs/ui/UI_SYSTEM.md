@@ -86,7 +86,7 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
   voltage, and the `PD CHG/SNK` box shows it over what the sink asks (`5-11V 5A` over `9.90V 5A`, `9V 3A`, `15-28V 5A`). A line holds 11
   characters of font 12. A longer text (`3.3-21V 3.25A`, `20.50V 3.25A`) puts its amps on a second line, 10 px down, inside its own half: 3 px
   between its lines, 8 px or more between the charger's half and the sink's, 2 and 7 px in landscape (user 2026-12-31). Shorter texts keep their size and place. A
-  Request whose offer is not known: the charger's best offer and highest voltage.
+  Request whose offer is not known, or that the charger refused: the charger's best offer and highest voltage.
 - Trends' V ceiling is the same top voltage (`home::max_volts`, user 2026-12-31): `/9V` on a 9 V contract, `/11V` on PPS 5-11V.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
   - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use with the agreed current and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
@@ -155,7 +155,7 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
 | Identity | y0..47, a two-row section (5.17, `kit::paint_ident`): the place name (`CHARGER`, `CABLE`, `SINK`) and its chips in the heading, the headline row in unit colours (`60W`, `3A 20V`, `20V 3A`), the line row dim (`2 offers, ID not asked`), then the section rule |
 | Action rows | a RowList from y48 (`kit::kPlaceListY`), one to three rows of 26 px, the focused one 14 px taller while it has a note; a blocked action is dim with its tail word, the note says why |
 | Fact rows | under a hairline at `ConnectionPage::facts_y()` (y88, y114 or y140): 7, 6 or 4 rows of 21 px with one, two or three actions; whole-row scroll, thumb lane |
-| Keys | the page opens on the first action. Up/Dn move over the actions; Dn past the last one, while facts are hidden, gives the facts the whole page (9 rows from y48, `facts_mode()`) and then scrolls them. OK, or Up at the top, returns to the actions. Back goes to the overview |
+| Keys | the page opens on the first action. Up/Dn move over the actions; Dn past the last one, while facts are hidden, gives the facts the whole page (9 rows from y48, `facts_mode()`) and then scrolls them. OK, or Up at the top, returns to the actions. Back goes to the overview. One exception: after a reboot the K2 made itself for Reset & re-read or the 5A/EPR ask (toast `Rescanned (rebooted)`) the page opens on the facts, so an OK pressed over the dark screen does not reboot it again |
 | Order | Charger: `Limit` when a limit is known, the offers with the one in use marked, `Used`, the identity rows, one row per question with its answer, `Read` last. Cable: the e-marker rows. Sink: `ID`, `Request`, `State`, `Pwr`, then the rest |
 | Changing lists | the cursor stays on its action (`place_sel` keeps the action, not the row number), and the facts keep their scroll position, when the offers or the actions change |
 
@@ -1031,7 +1031,7 @@ sentences. The web and the docs follow LPS-100 in full.
   Reset & re-read, Reset link) or a USB command attaches; opening a page does not.
 - **No splices.** No `;`, `·` or dash between clauses: `Every 100mV at 1A. Opt-in`. A `·` stays only between metadata
   items (`Standalone PD read · no PD seen`).
-- **State the positive** (`Refresh or a test wakes a sleeping charger`). Keep a negation for a failure, an absence or a
+- **State the positive** (`Reset & re-read wakes it`). Keep a negation for a failure, an absence or a
   limit (`Card not saved. Storage off`, `Resumes at 5V. Never raises`), and keep its strength.
 - **Shortenings allowed**: `w/`, `w/o`, `max`, `min`, `approx`, the units, the protocol names.
 - **Line breaks.** A help window (`kit::paint_help`, 4 lines of 29 cells) wraps one sentence over its lines. A notice
@@ -1096,8 +1096,8 @@ The Source tab (the Charger place) leads with the offers. The logic is pure, in 
 - PD and EPR PDOs are grouped by current (`5/9/15V 3A`, one current per row, a row never ends in another group's current). PPS and AVS take a row per APDO.
   An AVS range is rated in watts (`15-28V 140W`, `kWatt`).
 - The offer in use wears the live mark of the Overview (`kit::live_mark`, 5.17): a 2 px `kInk` bar left of its badge. In a row of several levels
-  a 2 px line under its digits says which one (user 2026-12-31). The hero stays the charger's best. No mark without a contract, after a detach,
-  or for a Request whose offer is not listed. The K2's own contract is marked too.
+  a 2 px line under its digits says which one (user 2026-12-31). The hero stays the charger's best. No mark without a contract, after a detach, once the
+  sink left, or for a Request that was refused (it has no `Used` row either) or whose offer is not listed. The K2's own contract is marked too.
 - The Sink tab's line reads `Asks 50W of 55W`: of the offer in use, not of the charger's best. A fixed level asked whole reads `Asks 27W`.
   A Request whose offer is not known keeps `Asks 27W of 105W offered`. The `Pwr` row below it is the watts alone (`50W`), or `60W by cable`;
   without a request the charger's best.
@@ -1227,7 +1227,7 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
   the page at once, so a second OK must change no setting. (The page keeps its cursor until a reboot: after a visit OK acts on the row last used.)
   The USB toggles sit lower, because switching HID off ends the remote.
 - **Wake port** (OK toggle; back from Scan setup 2026-12-31, it is about the port at idle, not about the test): the note is `Wakes a sleeping charger` when on,
-  `Only Refresh wakes a charger` when off.
+  `Reset & re-read wakes it` when off (the action on Link > Charger).
 - **USB**: `HID` (`Logs and remote`), `Network` (only with `K2_NET`), `WebUSB` (`Web and remote`), `On` / `Off` as the tail. OK flips the row and stores it; Network turns HID on and
   WebUSB off, WebUSB turns Network off, HID off turns Network off. While the stored choice differs from this boot's the note is `Replug to apply`. A refused flash write shows the toast `Flash error`.
 - **QR codes**: `Boot info` (this boot's K2B1 record) and `Share log` (the newest log), OK `Share`. Nothing to share, or a run that owns the screen, answers with a toast.
