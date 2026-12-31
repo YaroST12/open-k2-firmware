@@ -94,7 +94,9 @@ Rules:
   caps, PDO1 0x0A01912C with bit 29 clear. **Fixed** (bbbab00c): the press stays allowed, and an
   attached source without a sign of a sink side reads `No sink`, `Charger only, no sink side` on the Sink page, Link, `k2_remote sink` and the web page.
   Verified 2026-12-31, 1.4.3-898, same setup: `Asking`, then `Charger only, no sink side`, `Caps none`, no `XIAOMI`; `k2_remote sink` says
-  `charger_only`. **Check:** a power bank and a phone alone still show their caps.
+  `charger_only`. The Xiaomi 55W 20K bank (2B01, bit 29 clear too) still shows `Dual-role` and 5/15 V 3 A. **Left:** until the next partner is asked,
+  the shell and the web page still say `charger only` about it: the Identify status they read is the last partner's (`identify_current` is not sent).
+  **Check:** a phone alone still shows its caps.
 - **Link's CONTRACT box shows a refused Request as the contract** 2026-12-31, found by reading the code, not seen on a K2: after a Reject the box keeps
   the volts, amps and watts of the refused Request; only the Sink section says `Rejected`. Home, the Charger page and the offer mark already leave it out
   (`pd::Contract::refused()`). **Left:** show the contract that still stands, or `refused`.
