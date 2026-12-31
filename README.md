@@ -94,7 +94,7 @@ Seven stops in one loop: **Home, Link, Numbers, Graph, K2, Log, Tools**. Numbers
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Charger and Cable start with **Reset & re-read**; Charger adds Spec & offers, Scan protocols, Validate PD Spec, Library and Log; Cable adds Read e-marker, Save cable, Library and Spoof as...; Sink offers Ask device, Sink details, Save as twin and Library.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its page: the actions on top, everything known below, **PLUS** past the last action to scroll on. Charger has **Reset & re-read** (and Ask for 5A/EPR offers when the cable may hold it at 3 A), Cable has Read e-marker and Save cable, Sink has Ask device and Save as twin.
 - A **Contract** box pinned to the bottom shows the negotiated contract (`PD 5V 3A`) against the measured volts and amps, with the negotiated and actual watts.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
@@ -114,6 +114,7 @@ Seven stops in one loop: **Home, Link, Numbers, Graph, K2, Log, Tools**. Numbers
 | Row | What it does |
 | :--- | :--- |
 | **PD** | |
+| Scan protocols | the charger test: every PD, PPS, AVS and legacy mode, graded |
 | Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage, or for a QC, AFC, FCP/SCP or VOOC level on D+/D- (**Scan** finds what it speaks) |
 | Validate PD Spec | no-load checks of a PD charger against the specification limits, with the PPS and AVS sweeps |
 | **Other** | |
@@ -127,7 +128,7 @@ A row the current setup blocks is grey with a short reason (for example `load`: 
 
 ### Scan protocols
 
-Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It opens on Review with your last picks filled in, steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
+Start it from **Tools > Scan protocols**, with **nothing on the output** or on the other port. It opens on Review with your last picks filled in, steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
 
 <table>
 <tr>
@@ -200,7 +201,7 @@ Start it from **Link > Charger > Scan protocols**, with **nothing on the output*
 </tr>
 </table>
 
-Start it from **Tools > Validate PD Spec** or **Link > Charger > Validate PD Spec**, with **nothing on the output**. It runs a no-load pass of spec checks over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions, and the PPS and AVS sweeps. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises.
+Start it from **Tools > Validate PD Spec**, with **nothing on the output**. It runs a no-load pass of spec checks over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions, and the PPS and AVS sweeps. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises.
 
 - **Unlocks** (Review, **OK** toggles) repeats the run with the plain cable, the EPR spoof and the Xiaomi 6 A cable, to see what the charger hands out on each.
 - A START that made several runs (an unlock pass, or a charger that changes its list) ends on **Lists**, one row per run. A START with one run ends on Results.
@@ -268,7 +269,7 @@ Two kinds of picture, both 480x480 (scale 2) and reduced to 128 colours (`Image.
 | `link` | Link, after `pd attach` so the Contract box shows a live contract |
 | `tools` | Tools |
 | `settings` | K2, entered |
-| `ct-tests`, `ct-review` | Link > Charger > Scan protocols: Tests, then Spoof cable, then Review (All tests, Medium) |
+| `ct-tests`, `ct-review` | Tools > Scan protocols: Tests, then Spoof cable, then Review (All tests, Medium) |
 | `ct-confirm` | Review, first OK on START |
 | `ct-results`, `ct-steps`, `ct-toast` | Results of a Medium run, OK on the PD unit, OK on a step |
 | `ct-light` | Results of a Light run |
@@ -309,7 +310,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
 | `fast-charge`, `pd-request` | K2 screenshots (`k2_remote.py screenshot --scale 2`) | |
 
-`test_ui_capture` runs first, because its `cards_list` frame has the same name as the guide's frame, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`, Network in `usblink`).
+`test_ui_capture` runs first, because its `cards_list` frame has the same name as the guide's frame, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (Network in `usblink`).
 
 What the host pictures cannot show: LCD timing and SPI glitches, real readings, a real voltage fold and QR codes that scan.
 
@@ -479,7 +480,7 @@ and the curves the K2 stored.
   connection asks for a confirm first.
 - **Link > Charger** adds Reset & re-read (a Hard Reset, then the offers again), the PDP, the raw PDO words and the caps
   rules for R3.2 and R3.3.
-- Scan protocols and Validate PD Spec start from Link > Charger, as on the K2. Twins, PD Limit and Battery have
+- Scan protocols and Validate PD Spec start from Tools, as on the K2. Twins, PD Limit and Battery have
   their pages; PD Stress and Loop probe are not on the web yet and say so.
 - **Linux**: WebHID needs a udev rule for the hidraw node (`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0716", MODE="0666"`), WebUSB one for the USB node (`SUBSYSTEM=="usb", ATTR{idVendor}=="0716", ATTR{idProduct}=="5060", TAG+="uaccess"`). Only one program can hold the K2: close `k2_remote.py` and the flasher first.
 

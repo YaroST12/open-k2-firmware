@@ -680,7 +680,7 @@ and leaves VBUS at 0 V, and a second run needs `pd attach` again (hardware 2026-
 
 ## Use
 
-On the K2 the checks are **Tools > Validate PD Spec** (also Link > Charger > Validate PD Spec; code, command and tool names keep "PD Spec"). The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
+On the K2 the checks are **Tools > Validate PD Spec** (code, command and tool names keep "PD Spec"). The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
 slams, the keep-alive silences, the K2's Hard Reset and the detach gap. START waits for the charger to show its PD source caps (the Waiting page) and the port must carry no load; a K2 powered by the
 charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web PD Spec page)
 starts the same run.

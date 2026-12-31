@@ -93,21 +93,20 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
   - A section with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) lists one badge row per offer sorted by watts, the active mode kept in view. A state section (`No charger`, `Not read`, `PD missed`, `Type-C` ...) shows its word and up to two dim lines.
   - Chips mark exceptions (`3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
-  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract box is not a stop), `OK` opens that section's `View::Actions` page.
+  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract box is not a stop), `OK` opens that section's page (`View::Place`, 0.3).
 - A detach ends the session. The held Charger and Cable slices stay readable but stale (grey hero, a `LAST` pill
   replacing the chips, no amber or green) until the next attach, which drops the old offers, e-marker and Request at once. A
   sink that leaves while the charger stays shows its Sink slice stale the same way.
-- Slice Actions (`View::Actions`): compact slice header (`y 2..44`), then a pinned top `Reset & re-read` section (`Act::ResetLink`, separated by a 2 px `RowSpec::section_before` rule; it merges `Read again` on Charger). With a spoof armed it presents the identity (Ra + re-attach) and, like the Ask, takes over a 5 V PDO 1, non-EPR contract, but only one nobody holds; when the Ra is refused the plain rescan runs and the toast names why (`Spoof not shown. Contract`).
-  - On Charger, `Ask for 5A/EPR offers` (strip `Ask`) leads them when nothing is offered above 3 A and the cable may be why (`rdintent::link_cable`): PDO1's EPR bit, a charger rating (SCEDB PDP) above the best offer, or a top fixed level of 20 V at exactly 3 A. One press, never by itself: the K2 re-attaches as a 5 A EPR cable. Note `As a 5A cable. VBUS drops`, or `As a 5A cable. K2 reboots` when the charger powers the K2. Inline it is blocked (`Live sink. Unplug load`). Because the note says VBUS drops, the press takes over any 5 V PDO 1, non-EPR contract of the K2's own, held or not; a level above 5 V, EPR, the supply or its fuse, a trigger or a run refuse it with their reason, and a refusal leaves the spoof as it was.
+- A section's page (`View::Place`, 2026-12-31: one page in place of Actions, the spec sheet and the Log; layout in 0.3). `Reset & re-read` (`Act::ResetLink`) is on Charger, and on Sink while a device is inline. With a spoof armed it presents the identity (Ra + re-attach) and, like the Ask, takes over a 5 V PDO 1, non-EPR contract, but only one nobody holds; when the Ra is refused the plain rescan runs and the toast names why (`Spoof not shown. Contract`).
+  - On Charger, `Ask for 5A/EPR offers` (strip `Ask`) leads the actions when nothing is offered above 3 A and the cable may be why (`rdintent::link_cable`): PDO1's EPR bit, a charger rating (SCEDB PDP) above the best offer, or a top fixed level of 20 V at exactly 3 A. One press, never by itself: the K2 re-attaches as a 5 A EPR cable. Note `As a 5A cable. VBUS drops`, or `As a 5A cable. K2 reboots` when the charger powers the K2. Inline it is blocked (`Live sink. Unplug load`). Because the note says VBUS drops, the press takes over any 5 V PDO 1, non-EPR contract of the K2's own, held or not; a level above 5 V, EPR, the supply or its fuse, a trigger or a run refuse it with their reason, and a refusal leaves the spoof as it was.
   - The `CABLE 3A` chip needs certain evidence: the EPR bit, or a rating above 60 W over a 20 V 3 A top. Once a 5 A identity was presented and the charger kept 3 A (toast `Charger kept 3A`), the chip goes for that attach; the row stays.
   - Inline links, including mid-session links, arm a 2-press Hard Reset confirm, refused when bus-powered.
   - Standalone K2-owned contracts send sink Hard Reset when host-powered.
   - Other standalone/detached states run rescan + survey.
-  - The slice's own interrogation & tool entries follow, including `Spec & offers` / `Sink details`, which open the full scrollable `View::Spec` sheet. On Cable, `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held.
+  - Cable has `Read e-marker` and `Save cable`, Sink has `Ask device` and `Save as twin`. A read ends on the same page, with the rows filled in. The tools and the three libraries open from Tools only.
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): a full-height `kit::RowList` under two dim non-selectable section headers, with live readiness tags/notes.
-  - **Charger**: `Scan protocols` first (the charger test; Back and Long Back from it return to Tools, `Ui::ct_from_tools_`), `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
+  - **Charger**: `Scan protocols` first (the charger test; Back and Long Back from it return to Tools), `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
   - **Other**: the libraries first and side by side, a few presses from the top: `Charger library`, `Cable library` (`Menu::Emarker`), `Sink library`; then `Battery` (`Menu::Battery`), `Bench supply`, `Fuse`, `Charge limit`, `Spoof` and opt-in `Loop probe`.
-- The Link Charger, Cable and Sink saved lists are named `Library` (they open the Charger, Cable and Sink library, the same pages as from Tools).
 - Cable library (`EmarkerPage`, flow `EmMenu` in `ui_emmenu.hpp`, rail `CBL LIB`): the list, then a cable's page (2026-12-31): seven facts and under them the rows `Compat` and `Delete cable`, nothing scrolls. +/- move between the two rows, long OK shares. Delete arms in its row (amber `DELETE?`, OK reads `Confirm`, any other key only disarms); the second OK deletes, shows the list and the toast `Cable deleted`. `Compat` is left out where no menu level is free. The remote opens the list as `page cables`; `page emarker` keeps opening Link's Cable tab.
 - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from a charger card, a saved cable and a sink twin, all by a drill-in row. One page since 2026-12-31, one Back leaves it:
   - The kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts; `Limit`, coloured only when the cable or the charger holds the sink back), then one RowList from y74: the Source, Cable and Sink rows (icon, name, watts; a saved cable's rating as its note), a 2 px rule and the offers with verdict markers.
@@ -129,7 +128,7 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
 - A tool page opened from a place or `7 TOOLS` pops back to that page. Back from a tool over Lines exits to the
   owner's ring page (`Menu::Trigger`, `Menu::PdTrigger` and `Menu::Battery` belong to `Pos::Tools`). While `ports_busy()`
   refuses menus (charger test, release guard, twin, PD stress, PD spec, loop probe) the ring overlay says why instead of opening one.
-- ChargerTest: Back goes up to the Charger slice's Actions; long Back stops the run and shows the Link ring page.
+- ChargerTest: Back goes up to Tools; long Back stops the run and shows Tools in the ring.
 - Long Back target: an optional 9th byte of `/prefs.cfg`, written only when non-zero (older firmware reads a 9-byte
   file as defaults). It keeps the nine-page numbering (`uiprefs::kNineOf`), so older firmware reads the same page; a stored
   Lines or Ripple lands on Numbers / Graph. The K2 row `Long Back` picks one of the seven ring stops in the value editor; Home is the default. The
@@ -154,18 +153,18 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
 | part | geometry |
 |---|---|
 | Identity | y0..47, a two-row section (5.17, `kit::paint_ident`): the place name (`CHARGER`, `CABLE`, `SINK`) and its chips in the heading, the headline row in unit colours (`60W`, `3A 20V`, `20V 3A`), the line row dim (`2 offers, ID not asked`), then the section rule |
-| List | from y48 (`kit::kPlaceListY`), 9 slots of 21 px; whole-row scroll; a 4 px thumb lane at x220..223 |
-| Fact rows | the tool's own rows (offers, contract, e-marker fields, request) in ground, no hairlines |
-| Action rows | text x8; focus = inverse fill (Classic: the 3 px bar); a blocked tool `kInk3` with its tail word right-aligned to x216; a drill chevron when ready |
-| Keys | reading mode (no row focused): Dn/Up scroll by 6 rows, Dn takes the first action once it is on screen; OK runs the place's own read. With a row focused: Up/Dn move, Up past the first row lets go |
-| Fact line | the focused action's blocker in its tone, or its hint |
+| Action rows | a RowList from y48 (`kit::kPlaceListY`), one to three rows of 26 px, the focused one 14 px taller while it has a note; a blocked action is dim with its tail word, the note says why |
+| Fact rows | under a hairline at `ConnectionPage::facts_y()` (y88, y114 or y140): 7, 6 or 4 rows of 21 px with one, two or three actions; whole-row scroll, thumb lane |
+| Keys | the page opens on the first action. Up/Dn move over the actions; Dn past the last one, while facts are hidden, gives the facts the whole page (9 rows from y48, `facts_mode()`) and then scrolls them. OK, or Up at the top, returns to the actions. Back goes to the overview |
+| Order | Charger: `Limit` when a limit is known, the offers with the one in use marked, `Used`, the identity rows, one row per question with its answer, `Read` last. Cable: the e-marker rows. Sink: `ID`, `Request`, `State`, `Pwr`, then the rest |
+| Changing lists | the cursor stays on its action (`place_sel` keeps the action, not the row number), and the facts keep their scroll position, when the offers or the actions change |
 
 **The charger's answers** (2026-12-30). Nothing below shows without its answer, and a byte that means "not reported" shows nothing.
 - Headline: `45W, up to 65W` while the power now is below the maximum. `DPS` dim at the right end of this row: the heading
   has no room for a fourth chip beside `PD3.2 PPS 20V 3.25A`.
 - First row `Limit` in caution: the watts and the reason (`hot`, `shared`, `low input`), or `cable 3A`; no row without a reason.
-- Details adds `Power`, `Min`, `Temp`, `Battery`, `Country` and the UFCS rows (`UFCS`, `UF temp`, `UF ID`, `UF ver`, `UF cbl`, `UF err`).
-- Log adds one row per question asked: `answered`, `no answer`, `not supported`, `refused`.
+- The rows under the identity add `Power`, `Min`, `Temp`, `Battery`, `Country` and the UFCS rows (`UFCS`, `UF temp`, `UF ID`, `UF ver`, `UF cbl`, `UF err`).
+- One row per question: the answer itself, `no answer`, `not supported`, `refused`, or `not asked` when the K2 never sent it. `Read` counts the answers.
 - Toast (caution) when the power falls: `Charger cut to 45W: hot`, or `Charger cuts power` when the watts are not told.
 
 The empty state is the identity in dim (`No charger`, its line) over the action rows. No Details page: the fact table is
@@ -576,7 +575,7 @@ row opens over the charger test, so BACK returns to that row.
 
 The Tests list's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks).
 That count is the real plan with caps, or `ct::nominal_caps()` without caps. It is cached by input key. The Charger and Cable tabs keep their last read over sleep
-and detach (same charger, same cable). When empty, they say `No offers read` (no second line; the test caption went 2026-12-19) and `Not read` / `Actions: Read e-marker`.
+and detach (same charger, same cable). When empty, they say `No offers read` (no second line; the test caption went 2026-12-19) and `Not read` / `Use Read e-marker`.
 
 Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.png` (second column),
 `b_ct_steps.png` (verdict marker, volt tail, thumb), `ra_guard_refuse.png` (choices, no marker).
@@ -1732,8 +1731,8 @@ Sections are split by 2 px rules:
 ## 10 Twin-rail walkthrough
 
 1. Start in `Home`: the single 224 x 240 content body keeps the button strip on the physical button edge.
-2. Step the ring to Charger, Cable or Sink and press `OK`. The opposite rail shows the place name; `OK` enters
-   `Actions` and `Back` returns to `Info`, then to the ring. Short `Back` in the ring is Home; `Long Back` goes to the
+2. Open Link, pick Charger, Cable or Sink and press `OK`. The opposite rail shows the place name; `Back` returns
+   to the overview, then to the ring. Short `Back` in the ring is Home; `Long Back` goes to the
    Settings target.
 3. Check the four rotations. The button rail and opposite telemetry rail must frame one body rectangle:
    208 x 240 in portrait and 240 x 208 in landscape.
