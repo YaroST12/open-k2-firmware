@@ -603,7 +603,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   cable. Read: the cable alone, **no charger**.
 - **Read, on-device:** Tools, `E-marker`; connect the cable between the two ports (the K2 powers VCONN);
   OK = `Scan` (or `Listen` when a charger is present: listen only). Result: `5A 50V 240W` plus pills.
-  Long OK opens the `Menu`: `Save cable`, `Saved cables N`.
+  Long OK opens the `Menu`: `Save cable`, `Library` (also Tools, `Cable library`).
 - **Read, remote:**
   ```bash
   R action emarker                   # run the scan (15 s timeout inside the CLI)

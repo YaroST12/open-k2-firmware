@@ -277,7 +277,7 @@ shown as `major.minor`.
 
 **Page indices.** `include/k2/ui/ui_types.hpp`: `Page` = Home 0, Detail 1, ChargerTest 2, Lines 3, Tools 4,
 Settings 5, Graphs 6 (`Count` = 7). `Menu` (modal submenus, never in the rotation) = Trigger, Emarker (the cable
-e-marker/saved-cables list, opened from Connection), PdTrigger, CableR (retired in 1.4: the slot stays and never opens),
+Cable library, opened from Tools and Connection), PdTrigger, CableR (retired in 1.4: the slot stays and never opens),
 BlackBox (page removed 2026-12-12: the id refuses, tool slot 7 retired), Spoof, UsbLink, Autorotate, Cards, Share,
 Connection, Diag, QrTest, Twin, LoopProbe, PdStress, Diagnosis, Battery, Memory (`Count` = 19). `GET_STATE.page` reports
 `kMenuPageBase` (= `Page::Count` = 7) + `Menu` while a submenu is open, so Connection is 17, Diag 18 and PdStress 22

@@ -117,10 +117,11 @@ Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers
 | Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage, or for a QC, AFC, FCP/SCP or VOOC level on D+/D- (**Scan** finds what it speaks) |
 | Validate PD Spec | no-load checks of a PD charger against the specification limits, with the PPS and AVS sweeps |
 | **Other** | |
+| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger and offer list, shareable as a QR code |
+| Cable library | saved e-marker identities: facts, Compat checks, delete, shareable as a QR code |
+| Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
-| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger and offer list, shareable as a QR code |
-| Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
 A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Limit (`K2_PDLIMIT=1`), PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image. The Black Box captures are read on the web dashboard (see Log and K2).
 
@@ -302,7 +303,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | Picture in `docs/guide/img` | Frame | Driver |
 | :--- | :--- | :--- |
 | `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring03_link_act` | `test_ui_mockup` |
-| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
+| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_page_r0` | `test_ui_pages` |
 | `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
 | `charger-results` | `cards_list` | `test_ui_cards` |
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
