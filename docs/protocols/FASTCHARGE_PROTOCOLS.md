@@ -340,6 +340,8 @@ current. Remote only, no UI entry:
       the ramp-end ask, 0.52 s).
     - The `0x86` word is the current limit asked for, 100 mA per count (0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A, 0x06D
       10.9 A).
+      Seen under load on 2026-12-31 (OnePlus 15 from an empty battery, A-to-C cable): 0x06D peak 10.55 A, 0x050 (8.0 A) 8.14 A, 0x046 (7.0 A) 7.10 A. Under
+      0x05B (9.1 A) the phone took 8.31 A.
     - Phone's later escapes come every 34 polls (1.5 s: 0x06D, 0x00F, then the second ask).
     - Probe asks upward, 0x00F, 0x028, 0x03F, 0x06D, and escapes every 6 polls (`kProbeEscGapPolls`, 0.26 s) after the
       first, because a no-load session ends about 3.3 s after the wake. With 6 polls the four asks go out at 0, 0.52,
@@ -380,6 +382,10 @@ current. Remote only, no UI entry:
       in 1) when the adapter starts its next command.
     - Fix: no Black Box save and no ring erase while the trigger runs (`src/core/main_loop.cpp`). The capture is saved
       after the run.
+    - 2026-12-31, 1.4.3-842, USB-C port, no load: the adapter itself goes quiet, 38 commands after the first `0x86` behind the ramp (39 with an escape), about 1.7 s.
+      The same in six runs with an ask of 0.1, 0.5 and 10.9 A, `0x82` words 0x010, 0x051, 0x07E and the phone's, and VBUS peaks of 8.7 to 11.0 V. The recording is full
+      at 3008 edges now and the stop did not move, so it is not the cause. A phone that draws current goes on: 923 pairs and more than 1470 pairs until the end
+      of the watch. Likely a no-load cutoff; not proven without a load.
     - Unproven on hardware: the next run must pass 72 pairs. Its `diag:` line tells which part held: recording ended
       `full` with a small poll gap = the gate worked; the last edge right after the last pair = the adapter itself went
       quiet.

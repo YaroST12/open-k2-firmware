@@ -371,14 +371,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## OnePlus or OPPO charger
 
-- **PD Spec after a SuperVOOC step: every waveform check read "capture busy"** Seen 2026-12-29 (1.4.3-605, 48 V K2,
-  Baseus 140W, twice: 25 pass, 1 fail, 44 skip, 2 unverified): the D+/D- sniffer kept the shared RAM until a reboot.
-  Fixed in f84ccea8: an idle sniffer gives it to the capture, its last recording then reads "released", and a refused capture
-  logs `[PDSPEC] capture refused` with the holder. Verified
-  2026-12-29 (1.4.3-634) with the passive sniffer (`lab sniff arm`, `cancel`, then `transcap arm` and PD Spec): a live
-  sniffer refuses, an idle one gives the RAM, no "capture busy". **Check:** the SuperVOOC trigger's own path, on the OnePlus
-  120W: Deep with its SuperVOOC step, then PD Spec without a reboot: no "capture busy" row, no `capture refused` line;
-  `k2_remote fc svooc-log` then says the recording is gone, and a second Deep runs its SuperVOOC step as before.
 - **Deep Charger Test and PD Spec: one sweep, two readers** (user 2026-12-15; superseded). Deep and PD Spec are
   separate again; since 2026-12-19 the charger test runs no PD sweeps. Built and verified 2026-12-24: the upward QC3
   and UFCS sweeps, the Cable, D+/D- and Switch rows (9ee30a52, d46624f8), and Last result on Review (d4c74907). The
