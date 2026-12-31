@@ -855,7 +855,7 @@ bool CardsPage::go(Mode m) {
     return true;
 }
 
-// Compat then Delete, the pages below a card's last row; BACK returns to `from`.
+// The stop below a card's last row, on its Compat row (else on Delete); BACK returns to `from`.
 bool CardsPage::go_tail(Mode from) {
     back_mode_ = from;
     confirm_until_ = 0;
@@ -934,18 +934,13 @@ bool CardsPage::on_event(Event e) {
 #endif
             return true;
         }
-        if (step > 0) {
-            confirm_until_ = 0;
-            return go(Mode::Delete);
-        }
-        return leave_tail();   // Back, -
-        return true;
+        return step > 0 ? go(Mode::Delete) : leave_tail();   // Back, -
     case Mode::Delete: {
         const bool armed = confirm_until_ != 0 && int32_t(ctx_.now - confirm_until_) < 0;
         if (e.button == Button::Ok && !armed) {   // first OK arms, the bar drains over the confirm window
             confirm_until_ = ctx_.now + Ui::kConfirmWindowMs;
             if (confirm_until_ == 0) confirm_until_ = 1;
-            return true;
+            return go(mode_);
         }
         confirm_until_ = 0;
         if (e.button == Button::Ok) {
@@ -959,7 +954,7 @@ bool CardsPage::on_event(Event e) {
             note_until_ = ctx_.now + 2500;
             return go(Mode::List);
         }
-        if (armed || step > 0) return true;   // any other key only disarms; + does nothing: Delete is the last page
+        if (armed || step > 0) return go(mode_);   // any other key only disarms; + does nothing: Delete is the last item
         return step < 0 && compat_stop() ? go(Mode::Compat) : leave_tail();
     }
     }
@@ -995,7 +990,8 @@ void CardsPage::update(uint32_t now_ms) {
     title_badge(false);
     if (note_until_ && int32_t(now_ms - note_until_) >= 0) { note_until_ = 0; note_.clear(); }
     // Content signature: mode, card list, store generation, note -- any change rebuilds the body.
-    uint32_t csig = mix_u32(uint32_t(mode_) * 7u + uint32_t(n_) * 1031u + 1u, rc::hw::generation());
+    const Mode page = mode_ == Mode::Compat ? Mode::Delete : mode_;   // one stop, two places of its cursor
+    uint32_t csig = mix_u32(uint32_t(page) * 7u + uint32_t(n_) * 1031u + 1u, rc::hw::generation());
     for (int i = 0; i < n_; i++) csig = mix_u32(csig, nums_[i]);
     csig = pg::mix_str(csig, note_.view());
     // Move signature: +/- navigation only.
@@ -1010,20 +1006,19 @@ void CardsPage::update(uint32_t now_ms) {
         case Mode::List:    n_ ? paint_list(true) : paint_empty(); break;
         case Mode::Detail:  paint_detail(); break;
         case Mode::Spec:    paint_spec(); break;
-        case Mode::Compat:  paint_compat(true); break;
-        case Mode::Delete:  paint_delete(now_ms, true); break;
+        case Mode::Compat:
+        case Mode::Delete:  paint_tail(now_ms, true); break;
         }
         painted_ = !(ctx_.budget && ctx_.budget->more);
         return;
     }
-    if (mode_ == Mode::Delete) { paint_delete(now_ms, false); return; }   // the armed bar drains every tick
-    if (painted_ && msig == sig_ && !(mode_ == Mode::List && ctx_.rows.gliding())) return;   // the thumb glides past the key
+    if (painted_ && msig == sig_ && confirm_until_ == 0 && !(mode_ == Mode::List && ctx_.rows.gliding())) return;   // the thumb glides past the key, the armed bar drains
     sig_ = msig;
     // Navigation-only change (or continuing a sliced list draw): no body wipe; the list writes only the rows that changed,
     // the card's grid repaints the rows whose focus or place changed.
     if (mode_ == Mode::List) { if (n_ > 0) paint_list(false); }
     else if (mode_ == Mode::Detail || mode_ == Mode::Spec) paint_grid();
-    else if (mode_ == Mode::Compat) paint_compat(false);
+    else paint_tail(now_ms, false);
     painted_ = !(ctx_.budget && ctx_.budget->more);
 }
 
@@ -1412,25 +1407,20 @@ void CardsPage::paint_card_head() {
 
 bool CardsPage::compat_stop() const { return K2_TWIN && ctx_.ui->menu_room(); }
 
-// The stop past the card's last row: the card's head, then one drill-in row (OK opens Compat with this card as the source).
-void CardsPage::paint_compat(bool full) {
+// The stop past the card's last row: the card's head, the Compat row (OK opens Compat with this card as the source) and the Delete cell.
+void CardsPage::paint_tail(uint32_t now_ms, bool full) {
     const Surface &c = ctx_.content;
+    const bool compat = compat_stop(), on = mode_ == Mode::Delete;
     if (full) {
         paint_card_head();
-        ctx_.rows.init(c, kDY, [](void *, int, bool, kit::RowSpec &out) { out.text = K2_PSV("Compat"); out.chevron = true; }, nullptr);
+        ctx_.rows.init_rows(c, kDY, [](void *, int, bool, kit::RowSpec &out) { out.text = K2_PSV("Compat"); out.chevron = true; }, nullptr, 1);
         ctx_.rows.invalidate();
+        action_.init(c, kDY + 8 + (compat ? kit::kRowH : 0), 64);
     }
-    ctx_.rows.set_count(1);
-    ctx_.rows.select(0);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
-
-// The page past the card's last row: the card's head, then the one thing OK can do here (the kit ActionCell).
-void CardsPage::paint_delete(uint32_t now_ms, bool full) {
-    const Surface &c = ctx_.content;
-    if (full) {
-        paint_card_head();
-        action_.init(c, kDY + 8, 64);
+    if (compat) {
+        ctx_.rows.set_count(1);
+        ctx_.rows.select(on ? -1 : 0);
+        ctx_.rows.draw(now_ms, ctx_.budget);
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
     if (confirm_until_ != 0) {
@@ -1438,7 +1428,7 @@ void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     } else {
         uint16_t g[rc::kMaxLists];
         const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes
-        action_.draw_idle(K2_PSV("DELETE"), lists > 1 ? K2_PSV("Only this list is lost") : K2_PSV("History is lost for good"));
+        action_.draw_idle(K2_PSV("DELETE"), lists > 1 ? K2_PSV("Only this list is lost") : K2_PSV("History is lost for good"), nullptr, on);
     }
 }
 
