@@ -35,9 +35,9 @@ powered cable, sends SOP' Discover Identity, and the armed e-marker spoof answer
     the comeback boot answers the charger's fresh attach (`/rd.rec`, `k2/core/rd_comeback.hpp`). The lab ops for
     measuring this are `k2_remote pd-reread --pin N`, `--relook` and `--rd-glitch MS`.
 - Evidence: Baseus 140 W run with the spoof armed passes "EPR fixed: 28 V, all pass" (28.28 V measured); the same trigger on the bottom/passive path negotiates 28 V 5 A.
-- UI: one identity list in the wizard's Cable step (step 3 of 5). Its rows are Next, OFF, the four captured built-ins
+- UI: one identity list, opened by the Spoof row of the charger test's Review. Its rows are OFF, the captured built-ins
   below (with their chip labels), then one row per saved clone in the e-marker library. The built-ins show even with an
-  empty library. The chosen row wears the "USE" pill. OK on a row only selects it and arms nothing. OFF means no Ra and
+  empty library. The chosen row has the solid square. OK on a row only selects it and arms nothing. OFF means no Ra and
   no spoof.
   - START (Review) takes two OKs. The first opens the confirm window and changes nothing. The second runs the Ra guard
     (a refusal opens the Refuse stage with nothing armed), arms the chosen identity, turns Ra mode on until the run ends

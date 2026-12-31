@@ -850,9 +850,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   also drops the last full read (CHARGER_QUIRKS, the source's cable read row): NOVOO 100W with an e-marked cable,
   `pd attach` and Link Reset & re-read x3, an `[EMARK]` line each time and the contract back.
 - **Charger test Review: the "PPS 21V on a 20V cable" pill lies over the Tests row** Fixed on k2/fcdark-1224: the top
-  pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. **Check:** Review
-  with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: only the pill in the first row while it is up,
-  "Tests" whole after it; arm START and wait 3 s: `debug lcd` paint_px goes up by about 10,000 when the pill goes.
+  pill is 18 rows high and a portrait pass that removes it repaints only its rows. Host tests only. Since 2026-12-31 the pill
+  is at the bottom while START has the cursor. **Check:** Review with a 5 A 20V cable and a charger with PPS 21V, 0 and 90 degrees: with
+  "Last result" focused only the pill in the first row while it is up, "Tests" whole after it; arm START and wait 3 s: `debug lcd` paint_px goes up by about 10,000 when the pill goes.
 - **One 0 mV sample in "Return to 5V" ended the run "source lost"** Fixed in 08492f7b: VBUS has to stay dark 50 ms;
   the injected glitches are verified 2026-12-23 (1.4.3-282, Baseus 140W, 25 pass 0 fail). **Check:** a real unplug
   during "Return to 5V" still ends the run.
@@ -908,9 +908,9 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** with the splitter port asleep and Wake sleeping port off: the Source tab and bar say "Source asleep:
   START or Refresh wakes it"; `ct_start.py` START waits for VBUS and runs, or names "source looks asleep". Also see
   that the boot scan no longer latches the CC2 bias net first (wake about 3 s late).
-- **Charger test: "Cable OFF" says nothing about what it does** (2026-11-10, user). Step 2 is now "Spoof cable" with
+- **Charger test: "Cable OFF" says nothing about what it does** (2026-11-10, user). Its list, now behind Review's Spoof row, has
   first row "Off (real cable)", and the Refuse stage says why, with `Start anyway` and `Start, skip spoof` (2030c3b).
-  **Check:** screenshots of step 2, Review and the Refuse stage (real cable between charger and K2); "Start, skip
+  **Check:** screenshots of that list, Review and the Refuse stage (real cable between charger and K2); "Start, skip
   spoof" leaves the stored pick unchanged.
 - **Crossed CC through the K2: tell the user to flip a cable** (2026-11-10). A passive detector shows "CROSSED: flip
   one" when VBUS is dark (7d1ae17). Not reproduced that afternoon, so the cause is unproven.
@@ -1292,6 +1292,15 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   `press plus --no-wait` then `--json state` gives `ring_target`. K2 page: OK twice on the box after a boot opens Scan setup and changes
   nothing; quick PLUS presses from the first row leave no half row. HID and WebUSB off and on with a replug, Wake port on wakes a sleeping charger, Boot info and
   Share log show a QR code a phone reads. `stack_free` in the heartbeat after a walk of the ring.
+- **Scan protocols opens on Review** Built 2026-12-31 (481bf564), part of the screen consolidation: two OK presses repeat the last test,
+  and Tests, Depth and Spoof open from Review rows instead of coming first. Not verified on hardware; host tests and ARM build only.
+  **Check:**
+  - After a reboot the page opens on START with `All tests`, the stored level and the stored cable (`EPR 50V 5A` when none was picked).
+  - Each of the three rows opens its list on the pick in force. A pick comes back on START, BACK on the row, and BACK on Review leaves.
+  - START still takes two presses, and a load or a cable on the plug still refuses it.
+  - "Last result" reads `In memory` after a run and opens its Results; after a reboot `Saved`, and opens the card.
+  - With no VBUS the status pill is at the bottom, and jumps to the top when "Last result" has the cursor. No old pixels stay behind, 0 and 90 degrees.
+  - `ui_walk.py` completes 8 rounds, and `ct_start.py` runs a Light test with the same summary as before.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** Fixed in 7d1e9ec0: the Cards list
   thumb stopped one move behind the cursor (host test `test_ui_capture`). **Check:** Charger library with more cards
   than fit, walk to the end and back: the thumb ends at the bottom and at the top without a further key.

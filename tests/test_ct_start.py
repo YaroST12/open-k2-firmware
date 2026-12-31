@@ -288,13 +288,7 @@ class StartRun(unittest.TestCase):
             def where(self):
                 return ("home", 0)
 
-            def to_algorithms(self):
-                return True
-
-            def pick_all(self):
-                return True
-
-            def press(self, *a):
+            def to_start(self):
                 return True
 
         with patch.dict(os.environ, {"K2_TRANSPORT": "hid"}), \
@@ -502,22 +496,105 @@ class LevelOption(unittest.TestCase):
                 ct_start.parse_args(args)
 
 
-class ReviewCursor(unittest.TestCase):
-    """START is Review's only row (row 0), and Tests's All tests preset is row 0: the walker expects the
-    firmware's own kStartRow after a pick on Cable and kPresetFirst on Tests."""
+class SetupUi:
+    """The charger test's setup screens as the firmware moves them, for the walker: `old` opens on Tests and goes Tests, Cable, Review
+    with START as Review's row 0; otherwise Review comes first and its rows open the pickers. `started` counts OK presses on START."""
+    MASK = 0x38FFFF
 
-    def test_the_walker_expects_the_firmware_start_row(self):
+    def __init__(self, old, stage=None, cursor=None, last=True):
+        self.old, self.last, self.started, self.left = old, last, 0, False
+        self.start = 0 if old else 3
+        self.stage = stage or ("algorithms" if old else "review")
+        self.cursor = cursor if cursor is not None else (0 if self.stage != "review" else self.start)
+        self.mask = 0x7                       # something else was picked
+
+    def rows(self):
+        if self.stage == "review":
+            return self.start + 1 + self.last
+        return {"algorithms": 5 + ((1 + self.last) if self.old else 0), "custom": 7, "group": 3, "cable": 9}.get(self.stage, 2)
+
+    def go(self, stage, cursor):
+        self.stage, self.cursor = stage, cursor
+
+    def press(self, button, long):
+        if button in ("plus", "minus"):
+            self.cursor = max(0, min(self.rows() - 1, self.cursor + (1 if button == "plus" else -1)))
+        elif button == "back":
+            to = {"group": ("custom", 0), "custom": ("algorithms", 4), "refuse": ("review", self.start), "waiting": ("review", self.start),
+                  "listwarn": ("review", self.start), "cable": ("algorithms", 0) if self.old else ("review", 2),
+                  "algorithms": None if self.old else ("review", 0), "review": ("cable", 1) if self.old else None}[self.stage]
+            if to is None:
+                self.left = True
+            else:
+                self.go(*to)
+        elif self.stage == "algorithms" and self.cursor == 0:
+            self.mask = self.MASK
+            self.go("cable", 1) if self.old else self.go("review", self.start)
+        elif self.stage == "algorithms" and self.cursor == 4:
+            self.go("custom", 0)
+        elif self.stage == "custom" and long:
+            self.go("group", 0)
+        elif self.stage == "cable":
+            self.go("review", self.start)
+        elif self.stage == "review" and self.cursor == self.start:
+            self.started += 1
+        elif self.stage == "review" and not self.old and self.cursor in (0, 2):
+            self.go("algorithms" if self.cursor == 0 else "cable", 0)
+        else:
+            raise AssertionError(f"OK on {self.stage} row {self.cursor}")
+
+    def call(self, cmd, payload=b""):         # RemoteLink.call: the view (0x0B req [3]) is all the walker reads through it
+        kr = ct_start.kr
+        assert (cmd, payload) == (kr.CMD_CHARGER_TEST, bytes([3]))
+        fixed = bytes([kr.TEST_STAGES.index(self.stage), self.cursor, self.rows()])
+        return kr.Response(cmd, 1, 0, fixed.ljust(kr.CT_VIEW_FIXED, b"\0"))
+
+
+class ReviewCursor(unittest.TestCase):
+    """The walker's rows are the firmware's own, and it reaches Review's START on both setup orders without an OK on START."""
+
+    def walk(self, ui):
+        import ui_walk
+        walk = ui_walk.Walk(ui)
+        for name, fake in (("cmd_press", lambda link, a: ui.press(a.button, a.long)),
+                           ("cmd_charger_test", lambda link, a: {"stage": ui.stage, "cursor": ui.cursor,
+                                                                 "selection": {"configured_mask": ui.mask}})):
+            p = patch.object(ui_walk.kr, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.object(ui_walk.time, "sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+        return walk
+
+    def test_the_walker_expects_the_firmware_rows(self):
         import re
         import ui_walk
         src = (Path(__file__).resolve().parent.parent / "src" / "ui" / "ui_charger_test.cpp").read_text()
-        m_start = re.search(r"constexpr int kStartRow = (\d+);", src)
-        m_alg = re.search(r"constexpr int kFamilyCount = \d+, kPresetFirst = (\d+), kPresets = \d+, kCustomRow = (\d+),", src)
-        self.assertIsNotNone(m_start)
+        m_review = re.search(r"constexpr int kTestsRow = (\d+), kDepthRow = \d+, kSpoofRow = (\d+), kStartRow = (\d+),", src)
+        m_alg = re.search(r"constexpr int kFamilyCount = \d+, kPresets = \d+, kCustomRow = (\d+);", src)
+        self.assertIsNotNone(m_review)
         self.assertIsNotNone(m_alg)
-        self.assertEqual(ui_walk.START_ROW, int(m_start.group(1)))
-        self.assertEqual(ui_walk.ALG_ALL_ROW, int(m_alg.group(1)))
-        self.assertEqual(ui_walk.ALG_CUSTOM_ROW, int(m_alg.group(2)))
-        self.assertIs(ct_start.START_ROW, ui_walk.START_ROW)
+        self.assertEqual((ui_walk.TESTS_ROW, ui_walk.SPOOF_ROW, ui_walk.START_ROW), tuple(map(int, m_review.groups())))
+        self.assertEqual((ui_walk.ALG_ALL_ROW, ui_walk.ALG_CUSTOM_ROW), (0, int(m_alg.group(1))))
+
+    def test_start_is_reached_from_every_setup_screen(self):
+        for old in (False, True):
+            for last in (False, True):
+                for stage in ("algorithms", "custom", "group", "cable", "review", "refuse", "waiting", "listwarn"):
+                    with self.subTest(old=old, last=last, stage=stage):
+                        ui = SetupUi(old, stage, last=last)
+                        self.assertTrue(self.walk(ui).to_start())
+                        self.assertEqual((ui.stage, ui.cursor, ui.mask), ("review", ui.start, ui.MASK))
+                        self.assertEqual((ui.started, ui.left), (0, False))
+
+    def test_a_round_never_presses_start(self):
+        for old in (False, True):
+            with self.subTest(old=old):
+                ui = SetupUi(old)
+                w = self.walk(ui)
+                self.assertTrue(w.round() and w.round(), w.log)
+                self.assertEqual((ui.started, ui.left, w.dropped, w.wrong), (0, False, 0, 0))
 
 
 class SendLevel(unittest.TestCase):
@@ -617,13 +694,7 @@ class CableDefaultRun(unittest.TestCase):
             def where(self):
                 return ("home", 0)
 
-            def to_algorithms(self):
-                return True
-
-            def pick_all(self):
-                return True
-
-            def press(self, *a):
+            def to_start(self):
                 return True
 
         def cable(link, choice=None):
@@ -749,13 +820,7 @@ class LockReleaseAfterStart(unittest.TestCase):
             def where(self):
                 return ("home", 0)
 
-            def to_algorithms(self):
-                return True
-
-            def pick_all(self):
-                return True
-
-            def press(self, *a):
+            def to_start(self):
                 return True
 
         def fake_ct(link, a):

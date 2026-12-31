@@ -232,7 +232,7 @@ void ct_deep(uint8_t rot, const char *prefix) {
     ui.init(g_now); ui.set_rotation(rot, g_now); ui.tick(g_now);
     ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), g_now); ct_settle(ui);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    ct_top(ui); ct_move(ui, 2); ct_press(ui, Button::Ok);   // the "PD only" preset (fixed, PPS, AVS; walks, sweeps, spec): Cable step
+    ct_top(ui); ct_move(ui, 2); ct_press(ui, Button::Ok);   // the "PD only" preset (fixed, PPS, AVS; walks, sweeps, spec): Spoof list
     ct_press(ui, Button::Ok);                              // keep the cable: Review
     CHECK_EQ(ui.charger_test_stage(), 4);
     ct_press(ui, Button::Ok);                              // START arms

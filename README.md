@@ -127,24 +127,25 @@ A row the current setup blocks is grey with a short reason (for example `load`: 
 
 ### Scan protocols
 
-Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
+Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It opens on Review with your last picks filled in, steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="Scan protocols: pick the tests"></td>
-<td align="center"><img src="docs/img/ui/ct-review.png" width="240" alt="Review step with START"></td>
-<td align="center"><img src="docs/img/ui/ct-confirm.png" width="240" alt="START armed: CONFIRM"></td>
+<td align="center"><img src="docs/img/ui/ct-review.png" width="240" alt="Scan protocols opens on Review, on START"></td>
+<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="The Tests list behind Review's Tests row"></td>
+<td align="center"><img src="docs/img/ui/ct-confirm.png" width="240" alt="START armed: START?"></td>
 </tr>
 <tr>
-<td align="center"><sub>Tests: pick a preset</sub></td>
 <td align="center"><sub>Review: the plan and START</sub></td>
+<td align="center"><sub>Tests: pick a preset</sub></td>
 <td align="center"><sub>OK again within 5 s</sub></td>
 </tr>
 </table>
 
-- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...) and opens Last results and Settings. The depth comes from K2 > Scan setup > Test level: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
-- **Spoof cable** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
-- **Review** shows the plan; the first **OK** arms START (orange CONFIRM, a 5 s bar), the second starts the run.
+- **Review** shows the plan. The first **OK** arms START (orange, a 5 s bar), the second starts the run. Its rows Tests, Depth and Spoof open the picks, and **Last result** opens the last run, from memory or from its saved card.
+- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...).
+- **Depth** opens Scan setup, where Test level is: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
+- **Spoof** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
 
 <table>
 <tr>

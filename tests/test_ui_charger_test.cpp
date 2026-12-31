@@ -30,7 +30,6 @@
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/ui/ui_style.hpp"
-#include "k2/ui/ui_setup_page.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/trunc.hpp"
 #include "overlap_log.h"
@@ -75,25 +74,36 @@ static void open(Ui& ui) {
     ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
     if (ui.context().screen.x != 16) std::fprintf(stderr, "OPEN screen x=%d expected=16 content=%d\n", ui.context().screen.x, ui.context().content.w);
 }
-// A preset pick advances (there is no Next row): the first preset ("All tests", row 0) goes on to the Cable step.
-static void cable(Ui& ui, uint32_t now = 1200) {
-    top(ui, now); press(ui, Button::Ok, now); settle(ui, now);
-    CHECK_EQ(ui.charger_test_stage(), 2);
-}
-// A cable pick selects and advances: the cursor starts on the cable in force, so one OK keeps it and goes on to Review.
-static void review(Ui& ui, uint32_t now = 1200) {
-    cable(ui, now); press(ui, Button::Ok, now); settle(ui, now);
-    CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), 0);   // START (row 0)
-}
-constexpr int kCustomStage = 14;   // Stage::Custom, the per-family / per-algorithm list under Tests step "Custom..." (not a numbered step)
-// Tests step rows (0-based): 0 All tests, 1 PD only, 2 Legacy only, 3 Vendor modes, 4 Custom..., then Last results (after a run), Settings.
+constexpr int kTestsStage = 0, kCableStage = 2, kReviewStage = 4;
+constexpr int kCustomStage = 14;   // Stage::Custom, the per-family / per-algorithm list under the Tests list's "Custom..."
+// Review rows, the page's first screen: Tests, Depth and Spoof open their pickers, START has the cursor, "Last result" once there is one.
+constexpr int kTestsRow = 0, kDepthRow = 1, kSpoofRow = 2, kStartRow = 3, kLastRow = 4;
+// Tests list rows: 0 All tests, 1 PD only, 2 Legacy only, 3 Vendor modes, 4 Custom...
 constexpr int kAllRow = 0, kPdRow = 1, kLegacyRow = 2, kVendorRow = 3, kCustomRow = 4;
-constexpr int kSettingsRow = 5;   // the last Tests row before a run exists (Last results comes before it once one does)
+// OK on a Review row, from Review or from a picker (BACK closes it first).
+static void open_row(Ui& ui, int row, uint32_t now = 1200) {
+    for (int i = 0; i < 4 && ui.charger_test_stage() != kReviewStage; ++i) press(ui, Button::Back, now);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage);
+    top(ui, now); move(ui, row, now); press(ui, Button::Ok, now); settle(ui, now);
+}
+static void tests(Ui& ui, uint32_t now = 1200) {   // the Tests list, on the pick in force
+    if (ui.charger_test_stage() != kTestsStage) open_row(ui, kTestsRow, now);
+    CHECK_EQ(ui.charger_test_stage(), kTestsStage);
+}
+// "All tests" picked: a pick returns to Review with the cursor on START.
+static void review(Ui& ui, uint32_t now = 1200) {
+    tests(ui, now); top(ui, now); press(ui, Button::Ok, now); settle(ui, now);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
+}
+static void cable(Ui& ui, uint32_t now = 1200) {   // "All tests" picked, then the identity list, on the one in force
+    review(ui, now); open_row(ui, kSpoofRow, now);
+    CHECK_EQ(ui.charger_test_stage(), kCableStage);
+}
 // Custom list rows (the families in run order): 0 Huawei/Honor, 1 Samsung, 2 OPPO/vivo, 3 Xiaomi/Redmi, 4 USB PD,
-// 5 QC/UFCS, 6 Done (to the Cable step). Short OK toggles a family, long OK opens its entries.
+// 5 QC/UFCS, 6 Done (back to Review). Short OK toggles a family, long OK opens its entries.
 constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4, kFamQc = 5, kFamDone = 6;
-static void custom(Ui& ui, uint32_t now = 1200) {   // from the Tests step: open the Custom list
-    top(ui, now); move(ui, kCustomRow, now); press(ui, Button::Ok, now); settle(ui, now);
+static void custom(Ui& ui, uint32_t now = 1200) {   // open the Custom list
+    tests(ui, now); top(ui, now); move(ui, kCustomRow, now); press(ui, Button::Ok, now); settle(ui, now);
     CHECK_EQ(ui.charger_test_stage(), kCustomStage);
 }
 static void long_ok(Ui& ui, uint32_t now = 1200) { ui.on_button(Button::Ok, ButtonEvent::Long, now); }
@@ -102,15 +112,12 @@ static void open_group(Ui& ui, int family, uint32_t now = 1200) {
     top(ui, now); move(ui, family, now); long_ok(ui, now); settle(ui, now);
     CHECK_EQ(ui.charger_test_stage(), 1);
 }
-// From the Custom list: Done goes on to the Cable step, one OK keeps the cable and goes on to Review.
-static void custom_done_review(Ui& ui, uint32_t now = 1200) {
+static void custom_done_review(Ui& ui, uint32_t now = 1200) {   // from the Custom list: Done returns to Review
     top(ui, now); move(ui, kFamDone, now); press(ui, Button::Ok, now); settle(ui, now);
-    CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Ok, now); settle(ui, now);
-    CHECK_EQ(ui.charger_test_stage(), 4);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
 }
-// Only VIVO armed (a short legacy run): from the Tests step, clear the five toggleable families, open OPPO's entries, pick the
-// fifth one, then Back, Done, the cable and Review.
+// Only VIVO armed (a short legacy run): clear the five toggleable families, open OPPO's entries, pick the
+// fifth one, then Back, Done and Review.
 static void only_vivo_review(Ui& ui, uint32_t now = 1200) {
     custom(ui, now);
     for (int fam : {kFamHuawei, kFamSamsung, kFamOppo, kFamPd, kFamQc}) { top(ui, now); move(ui, fam, now); press(ui, Button::Ok, now); }
@@ -129,7 +136,7 @@ constexpr int kResumeStage = 9;    // Stage::Resume
 constexpr int kRefuseY = k2::runlay::kRefuseRowsY;      // the Refuse stage's answer rows start here (under the alert band and its two lines)
 // Cable rows (the one identity list): 0 Off, 1..7 the seven built-in chips (ids 1, 2, 4, 8..11), 8.. the saved clones.
 constexpr int kOffRow = 0, kBuiltinRow = 1, kSavedRow = 8;
-// Pick a cable-identity row from the top of the Cable step: it selects the choice and advances to Review (nothing is armed).
+// Pick a row of the identity list: it selects the choice and returns to Review (nothing is armed).
 static void pick_row(Ui& ui, int row, uint32_t now = 1200) {
     top(ui, now); move(ui, row, now); press(ui, Button::Ok, now); settle(ui, now);
 }
@@ -210,7 +217,7 @@ static void read_results(Ui& ui) {
 }
 static void test_confirmation_and_capture() {
     fixture(); Ui ui; open(ui);
-    CHECK_EQ(ui.list_state().count, 6);     CHECK_EQ(ui.list_state().visible, 8);   // four presets, Custom..., Settings (no run to view yet)
+    CHECK_EQ(ui.list_state().count, 4);   // Tests, Depth, Spoof, START (no run to view yet)
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);   // the OEM units come first in the default order: keep the timeline short
     review(ui);
@@ -277,15 +284,12 @@ static void test_group_selection_and_empty_refusal() {
     top(ui);
     for (const int f : {kFamHuawei, kFamSamsung, kFamOppo, kFamPd, kFamQc}) { top(ui); move(ui, f); press(ui, Button::Ok); }
     CHECK_EQ(algos(ui), 0);
-    top(ui); move(ui, kFamDone); press(ui, Button::Ok);   // Done: the Cable step
-    CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 4);
+    top(ui); move(ui, kFamDone); press(ui, Button::Ok);   // Done: Review
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage);
     start_press(ui, 1300); start_press(ui, 1400);
     CHECK_EQ(ui.charger_test_busy(), false); CHECK_EQ(ui.charger_test_results().run_id(), 0);
     no_operations();
-    press(ui, Button::Back); press(ui, Button::Back);   // Review -> Cable -> Tests
-    CHECK_EQ(ui.charger_test_stage(), 0);
-    top(ui); move(ui, kAllRow); press(ui, Button::Ok);   // the "All tests" preset brings the defaults back
+    tests(ui); top(ui); move(ui, kAllRow); press(ui, Button::Ok);   // the "All tests" preset brings the defaults back
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
 }
 // Long OK on a Custom family opens its entries; on an entries page it toggles the whole group: all selected -> none,
@@ -294,7 +298,7 @@ static void test_long_ok_toggles_a_group() {
     fixture(); Ui ui; open(ui);
     const auto long_ok = [&] { ui.on_button(Button::Ok, ButtonEvent::Long, 1200); };
     const uint32_t qc = ct::bit(A::Qc2) | ct::bit(A::Qc3) | ct::bit(A::Qc3Plus);
-    top(ui); move(ui, kLegacyRow); long_ok();                 // a Tests-step preset row: long OK does nothing at all
+    tests(ui); top(ui); move(ui, kLegacyRow); long_ok();      // a Tests preset row: long OK does nothing at all
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms); CHECK_EQ(ui.charger_test_stage(), 0);
     custom(ui);
     top(ui); move(ui, kFamQc); long_ok();                     // on a family row long OK opens its entries
@@ -448,8 +452,8 @@ static void check_row_pill(int row, std::string_view tag, uint16_t color, uint16
 }
 static void test_selection_and_focus_rendering() {
     fixture(); g_stub.lib = {saved(1), saved(2)};
-    Ui ui; open(ui); ui.tick(1200); settle(ui, 1200);
-    // The Tests step: the focused first row is open (its note), the rail is lit; the preset in force has its radio on.
+    Ui ui; open(ui); tests(ui); ui.tick(1200); settle(ui, 1200);
+    // The Tests list: the focused first row is open (its note), the rail is lit; the preset in force has its radio on.
     check_row_text(kAllRow, "All tests", kText, kFocusFill, kAllRow, 150);
     check_radio(kAllRow, true, kAllRow, kFocusFill);
     CHECK_EQ(PANEL[(row_top(kAllRow) + 4) * LCD_WIDTH + 1], kFocus);
@@ -460,14 +464,14 @@ static void test_selection_and_focus_rendering() {
     top(ui, 1220); move(ui, kPdRow, 1220); ui.tick(1220); settle(ui, 1220);
     check_row_text(kAllRow, "All tests", kText, kBg, kPdRow, 150); check_radio(kAllRow, true, kPdRow);
     check_row_text(kPdRow, "PD only", kText, kFocusFill, kPdRow, 150); check_radio(kPdRow, false, kPdRow, kFocusFill);
-    press(ui, Button::Ok, 1230); ui.tick(1230); settle(ui, 1230);   // a preset pick selects and advances: there is no Next row
-    CHECK_EQ(algos(ui), kPdMask); CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Back, 1235); ui.tick(1240); settle(ui, 1240);   // back on the preset row, now with its radio on
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kPdRow);
+    press(ui, Button::Ok, 1230); ui.tick(1230); settle(ui, 1230);   // a preset pick selects and returns to Review
+    CHECK_EQ(algos(ui), kPdMask); CHECK_EQ(ui.charger_test_stage(), kReviewStage);
+    tests(ui, 1235); ui.tick(1240); settle(ui, 1240);   // the list opens on the preset in force, now with its radio on
+    CHECK_EQ(ui.charger_test_cursor(), kPdRow);
     check_radio(kPdRow, true, kPdRow, kFocusFill); check_radio(kAllRow, false, kPdRow);
-    press(ui, Button::Minus, 1245); press(ui, Button::Ok, 1245);   // back to the defaults (and on to the cable)
+    press(ui, Button::Minus, 1245); press(ui, Button::Ok, 1245);   // back to the defaults
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
-    press(ui, Button::Back, 1246); ui.tick(1250); settle(ui, 1250);
+    tests(ui, 1246); ui.tick(1250); settle(ui, 1250);
     check_radio(kAllRow, true, kAllRow, kFocusFill);
     custom(ui, 1255); ui.tick(1255); settle(ui, 1255);   // the families: Box3 markers, the focused one open with its note
     check_row_text(kFamHuawei, "Huawei/Honor", kText, kFocusFill, kFamHuawei, 120); check_radio(kFamHuawei, true, kFamHuawei, kFocusFill);
@@ -484,13 +488,13 @@ static void test_selection_and_focus_rendering() {
     check_row_text(1, "PPS", kText, kFocusFill, 1, 150); check_radio(1, false, 1, kFocusFill);
     press(ui, Button::Ok, 1400); ui.tick(1400); settle(ui, 1400);
     check_radio(1, true, 1, kFocusFill); check_radio(0, false, 1);
-    press(ui, Button::Back, 1450); top(ui, 1450); move(ui, kFamDone, 1450); press(ui, Button::Ok, 1500); ui.tick(1500); settle(ui, 1500);
-    CHECK_EQ(ui.charger_test_stage(), 2);
+    open_row(ui, kSpoofRow, 1450); ui.tick(1500); settle(ui, 1500);
+    CHECK_EQ(ui.charger_test_stage(), kCableStage);
     check_row_text(kOffRow, "Off (real cable)", kText, kFocusFill, kOffRow, kNoTailRoom);
     check_radio(kOffRow, true, kOffRow, kFocusFill);
-    move(ui, kSavedRow, 1800); press(ui, Button::Ok, 1800);   // pick the first saved clone: selects and advances to Review
+    move(ui, kSavedRow, 1800); press(ui, Button::Ok, 1800);   // pick the first saved clone: selects and returns to Review
     CHECK_EQ(ui.charger_test_stage(), 4);
-    press(ui, Button::Back, 1850); ui.tick(1900); settle(ui, 1900);             // the cursor comes back on the cable in force: clone 1
+    open_row(ui, kSpoofRow, 1850); ui.tick(1900); settle(ui, 1900);             // the list opens on the cable in force: clone 1
     CHECK_EQ(ui.charger_test_cursor(), kSavedRow);
     const int off = ui.list_state().offset;
     check_row_text(kSavedRow - off, "Host identity 1", kText, kFocusFill, kSavedRow, kSavedRoom);
@@ -508,8 +512,8 @@ static void test_long_identity_rendering() {
     std::snprintf(identity.name.data(), identity.name.size(), "ABCDEFGHIJKLMNOPQRSTUVWX");
     g_stub.lib = {identity};
     Ui ui; open(ui); cable(ui);
-    move(ui, kSavedRow); press(ui, Button::Ok);   // the pick advances to Review; BACK returns with the cursor on the clone
-    press(ui, Button::Back, 1250); ui.tick(1300); settle(ui, 1300);
+    move(ui, kSavedRow); press(ui, Button::Ok);   // the pick returns to Review; the list opens with the cursor on the clone
+    open_row(ui, kSpoofRow, 1250); ui.tick(1300); settle(ui, 1300);
     CHECK_EQ(ui.charger_test_stage(), 2);
     // External names yield the tail and use the full no-tail lane; fit_data keeps clipping counted.
     constexpr int kRoom = kTwinContentW - ListView::kBarW - kit::kTextX;
@@ -538,7 +542,7 @@ static void test_long_identity_rendering() {
         capture_end(ui, 1300);
     }
     press(ui, Button::Back, 1400);
-    CHECK_EQ(ui.charger_test_stage(), 0);   // BACK from the Cable step goes to the Tests step: there is no sub-list to leave
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage);
     CHECK_EQ(g_stub.spoof_arms, 0);
     no_operations();
 }
@@ -550,15 +554,15 @@ static void test_cable_pick_only_selects_and_start_arms() {
     CHECK_EQ(ui.list_state().count, kSavedRow + 2);
     CHECK_EQ(ui.charger_test_cable_info().choice == ctcable::Choice{}, true);   // the default is Off
     pick_row(ui, kSavedRow + 1);
-    CHECK_EQ(ui.charger_test_stage(), 4);   // the pick advances to Review
+    CHECK_EQ(ui.charger_test_stage(), 4);   // the pick returns to Review
     CHECK_EQ((ui.charger_test_cable_info().choice == ctcable::Choice{ctcable::Kind::Saved, 2}), true);
     CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.spoof_on, false);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(ui.charger_test_cursor(), kSavedRow + 1);   // BACK: the cursor sits on the pick
+    open_row(ui, kSpoofRow); CHECK_EQ(ui.charger_test_cursor(), kSavedRow + 1);   // the list opens on the pick
     pick_row(ui, kOffRow); CHECK_EQ(ui.charger_test_cable_info().choice == ctcable::Choice{}, true);
-    press(ui, Button::Back);
+    open_row(ui, kSpoofRow);
     pick_row(ui, kBuiltinRow + 1);
     CHECK_EQ((ui.charger_test_cable_info().choice == ctcable::Choice{ctcable::Kind::Builtin, 2}), true);
-    press(ui, Button::Back);
+    open_row(ui, kSpoofRow);
     pick_row(ui, kSavedRow + 1);
     ui.goto_page(static_cast<uint8_t>(Page::Home), 1300);   // leaving the page arms nothing either
     CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.spoof_arms, 0);
@@ -591,7 +595,7 @@ static void test_cable_page_never_writes_flash() {
     fixture(); g_stub.prefs = {}; g_stub.prefs_sets = 0;
     Ui ui; open(ui); cable(ui); move(ui, 3); press(ui, Button::Ok);
     CHECK_EQ(g_stub.prefs_sets, 0);
-    press(ui, Button::Back); move(ui, 1); press(ui, Button::Ok);
+    open_row(ui, kSpoofRow); move(ui, 1); press(ui, Button::Ok);
     CHECK_EQ(g_stub.prefs_sets, 0);
     CHECK_EQ(g_stub.prefs.qc_after_pd, false);
 }
@@ -662,7 +666,7 @@ static void test_skip_results_and_deselection() {
     move(ui, 1); press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 7);   // a step's OK is a toast, the list stays
     press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 6);
     press(ui, Button::Back);
-    CHECK_EQ(ui.charger_test_stage(), 0);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
     CHECK_EQ(algos(ui), ct::bit(A::Vivo));
     CHECK_EQ(g_stub.requests + g_stub.releases, 0);
     CHECK_EQ(g_stub.rescans + g_stub.scans + g_stub.lib_saves + g_stub.spoof_arms, 0);
@@ -730,7 +734,7 @@ static bool chip_says(std::string_view words);
 static std::string_view toast_says(Ui& ui);
 static void test_full_help_text() {
     // Each stage's copy: the focused row opens a 12 px dim note under its text; the footer says what is picked.
-    fixture(); Ui ui; open(ui); ui.tick(1200);
+    fixture(); Ui ui; open(ui); tests(ui); ui.tick(1200);
     static constexpr const char* kPresetNote[] = {"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
                                                   "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo"};
     for (int r = 0; r < rotations(); ++r) {
@@ -759,17 +763,17 @@ static void test_first_menu_and_pd_bundles() {
     const auto selected = ui.charger_test_selection();
     ui.goto_page(static_cast<uint8_t>(Page::Home), 1400);
     ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1500);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.list_state().offset, 0);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
     CHECK_EQ(ui.charger_test_selection(), selected);
     custom(ui, 1600); open_group(ui, kFamPd, 1600); move(ui, 1, 1600); press(ui, Button::Ok, 1600);   // PPS off too
     CHECK_EQ(ui.charger_test_selection() & (ct::kPdFixedAlgorithms | ct::kPpsAlgorithms), 0);
     no_operations();
 }
-// The four presets of the Tests step: OK only selects (the cursor stays), the pill follows what is in force, and a mix that
-// is no preset puts the pill on "Custom...".
-static void test_tests_step_presets() {
-    fixture(); Ui ui; open(ui); ui.tick(1200);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.list_state().count, 6);
+// The four presets of the Tests list: OK picks and returns to Review, the list opens on the pick in force, and a mix that is no
+// preset has its radio on "Custom...".
+static void test_tests_list_presets() {
+    fixture(); Ui ui; open(ui); tests(ui); ui.tick(1200);
+    CHECK_EQ(ui.list_state().count, 5);
     CHECK_EQ(kPdMask & kLegacyMask, 0); CHECK_EQ(kPdMask | kLegacyMask, ct::kDefaultAlgorithms);   // two halves of "All tests"
     CHECK_EQ(kPdMask != 0 && kLegacyMask != 0, true);
     CHECK_EQ(kLegacyMask & ct::bit(A::Qc2ClassB), ct::bit(A::Qc2ClassB));   // Class B rides with the legacy half
@@ -779,29 +783,28 @@ static void test_tests_step_presets() {
     CHECK_EQ(kVendorMask & ~kLegacyMask, 0);
     CHECK_EQ(kVendorMask & (ct::bit(A::Qc2) | ct::bit(A::Ufcs)), 0);
     {
-        Ui v; open(v); v.tick(1200);
+        Ui v; open(v); tests(v); v.tick(1200);
         top(v); move(v, kVendorRow); press(v, Button::Ok);
-        CHECK_EQ(algos(v), kVendorMask); CHECK_EQ(v.charger_test_stage(), 2);   // the pick goes on to the cable
-        press(v, Button::Back); v.tick(1300); settle(v, 1300);
-        CHECK_EQ(v.charger_test_stage(), 0); CHECK_EQ(v.charger_test_cursor(), kVendorRow);   // BACK: the cursor sits on the pick
+        CHECK_EQ(algos(v), kVendorMask); CHECK_EQ(v.charger_test_stage(), kReviewStage); CHECK_EQ(v.charger_test_cursor(), kStartRow);
+        tests(v); v.tick(1300); settle(v, 1300);
+        CHECK_EQ(v.charger_test_cursor(), kVendorRow);   // the list opens on the pick
         check_row_text(kVendorRow, "Vendor modes", kText, kFocusFill, kVendorRow, 150);
         check_radio(kVendorRow, true, kVendorRow, kFocusFill); check_radio(kLegacyRow, false, kVendorRow);
     }
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
     top(ui); move(ui, kPdRow); press(ui, Button::Ok);
-    CHECK_EQ(algos(ui), kPdMask); CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kPdRow);
+    CHECK_EQ(algos(ui), kPdMask); CHECK_EQ(ui.charger_test_stage(), kReviewStage);
+    tests(ui); CHECK_EQ(ui.charger_test_cursor(), kPdRow);
     move(ui, 1); press(ui, Button::Ok);
     CHECK_EQ(algos(ui), kLegacyMask);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_cursor(), kLegacyRow);
+    tests(ui); CHECK_EQ(ui.charger_test_cursor(), kLegacyRow);
     ui.tick(1300); settle(ui, 1300);
     check_radio(kLegacyRow, true, kLegacyRow, kFocusFill); check_radio(kPdRow, false, kLegacyRow);
     top(ui); move(ui, kAllRow); press(ui, Button::Ok);
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
     // The same preset again changes nothing (no toggle: a preset is a choice, not a switch).
-    press(ui, Button::Back); press(ui, Button::Ok);
-    CHECK_EQ(algos(ui), ct::kDefaultAlgorithms); CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Back);
+    tests(ui); press(ui, Button::Ok);
+    CHECK_EQ(algos(ui), ct::kDefaultAlgorithms); CHECK_EQ(ui.charger_test_stage(), kReviewStage);
     // A hand-made mix is no preset: the radio moves to "Custom...".
     custom(ui, 1400); open_group(ui, kFamPd, 1400); press(ui, Button::Ok, 1400);   // PD fixed off
     press(ui, Button::Back); press(ui, Button::Back);
@@ -811,63 +814,81 @@ static void test_tests_step_presets() {
     check_radio(kCustomRow, true, kCustomRow, kFocusFill); check_radio(kAllRow, false, kCustomRow);
     no_operations();
 }
-// Back walks the steps in reverse: Review -> Cable -> Tests, a Group page -> Custom -> Tests; Custom's Done goes to the Cable
-// step, and Back from there returns to Tests (Custom is a sub-list of step 1, not a step).
+// The page opens on Review with the cursor on START. OK on Tests, Depth and Spoof opens the picker on the pick in force; BACK without a
+// pick returns to that row, a pick to START; BACK on Review leaves the page.
+static void test_review_is_the_first_page() {
+    fixture(); Ui ui; open(ui);
+    const auto at = [&](int stage, int row) { CHECK_EQ(ui.charger_test_stage(), stage); CHECK_EQ(ui.charger_test_cursor(), row); };
+    const auto ok_word = [&] { return std::string_view(ui.labels().b[int(Button::Ok)].shrt); };
+    at(kReviewStage, kStartRow); CHECK_EQ(ui.list_state().count, 4);
+    CHECK_EQ(ok_word() == "Start", true);
+    top(ui); at(kReviewStage, kTestsRow);
+    for (const int row : {kTestsRow, kDepthRow, kSpoofRow}) {
+        CHECK_EQ(ok_word() == "Open", true);
+        CHECK_EQ(ui.charger_test_view().confirming, false);
+        press(ui, Button::Plus); at(kReviewStage, row + 1);
+    }
+    open_row(ui, kTestsRow); at(kTestsStage, kAllRow);
+    move(ui, 2); press(ui, Button::Back); at(kReviewStage, kTestsRow);   // no pick: nothing changed
+    CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
+    open_row(ui, kDepthRow); CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    press(ui, Button::Back); settle(ui); CHECK_EQ(ui.menu() == Menu::Count, true); at(kReviewStage, kDepthRow);
+    open_row(ui, kSpoofRow); at(kCableStage, kOffRow);   // the fixture's stored identity
+    move(ui, 1); press(ui, Button::Back); at(kReviewStage, kSpoofRow);
+    CHECK_EQ(ui.context().cables.selected() == ctcable::Choice{}, true);
+    open_row(ui, kSpoofRow); move(ui, 1); press(ui, Button::Ok); at(kReviewStage, kStartRow);
+    // Any other row disarms START, and OK there never starts anything
+    press(ui, Button::Ok); CHECK_EQ(ui.charger_test_view().confirming, true);
+    press(ui, Button::Minus); CHECK_EQ(ui.charger_test_view().confirming, false); at(kReviewStage, kSpoofRow);
+    press(ui, Button::Plus); at(kReviewStage, kStartRow);
+    no_operations();
+    press(ui, Button::Back); settle(ui);
+    CHECK_EQ(ui.page() == Page::ChargerTest && ui.menu() == Menu::Count, false);   // left
+}
+// Tests opens Custom, which opens a family's entries; BACK retreats one level at a time, Custom's Done returns to START.
 static void test_back_chain() {
     fixture(); Ui ui; open(ui);
-    review(ui);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(ui.charger_test_cursor(), 0);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 0);
     custom(ui); press(ui, Button::Back);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
+    CHECK_EQ(ui.charger_test_stage(), kTestsStage); CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
     custom(ui); open_group(ui, kFamPd);
     press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), kCustomStage); CHECK_EQ(ui.charger_test_cursor(), kFamPd);
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 0);
-    custom(ui); top(ui); move(ui, kFamDone); press(ui, Button::Ok); CHECK_EQ(ui.charger_test_stage(), 2);   // Custom's Done: the Cable step
-    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), 0);
-    custom(ui); open_group(ui, kFamSamsung); press(ui, Button::Back);   // a Group page returns to Custom, whose Done goes on
-    top(ui); move(ui, kFamDone); press(ui, Button::Ok);
-    CHECK_EQ(ui.charger_test_stage(), 2);
+    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), kTestsStage);
+    press(ui, Button::Back); CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kTestsRow);
+    custom(ui); open_group(ui, kFamSamsung); press(ui, Button::Back);   // a Group page returns to Custom, whose Done ends it
+    top(ui); move(ui, kFamDone);
+    CHECK_EQ(std::string_view(ui.labels().b[int(Button::Ok)].shrt) == "Done", true);
+    press(ui, Button::Ok);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
     no_operations();
-}
-// The top bar counts three steps: "1/3 Tests" (also over Custom and its Group pages), "2/3 Spoof cable", "3/3 Review". The progress
-// rule under it (3 segments, pitch 75) lights the segments up to the step.
-static void check_header(Ui &ui, int step) {
-    const kit::OppRailSpec spec = ui.current_opp_rail();
-    CHECK_EQ(spec.dot_count, 3);
-    CHECK_EQ(spec.dot_cur, step - 1);
-    CHECK_EQ(g_panel[235 * 240 + 15], kAccent);   // the title cell's accent line at the start of the rail's reading (rotation 0: the bottom of the left rail)
-}
-static void test_three_step_header() {
-    fixture(); g_stub.lib = {saved(1)};
-    Ui ui; open(ui); ui.tick(1200);
-    check_header(ui, 1);
-    custom(ui, 1300); ui.tick(1300);
-    check_header(ui, 1);
-    open_group(ui, kFamSamsung, 1310); ui.tick(1320);
-    check_header(ui, 1);   // a family's page is still step 1
-    press(ui, Button::Back, 1330); top(ui, 1330); move(ui, kFamDone, 1330); press(ui, Button::Ok, 1330); ui.tick(1340);
-    CHECK_EQ(ui.charger_test_stage(), 2);
-    check_header(ui, 2);
-    press(ui, Button::Ok, 1350); ui.tick(1360);
-    CHECK_EQ(ui.charger_test_stage(), 4);
-    check_header(ui, 3);
 }
 // Review's table rows sit from the body top at the kit pitch (the page's no-alert layout); y of row i's text line.
 static int review_row_y(int i) { return kit::kBodyY + i * kit::kRowH + kit::row_text_y(kit::kRowH, kSmall.height); }
-// Review's Spoof row (row 2 of the table, the value column at x72) is the identity the START presents. The armed state is not
-// part of the line: it is on the Cable step (the ARMED pill) and in the Refuse / Waiting stages.
-static void check_review_spoof(std::string_view text, uint16_t color) {
+// A Review row that opens: the key at x6, the value at x54, the dim `tail` right-aligned before the chevron. Focused: the list focus.
+static void check_review_open_row(int row, std::string_view key, std::string_view value, std::string_view tail, bool lit = false,
+                                  uint16_t color = kText) {
+    const int y = review_row_y(row);
+    const uint16_t bg = lit ? kFocusFill : kBg, dim = lit ? kOnFocusDim : kDim;
     char buf[kFitBuf];
-    const int y = review_row_y(2);
-    check_text_at(kSmall, y, "Spoof", kDim, kBg, 6);   // the key of the identity row
-    check_text_at(kSmall, y, fit_data(kSmall, text, 17 * kSmall.adv, buf), color, kBg, 68);
+    check_text_at(kSmall, y, key, dim, bg, 6);
+    check_text_at(kSmall, y, fit_data(kSmall, value, 16 * kSmall.adv, buf), color, bg, 54);
+    if (!tail.empty()) check_text_at(kSmall, y, tail, dim, bg, kit::kOpenChevronX - text_width(kSmall, tail));
+    CHECK_EQ(PANEL[(row_top(row) + 13) * LCD_WIDTH + 1], lit ? kFocusBar : kBg);
+    unsigned chevron = 0;
+    for (int dy = 1; dy < kit::kRowH; ++dy)
+        for (int x = kit::kTailX - 6; x < kit::kTailX; ++x) chevron += PANEL[(row_top(row) + dy) * LCD_WIDTH + x] == dim;
+    CHECK_EQ(chevron, 18u);
+}
+// Review's Spoof row is the identity the START presents ("Xiaomi 6A": the name, the rating its dim tail; a clone's name whole). The
+// armed state is not part of the line: it is on the identity list (the ARMED pill) and in the Refuse / Waiting stages.
+static void check_review_spoof(std::string_view text, uint16_t color, bool clone = false) {
+    const size_t at = clone ? std::string_view::npos : text.find(' ');
+    check_review_open_row(kSpoofRow, "Spoof", text.substr(0, at), at == std::string_view::npos ? std::string_view{} : text.substr(at + 1), false, color);
 }
 // The face name of a built-in chip ("Xiaomi 6A" -> "Xiaomi"): the rating is the dim second column of its row.
 static std::string face_name(std::string_view label) { return std::string(label.substr(0, label.find(' '))); }
 static void test_review_shows_the_armed_identity() {
     fixture(); Ui ui; open(ui);
-    cable(ui); pick_row(ui, kBuiltinRow + 1);                // the pick advances to Review
+    cable(ui); pick_row(ui, kBuiltinRow + 1);                // the pick returns to Review
     CHECK_EQ(ui.charger_test_stage(), 4);
     ui.tick(1300);
     const std::string label(emrec::builtin_info(2).label);
@@ -881,7 +902,7 @@ static void test_review_shows_the_armed_identity() {
 }
 // ONE armed marker, ONE list: an identity armed on Tools -> Spoof shows ARMED on the Spoof page and on the wizard's Cable
 // step while it is the pick, with the same names and the same colours. Both lists are kit rows: the name at x28 (kCaution
-// for the armed row), the rating in the second column, the pill at the tail. On the Cable step a different pick splits
+// for the armed row), the rating in the second column, the pill at the tail. On the Spoof list a different pick splits
 // the marks: the pick wears NEXT, the identity answering now wears CURR (the Spoof view keeps ARMED only).
 static void test_armed_marker_is_shared_with_tools_spoof() {
     fixture(); Ui ui; open(ui);
@@ -900,11 +921,11 @@ static void test_armed_marker_is_shared_with_tools_spoof() {
     ui.tick(1410); settle(ui, 1410);
     cable(ui, 1500); ui.tick(1510); settle(ui, 1510);                                             // the cursor starts on the identity in force
     check_row_text(kBuiltinRow + 1, name, kCaution, kFocusFill, kBuiltinRow + 1, kit::kCol2X - kit::kTextX);   // the same row, the same colour
-    check_row_pill(kBuiltinRow + 1, "ARMED", kCaution, kCautionT, kBuiltinRow + 1);   // pick == armed: ARMED on the Cable step too
+    check_row_pill(kBuiltinRow + 1, "ARMED", kCaution, kCautionT, kBuiltinRow + 1);   // pick == armed: ARMED on the Spoof list too
     // Picking another identity on the wizard only selects: the armed row wears CURR, the pick NEXT.
     pick_row(ui, kBuiltinRow + 2, 1600);
     CHECK_EQ(ui.charger_test_stage(), 4);
-    press(ui, Button::Back, 1650); ui.tick(1660); settle(ui, 1660);
+    open_row(ui, kSpoofRow, 1650); ui.tick(1660); settle(ui, 1660);
     CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(ui.charger_test_cursor(), kBuiltinRow + 2);
     CHECK_EQ(g_stub.spoof_arms, 1);
     check_row_text(kBuiltinRow + 1, name, kCaution, kBg, kBuiltinRow + 2, kit::kCol2X - kit::kTextX);
@@ -1222,13 +1243,6 @@ static void test_review_pill_close_renders_its_rows() {
             CHECK_EQ(worst <= 2 * LCD_WIDTH * 26, true);
         }
 }
-static void test_review_start_is_only_row() {
-    fixture(); Ui ui; open(ui); review(ui);
-    press(ui, Button::Plus); CHECK_EQ(ui.charger_test_cursor(), 0);    // START is the only row
-    press(ui, Button::Minus); CHECK_EQ(ui.charger_test_cursor(), 0);
-    press(ui, Button::Back);
-    CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(ui.charger_test_cursor(), 0);
-}
 // A self-powered K2 says on Review, in one line, that the run keeps VBUS up; a HID-powered one keeps its old note.
 static void test_self_powered_review_note() {
     for (unsigned self = 0; self < 2; ++self) {
@@ -1268,20 +1282,20 @@ static void test_review_names_the_sweep_step() {
         CHECK_EQ(ui.charger_test_set_sweep_depth(uint8_t(ctsweep::Depth::Phone)), false);   // retired 2026-12-19
         CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step100));
     }
-    struct Case { ct::Level level; ctsweep::Depth depth; const char* text; };
+    struct Case { ct::Level level; ctsweep::Depth depth; const char* text; const char* step; };
     static const Case cases[] = {
-        {ct::Level::Deep, ctsweep::Depth::Step200, "Deep 200mV"},
-        {ct::Level::Deep, ctsweep::Depth::Step20, "Deep 20mV"},
-        {ct::Level::Deep, ctsweep::Depth::Step100, "Deep 100mV"},
-        {ct::Level::Medium, ctsweep::Depth::Step20, "Medium"},   // no sweep below Deep: no step
+        {ct::Level::Deep, ctsweep::Depth::Step200, "Deep", "200mV"},
+        {ct::Level::Deep, ctsweep::Depth::Step20, "Deep", "20mV"},
+        {ct::Level::Deep, ctsweep::Depth::Step100, "Deep", "100mV"},
+        {ct::Level::Medium, ctsweep::Depth::Step20, "Medium", ""},   // no sweep below Deep: no step
     };
     for (const auto& c : cases) {
         Ui ui; open(ui);
         ui.charger_test_set_level(uint8_t(c.level));
         ui.charger_test_set_sweep_depth(uint8_t(c.depth));
         review(ui);
-        check_text_at(kSmall, review_row_y(1), c.text, kText, kBg, 68);
-        char name[40]; std::snprintf(name, sizeof name, "sweep_review_%s_rot0", c.level == ct::Level::Deep ? c.text + 5 : "none");
+        check_review_open_row(kDepthRow, "Depth", c.text, c.step);
+        char name[40]; std::snprintf(name, sizeof name, "sweep_review_%s_rot0", *c.step ? c.step : "none");
         for (char* p = name; *p; ++p) if (*p == ' ') *p = '_';
         dump_screen(name);   // K2_DUMP: the Depth value, the walk of the other three rotations below
         for (uint8_t rot = 1; rot < rotations(); ++rot) {
@@ -1303,7 +1317,7 @@ static void test_review_carries_the_other_port_warning() {
         check_text_at(kSmall, review_row_y(2), "Spoof", kDim, kBg, 6);
         check_text_at(kSmall, review_row_y(3), "Peak", kDim, kBg, 6);
         check_text_at(kSmall, review_row_y(4), "Power", kDim, kBg, 6);
-        check_text_at(kSmall, review_row_y(4), mode ? "From the charger" : "K2 on USB", kText, kBg, 68);
+        check_text_at(kSmall, review_row_y(4), mode ? "From the charger" : "K2 on USB", kText, kBg, 54);
         CHECK_EQ(start_cell_says("Other port must be empty"), true);   // START's hint is the one reminder
         CHECK_EQ(start_cell_says("something else"), false);
         CHECK_EQ(ui.charger_test_view().message_len == (mode ? 27 : 0), true);   // empty, or the self-powered note
@@ -1393,12 +1407,13 @@ static void test_a_cable_read_once_stays_with_the_run() {
     CHECK_EQ(p.max_a, 5); CHECK_EQ(p.max_v, 50);
     CHECK_EQ(p.fw.iter, 3u);
 }
-// Review's "Last result" (user 2026-12-15): no row before any card keeps results; after a run, + moves onto it, OK opens that card's
-// results on the Cards page and BACK comes back to Review.
-static void test_review_last_result_opens_the_card() {
+// Review's "Last result": no row before any run or card. After a run it is that run, still in RAM ("In memory"): OK opens its Results and
+// BACK comes back. After a reboot it is the charger's saved card ("Saved"): OK opens that card's results over Review.
+static void check_last_row(std::string_view tail, std::string_view note, bool lit);
+static void test_review_last_result_names_its_source() {
     fixture();
     Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
-    CHECK_EQ(ui.charger_test_view().rows, 1);   // START only
+    CHECK_EQ(ui.charger_test_view().rows, 4);   // START is the last row
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
     for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
@@ -1408,20 +1423,55 @@ static void test_review_last_result_opens_the_card() {
     custom(ui, t += 100); CHECK_EQ(algos(ui), ct::bit(A::Vivo));   // the pick is kept
     custom_done_review(ui, t);
     for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-    CHECK_EQ(ui.charger_test_view().rows, 2);   // START, Last result
+    CHECK_EQ(ui.charger_test_view().rows, 5);   // Last result below START
     dump_screen("review_last_start");
     press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-    CHECK_EQ(ui.charger_test_cursor(), 1);
+    CHECK_EQ(ui.charger_test_cursor(), kLastRow);
     CHECK_EQ(ui.charger_test_view().confirming, false);
     dump_screen("review_last_focused");
     press(ui, Button::Ok, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-    CHECK_EQ(ui.menu() == Menu::Cards, true);
+    CHECK_EQ(ui.menu() == Menu::Count, true); CHECK_EQ(ui.charger_test_stage(), 6);   // the run in RAM: its Results
     CHECK_EQ(ui.charger_test_busy(), false);
-    dump_screen("review_last_opened");
     press(ui, Button::Back, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-    CHECK_EQ(ui.menu() == Menu::Count, true);
-    CHECK_EQ(ui.charger_test_stage(), 4);
-    press(ui, Button::Minus, t += 100); CHECK_EQ(ui.charger_test_cursor(), 0);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
+    press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    std::array<uint16_t, 8> nums{};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    CHECK_EQ(int(report_card::hw::rename(nums[0], "BENCH BRICK")), int(report_card::Err::Ok));
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    check_last_row("In memory", "BENCH BRICK", true);
+    // Another charger: the run in RAM is not its own. No card of it either, so the row names the last card kept.
+    const auto same = g_stub.caps;
+    g_stub.caps.num_pdos = 2; g_stub.caps.pdos[1] = pd::decode_pdo(0x0002D12C); ++g_stub.session;
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    check_last_row("Saved", "BENCH BRICK", true);
+    g_stub.caps = same; ++g_stub.session;
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    check_last_row("In memory", "BENCH BRICK", true);
+    {   // after a reboot the RAM run is gone: the saved card
+        Ui boot; open(boot);
+        CHECK_EQ(boot.charger_test_view().rows, 5); CHECK_EQ(boot.charger_test_cursor(), kStartRow);
+        press(boot, Button::Plus); for (int i = 0; i < 60; ++i) boot.tick(t += 20);
+        check_last_row("Saved", "BENCH BRICK", true);
+        press(boot, Button::Ok, t += 100); for (int i = 0; i < 60 && boot.painting(); ++i) boot.tick(t += 20);
+        CHECK_EQ(boot.menu() == Menu::Cards, true); CHECK_EQ(boot.charger_test_busy(), false);
+        dump_screen("review_last_opened");
+        press(boot, Button::Back, t += 100); for (int i = 0; i < 60 && boot.painting(); ++i) boot.tick(t += 20);
+        CHECK_EQ(boot.menu() == Menu::Count, true);
+        CHECK_EQ(boot.charger_test_stage(), kReviewStage); CHECK_EQ(boot.charger_test_cursor(), kLastRow);
+        press(boot, Button::Minus, t += 100); CHECK_EQ(boot.charger_test_cursor(), kStartRow);
+    }
+    stub_cards_reset();   // the card deleted, the run still in RAM: it opens, and the row says it is not saved
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_view().rows, 5);
+}
+// The row under START: "Last result", which one it opens as the dim tail, whose it is as the note while it has the focus.
+static void check_last_row(std::string_view tail, std::string_view note, bool lit) {
+    constexpr int y0 = kReviewCellY + kReviewCellH + 4;
+    const uint16_t bg = lit ? kFocusFill : kBg;
+    check_row_text(0, "Last result", kText, bg, lit ? 0 : -1, 110, y0);
+    check_text_at(kSmall, wizard_text_y(0, lit ? 0 : -1, y0), tail, lit ? kOnFocusDim : kDim, bg, kit::kTailX - text_width(kSmall, tail));
+    if (lit) check_row_note(0, note, y0);
 }
 // Review's status pill (a refusal or a hint: "No VBUS. START wakes it") floats over the table at the top, never over the focused row: with
 // Last result focused its note (the card's name) stayed under a bottom pill for as long as the status lasted (hardware 2026-12-20: OnePlus
@@ -1451,7 +1501,7 @@ static void test_review_status_never_covers_the_focused_row() {
             ui.set_rotation(rot, t += 50);
             for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
             press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
-            CHECK_EQ(ui.charger_test_cursor(), 1);   // Last result focused
+            CHECK_EQ(ui.charger_test_cursor(), kLastRow);   // Last result focused
             // the finished run left the source dark (no Rd at its end): bring VBUS up first, so the status below is a change the band reports
             g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 5000; g_stub.pm_fast_set = true;
             for (int i = 0; i < 40; ++i) ui.tick(t += 20);
@@ -1496,11 +1546,52 @@ static void test_review_status_never_covers_the_focused_row() {
                 ui.tick(t += 20);
                 g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 5000;   // a fresh status: raised again
                 for (int i = 0; i < 20; ++i) ui.tick(t += 20);
-                press(ui, Button::Back, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+                open_row(ui, kSpoofRow, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
                 char nm[48]; std::snprintf(nm, sizeof nm, "review_band_left_r%u", unsigned(rot)); dump_screen(nm);
             }
         }
     }
+}
+// The status pill is at the foot, where it covers nothing; it moves to the top as the cursor reaches Last result (that row opens into the
+// foot) and back when it leaves. At every row the focused row stays free, and what the pill covered comes back whole.
+static void test_review_status_moves_off_the_focused_row() {
+    for (uint8_t rot = 0; rot < rotations(); ++rot) {
+        fixture(); stub_cards_reset();
+        Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+        press(ui, Button::Back, t += 100);
+        g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 5000; g_stub.pm_fast_set = true;   // the run left the source dark: no status of the page's own
+        ui.set_rotation(rot, t += 50);
+        for (int i = 0; i < 100; ++i) ui.tick(t += 100);
+        CHECK_EQ(ui.charger_test_view().rows, 5); CHECK_EQ(ui.context().toast.active(t), false);
+        top(ui, t); for (int i = 0; i < 60; ++i) ui.tick(t += 2);
+        for (const int step : {0, 1, 1, 1, 1, -1, -1}) {
+            ui.context().toast.show(FooterTone::Info, "No VBUS. START wakes it", t, 5000, ui.charger_test_cursor() == kLastRow);
+            for (int i = 0; i < 60; ++i) ui.tick(t += 2);
+            if (step) press(ui, step > 0 ? Button::Plus : Button::Minus, t += 20);
+            for (int i = 0; i < 60; ++i) ui.tick(t += 2);
+            const int row = ui.charger_test_cursor();
+            CHECK_EQ(ui.context().toast.active(t), true);
+            unsigned fill = 0, whole = 0;   // the focused row's own ground, with the pill and without
+            for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) fill += g_panel[i] == kFocusT;
+            if (row == kLastRow || row == kSpoofRow) { char nm[48]; std::snprintf(nm, sizeof nm, "review_pill_row%d_r%u", row, unsigned(rot)); dump_screen(nm); }
+            const bool at_top = ui.context().toast.top;
+            CHECK_EQ(at_top, row == kLastRow);
+            for (int i = 0; i < 60; ++i) ui.tick(t += 100);   // lapsed
+            CHECK_EQ(ui.context().toast.active(t), false);
+            for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) whole += g_panel[i] == kFocusT;
+            CHECK_EQ(fill, whole);
+            const std::vector<uint16_t> inc(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+            ui.repaint(t); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 2);
+            unsigned diff = 0;
+            for (size_t i = 0; i < inc.size(); ++i) diff += inc[i] != g_panel[i];
+            CHECK_EQ(diff, 0u);
+        }
+    }
+    stub_cards_reset();
 }
 // Q5 (user 2026-12-15): Review never names the rows a full plan drops; Tests counts only the rows that run. The worst all-units
 // Deep list (test_worst_deep_plan_drops_on_purpose's) keeps kMaxSteps rows and drops the rest; the count stays in the preview.
@@ -1518,9 +1609,9 @@ static void test_review_counts_only_rows_that_run() {
     const auto p = ui.charger_test_view().preview;
     CHECK_EQ(unsigned(p.dropped), 0u);   // the worst Deep list fits the table since the PD sweeps left (2026-12-19)
     CHECK_EQ(unsigned(p.total) <= unsigned(ct::kMaxSteps), true);
-    char want[32]; std::snprintf(want, sizeof want, "%u run, %u skip", unsigned(p.runnable), unsigned(p.skipped));
+    char want[8]; std::snprintf(want, sizeof want, "%u", unsigned(p.runnable));
     CHECK_EQ(unsigned(p.runnable) + p.skipped <= unsigned(p.total), true);   // the rest: the kinds never offered
-    check_text_at(kSmall, review_row_y(0), want, kText, kBg, 68);
+    check_review_open_row(kTestsRow, "Tests", "All tests", want);
 }
 static void test_vsafe5_review() {
     {
@@ -1658,7 +1749,7 @@ static void test_the_default_run_is_medium() {
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Medium)), true);
     CHECK_EQ(ui.charger_test_svooc_cap(), 1u);                         // Medium: on (the OPPO test runs its guarded trigger)
 }
-// The Tests step's preset counters are the tests that preset would make at the chosen depth (the list in hand, else a nominal one),
+// The Tests list's preset counters are the tests that preset would make at the chosen depth (the list in hand, else a nominal one),
 // not the unit entries ("PD only 2" at every depth).
 static void check_preset_tails(Ui& ui, bool with_caps) {
     using A = ct::Algorithm;
@@ -1669,7 +1760,7 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
     unsigned prev_pd = 0;
     for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         CHECK_EQ(ui.charger_test_set_level(uint8_t(l)), true);
-        top(ui); ui.tick(1210); settle(ui, 1210);
+        tests(ui); top(ui); ui.tick(1210); settle(ui, 1210);
         ct::Input in; in.cap_mv = ui.context().cap_mv;
         const auto o = ct::with_level({}, l);
         unsigned pd_n = 0;
@@ -1680,7 +1771,7 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
             const int x0 = kit::kTailX - text_width(kSmall, t);
             check_text_at(kSmall, wizard_text_y(kAllRow + r, kAllRow), t, kDim, kBg, x0);   // All tests is focused and open
             if (r == 1) pd_n = want;
-            // Review's "N run" is the same plan as the picker's "All tests N" (the defaults are selected): one rule, with or without a list
+            // Review's count is the same plan as the list's "All tests N" (the defaults are selected): one rule, with or without a list
             if (r == 0) CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
         }
         // The nominal source offers a PPS range and four fixed levels to walk; the lone 5 V offer of the fixture has nothing more to test.
@@ -1691,11 +1782,11 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
     }
 }
 static void dump_screen(const char* name);
-// An explicit unit list (the remote START's) changes what the plan runs: the picker's counter and Review's "N run" follow it.
+// An explicit unit list (the remote START's) changes what the plan runs: the list's counter and Review's follow it.
 static void test_preset_counts_follow_the_unit_list() {
     fixture(); g_stub.caps = {}; Ui ui; open(ui);
     ui.charger_test_set_level(uint8_t(ct::Level::Medium));
-    top(ui); ui.tick(1210); settle(ui, 1210);
+    tests(ui); top(ui); ui.tick(1210); settle(ui, 1210);
     ct::Input in; in.cap_mv = ui.context().cap_mv;
     const auto o = ct::with_level({}, ct::Level::Medium);
     const unsigned all = ct::planned_tests(pd::SourceCaps{}, o, in);
@@ -1760,8 +1851,7 @@ static int amber_chip_sweep_gap() {
         }
     return first_mark < LCD_WIDTH && last_badge >= 0 && first_mark > last_badge ? first_mark - last_badge - 1 : -1;
 }
-// The Tests list has no Depth row (2026-12-05: the level lives on the charger test settings page, Tests > Settings): it opens on
-// All tests. The level still sets the plan (Light < Medium < Deep) and shows on Review.
+// The level lives on the Scan setup page (Review's Depth row opens it): it sets the plan (Light < Medium < Deep) and shows on Review.
 static void test_level_shows_on_review() {
     fixture();
     g_stub.caps.num_pdos = 3;
@@ -1769,10 +1859,7 @@ static void test_level_shows_on_review() {
     g_stub.caps.pdos[2] = pd::decode_pdo(0xC0000000u | (210u << 17) | (33u << 8) | 100u);           // PPS 3.3-21 V 5 A
     g_stub.vbus_ceiling_mv = 36000;
     Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kAllRow);
-    check_row_text(kAllRow, "All tests", kText, kFocusFill, kAllRow, 150);   // the first row
-    press(ui, Button::Minus); settle(ui);
-    CHECK_EQ(ui.charger_test_cursor(), kAllRow);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
     const unsigned medium = ui.charger_test_view().preview.runnable;
     CHECK_EQ(ui.charger_test_selection() >> 28, 0u);
     ui.charger_test_set_level(uint8_t(ct::Level::Deep)); settle(ui);
@@ -1784,16 +1871,15 @@ static void test_level_shows_on_review() {
     const unsigned light = ui.charger_test_view().preview.runnable;
     std::printf("[tests-depth] runnable: Light %u, Medium %u, Deep %u\n", light, medium, deep);
     CHECK_EQ(light < medium && medium < deep, true);
-    // Review: Depth shows as a KV row ("Light"), Plus/Minus are no-ops, OK starts confirmation.
+    // Review: Depth is a row that opens ("Light"; at Deep the sweeps' step is its tail); OK on START opens the confirmation.
     review(ui); ui.tick(1300);
-    const int depth_y = review_row_y(1);
-    check_text_at(kSmall, depth_y, "Depth", kDim, kBg, 6);
-    check_text_at(kSmall, depth_y, "Light", kText, kBg, 68);
-    press(ui, Button::Minus); settle(ui); CHECK_EQ(ui.charger_test_cursor(), 0);
-    press(ui, Button::Plus); settle(ui); CHECK_EQ(ui.charger_test_cursor(), 0);
-    press(ui, Button::Ok, 1300); settle(ui, 1300);
+    check_review_open_row(kDepthRow, "Depth", "Light", {});
+    ui.charger_test_set_level(uint8_t(ct::Level::Deep));
+    for (uint32_t t = 1320; t <= 1600; t += 20) ui.tick(t);
+    check_review_open_row(kDepthRow, "Depth", "Deep", "100mV");
+    press(ui, Button::Ok, 1610); settle(ui, 1610);
     CHECK_EQ(ui.charger_test_view().confirming, true);
-    press(ui, Button::Back); press(ui, Button::Back); press(ui, Button::Back);
+    press(ui, Button::Back);
     ui.charger_test_set_level(uint8_t(ct::Level::Medium)); settle(ui);
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
@@ -2967,19 +3053,25 @@ static void test_a_transition_flag_reads_as_a_caution() {
 // Every Steps row reads as a whole step label (step_label::label), never cut with dots: the ink of each visible row's text
 // cell is compared with the ink of every label of the run, and some label must match. The cut would end in "...". The same scan
 // found two repaint bugs in a list that scrolls under a fixed highlight or over a longer verdict (stale cells of the row before).
-// The setup lists stop at their ends, so Up dims on the first row and Dn on the last: Tests (Depth .. Settings) and Custom
-// (the families .. Done).
+// Review and the setup lists stop at their ends, so Up dims on the first row and Dn on the last: Review (Tests .. START), Tests
+// (the presets .. Custom...) and Custom (the families .. Done).
 static void test_setup_lists_dim_at_ends() {
+    fixture(); stub_cards_reset();   // no saved card: START is Review's last row
     Ui ui;
     open(ui);
     const auto dim = [&](Button b) { return ui.labels().b[static_cast<int>(b)].dim; };
-    top(ui);
-    CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
-    move(ui, kSettingsRow);
-    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    press(ui, Button::Plus);                                  // dimmed: it moves nothing
-    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
+    const auto ends = [&](int last) {
+        top(ui);
+        CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
+        move(ui, unsigned(last));
+        CHECK_EQ(ui.charger_test_cursor(), last);
+        CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
+        press(ui, Button::Plus);                                  // dimmed: it moves nothing
+        CHECK_EQ(ui.charger_test_cursor(), last);
+    };
+    ends(kStartRow);
+    tests(ui);
+    ends(kCustomRow);
     custom(ui);
     top(ui);
     CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
@@ -3080,9 +3172,7 @@ static void test_step_label_gallery() {
         for (unsigned i = 0; i < 8; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
         Ui ui;
         open(ui); ui.set_rotation(rot, 1100);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok);   // "PD only": the PD fixed / PPS / Xiaomi rows; a preset pick goes on to the cable
-        CHECK_EQ(ui.charger_test_stage(), 2);
-        press(ui, Button::Ok);                     // the cable pick keeps "Off" and goes on to Review
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);   // "PD only": the PD fixed / PPS / Xiaomi rows
         CHECK_EQ(ui.charger_test_stage(), 4);
         char name[48];
         const auto shot = [&](const char* scene, uint32_t& at, bool whole = true) {
@@ -3145,7 +3235,7 @@ static void test_step_label_gallery() {
         Ui ui;
         open(ui); ui.set_rotation(3, 1100);
         CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
@@ -3195,7 +3285,7 @@ static void test_pd_block_scenes() {
         for (uint32_t w : s.pdos) g_stub.caps.pdos[i++] = pd::decode_pdo(w);
         Ui ui;
         open(ui); ui.set_rotation(rot, 1100);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
@@ -3294,7 +3384,7 @@ static void test_grid_one_line_per_kind_renders() {
         Ui ui;
         open(ui); ui.set_rotation(rot, 1100);
         ui.charger_test_set_level(uint8_t(ct::Level::Deep));
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
@@ -3392,7 +3482,7 @@ static void test_a_pd_line_opens_its_own_steps() {
         for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(offer[i]);
         Ui ui;
         open(ui); ui.set_rotation(rot, 1100);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
@@ -3547,7 +3637,7 @@ static void test_pd_version_answer_against_the_offer() {
         g_stub.source_revision = {true, c.major, c.minor, 1, 0};
         Ui ui;
         open(ui); ui.set_rotation(rot, 1100);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
@@ -3586,15 +3676,17 @@ static void test_readme_frames() {
     {   // Medium (the default level): Review, armed, Running, Results, the Steps of the first PD line, one step's toast
         offer();
         Ui ui; open(ui); ui.set_rotation(3, 1100);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow);
+        uint32_t t = 1100;
+        shot(ui, "tests", t);
         press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
-        uint32_t t = 1100;
+        for (int i = 0; i < 60; ++i) ui.tick(t += 100);   // the note about the cable's rating goes
         shot(ui, "review", t);
-        start_press(ui, 1300);                      // the first OK arms: CONFIRM, the 5 s bar
+        start_press(ui, t += 100);                  // the first OK arms: START?, the 5 s bar
         shot(ui, "confirm", t);
-        press(ui, Button::Ok, 1400);
-        t = 1500;
+        press(ui, Button::Ok, t += 100);
+        t += 100;
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
             ui.tick(t);
             const auto& steps = ui.charger_test_results().steps();
@@ -3628,7 +3720,7 @@ static void test_readme_frames() {
         offer();
         Ui ui; open(ui); ui.set_rotation(3, 1100);
         CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
-        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok);
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
@@ -4075,7 +4167,7 @@ static void test_start_wait_is_not_blocking() {
         start_press(ui, 1300); confirm_press_nowait(ui, 1300);
         ui.tick(1400);
         press(ui, Button::Back, 1500);
-        CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), 0);
+        CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
         CHECK_EQ(g_stub.rd_run, false); CHECK_EQ(g_stub.rd_run_changes, 2);
         CHECK_EQ(ui.charger_test_busy(), false);
         for (uint32_t t = 1520; t < 30000; t += 20) ui.tick(t);
@@ -4122,7 +4214,7 @@ static void test_start_wait_is_not_blocking() {
         fixture(); g_stub.pm.vbus_mv = 0;
         Ui ui; open(ui); review(ui);
         start_run(ui, 1300);
-        CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), 0);
+        CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
         CHECK_EQ(g_stub.rd_run, false); CHECK_EQ(ui.charger_test_busy(), false);
         press(ui, Button::Ok, g_wait_end + 100);          // a new first OK, not a start
         CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_busy(), false); CHECK_EQ(g_stub.rd_run, false);
@@ -4178,24 +4270,24 @@ static void test_decisions_use_the_unaveraged_vbus() {
         CHECK_EQ(g_wait_end - 1400 >= 19400, true);
     }
 }
-// ---- the one cable-identity list of the Cable step (Off, the built-in chips, the saved clones) ----
+// ---- the one cable-identity list of the Spoof list (Off, the built-in chips, the saved clones) ----
 using ctcable::Choice; using ctcable::Kind;
 static constexpr Choice kOff{}, kBuiltin{Kind::Builtin, 1}, kSaved1{Kind::Saved, 1}, kSaved2{Kind::Saved, 2}, kSaved9{Kind::Saved, 9}, kMalformed{Kind::Off, 3};
 static bool named(const ctcable::Info& i, std::string_view name) { return std::string_view(i.run_name.data()) == name; }
 // A charger that is not up yet and comes on with the Rd: START takes the Rd path (scan, Rd, wait), not "VBUS already up".
 static void rd_fixture() { fixture(); g_stub.pm.vbus_mv = 0; g_stub.vbus_on_rd = true; }
-// The Cable step with one row picked (the pick advances): the Review page with that identity chosen.
+// One row of the identity list picked: Review with that identity chosen.
 static void review_with(Ui& ui, int row, uint32_t now = 1200) {
     cable(ui, now); pick_row(ui, row, now);
-    CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), 0);
+    CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), kStartRow);
 }
 static void test_cable_list_rows_and_default() {
     fixture(); g_stub.lib = {saved(1), saved(2)};
     Ui ui; open(ui); review(ui);
     start_press(ui, 1300);                               // no dialog: START goes straight to the confirm window
     CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_busy(), false);
-    press(ui, Button::Back, 1400);                       // out of the confirm window: Review again, then back to the list
-    press(ui, Button::Back, 1500);
+    press(ui, Button::Back, 1400);                       // out of the confirm window: Review again
+    open_row(ui, kSpoofRow, 1500);
     CHECK_EQ(ui.charger_test_stage(), 2);
     ui.tick(1600); settle(ui, 1600);
     CHECK_EQ(ui.list_state().count, kSavedRow + 2);      // Off, seven built-ins, two saved clones
@@ -4538,8 +4630,8 @@ static void run_identity_survives_a_session() {
                 unsigned div = 1; for (unsigned i = 0; i < n; ++i) div *= 3;
                 const unsigned choice = (plan / div) % 3;
                 const bool cancel = (n + plan) % 2 == 1;
-                while (ui.charger_test_stage() != 0 && now < 3000000) { press(ui, Button::Back, now); now += 10; }
-                CHECK_EQ(ui.charger_test_stage(), 0);
+                while (ui.charger_test_stage() != kReviewStage && now < 3000000) { press(ui, Button::Back, now); now += 10; }
+                CHECK_EQ(ui.charger_test_stage(), kReviewStage);
                 if (!kIdentityUnitSets[set].empty()) CHECK_EQ(ui.charger_test_set_units(kIdentityUnitSets[set]), true);
                 review_with(ui, choice == 0 ? kOffRow : choice == 1 ? kBuiltinRow : kSavedRow, now);
                 start_press(ui, now + 100); confirm_press_nowait(ui, now + 100);
@@ -4616,11 +4708,11 @@ static void test_cable_dialog_every_builtin_row() {
         const unsigned id = ctcable::dialog_id(r);       // ids 1, 2, 4, 8..11: the retired ids have no row
         rd_fixture(); g_stub.lib = {saved(1)};
         Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); cable(ui);
-        static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus", "Lenovo", "Lenovo", "Lenovo", "Lenovo"};   // the Cable step's short names
+        static constexpr const char* kShort[] = {"EPR", "Xiaomi", "OnePlus", "Lenovo", "Lenovo", "Lenovo", "Lenovo"};   // the Spoof list's short names
         const int row = kBuiltinRow + int(r);
         pick_row(ui, row, 1300);                         // a pick selects and goes on to Review
         CHECK_EQ(ui.charger_test_stage(), 4);
-        press(ui, Button::Back, 1340); ui.tick(1350); settle(ui, 1350);    // back to the list: the cursor is on the pick, the radio is on
+        open_row(ui, kSpoofRow, 1340); ui.tick(1350); settle(ui, 1350);    // the list again: the cursor is on the pick, the radio is on
         CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(ui.charger_test_cursor(), row);
         check_radio(row, true, row, kFocusFill);
         check_row_text(row, kShort[r], kText, kFocusFill, row, kit::kCol2X - 4 - kit::kTextX);
@@ -4659,7 +4751,7 @@ static void test_cable_dialog_scrolls_with_many_clones() {
     const Choice want{Kind::Saved, 10};
     CHECK_EQ(ui.charger_test_cable_info().run == want, true);
 }
-// The Lenovo row with its note open, on the Cable step and on Tools -> Spoof, in all four rotations (a cut fails the run).
+// The Lenovo row with its note open, on the Spoof list and on Tools -> Spoof, in all four rotations (a cut fails the run).
 // K2_DUMP: cable_step_lenovo_rot<r>, spoof_lenovo_rot<r>.
 static void test_the_lenovo_row_fits_every_rotation() {
     for (uint8_t rot = 0; rot < rotations(); ++rot) {
@@ -4776,7 +4868,7 @@ static void test_cable_choice_remote_default() {
     CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
     CHECK_EQ(ui.charger_test_cable_info().choice == kBuiltin, true);
     cable(ui);
-    CHECK_EQ(ui.charger_test_cursor(), kBuiltinRow);      // the Cable step opens on the pick in force
+    CHECK_EQ(ui.charger_test_cursor(), kBuiltinRow);      // the Spoof list opens on the pick in force
     CHECK_EQ(ui.charger_test_set_cable(kSaved1), true);   // a remote choice while the list is open moves the cursor to it
     CHECK_EQ(ui.charger_test_cursor(), kSavedRow);
     CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
@@ -4968,7 +5060,7 @@ static void test_boot_does_not_arm_without_an_identity_or_when_not_self_powered_
         CHECK_EQ(int(bootra::last()), int(bootra::Verdict::Failed));
     }
 }
-// The Cable step with a boot-armed identity and a different pick: the pick wears NEXT, the identity answering now wears
+// The Spoof list with a boot-armed identity and a different pick: the pick wears NEXT, the identity answering now wears
 // CURR (the old bug: the ARMED pill stayed on the boot/Tools identity while OFF had the radio). START disarms the old
 // identity and arms the pick; with pick Off nothing stays armed. Review shows the pick plain.
 static void test_cable_step_next_curr_and_start_takes_over() {
@@ -5111,7 +5203,7 @@ static void test_a_clone_deleted_while_running_clears_the_record() {
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kSaved1), true);
     CHECK_EQ(g_stub.cable_pref == kSaved1, true);
     g_stub.lib.clear(); g_stub.lib_removes++;
-    cable(ui);                                                          // the Cable step re-reads the library
+    cable(ui);                                                          // the Spoof list re-reads the library
     CHECK_EQ(ui.charger_test_cable_info().choice == ctcable::kDefaultChoice, true);
     CHECK_EQ(g_stub.cable_pref_set, false);
     CHECK_EQ(g_stub.cable_pref_clears, 1);
@@ -5155,10 +5247,13 @@ static void test_start_on_a_blank_volume_arms_the_epr_spoof() {
     rd_fixture(); g_stub.cable_pref_set = false;
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true); review(ui);
     CHECK_EQ(g_stub.spoof_arms + g_stub.ra_ons, 0);
-    CHECK_EQ(g_stub.cable_pref_sets, 1);   // OK on the Cable step is a pick, also on the default row: it is remembered (reported as a decision)
+    ui.tick(1300);
+    check_review_spoof("EPR 50V 5A", kText);   // the default, by name
     start_press(ui, 1400);
     CHECK_EQ(g_stub.spoof_arms + g_stub.ra_ons, 0);
+    CHECK_EQ(g_stub.cable_pref_sets, 0);
     confirm_press_nowait(ui, 1400);
+    CHECK_EQ(g_stub.cable_pref_sets, 1);   // START with the default on Review is a pick: it is remembered
     CHECK_EQ(g_stub.spoof_on, true); CHECK_EQ(g_stub.spoof_record == emrec::builtin_cable(ctcable::kBuiltinKind), true);
     CHECK_EQ(g_stub.ra_on, true);
 }
@@ -5189,7 +5284,7 @@ static void test_the_record_is_written_only_when_the_selection_changes() {
     CHECK_EQ(g_stub.cable_pref_sets, 0);                                // nothing chosen, nothing written
     CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
     CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
-    cable(ui); pick_row(ui, kBuiltinRow); press(ui, Button::Back); pick_row(ui, kBuiltinRow);
+    cable(ui); pick_row(ui, kBuiltinRow); open_row(ui, kSpoofRow); pick_row(ui, kBuiltinRow);
     for (uint32_t t = 1300; t < 4000; t += 100) ui.tick(t);
     CHECK_EQ(g_stub.cable_pref_sets, 1);
     CHECK_EQ(ui.charger_test_set_cable(Choice{Kind::Builtin, 0}), true);   // the old spelling of the same chip
@@ -6735,11 +6830,11 @@ static void dump_screen(const char* name) {   // $K2_DUMP/k2_<name>.panel (240x2
     if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
 }
 static void set_cc(int cc1, int cc2) { k2::adc::Reading r{}; r.cc1_mv = cc1; r.cc2_mv = cc2; g_stub.adc = r; }
-// From Review: back to the Cable list, pick `row` (which advances to Review), START's two OKs (the lines read cc1 / cc2 all
+// From Review: open the identity list, pick `row` (which returns to Review), START's two OKs (the lines read cc1 / cc2 all
 // along). The guard speaks on the second one: a refusal opens the Refuse stage, otherwise the identity is armed and START sits
 // in Waiting (a charger that is not up yet) or the run has begun (VBUS already up). The wait is not run out here.
 static void pick_and_start(Ui& ui, int row, uint32_t now) {
-    press(ui, Button::Back, now); pick_row(ui, row, now);
+    open_row(ui, kSpoofRow, now); pick_row(ui, row, now);
     start_press(ui, now + 100); confirm_press_nowait(ui, now + 100);
 }
 static void pick_builtin(Ui& ui, uint32_t now = 1300) { pick_and_start(ui, kBuiltinRow, now); }
@@ -6964,7 +7059,7 @@ static void test_ra_guard_lets_a_direct_charger_through() {
     { // a PLUS press sags CC2 for a moment: the peak over the window keeps the receptacle verdict
         rd_fixture(); set_cc(3300, 3300);
         Ui ui; open(ui); review(ui);
-        for (uint32_t t = 1400; t <= 1800; t += 100) ui.tick(t);   // the window runs from the Cable step on
+        for (uint32_t t = 1400; t <= 1800; t += 100) ui.tick(t);   // the window runs from the Spoof list on
         set_cc(3300, 1700);                              // the sag
         for (uint32_t t = 1900; t <= 2100; t += 100) ui.tick(t);
         pick_and_start(ui, kBuiltinRow, 2200);           // START with CC2 still down
@@ -7027,7 +7122,7 @@ static void test_self_supplied_start() {
         }
         { // the confirmation window on a self-supplied K2 is the plain one unless the planned re-attach applies
             Ui ui; self_supplied_start(ui, plus); g_stub.pm.vbus_mv = 5000; open(ui); review(ui);   // the charger is the supply: VBUS is up
-            press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+            open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
             start_press(ui, 1400); ui.tick(1500);
             CHECK_EQ(ui.charger_test_confirm_reattach(), false);
             CHECK_EQ(footer_says("Press again to start", kCaution), true);
@@ -7098,7 +7193,7 @@ static void test_planned_reattach() {
     { // applies: the confirmation announces the blink, the run takes its journal, the marker and the gap come in that order
         planned_fixture();
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); ui.tick(1450);
         CHECK_EQ(ui.charger_test_confirm_reattach(), true);
         CHECK_EQ(footer_says("Press again. K2 blinks once", kCaution), true);
@@ -7129,7 +7224,7 @@ static void test_planned_reattach() {
     { // a K2 that survives with no new contract goes on after 5 s
         planned_fixture();
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         uint32_t t = tick_until(ui, 1500, [] { return g_stub.glitch_begins > 0; });
         g_stub.sink.state = pd::SinkState::Idle;
@@ -7143,7 +7238,7 @@ static void test_planned_reattach() {
     { // the marker did not make it to the volume: no blink (the K2 would not be known to come back), the run goes on
         planned_fixture(); g_stub.rdc_begin_ok = false;
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         tick_until(ui, 1500, [] { return g_stub.rdc_begins > 0; });
         CHECK_EQ(g_stub.rdc_begins, 1);
@@ -7154,7 +7249,7 @@ static void test_planned_reattach() {
     { // BACK / a stop during the gap: the Rd comes back, the marker is the follower's again
         planned_fixture();
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         tick_until(ui, 1500, [] { return g_stub.glitch_begins > 0; });
         CHECK_EQ(ui.charger_test_reattach_state(), 1);
@@ -7165,7 +7260,7 @@ static void test_planned_reattach() {
     { // a stop after the gap (waiting for the contract) ends the marker's hand-over once and does not touch the Rd again
         planned_fixture();
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         uint32_t t = tick_until(ui, 1500, [] { return g_stub.glitch_begins > 0; });
         g_stub.sink.state = pd::SinkState::Idle;
@@ -7186,7 +7281,7 @@ static void test_planned_reattach() {
     for (const auto& c : cases) {
         planned_fixture(); c.set();
         Ui ui; open(ui); review(ui);
-        if (c.cable_on) { press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300); }
+        if (c.cable_on) { open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300); }
         start_press(ui, 1400); ui.tick(1450);
         CHECK_EQ(ui.charger_test_confirm_reattach(), false);
         CHECK_EQ(footer_says("Press again to start", kCaution), true);
@@ -7201,7 +7296,7 @@ static void test_planned_reattach() {
       // the shape of its offer (top level 20 V at exactly 3 A, nothing above)
         planned_fixture(); cable_limited_offer(0);
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); ui.tick(1450);
         CHECK_EQ(ui.charger_test_confirm_reattach(), false);
         CHECK_EQ(footer_says("Press again to start", kCaution), true);
@@ -7213,7 +7308,7 @@ static void test_planned_reattach() {
     { // the same without a claim, and the offer is a 30 W brick's: no blink
         planned_fixture(); small_charger_offer(0);
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         tick_until(ui, 1500, [] { return false; }, 300);
         CHECK_EQ(g_stub.probes >= 1, true);
@@ -7224,7 +7319,7 @@ static void test_planned_reattach() {
         planned_fixture(); cable_limited_offer(0);
         g_stub.probe.state = pd::ProbeState::Running;
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         uint32_t t = tick_until(ui, 1500, [] { return g_stub.probes > 0; });   // the arm asked
         CHECK_EQ(g_stub.probes >= 1, true);
@@ -7240,7 +7335,7 @@ static void test_planned_reattach() {
         planned_fixture(); cable_limited_offer(0);
         g_stub.probe.state = pd::ProbeState::Running;
         Ui ui; open(ui); review(ui);
-        press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
+        open_row(ui, kSpoofRow, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); confirm_press_nowait(ui, 1500);
         uint32_t t = tick_until(ui, 1500, [] { return g_stub.probes > 0; });
         t = tick_until(ui, t, [] { return false; }, 25);
@@ -7522,18 +7617,18 @@ static void test_waiting_cc_cells_show_raw_mv_while_plus_is_down() {
 // are the page's own (one implementation: footer_line), the preview is the Review summary, the timers are the ones the
 // Waiting and Running screens draw.
 static std::string view_text(const ChargerTestSession::View& v) { return std::string(v.message, v.message_len); }
-static void test_view_says_what_the_wizard_shows() {
-    { // the Tests step: stage 0, the rows of the list, the footer's words
-        fixture(); Ui ui; open(ui); ui.tick(1200);
+static void test_view_says_what_the_setup_shows() {
+    { // the Tests list: stage 0, the rows of the list, the footer's words
+        fixture(); Ui ui; open(ui); tests(ui); ui.tick(1200);
         const auto v = ui.charger_test_view();
-        CHECK_EQ(v.stage, 0); CHECK_EQ(v.cursor, 0); CHECK_EQ(v.on_screen, true); CHECK_EQ(v.rows >= 6, true);
+        CHECK_EQ(v.stage, 0); CHECK_EQ(v.cursor, 0); CHECK_EQ(v.on_screen, true); CHECK_EQ(v.rows, 5);
         CHECK_STR(view_text(v).c_str(), "Picked: All tests");
         CHECK_EQ(v.confirming, false); CHECK_EQ(v.card_no, 0); CHECK_EQ(v.delta_n, 0);
     }
     { // Review: the preview counts, the footer, then the confirmation window with its timer
         fixture(); Ui ui; open(ui); review(ui); ui.tick(1300);
         auto v = ui.charger_test_view();
-        CHECK_EQ(v.stage, 4); CHECK_EQ(v.rows, 1);   // START
+        CHECK_EQ(v.stage, 4); CHECK_EQ(v.cursor, kStartRow); CHECK_EQ(v.rows, 4);   // Tests, Depth, Spoof, START
         CHECK_EQ(v.preview.runnable > 0, true); CHECK_EQ(v.preview.refusal, ct::Reason::None);
         CHECK_EQ(v.confirming, false); CHECK_EQ(v.confirm_left_ms, 0u);
         CHECK_STR(view_text(v).c_str(), "");   // a bare Review has no footer message
@@ -7709,7 +7804,7 @@ static void test_remote_start_is_the_devices_start() {
         CHECK_EQ(ui.charger_test_stop(now) == Stopped::Nothing, true);
     }
     { // without the preset flag the draft selection in force is the run's
-        fixture(); Ui ui; open(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);
+        fixture(); Ui ui; open(ui); tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);
         const uint32_t draft = ui.charger_test_selection();
         CHECK_EQ(draft != ct::kDefaultAlgorithms, true);
         CHECK_EQ(ui.charger_test_start(false, 1300).result == RemoteStart::Result::Accepted, true);
@@ -8367,8 +8462,7 @@ static void run_mi_case(Ui& ui, const MiCase& c, uint32_t& t) {
     mi_case_fixture(c);
     ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     settle(ui, 1100);
-    top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);    // PD only
-    press(ui, Button::Ok); settle(ui);                                // the cable in force
+    tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);    // PD only
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     for (t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
     for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
@@ -8551,6 +8645,7 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     Hide hide;
     fixture(); Ui ui; open(ui);
     CHECK_EQ(algos(ui), masks[0]);   // the draft starts without them
+    tests(ui);
     ct::Input in; in.cap_mv = ui.context().cap_mv;
     top(ui); ui.tick(1210); settle(ui, 1210);
     for (int r = 0; r < rotations(); ++r) {   // the counters are the plans of the stripped presets
@@ -8567,13 +8662,11 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     check_row_note(kAllRow + 3, "OPPO, OnePlus, vivo");
     for (int r = 0; r < rotations(); ++r) {   // a pick selects the stripped set
         top(ui); move(ui, kAllRow + r); press(ui, Button::Ok); settle(ui);
-        CHECK_EQ(ui.charger_test_stage(), 2); CHECK_EQ(algos(ui), masks[r]);
-        press(ui, Button::Back); settle(ui);
-        CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kAllRow + r);   // the pick still reads as its preset row
+        CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(algos(ui), masks[r]);
+        tests(ui); CHECK_EQ(ui.charger_test_cursor(), kAllRow + r);   // the pick still reads as its preset row
     }
     // Custom: OPPO/vivo, Xiaomi, PD, QC, Done
-    top(ui); move(ui, kAllRow); press(ui, Button::Ok); settle(ui);   // All tests again
-    press(ui, Button::Back); settle(ui);
+    review(ui);   // All tests again
     custom(ui);
     top(ui); move(ui, 9); CHECK_EQ(ui.charger_test_cursor(), 4);   // Done is the fifth row
     top(ui); press(ui, Button::Ok); settle(ui);   // the first row is OPPO / vivo
@@ -8585,7 +8678,7 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     press(ui, Button::Back); settle(ui);
     CHECK_EQ(ui.charger_test_stage(), kCustomStage); CHECK_EQ(ui.charger_test_cursor(), 0);
     top(ui); move(ui, 4); press(ui, Button::Ok); settle(ui);   // Done
-    CHECK_EQ(ui.charger_test_stage(), 2);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage);
 }
 static void test_legacy_switch_flips_the_draft_without_losing_picks() {
     using namespace hidden_legacy;
@@ -8595,7 +8688,7 @@ static void test_legacy_switch_flips_the_draft_without_losing_picks() {
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms & ~kLegacy);
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);   // the untouched default comes back whole
-    top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);   // a pick other than the default stays as it is
+    tests(ui); top(ui); move(ui, kPdRow); press(ui, Button::Ok); settle(ui);   // a pick other than the default stays as it is
     CHECK_EQ(algos(ui), kPdMask);
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();
     CHECK_EQ(algos(ui), kPdMask);
@@ -8613,6 +8706,7 @@ static void test_legacy_switch_refreshes_the_counters() {
         n[h] = ct::planned_tests(g_stub.caps, p, in);
     }
     CHECK_EQ(n[0] > n[1], true);   // the fixture has legacy tests to lose
+    tests(ui);
     top(ui); ui.tick(1210); settle(ui, 1210);
     char t[8]; std::snprintf(t, sizeof t, "%u", n[0]);
     check_text_at(kSmall, wizard_text_y(kAllRow, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
@@ -8622,13 +8716,12 @@ static void test_legacy_switch_refreshes_the_counters() {
     check_text_at(kSmall, wizard_text_y(kAllRow, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
 }
-// Tests > Settings opens the charger test settings over the page; Huawei/Samsung off and Test level Deep there, then Back: the
-// Tests list (preset counts, radios) paints exactly as a freshly entered page in the same state.
-static void test_settings_row_round_trip_repaints_the_tests_list() {
+// Review's Depth row opens the Scan setup page over the page; Huawei/Samsung off and Test level Deep there, then Back: Review (the
+// count, the level) paints exactly as a freshly entered page in the same state.
+static void test_depth_row_round_trip_repaints_review() {
     using namespace hidden_legacy;
     fixture(); Ui ui; open(ui);
-    top(ui); move(ui, kSettingsRow); settle(ui);
-    press(ui, Button::Ok); settle(ui);
+    open_row(ui, kDepthRow);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
     press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
     CHECK_EQ(uiprefs::legacy_units_shown, false);
@@ -8636,13 +8729,13 @@ static void test_settings_row_round_trip_repaints_the_tests_list() {
     press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
     press(ui, Button::Back); settle(ui);
     CHECK_EQ(ui.menu() == Menu::Count, true);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage); CHECK_EQ(ui.charger_test_cursor(), kDepthRow);
     CHECK_EQ(algos(ui) & kLegacy, 0u);
     CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // Deep in the draft
     const std::vector<uint16_t> back(g_panel, g_panel + 240 * 240);
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), 1600); settle(ui, 1600);   // a freshly entered Tests list, same row
+    ui.goto_page(static_cast<uint8_t>(Page::Lines), 1600); settle(ui, 1600);   // a freshly entered Review, same row
     ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1700); settle(ui, 1700);
-    top(ui); move(ui, kSettingsRow); settle(ui);
+    top(ui); move(ui, kDepthRow); settle(ui);
     int diff = 0;
     for (size_t i = 0; i < back.size(); ++i) diff += back[i] != g_panel[i];
     CHECK_EQ(diff, 0);
@@ -8731,9 +8824,7 @@ static void test_start_reads_the_vid_before_vivo_rows() {
 // empty field: ACK with its VDOs, NAK, Not_Supported, no reply, a reset during the query, a refused probe; a run with no Pd unit says
 // "not asked".
 static void pd_only_review(Ui& ui, uint32_t now = 1200) {
-    top(ui, now); move(ui, kPdRow, now); press(ui, Button::Ok, now); settle(ui, now);
-    CHECK_EQ(ui.charger_test_stage(), 2);
-    press(ui, Button::Ok, now); settle(ui, now);
+    tests(ui, now); top(ui, now); move(ui, kPdRow, now); press(ui, Button::Ok, now); settle(ui, now);
     CHECK_EQ(ui.charger_test_stage(), 4);
 }
 // The charger test's vendor turn through the Ui's own gate (the question's sender is survey.cpp, the worlds test it): it opens with
@@ -8744,7 +8835,7 @@ static void test_the_vendor_turn_opens_for_the_test_alone() {
         g_stub.probe = {}; g_stub.probe.state = pd::ProbeState::Done; g_stub.probe_ok = true;
         Ui ui; open(ui); if (off) CHECK_EQ(ui.charger_test_set_cable(kOff), true);
         pd_only_review(ui);
-        if (!off) { press(ui, Button::Back); pick_row(ui, kBuiltinRow); }
+        if (!off) { open_row(ui, kSpoofRow); pick_row(ui, kBuiltinRow); }
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         bool opened = false, checked = false;
         for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 20) {
@@ -8951,7 +9042,7 @@ static void test_start_does_not_warn_by_list_shape_without_an_id() {
     CHECK_EQ(ui.charger_test_stage() != kListWarnStage, true);
     CHECK_EQ(ui.charger_test_busy(), true);
 }
-// Only QC armed (no VOOC / VIVO rows): from the Tests step, clear the other toggleable families, then Done, the cable and Review.
+// Only QC armed (no VOOC / VIVO rows): from the Tests list, clear the other toggleable families, then Done, the cable and Review.
 static void only_qc_review(Ui& ui, uint32_t now = 1200) {
     custom(ui, now);
     for (int fam : {kFamHuawei, kFamSamsung, kFamOppo, kFamPd}) { top(ui, now); move(ui, fam, now); press(ui, Button::Ok, now); }
@@ -9298,7 +9389,7 @@ static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
         CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
         // Next on-device run uses the restored Deep draft.
         press(ui, Button::Back, t += 100); settle(ui, t);
-        CHECK_EQ(ui.charger_test_stage(), 0);
+        CHECK_EQ(ui.charger_test_stage(), kReviewStage);
         custom(ui, t += 100);
         custom_done_review(ui, t += 100);
         start_press(ui, t += 100); press(ui, Button::Ok, t += 100);
@@ -9366,10 +9457,10 @@ int main() {
     test_hidden_legacy_units_leave_the_tests_step();
     test_legacy_switch_flips_the_draft_without_losing_picks();
     test_legacy_switch_refreshes_the_counters();
-    test_settings_row_round_trip_repaints_the_tests_list();
+    test_depth_row_round_trip_repaints_review();
     test_explicit_legacy_units_still_run_when_hidden_and_do_not_leak();
     test_hidden_legacy_default_run_has_no_legacy_rows();
-    test_view_says_what_the_wizard_shows();
+    test_view_says_what_the_setup_shows();
     test_view_carries_the_wait_and_the_run();
     test_deep_checks_reach_the_journal_meta(); test_deep_checks_reach_the_journal_meta(1);
     test_spec_after_a_run_borrows_the_sweep_buffer_safely();
@@ -9494,7 +9585,6 @@ int main() {
     test_results_best_line_names_the_best_modes();
     test_pd_version_answer_against_the_offer();
     test_results_grid_is_frozen_at_run_end();
-    test_review_start_is_only_row();
     test_vsafe5_review();
     test_preflight_refusal_is_logged();
     test_preflight_wrong_voltage_under_pdo1_contract_is_logged();
@@ -9517,14 +9607,14 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_status_never_covers_the_focused_row(); test_review_counts_only_rows_that_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_names_its_source(); test_review_status_never_covers_the_focused_row(); test_review_status_moves_off_the_focused_row(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
     test_review_pill_covers_its_row();
     test_review_pill_close_renders_its_rows();
     test_first_menu_and_pd_bundles();
-    test_tests_step_presets();
+    test_tests_list_presets();
     test_back_chain();
-    test_three_step_header();
+    test_review_is_the_first_page();
     test_review_shows_the_armed_identity();
     test_armed_marker_is_shared_with_tools_spoof();
     test_full_help_text();

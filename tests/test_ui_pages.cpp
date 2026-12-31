@@ -66,7 +66,7 @@ static void test_label_sets() {
     const char *expect[9][4] = {   // Back, Minus, Ok, Plus
         {"Back", "Hero-", "Zoom", "Hero+"},        // Home entered: hero and span
         {"Home", "Prev", "Enter", "Next"},         // Numbers: the ring only
-        {"Back", "Up", "Pick",   "Dn"},            // Charger test: a preset picks and advances
+        {"Back", "Up", "Start",  "Dn"},            // Charger test: Review, on START
         {"Home", "Prev", "Enter", "Next"},         // Lines: the ring only
         {"Back", "Up", "Open", "Dn"},              // K2 (Settings)
         {"Back", "", "Zoom", "Ripple"},            // Graph entered: + the Ripple view
@@ -918,7 +918,7 @@ static void test_spoof_tool() {
     const auto builtin = [](uint16_t id) { return ctcable::Choice{ctcable::Kind::Builtin, id}; };
     ui.push_menu(Menu::Spoof, 30000);
     ui.tick(30050);
-    const CableIdentityList &cl = ui.context().cables;           // the one list the wizard's Cable step shares
+    const CableIdentityList &cl = ui.context().cables;           // the one list the charger test's Spoof list shares
     CHECK_EQ(cl.count(), CableIdentityList::kFirstSaved);        // Off + the built-in chips, nothing saved
     CHECK_STR(label(ui, Button::Ok), "");                        // the cursor starts on Off: nothing armed, nothing to do
     ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
@@ -2974,17 +2974,18 @@ static void test_k2_first_row_changes_nothing() {
     CHECK_EQ(ui.context().keep.settings_sel, 0);
 }
 
-// The charger test's Tests list: "Settings" after Custom... (and Last results) opens the same page over the charger test; a change
-// there reaches the draft, and Back comes back to the Settings row of the Tests list.
+// Review's Depth row opens the charger-test settings over the charger test; a change there reaches the draft, and Back comes back to
+// that row.
 static void test_ct_settings_from_charger_test() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     ui.charger_test_set_level(0);   // Medium
     ui.goto_page(uint8_t(Page::ChargerTest), kT0);
-    CHECK_EQ(ui.charger_test_stage(), 0);
-    for (int i = 0; i < 12; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // the last row
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    for (int i = 0; i < 12; i++) press(ui, Button::Minus, ButtonEvent::Short, kT0 + 10 + i);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 30);   // the second row
     const int row = ui.charger_test_cursor();
-    CHECK_EQ(row, ui.list_state().count - 1);
+    CHECK_EQ(row, 1);
     CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
@@ -2996,7 +2997,7 @@ static void test_ct_settings_from_charger_test() {
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 80);
     CHECK_EQ(ui.menu() == Menu::Count, true);
     CHECK_EQ(ui.page() == Page::ChargerTest, true);
-    CHECK_EQ(ui.charger_test_stage(), 0);
+    CHECK_EQ(ui.charger_test_stage(), 4);
     CHECK_EQ(ui.charger_test_cursor(), row);
     CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // the draft runs Deep
     ui.charger_test_set_level(0);

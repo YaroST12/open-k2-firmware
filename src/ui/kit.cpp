@@ -431,6 +431,28 @@ void kv_row_units(const Surface &s, const KvLayout &l, int16_t y, std::string_vi
     kv_row_tail(s, l, y, key, {}, ink, true, value, was);
 }
 
+void kv_row_open(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+                 std::string_view tail, bool lit, bool ours) {
+    const uint16_t bg = lit ? kFocusFill : kBg, dim = lit ? kOnFocusDim : kInk2;
+    const int16_t top = static_cast<int16_t>(y + 1), h = static_cast<int16_t>(l.pitch - 1);
+    const int16_t ty = static_cast<int16_t>(y + row_text_y(l.pitch, kSmall.height));
+    const int16_t tw = static_cast<int16_t>(text_width(kSmall, tail)), tx = static_cast<int16_t>(kOpenChevronX - tw);
+    const int room = tx - l.value_x - (tw ? kSmall.adv : 0);
+    char buf[kFitBuf];
+    const std::string_view v = ours ? fit_text(kSmall, value, room, buf) : fit_data(kSmall, value, room, buf);
+    const auto box = [&](int16_t x, std::string_view t) {
+        return Box{x, ty, static_cast<int16_t>(text_width(kSmall, t)), static_cast<int16_t>(kSmall.height)};
+    };
+    const Box holes[3] = {box(l.label_x, key), box(l.value_x, v), box(tx, tail)};
+    gfx_fill(s, 0, y, s.w, 1, kBg);
+    fill_except(s, {0, top, s.w, h}, holes, 3, bg);
+    gfx_text(s, kSmall, l.label_x, ty, key, dim, bg);
+    gfx_text(s, kSmall, l.value_x, ty, v, value_color, bg);
+    gfx_text(s, kSmall, tx, ty, tail, dim, bg);
+    draw_drill(s, kTailX, static_cast<int16_t>(top + h / 2), dim);
+    if (lit && kFocusBar) gfx_fill(s, 0, top, 3, h, kFocusBar);
+}
+
 void kv_static(const Surface &s, const KvLayout &l, const char *const *labels, int n) {
     for (int i = 0; i < n; i++) kv_static_row(s, l, labels[i], i, i + 1 == n);
 }

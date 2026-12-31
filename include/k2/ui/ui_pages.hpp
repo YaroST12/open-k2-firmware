@@ -179,7 +179,7 @@ struct UiContext {
 
     // --- Large buffers last (keep all hot fields above well under 4096 B) ---
     // The one cable-identity list: its selection (what the next charger-test START presents), its saved-clone cache and its
-    // armed marker. The wizard's Cable step and Tools -> Spoof both read and change this, so they always agree.
+    // armed marker. The charger test's Spoof list and Tools -> Spoof both read and change this, so they always agree.
     CableIdentityList cables;
     // The one list view of the simple menu pages (Tools, Settings, Autorotate, USB link): only one is visible at a time, so
     // they share it instead of each owning a 10-row ListView. A page binds it in draw_static().
@@ -337,7 +337,7 @@ VidRead vid_read_start();
 inline constexpr std::uint32_t kVidReadMs = 4000;
 bool vid_read_busy(std::uint32_t elapsed_ms);
 
-// The charger test, resident half: the runner, the options, the wizard stage and cursor, the journal, the Ra guard, the
+// The charger test, resident half: the runner, the options, the setup stage and cursor, the journal, the Ra guard, the
 // identity a run presents and the results of the last run. It lives in Ui for as long as the K2 runs, so a run keeps going
 // (poll() every tick) and its results stay viewable while the page is not on screen. The painted half is ChargerTestPage,
 // which only exists while the page is visible and registers with the session for its repaint hooks (on_stage and so on).
@@ -350,12 +350,13 @@ class ChargerTestSession final : private charger_test::Env {
 #endif
 public:
     static void debug_vbus_glitch();   // debug: the run's next VBUS sample reads 0 mV once (k2_remote debug vbus-glitch)
-    // Wizard step 1 is Algorithms on the wire (the Tests step: the presets, "Custom..." and "Last results"), step 2 Cable, step 3 Review.
-    // OK on a preset or on a cable PICKS AND ADVANCES: there is no "Next" row. The cursor row of every list is the list's own row.
-    // Custom = the per-family list behind "Custom..." (its last row, "Done", advances to Cable); Group = one family's algorithms,
-    // opened by a long OK on a family. Both belong to step 1: they are no steps.
-    // Cable = the one identity choice of the wizard: Off, the built-in chips, the saved clones (the list Tools -> Spoof shares,
-    // ctx.cables). Picking only selects; nothing is armed until START.
+    // The page opens on Review: rows 0 Tests, 1 Depth, 2 Spoof (each opens its picker), 3 START (the cursor starts here), 4 "Last result"
+    // when there is one. A pick returns to Review on START, BACK without a pick to the row that opened the picker. The cursor row of
+    // every list is the list's own row.
+    // Algorithms = the Tests list: the presets and "Custom..."; Custom = the per-family list behind it (its last row, "Done", ends it);
+    // Group = one family's algorithms, opened by a long OK on a family. Depth opens the Scan setup page (Menu::CtSettings).
+    // Cable = the identity: Off, the built-in chips, the saved clones (the list Tools -> Spoof shares, ctx.cables). Picking only
+    // selects; nothing is armed until START.
     // Identity and Ask are retired (the identity list and the START dialog merged into Cable): they are never entered and
     // only keep their numbers, which the remote protocol, the web client and the tools use.
     // Refuse = the "Cable connected" WARNING (the stage keeps its wire number): the Ra guard read a cable on the plug, so a spoof
@@ -372,11 +373,13 @@ public:
         run_cable_name_[0] = '\0';
 #endif
     }
-    void enter();                  // the page is (re)entered: the wizard starts at Algorithms, or at Resume for a journaled run
-    // The page's paint writes every content pixel (Ui::page_opaque): only the Algorithms list (rows from kBodyY, the empty
-    // tail slots wiped, bar and footer whole) is proven so (tests/test_ui_capture.cpp walk). `entering` = enter() runs
-    // before the paint, so the stage it paints is the one enter() picks, not the one held now.
-    bool paints_opaque(bool entering) const { return entering ? !resume_pending_ : stage_ == Stage::Algorithms; }
+    void enter();                  // the page is (re)entered: on Review, or on Resume for a journaled run
+    // The page's paint writes every content pixel (Ui::page_opaque): Review and the Algorithms list (rows from kBodyY, the empty
+    // tail slots wiped) are proven so (tests/test_ui_capture.cpp walk). `entering` = enter() runs before the paint, so the
+    // stage it paints is the one enter() picks, not the one held now.
+    bool paints_opaque(bool entering) const {
+        return entering ? !resume_pending_ : stage_ == Stage::Algorithms || stage_ == Stage::Review;
+    }
     void leave();                  // the page is left: a run that is not a resume's Rd is stopped (= cancel())
     void poll(uint32_t);
     void pass(uint32_t now);       // between the UI ticks: the START's journal, a pump a pass, and the Runner
@@ -434,7 +437,7 @@ public:
     // The unit order of the next run (Cmd::ChargerUnits); empty = the default order. False for an unknown or repeated unit.
     bool set_units(std::span<const uint8_t> units);
     // The identity the next START presents (Cmd::ChargerCable); false for a malformed choice or a clone not in the library.
-    // The Cable step's cursor follows it. Nothing is armed until a START.
+    // The Spoof list's cursor follows it. Nothing is armed until a START.
     bool set_cable_choice(ctcable::Choice c);
     ctcable::Info cable_info() const;
     Stage stage() const { return stage_; }
@@ -447,7 +450,7 @@ public:
     void invalidate_confirmation();
     void emit_end(uint32_t now);   // run event for a run that just ended (live debug stream)
     void bind_view(ChargerTestPage* v) { view_ = v; }   // the painted half registers itself while it exists
-    // What the screens show, as data (Cmd::ChargerTest req [3]): the wizard stage and cursor, the START confirmation and the
+    // What the screens show, as data (Cmd::ChargerTest req [3]): the setup stage and cursor, the START confirmation and the
     // Waiting / Running clocks, the Review preview, the resume and guard state, and the footer's words. The session half is
     // read from RAM, the preview is refreshed here (not by the page tick, so it is live with no page on screen), and the page
     // adds `rows` and `message` while it exists (on_screen). Reads only: nothing is armed, started or moved.
@@ -505,6 +508,7 @@ private:
     [[gnu::noinline]] void begin_run();              // the run itself
     [[gnu::noinline]] bool apply_cable(ctcable::Choice);   // arm the identity and turn the Ra mode on; false = refused (message set)
     void release_run(bool rd = true);   // Rd (when a run or START had it), Ra mode and a dialog-armed spoof back to passive
+    bool ram_run_of(const report_card::Identity &id) const;   // the run in RAM is that charger's (or no charger is known)
     void guard_sample(uint32_t now);                 // one CC reading into the Ra guard's peak window
     raguard::Topology guard_topology(uint32_t now, bool log = true);  // what the lines say about the charger (cable / direct), judged now
     void fill_cable_names();            // the saved names of the rows the Cable list shows (never loaded while painting)
@@ -780,12 +784,14 @@ private:
     void sync_proposal(uint32_t now);              // drop a stale confirm window, refresh the Review summary
     static void row_fn(void*, int, bool, kit::RowSpec&);        // the RowList stages
     static void result_row_fn(void*, int, kit::ResultRowSpec&); // the Running / Results grid
-    void bar();                                     // top bar: the wizard progress or the plain title
+    void bar();                                     // the masthead is drawn for this stage
     bool foot(FooterTone, std::string_view);        // the footer through the page's one cache
+    bool last_focused() const;                      // Review's "Last result" row has the cursor
     [[gnu::noinline]] FooterTone footer_line(StrBuf<32> &);   // the stage's footer text; returns its tone
     [[gnu::noinline]] void paint_list();            // RowList stages: bind once, then selection and rows
     [[gnu::noinline]] void paint_review();
-    [[gnu::noinline]] bool review_kv(int i, const char *key, std::string_view v, uint16_t color);
+    [[gnu::noinline]] bool review_kv(int i, const char *key, std::string_view v, uint16_t color, std::string_view tail = {}, bool data = false);
+    [[gnu::noinline]] void open_review_row();       // OK on a Review row other than START
     [[gnu::noinline]] void paint_warning();
     [[gnu::noinline]] void paint_waiting(uint32_t now);
     [[gnu::noinline]] void paint_running(uint32_t now);
@@ -852,10 +858,9 @@ private:
     uint32_t cell_sig_[12] K2_BSS_ZERO;    // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     StrBuf<32> best_;
     kit::ActionCell action_;               // Review: START / CONFIRM
-    // Review's "Last result" row (user 2026-12-15, as PD Spec's); its state is file-scope in ui_charger_test.cpp, outside the
-    // page arena (this page is the arena's largest).
+    // Review's "Last result" row (user 2026-12-15); its state is file-scope in ui_charger_test.cpp, outside the page arena (this
+    // page is the arena's largest).
     void sync_last();
-    bool open_last();
     static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     kit::ProgressBar prog_;                // Running: steps done of all
     kit::ResultGrid grid_;                 // Running and Results: the verdict grid

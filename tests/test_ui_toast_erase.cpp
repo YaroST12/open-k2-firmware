@@ -65,7 +65,11 @@ static void open(Ui &ui, Where w, uint32_t &t) {
     case Where::DiagnosisMenu: ui.push_menu(Menu::Diagnosis, t); break;
     case Where::Library: ui.push_menu(Menu::Twin, t); break;
     case Where::PdSpec: ui.push_menu(Menu::PdSpec, t); break;
-    case Where::ChargerTest: ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), t); break;
+    case Where::ChargerTest:   // the Tests list: Review raises a status of its own over this one
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), t);
+        for (int i = 0; i < 6; i++) ui.on_remote_button(Button::Minus, ButtonEvent::Short, t);
+        ui.on_remote_button(Button::Ok, ButtonEvent::Short, t);
+        break;
     case Where::Cards: ui.push_menu(Menu::Cards, t); break;
     }
     settle(ui, t);

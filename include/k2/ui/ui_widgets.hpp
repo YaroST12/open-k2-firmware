@@ -159,7 +159,7 @@ constexpr int16_t kPillTop = kFooterY - kToastH - kToastMarginBottom;   // a pil
 constexpr uint32_t kToastDefaultMs = 2500;
 constexpr int kToastCells = (kTwinContentW - 24) / static_cast<int>(kLabelAdv);   // 30 cells of font 12 in 208 px
 constexpr int kToastTextPx = kToastCells * static_cast<int>(kLabelAdv);           // 180 px
-constexpr int16_t kToastTopY = kToastMarginBottom;   // a top toast floats over the page's fixed head (counter strip, card head, Review's first row), never a focused row
+constexpr int16_t kToastTopY = kToastMarginBottom;   // a top toast floats over the page's fixed head (counter strip, card head), never a focused row
 constexpr int16_t kToastTopH = 18;                   // it covers the words of that head whole, a font 16 row's descenders too
 
 struct Toast {

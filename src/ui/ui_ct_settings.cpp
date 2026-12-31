@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Sweep step, Huawei/Samsung)
 // over the kit help window. Opened from the K2
-// page's Charger test row and from the charger test's Tests > Settings; Back pops to whichever opened it.
+// page's Charger test row and from the Depth row of the charger test's Review; Back pops to whichever opened it.
 #include "k2/ui/ui_pages.hpp"
 
 #include "k2/chargertest/charger_test.hpp"
