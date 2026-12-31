@@ -110,12 +110,19 @@ Rules:
   on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
   and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
   from the source and 5 Requests of ours without GoodCRC in 8.9 s, VBUS pulsing at 1 s, until a far Request was heard ("Sink downstream"). Then
-  20 V 3.25 A for the laptop as normal. A K2 that is attached before the laptop is plugged in does not fight. **Left:** see the far sink from the first Hard Reset
-  behind an unanswered Request, when the source before was the device behind the K2.
+  20 V 3.25 A for the laptop as normal. A K2 that is attached before the laptop is plugged in does not fight. Cause: only a far
+  Request counted as a second sink, and the laptop got none through while our Request and GoodCRC met its own. Its GoodCRC to each offer was read 0.5 to 0.7 ms before our Request in 5 of 5 rounds. Fixed in 8dc8bc5a: that GoodCRC
+  (sink role, the offer's MessageID) takes the Rd and Auto-CRC off at once. A Hard Reset behind an unanswered Request is not used: a lone K2 sees it too.
+  Not verified on hardware. **Check:** UGREEN 65W, K2, ThinkPad; move the K2 to the A120M with the laptop's cable left in: `Sink downstream (inline=0 far sink=2)`
+  after the first offer, no Request of ours, no Hard Reset, 20 V for the laptop. Then the K2 alone, `pd attach` and Reset link three times each: Baseus 140W,
+  OnePlus 120W, NOVOO 100W with an e-marked cable, Thunderbolt 3 dock: contract each time, no `Sink downstream`.
 - **A K2 detached by `pd detach` stays deaf when it goes inline** 2026-12-30, 48 V K2, 1.4.3-810, UGREEN 65W and a ThinkPad: the detach keeps the CC path
   open until `pd attach`, and that is refused inline. The laptop took 20 V 2.8 A, `state` said `inline` (by the load) with `pd_valid` false and
-  `source-never-offered`, and no PD message was logged. Laptop off, `pd attach`, laptop on: contract and offers read. **Left:** close the path
-  for listening (no Rd) once a far sink is seen while detached; the CC switches must not disturb the contract that runs.
+  `source-never-offered`, and no PD message was logged. Laptop off, `pd attach`, laptop on: contract and offers read. Fixed in 8dc8bc5a:
+  inline while detached, the path closes to listen (no Rd, nothing sent, Auto-CRC off) and opens again when that sink has left. Every boot of an inline K2
+  closes the same switches on a running contract without a Hard Reset (`PORTS.md`). The load shows only after the first contract, so its offers are missed until
+  the next negotiation. Not verified on hardware. **Check:** UGREEN 65W, `pd detach`, laptop on: `path closed to listen` within 2 s, VBUS stays at 20 V, no Hard
+  Reset, no K2 frame; PD messages are logged at the next negotiation. Laptop off: `path open`, `pd attach` works.
 - **PD_REREAD ops 1 and 10 ran into a charger test** (2026-12-30): now Busy while a run or tool owns the ports, as the header says.
   **Check:** `source-info --read` during a Medium run answers Busy and the run ends as without it.
 - **The `K2_LAB=1` image does not fit** 2026-12-30, main be5e88fe: 4372 B over (`make gate K2_LAB=1` and `make hard-gate` fail on it). The shell and the
