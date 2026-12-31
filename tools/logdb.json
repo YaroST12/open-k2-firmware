@@ -1201,6 +1201,8 @@
   "1204": "[CUR] over %dA for %ds: peak=%dmA\n",
   "1205": "[CUR] over %dA clear: peak=%dmA meter=%d\n",
   "1206": "[PD] Sink downstream (inline=%d far sink=%d): Rd off, no Request, no VDM answers\n",
-  "1207": "[CC] detached, a sink downstream: path closed to listen\n"
+  "1207": "[CC] detached, a sink downstream: path closed to listen\n",
+  "1208": "[CT] UFCS retry row=%u: no ready answer, vbus=%dmV\n",
+  "1209": "[CT] UFCS row=%u passed on the second try\n"
  }
 }

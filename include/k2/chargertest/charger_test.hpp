@@ -467,7 +467,8 @@ struct Step {
     uint8_t pos = 0;
     // Layout: the four bytes before the first uint16_t fill the word (no padding hole), so a Step is 20 bytes, not 24:
     // the plan holds kMaxSteps of them. Designated initializers stay valid in this order (nothing names `tries`).
-    uint8_t tries = 0;   // VOOC family: wake trains sent before the row ended (1..3); Pd rows: attempts (first included) after a retry, else 0
+    uint8_t tries = 0;   // VOOC family: wake trains sent before the row ended (1..3); Pd rows: attempts (first included) after a retry; a UFCS row
+                         // in flight: 2 while ready_hold() asks it again; else 0
     uint16_t mv = 0, ma = 0;
     uint16_t measured_mv = 0;
     Verdict verdict = Verdict::Pending;
@@ -1616,6 +1617,7 @@ private:
     bool pd_early_missed(const Input&);
     void early_ufcs(const Input&);
     bool ufcs_again(const Input&);
+    bool ready_hold(const Input&, Reason, uint8_t detail);   // finish(): a UFCS row that ended NoReady is asked once more (true); Step::tries marks it
     bool qc3_joined_ K2_BSS_INIT(false);   // the QC3 unit rides the QC2 unit's session (ride_session)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)

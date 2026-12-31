@@ -100,7 +100,7 @@ const char* name(Fail f) {
         "none", "need confirm", "over limit", "no power monitor", "busy", "unsupported",
         "no handshake", "no response", "voltage not reached", "overvoltage", "source lost", "aborted",
         "PD or load active", "no answer", "handshake ok", "detected", "acked, no change",
-        "set not taken", "no VBUS"
+        "set not taken", "no VBUS", "no ready answer"
 >;
     const auto i = static_cast<std::size_t>(f);
     return i < std::size(kNames) ? kNames[i] : "?";
@@ -788,7 +788,7 @@ void Engine::ufcs_poll(std::uint32_t now) {
     ufcs_ask(now);
 
     if (phase_ == Phase::UfcsPower) {
-        if (now >= due_ms_) abort(Fail::NoBand);   // no Power_Ready within tPowerSupply: hardware reset (8.3.3)
+        if (now >= due_ms_) abort(Fail::NoReady);   // no Power_Ready within tPowerSupply: hardware reset (8.3.3)
         return;
     }
     if (phase_ == Phase::UfcsKeep) {

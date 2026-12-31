@@ -291,6 +291,12 @@ with no voltage, and it does not enter the scan's maximum.
   family: "no answer"). Readers say the detail's words, never the bare "request failed" (device detail line, run summary,
   web grid title).
 - **UFCS:** no answer to the opening exchange (`NoResponse`) skips the unit's other rows.
+- **UFCS, accepted but never ready:** a row whose Request was accepted and got no Power_Ready in 600 ms (`fc::Fail::NoReady`) is asked once more
+  (`Runner::ready_hold`): a new handshake and the same level, after 500 ms of steady 5 V, or after the port restart when the K2's reset cut the
+  output. The second try decides the row. If it ends the same way, or gets no answer at all, the row fails "no ready answer"; a row whose
+  second try could not run (VBUS gone, the run stopped) fails with it too. The log has `[CT] UFCS retry row=` and, on a pass, `passed on the
+  second try`. A Deep sweep starts again from its first point. A self-powered K2 does not ask again. Host tests: `test_charger_test`
+  (`test_ufcs_no_ready*`), `test_fc_ufcs` (`no_power_ready_replay`). Not verified on hardware.
 - **VIVO:** a first VIVO row with no frame in its entry window (`NoResponse`) skips the other VIVO rows.
 
 Host tests: `test_charger_test` (`test_vooc_family_shares_one_session`,

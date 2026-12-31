@@ -409,6 +409,11 @@ struct Fake final : ct::Env {
             ++redetect_refused; in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; in.vbus_mv = 5000; return fc::Fail::None;
         }
         if (silent_legacy) { in.fc_state = fc::State::Failed; in.fc_fail = silent_fail(p); in.vbus_mv = 5000; return fc::Fail::None; }
+        if (p == fc::Proto::Ufcs && ufcs_n++ < int(ufcs_ends.size()) && ufcs_ends[size_t(ufcs_n) - 1] != fc::Fail::None) {
+            in.fc_state = fc::State::Negotiating; in.fc_fail = fc::Fail::None; in.fc_heard = true; in.vbus_mv = 5170;
+            ufcs_end_at = in.now + ufcs_end_ms;
+            return fc::Fail::None;
+        }
         if (no_handshake_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; in.vbus_mv = 5000; return fc::Fail::None; }
         if (unsupported_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::Unsupported; in.vbus_mv = 5000; return fc::Fail::None; }
         if (scp_hole_mv && p == fc::Proto::Scp && mv == scp_hole_mv) {
@@ -447,8 +452,12 @@ struct Fake final : ct::Env {
         if (qc2_top_12v && p == fc::Proto::Qc2 && mv == 20000) { in.vbus_mv = 11990; in.fc_state = fc::State::Negotiating; }
         return fc::Fail::None;
     }
+    // UFCS sessions that fail: how the n-th request of the run ends (None or past the end: it is served), ufcs_end_ms after it. The charger
+    // spoke in each. Run 21 of the Anker A120M (2026-12-31): 819 ms from the request to the end of the Power_Ready wait.
+    std::vector<fc::Fail> ufcs_ends; int ufcs_n = 0; uint32_t ufcs_end_ms = 819, ufcs_end_at = 0;
     void release(bool pd) override {
         if (!alive()) return;
+        if (!pd) ufcs_end_at = 0;
         jr_age_at = in.now;
         if (!pd && rn && !protocols.empty() && protocols.back() == fc::Proto::Ufcs) { ufcs_asked.push_back(rn->ufcs_asks()); ufcs_ask_ms = ufcs_asked.back() ? ufcs_ask_for : 0; in.fc_exiting = false; }
         ++releases; fc_releases += !pd; if (!pd) in.fc_held = false;
@@ -751,6 +760,7 @@ struct Fake final : ct::Env {
                     in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Ok; in.pd.mv = 5000;
                 }
             }
+            if (ufcs_end_at && in.now >= ufcs_end_at) { ufcs_end_at = 0; in.fc_state = fc::State::Failed; in.fc_fail = ufcs_ends[size_t(ufcs_n) - 1]; }
             journal_step();
             if (real) real_tick();
             in.lines_free = lines_free_now();
@@ -11293,6 +11303,166 @@ static void test_ufcs_sweep_follows_the_highest_mode() {
     if (!pts.empty()) CHECK_EQ(pts.back(), 20000);
     CHECK_EQ(r.sweep_view().rows.size(), 0u);
 }
+static unsigned log_count(const char* needle);
+// A UFCS charger that accepts a level and never sends its Power_Ready (Anker A120M, 2026-12-31, 1 of 639 runs) is asked once more.
+struct ReadyRun {
+    Fake f; ct::Runner r{f};
+    std::vector<uint32_t> asked; std::vector<int> mv;   // every UFCS request
+    fc::Caps caps = ufcs_caps_of({ufcs_mode(1, 5000, 11000, 1000, 3000)});
+    ReadyRun(std::vector<fc::Fail> ends, ct::Level level = ct::Level::Medium) {
+        g_stub.log_text.clear();
+        f.step_ms = 10; f.serve_caps = &caps; f.ufcs_ends = std::move(ends);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Ufcs) | ct::bit(A::Qc2), {ct::Unit::Ufcs, ct::Unit::Qc2}), level), f.in, true), ct::Reason::None);
+    }
+    template <class P> bool until(P p, uint32_t ms = 300000) {
+        for (uint32_t t = 0; t < ms; t += 10) {
+            if (p()) return true;
+            const int n = f.fc_requests;
+            f.tick(r, 10);
+            if (f.fc_requests > n && f.protocols.back() == fc::Proto::Ufcs) { asked.push_back(f.in.now); mv.push_back(f.fc_mvs.back()); }
+        }
+        return p();
+    }
+    bool done() { return until([&] { return r.state() == ct::State::Done || r.state() == ct::State::Stopped; }); }
+    const ct::Step& row(size_t n = 0) const {
+        for (const auto& s : r.steps()) if (s.group == ct::Group::Ufcs && !n--) return s;
+        return r.steps()[0];
+    }
+    unsigned of(ct::Unit u, ct::Verdict v) const { return count_unit_verdict(r, u, v); }
+};
+static constexpr const char *kRetryLog = "[CT] UFCS retry row=", *kSecondLog = "passed on the second try\n";
+static bool is_no_ready(const ct::Step& s) {
+    return s.verdict == ct::Verdict::Fail && s.reason == ct::Reason::Request && s.detail == uint8_t(fc::Fail::NoReady) && !s.tries;
+}
+// Run 21 as recorded: the wait for Power_Ready ends 819 ms after the request, VBUS falls 30 ms behind the K2's release, is back 1.44 s later
+// and the port announces its list 137 ms after that. The row is asked again as a fresh attach would be, and passes.
+static void test_ufcs_no_ready_run_21_is_asked_again() {
+    ReadyRun t({fc::Fail::NoReady}, ct::Level::Light);
+    t.f.restart_dark_ms = 1440; t.f.restart_caps_ms = 137; t.f.restart_chatter_ms = 100;
+    CHECK_EQ(t.until([&] { return t.f.in.fc_fail == fc::Fail::NoReady && t.f.fc_released && t.f.in.fc_state == fc::State::Idle; }), true);
+    const uint32_t end = t.f.in.now;
+    CHECK_EQ(end - t.asked[0] <= 830, true);
+    t.f.restart_at = end + 30;
+    CHECK_EQ(t.done(), true);
+    CHECK_EQ(int(t.row().verdict), int(ct::Verdict::Pass));
+    CHECK_EQ(t.mv == std::vector<int>({5000, 5000}), true);   // the same Request, once more
+    CHECK_EQ(t.f.port_back_at > end, true);
+    if (t.asked.size() == 2) {
+        CHECK_EQ(t.asked[1] >= t.f.port_back_at + ct::kLegacySteadyMs + ct::kLegacyFirstWaitMs, true);
+        CHECK_EQ(t.asked[1] - end <= 8000, true);
+    }
+    CHECK_EQ(log_count(kRetryLog), 1u); CHECK_EQ(log_count(kSecondLog), 1u);
+    CHECK_EQ(t.of(ct::Unit::Qc2, ct::Verdict::Pass), 1u);
+}
+// VBUS stays: 5 V stands 500 ms first. A raised row asks its own level again, no more, and the rows behind it run as usual.
+static void test_ufcs_no_ready_retry_passes() {
+    for (const int at : {0, 1}) {
+        ReadyRun t(at ? std::vector<fc::Fail>{fc::Fail::None, fc::Fail::NoReady} : std::vector<fc::Fail>{fc::Fail::NoReady}), plain({});
+        CHECK_EQ(t.done(), true); CHECK_EQ(plain.done(), true);
+        CHECK_EQ(t.of(ct::Unit::Ufcs, ct::Verdict::Pass), plain.of(ct::Unit::Ufcs, ct::Verdict::Pass));
+        CHECK_EQ(t.of(ct::Unit::Ufcs, ct::Verdict::Fail), 0u);
+        auto want = plain.mv;   // the plain run's levels, one of them twice
+        want.insert(want.begin() + at, want[size_t(at)]);
+        CHECK_EQ(t.mv == want, true);
+        const uint32_t gap = t.asked.size() > size_t(at) + 1 ? t.asked[size_t(at) + 1] - t.asked[size_t(at)] : 0;
+        CHECK_EQ(gap >= 819 + 500 && gap <= 819 + 3000, true);
+        CHECK_EQ(log_count(kSecondLog), 1u);   // plain has none
+        for (const auto& s : t.r.steps()) CHECK_EQ(int(s.tries), 0);
+    }
+}
+// The retry fails the same way, or the charger does not answer it at all: the row says what it saw. A refusal in the retry is an answer.
+static void test_ufcs_no_ready_twice_fails_the_row_once() {
+    for (const fc::Fail second : {fc::Fail::NoReady, fc::Fail::NoHandshake, fc::Fail::NoResponse, fc::Fail::NoBand}) {
+        ReadyRun t({fc::Fail::NoReady, second});
+        CHECK_EQ(t.done(), true);
+        CHECK_EQ(t.asked.size(), size_t(2));
+        CHECK_EQ(is_no_ready(t.row()), second != fc::Fail::NoBand);
+        CHECK_EQ(int(t.row().verdict), int(ct::Verdict::Fail));
+        if (second != fc::Fail::NoBand) CHECK_STR(ct::reason_words(t.row()), "no ready answer");
+        if (second == fc::Fail::NoBand) CHECK_EQ(int(t.row().detail), int(fc::Fail::NoBand));
+        CHECK_EQ(t.of(ct::Unit::Ufcs, ct::Verdict::Pass) + t.of(ct::Unit::Ufcs, ct::Verdict::Pending), 0u);
+        CHECK_EQ(t.of(ct::Unit::Ufcs, ct::Verdict::Fail), 1u);
+        CHECK_EQ(log_count(kRetryLog), 1u); CHECK_EQ(log_count(kSecondLog), 0u);
+        CHECK_EQ(t.of(ct::Unit::Qc2, ct::Verdict::Pass) > 0, true);   // the run goes on
+    }
+}
+// Other ends have their one try.
+static void test_other_ufcs_ends_get_no_ready_retry() {
+    for (const fc::Fail end : {fc::Fail::NoBand, fc::Fail::NoHandshake, fc::Fail::NoResponse, fc::Fail::Overvoltage, fc::Fail::SourceLost}) {
+        ReadyRun t({end, end});
+        CHECK_EQ(t.done(), true);
+        CHECK_EQ(t.asked.size(), size_t(1));
+        CHECK_EQ(int(t.row().detail), int(end));
+        CHECK_EQ(log_count(kRetryLog), 0u);
+    }
+}
+// VBUS goes: before the retry and for good, the run ends as lost and the row keeps what it saw. In the retry, the cut rules ask the row again.
+static void test_ufcs_no_ready_and_vbus_drops() {
+    {
+        ReadyRun t({fc::Fail::NoReady});
+        t.f.restart_dark_ms = 1000000;
+        CHECK_EQ(t.until([&] { return t.f.in.fc_fail == fc::Fail::NoReady && t.f.in.fc_state == fc::State::Idle; }), true);
+        t.f.restart_at = t.f.in.now + 30;
+        const uint32_t t0 = t.f.in.now;
+        CHECK_EQ(t.done(), true);
+        CHECK_EQ(int(t.r.reason()), int(ct::Reason::Lost));
+        CHECK_EQ(t.f.in.now - t0 <= ct::kRecoverMs + 1000, true);
+        CHECK_EQ(t.asked.size(), size_t(1));
+        CHECK_EQ(is_no_ready(t.row()), true);
+    }
+    for (const bool again : {false, true}) {   // the port cut in the retry, then a good session or no Power_Ready once more
+        ReadyRun t({fc::Fail::NoReady, fc::Fail::NoReady, again ? fc::Fail::NoReady : fc::Fail::None});
+        CHECK_EQ(t.until([&] { return t.asked.size() == 2; }), true);
+        t.f.cut_start_at = t.f.in.now + 50;
+        CHECK_EQ(t.done(), true);
+        CHECK_EQ(t.f.cuts_seen, 1);
+        CHECK_EQ(t.r.evidence().cut_retries, 1);
+        CHECK_EQ(log_count(kRetryLog), 1u);
+        CHECK_EQ(is_no_ready(t.row()), again);
+        if (again) CHECK_EQ(t.asked.size(), size_t(3)); else CHECK_EQ(int(t.row().verdict), int(ct::Verdict::Pass));
+    }
+}
+// The user's stop while the retry waits: nothing more is asked, the row keeps what it saw.
+static void test_ufcs_no_ready_and_a_stop() {
+    ReadyRun t({fc::Fail::NoReady});
+    CHECK_EQ(t.until([&] { return t.f.in.fc_fail == fc::Fail::NoReady && t.f.in.fc_state == fc::State::Idle; }), true);
+    t.r.cancel(t.f.in);
+    CHECK_EQ(t.done(), true);
+    CHECK_EQ(t.asked.size(), size_t(1));
+    CHECK_EQ(is_no_ready(t.row()), true);
+}
+// On the output the K2 runs on there is no second try: the reset may cut it, and the row would be asked again at every boot.
+static void test_ufcs_no_ready_on_a_self_powered_k2() {
+    Fake f; ct::Runner r(f); f.in.self_powered = true; f.ufcs_ends = {fc::Fail::NoReady};
+    CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}), f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done || r.state() == ct::State::Stopped; }, 300000), true);
+    CHECK_EQ(f.ufcs_n, 1);
+    CHECK_EQ(is_no_ready(r.steps()[0]), true);
+}
+// A point of the deep sweep: the row is swept again from its first point, once.
+static void test_ufcs_no_ready_in_the_sweep() {
+    if (!ct::kUfcsSweep) return;
+    ReadyRun plain({}, ct::Level::Deep);
+    CHECK_EQ(plain.done(), true);
+    const int at = int(plain.mv.size()) - 5;   // the fifth point from the top
+    for (const bool twice : {false, true}) {
+        ReadyRun t({}, ct::Level::Deep);
+        t.f.ufcs_ends.assign(size_t(at) + 1, fc::Fail::None); t.f.ufcs_ends[size_t(at)] = fc::Fail::NoReady;
+        if (twice) t.f.ufcs_ends.push_back(fc::Fail::NoReady);
+        CHECK_EQ(t.done(), true);
+        const auto sw = rows_where(t.r, ct::is_ufcs_sweep);
+        CHECK_EQ(sw.size(), size_t(1));
+        if (sw.size() == 1) CHECK_EQ(int(sw[0].verdict), int(twice ? ct::Verdict::Fail : ct::Verdict::Pass));
+        CHECK_EQ(log_count(kRetryLog), 1u);
+        CHECK_EQ(t.mv.size() <= plain.mv.size() * 2, true);
+        CHECK_EQ(*std::max_element(t.mv.begin(), t.mv.end()) <= 11000, true);
+    }
+}
+static void test_ufcs_no_ready() {
+    test_ufcs_no_ready_run_21_is_asked_again(); test_ufcs_no_ready_retry_passes(); test_ufcs_no_ready_twice_fails_the_row_once();
+    test_other_ufcs_ends_get_no_ready_retry(); test_ufcs_no_ready_and_vbus_drops(); test_ufcs_no_ready_and_a_stop();
+    test_ufcs_no_ready_on_a_self_powered_k2(); test_ufcs_no_ready_in_the_sweep();
+}
 static void test_scp_sweep_is_a_deep_check() {
     for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         const auto o = ct::with_level({.selected = ct::bit(A::Scp)}, lv);
@@ -12732,6 +12902,7 @@ int main() {
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
+    test_ufcs_no_ready();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_the_ask_behind_a_finished_chain(); test_the_chains_own_answered_ask_is_the_attachs(); test_the_chains_answer_keeps_the_list_known_behind_an_epr_exit(); test_the_3a_cable_read_does_not_slow_the_later_asks(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
