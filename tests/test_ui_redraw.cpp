@@ -626,7 +626,7 @@ const Scene kScenes[] = {
     {"link.source", link_source, 3500, 1000, 0},
     {"link.cable", link_cable, 3500, 1000, 0},
     {"link.sink", link_sink, 3500, 1000, 0},
-    {"link.browse", link_browse, 53500, 42000, 2500},
+    {"link.browse", link_browse, 94500, 69000, 4000},   // one page: every press of the walk moves the action or the facts
     {"tools.list", tools_list, 60000, 27000, 100},
     {"settings.live", settings_live, 5000, 2500, 0},
     {"settings.browse", settings_browse, 71500, 36500, 100},

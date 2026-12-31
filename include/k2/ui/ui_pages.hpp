@@ -106,7 +106,7 @@ struct UiContext {
             bool unlocks K2_BSS_INIT(false);              // Review's Unlocks row: the next START judges the plain, EPR and Xiaomi cables in turn
             std::uint16_t open_card K2_BSS_INIT(0);       // "Last result": the card whose PD SPEC section the Cards page opens on (its enter() takes and clears it)
         } pdspec;
-        std::array<uint8_t, bench::kPlaces> place_sel K2_BSS_ZERO;  // each place's last action: repeating a job is OK, OK, OK
+        std::array<uint8_t, bench::kPlaces> place_sel K2_BSS_ZERO;  // each place's last action (the Link places: conn::Act + 1): repeating a job is OK, OK, OK
         uint8_t link_tab K2_BSS_INIT(0);                  // Link: the card (conn::Tab) last left, which the ring rebuilds on
 #if K2_PDLIMIT
         bool lim_keep_cut K2_BSS_INIT(false);             // PD Limit: Cut choice (drop vs keep) preserved across off/on cycles
@@ -1038,39 +1038,41 @@ public:
     Strip labels() const override;
     void invalidate() override;
     void leave() override;
-    ListState list_state() const { return view_ == View::Actions ? ctx_.rows.state() : ListState{}; }
+    ListState list_state() const { return actions_mode() ? ctx_.rows.state() : ListState{}; }
     conn::Tab tab() const { return tab_; }
-    // Unified 3-slice Link page:
-    //   Overview: 3 horizontal slices (Charger / Cable / Sink) on full 208x238 height; direct slice focus when entered.
-    //   Actions:  compact slice header + pinned top "Reset & re-read" section + slice-specific entries in kit::RowList.
-    //   Spec:     full scrollable fact table for the slice (Charger PDOs/Details, Cable VDOs/R, Sink Request/Caps).
-    enum class View : uint8_t { Overview, Actions, Spec };
+    // Overview: the three slices (Charger / Cable / Sink), direct slice focus when entered.
+    // Place: one slice's page. Its identity, its actions (kit::RowList), its facts under them in one list. Dn past the last
+    // action gives the actions' rows to the facts and scrolls them; Up at their top, or OK, brings the actions back.
+    enum class View : uint8_t { Overview, Place };
     void set_overview(conn::Tab focus = conn::Tab::Source);
     void lock(conn::Tab t);
-    bool has_pages() const { return n_items_ > 0; }
-    int first_act() const { return 0; }
     int act_count() const { return n_items_; }
-    void set_actions_mode(bool on);
     View view() const { return view_; }
     bool overview_mode() const { return view_ == View::Overview; }
     // The Overview section i's top as last painted (0..3: Charger, Cable, Sink, contract; 4: the end of the last).
     int16_t section_y(int i) const { return sec_y_[static_cast<std::size_t>(i)]; }
-    bool actions_mode() const { return view_ == View::Actions; }
-    bool spec_mode() const { return view_ == View::Spec; }
+    bool place_mode() const { return view_ == View::Place; }
+    bool actions_mode() const { return view_ == View::Place && act_sel_ >= 0; }   // the cursor is on an action
+    bool facts_mode() const { return view_ == View::Place && act_sel_ < 0; }       // the facts have the whole page
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
     bool ring_rest() const {
         return view_ == View::Overview && !reboot_ask_ && !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() &&
                !(reset_armed_until_ && int32_t(reset_armed_until_ - ctx_.now) > 0) &&
                !(op_until_ && int32_t(op_until_ - ctx_.now) > 0);
     }
-    int action_row() const { return act_sel_; }   // the focused action row on Actions page, -1 when not in Actions
-    static constexpr int kPlaceRows = 9;   // 9 x 21 px fact rows under identity block (y 46..235, no footer)
+    int action_row() const { return act_sel_; }   // the focused action, -1 on the Overview and while the facts scroll
+    static constexpr int kPlaceRows = 9;   // 21 px fact rows under the identity block without the actions (y 48..236)
+    static constexpr int kFactPitch = 21;
+    int16_t facts_y() const {   // the facts' top: the actions over them keep the room of a note, so a cursor step moves nothing
+        return static_cast<int16_t>(kit::kPlaceListY + (act_sel_ < 0 ? 0 : n_items_ * kit::kRowH + kit::kFocusExtra));
+    }
+    int fact_slots() const { return (kFooterY - facts_y()) / kFactPitch; }
     kit::OppRailSpec opp_rail() const override {
         if (view_ == View::Overview) return {rail::kLink, 0, 0, kit::OppTelemetry::Vaw};
         return {*title_, 0, 0, kit::OppTelemetry::Vaw};
     }
     int window_first() const { return first_; }   // the first list row on screen
-    int result_rows() const { return res_n_; }    // the fact rows of the last paint (the actions follow)
+    int result_rows() const { return res_n_; }    // the fact rows of the last paint
     conn::Facts facts() const { return facts_; }
     int item_count() const { return n_items_; }
     const conn::Item &item(int i) const { return items_[static_cast<std::size_t>(i)]; }
@@ -1083,20 +1085,22 @@ public:
     void say(const char *text, uint32_t now_ms, uint32_t ms = 4000) { set_op(text, now_ms, ms); }
 private:
     void sense(uint32_t now_ms);           // topology window + facts, once per update
-    void auto_wake(uint32_t now_ms);       // Refresh's wake + read, by itself, for a source asleep on the Charger overview
+    void auto_wake(uint32_t now_ms);       // Reset & re-read's wake + read, by itself, for a source asleep on the Charger overview
     void cable_presence(uint32_t now_ms);  // the bare-cable unplug check (k2/pd/cable_presence.hpp)
     void presence_seen(cablepres::Seen s, bool look);   // one check's outcome: LAST after the misses
     void build_items();
     void enter_overview(conn::Tab t);
-    void enter_actions();
-    void enter_spec(bool log = false);
-    void exit_actions();
+    void enter_place();
+    void disarm();                         // every 2-press confirm, the pending listen and the alert
+    void focus_kept();                     // the cursor on the place's last action
+    void focus_act(int i);
+    bool facts_overflow() const { return res_n_ > fact_slots(); }
     void activate(const conn::Item &it, uint32_t now_ms);
     void set_op(const char *text, uint32_t now_ms, uint32_t ms = kToastDefaultMs);
     void set_op(strpack::detail::Ref text, uint32_t now_ms, uint32_t ms = kToastDefaultMs) { set_op(text.get(), now_ms, ms); }
     void share_caps(uint32_t now_ms);
     void share_cable(uint32_t now_ms);
-    void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; a good read opens the chip details
+    void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; its rows fill the facts under the action
     void read_cable_done(bool ran, uint32_t done_ms);   // its result, at once or when the stepped read is over
     void retry_tick(uint32_t now_ms);      // the cable-alone retry: its stop conditions, its answer
     void retry_stop();                     // ends the retry (restore) without a word
@@ -1110,13 +1114,13 @@ private:
     void paint_reboot_ask();
     void paint_status(uint32_t now_ms);
     [[gnu::noinline]] bool paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
-    bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
-    bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
+    bool paint_actions(uint32_t now_ms);
+    bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
     // The page's readings into a TabData (ui_connection_page.cpp, opaque here); in_use = the link's inline mode.
     [[gnu::noinline]] void fill_tab_data(void *tab_data, const MatchResult &r, const pd::SourceCaps &caps,
                                          std::span<const uint32_t> sink) const;
-    [[gnu::noinline]] bool paint_no_pd_body(const MatchResult &r, bool redraw);
+    [[gnu::noinline]] bool paint_no_pd_body(const MatchResult &r);
     [[gnu::noinline]] bool paint_no_pd_locked(const char *line, uint32_t rp_ma);
     // The no-PD gate (ROADMAP 2026-11-10, Row C): the Sink tab on any no-PD verdict with a device on the line, the Source tab
     // only when the source never offered PD. The Cable tab never.
@@ -1125,26 +1129,26 @@ private:
                (tab_ == conn::Tab::Sink ? (facts_.inline_sink || facts_.sink_seen)
                                         : tab_ == conn::Tab::Source && none_why_ == pd::PdNoneWhy::SourceNeverOffered);
     }
-    bool paint_empty(bool redraw);
+    bool paint_empty();
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     conn::Tab tab_ K2_BSS_INIT(conn::Tab::Source);
     pd::PdVerdict verdict_ K2_BSS_INIT(pd::PdVerdict::Pending);
     pd::PdNoneWhy none_why_ K2_BSS_INIT(pd::PdNoneWhy::None);
     View view_ K2_BSS_INIT(View::Overview);
-    bool direct_spec_ K2_BSS_INIT(false);  // entered directly into Spec via open_connection() / remote alias
-    bool spec_log_ K2_BSS_INIT(false);     // View::Spec is showing Charger -> Log (survey summary + per-command replies)
     bool reboot_ask_ K2_BSS_INIT(false);   // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
     bool em_retry_ K2_BSS_INIT(false);              // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
     bool iq_asked_ K2_BSS_INIT(false);     // inline interrogation started from the Device place
-    bool em_read_pending_ K2_BSS_INIT(false);       // Read e-marker started a passive listen window from Actions
+    bool em_read_pending_ K2_BSS_INIT(false);       // Read e-marker started a passive listen window
     bool id_asked_ K2_BSS_INIT(false);     // Identify started from this page: its progress shows in the status bar
     bool em_retry_attached_ K2_BSS_INIT(false);     // true when the active retry loop started while attached to a source
     conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
-    int act_sel_ = -1;                     // focused action row on Actions page, -1 when not in Actions
+    int act_sel_ = -1;                     // the focused action, -1: none (the Overview, or the facts scroll)
+    conn::Act act_ K2_BSS_INIT(conn::Act::ResetLink);   // the focused action itself: the cursor follows it when the list changes
     conn::Facts facts_;
-    int first_ K2_BSS_INIT(0);             // first fact row on Spec page (Up / Dn scroll it)
-    uint8_t res_n_ K2_BSS_INIT(0), tot_n_ K2_BSS_INIT(0); // fact rows and total rows of the last Spec paint
+    int first_ K2_BSS_INIT(0);             // the first fact row on screen (0 while the actions are)
+    uint32_t anchor_ K2_BSS_INIT(0);       // which row that is: rows that come and go over it do not move it (0 = take it anew)
+    uint8_t res_n_ K2_BSS_INIT(0);         // the fact rows of the last paint
     uint32_t id_sig_ K2_BSS_INIT(0);       // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ K2_BSS_INIT(0);    // scroll thumb's (first, total) as painted
     std::array<uint32_t, 5> slice_sig_ K2_BSS_ZERO; // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
@@ -1155,7 +1159,7 @@ private:
     uint32_t asleep_since_ K2_BSS_INIT(0);
     kit::SecHold contract_;                         // the contract box on the panel: its reading moves several times a second
     std::array<int16_t, 5> sec_y_ K2_BSS_ZERO;      // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
-    bool actions_gap_cleared_ K2_BSS_INIT(false);   // gap below RowList at kPlaceListY cleared once per Actions entry
+    int16_t list_y_ K2_BSS_INIT(0);        // the facts' top as painted (0 = nothing yet)
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
     conn::DebouncedSense wake_sense_;      // the same over the port alone (no held offers): the wake's replug edge
     bool trial_was_live_ K2_BSS_INIT(false);        // the direct-plug line trial held our Rd on the last tick
@@ -1182,7 +1186,7 @@ private:
     static constexpr uint32_t kHoldMs = 1000;
     static constexpr uint32_t kVoocNoteMs = 250;
     static constexpr uint32_t kReqGraceMs = 600;
-    enum class Body : uint8_t { None, Rows, Empty, NoPd, Log };
+    enum class Body : uint8_t { None, Rows, Empty, NoPd };
     void open_body(Body b);
     // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
     Body body_ K2_BSS_INIT(Body::None);

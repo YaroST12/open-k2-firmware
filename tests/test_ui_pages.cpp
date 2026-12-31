@@ -71,7 +71,7 @@ static void test_label_sets() {
         {"Back", "Up", "Open", "Dn"},              // K2 (Settings)
         {"Back", "", "Zoom", "Ripple"},            // Graph entered: + the Ripple view
         {"Back", "Trends", "Set/Hold", ""},        // Ripple entered: - the Trends view
-        {"Back", "Up", "Actions", "Dn"},           // Connection (Charger place): Info page (OK opens the Actions page, Back leaves it)
+        {"Back", "Up", "Reset", "Dn"},             // Connection (Charger place): Reset & re-read over the facts
         {"Back", "Up", "", "Dn"},                  // Diag's id: the K2 page's System rows, read only
     };
     static constexpr uint8_t kPages[9] = {0, 1, 2, 3, 4, 5, 6, kPdPage, kDiagPage};
@@ -217,39 +217,34 @@ static void test_ring_navigation() {
     CHECK_EQ(static_cast<int>(ui.context().keep.home_hero), static_cast<int>(home::Qty::W));
     key(Button::Back);
     CHECK_EQ(ui.ring_view(), true);
-    // Link -> Charger Actions -> Test charger, then Back climbs: the charger test to Charger Actions, Actions to Overview, Overview to the ring.
+    // Link -> the Charger page, then Back climbs: the page to the Overview, the Overview to the ring.
     t = ring_to(ui, ring::Pos::Link, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = 0;
     key(Button::Ok);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
     CHECK_EQ(ui.ring_view(), false);
-    key(Button::Ok);                                                   // Overview (Charger focused) -> Charger Actions
+    key(Button::Ok);                                                   // Overview (Charger focused) -> its page
     CHECK_EQ(ui.connection_page().actions_mode(), true);
-    {
-        const bench::Acts acts = bench::actions(bench::Place::Charger);
-        int ct_row = 0;
-        while (ct_row < ui.connection_page().item_count()) {
-            const auto &it = ui.connection_page().item(ct_row);
-            if (it.act == conn::Act::Bench && acts.a[it.arg].kind == bench::ActKind::Page && acts.a[it.arg].arg == uint8_t(Page::ChargerTest)) break;
-            ++ct_row;
-        }
-        int guard = 32;
-        while (ui.connection_page().action_row() < ct_row && guard-- > 0) key(Button::Plus);
-    }
-    key(Button::Ok);
-    CHECK_EQ(ui.page() == Page::ChargerTest, 1);
     key(Button::Back);
-    CHECK_EQ(ui.page() == Page::Lines, 1);
-    CHECK_EQ(ui.menu() == Menu::Connection, 1);
-    CHECK_EQ(int(ui.connection_page().tab()), int(conn::Tab::Source));
-    CHECK_EQ(ui.connection_page().actions_mode(), true);
-    key(Button::Back);                                                 // Actions -> Overview
-    CHECK_EQ(ui.connection_page().actions_mode(), false);
+    CHECK_EQ(ui.connection_page().overview_mode(), true);
     CHECK_EQ(ui.ring_view(), false);
     key(Button::Back);                                                 // Overview -> the ring on Link
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
+    // Tools -> Scan protocols (its first row), then Back climbs to Tools and to the ring.
+    ui.context().keep.tools_sel = 0;
+    t = ring_to(ui, ring::Pos::Tools, t);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
+    key(Button::Ok);
+    key(Button::Ok);
+    CHECK_EQ(ui.page() == Page::ChargerTest, 1);
+    key(Button::Back);
+    CHECK_EQ(ui.menu() == Menu::Tools, 1);
+    CHECK_EQ(ui.ring_view(), false);
+    key(Button::Back);
+    CHECK_EQ(ui.ring_view(), true);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     // A long Back from an entered page leaves to the ring too: the K2 page Diag's id opens.
     ui.goto_page(kDiagPage, t);
     CHECK_EQ(int(ui.menu_depth()), 0);
@@ -418,7 +413,7 @@ static void test_ring_flag_and_busy_pages() {
     ui.tick(t += ring::kPauseMs);
     t = settle(ui, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));            // free again: the menu shows
-    // A leave the ring refuses (Link's Actions while a run owns the ports): the menu goes and the base page shows in the
+    // A leave the ring refuses (a Link page while a run owns the ports): the menu goes and the base page shows in the
     // ring as the Numbers stop on its kept view, Readings or Lines.
     for (const Page kept : {Page::Detail, Page::Lines}) {
         ui.goto_page(uint8_t(kept), t += 100);                           // keeps that view
@@ -427,7 +422,7 @@ static void test_ring_flag_and_busy_pages() {
         t = ring_to(ui, ring::Pos::Link, t);
         CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
         key(Button::Ok);                                                 // Overview
-        key(Button::Ok);                                                 // the Charger slice's Actions: not at rest
+        key(Button::Ok);                                                 // the Charger page: not at rest
         CHECK_EQ(ui.menu() == Menu::Connection && ui.connection_page().actions_mode(), true);
         g_stub.pm.vbus_mv = 9000;
         ui.stop_fc(t += 100);
@@ -493,8 +488,8 @@ static void test_fc_release_ends_without_source() {
     ui.goto_page(uint8_t(Page::Home), t += 100);
 }
 
-// The Link keeps its card through the ring as the other ring pages keep their row: leave it on Cable (Overview or Cable
-// Actions), walk to Numbers and back, and OK opens the Cable card again.
+// The Link keeps its card through the ring as the other ring pages keep their row: leave it on Cable (Overview or the Cable
+// page), walk to Numbers and back, and OK opens the Cable card again.
 static void test_ring_link_keeps_card() {
     Ui &ui = fresh_ui();
     uint32_t t = 30000;
@@ -509,7 +504,7 @@ static void test_ring_link_keeps_card() {
     key(Button::Ok);
     key(Button::Plus);                                   // Overview: the Cable card
     CHECK_EQ(int(ui.connection_page().tab()), int(conn::Tab::Cable));
-    for (int pass = 0; pass < 2; pass++) {               // 0: left from the Overview, 1: from Cable Actions
+    for (int pass = 0; pass < 2; pass++) {               // 0: left from the Overview, 1: from the Cable page
         if (pass == 1) {
             key(Button::Ok);
             CHECK_EQ(ui.connection_page().actions_mode(), true);
@@ -787,9 +782,8 @@ static void test_cable_tab_not_found_greys_save() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
     g_stub.em = {};                                     // valid = false, defaults 3A / 20V / USB 2.0
-    ui.goto_page(kPdPage + 1, 20000);                   // Cable place: opens Spec page
+    ui.goto_page(kPdPage + 1, 20000);                   // Cable place
     ui.tick(20050);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 20100);  // Cable Actions sub-page (Reset & re-read is row 0)
     uint32_t ct = 20110;
     while (ui.connection_page().action_row() >= 0 &&
            ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::SaveCable)
@@ -815,11 +809,9 @@ static void test_cable_tab_save_and_list() {
     g_stub.em.num_vdos = 5;
     g_stub.em.spec_rev = 2;
     g_stub.em.raw_vdos = {0xFF00A041, (3u << 27) | 0x05ACu, 0, 0x12340005, (2u << 21) | (3u << 9) | (2u << 5)};
-    ui.goto_page(kPdPage + 1, 20000);                       // Cable place (Spec page)
+    ui.goto_page(kPdPage + 1, 20000);                       // Cable place
     ui.tick(20050);
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    ui.on_button(Button::Ok, ButtonEvent::Short, 20080);   // Cable Actions sub-page (Reset & re-read is row 0)
-    CHECK_STR(label(ui, Button::Ok), "Reset");
+    CHECK_STR(label(ui, Button::Ok), "Read");
     uint32_t ct = 20100;
     while (ui.connection_page().action_row() >= 0 &&
            ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::SaveCable)
@@ -832,11 +824,9 @@ static void test_cable_tab_save_and_list() {
     ui.on_button(Button::Ok, ButtonEvent::Short, 20420);    // the same cable again: nothing new
     CHECK_EQ(int(g_stub.lib.size()), 1);
     ui.tick(24000);                                         // toast expired
-    ui.on_button(Button::Plus, ButtonEvent::Short, 24110);  // Saved cables is right after Save cable
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24200);
+    ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Emarker), 24200);   // the Cable library
     ui.tick(24250);
     CHECK_EQ(ui.menu() == Menu::Emarker, 1);
-    CHECK_EQ(ui.menu_depth(), 2u);                          // Connection > Saved cables (opened from Home, no Tools under it)
     CHECK_STR(label(ui, Button::Ok), "View");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);   // one cable: nothing to move to
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
@@ -865,11 +855,11 @@ static void test_cable_tab_save_and_list() {
     CHECK_EQ(int(g_stub.lib.size()), 0);
     CHECK_STR(ui.context().toast.text, "Cable deleted");
     ui.tick(29850);
-    ui.on_button(Button::Back, ButtonEvent::Short, 29900);  // list -> back to Connection
+    ui.goto_page(kPdPage + 1, 29900);                       // the Cable page again
     ui.tick(29950);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
     // Library full and flash failures reach the user as a toast, not a state change.
-    ui.on_button(Button::Minus, ButtonEvent::Short, 30000); // back to Save cable
+    ui.on_button(Button::Plus, ButtonEvent::Short, 30000);  // Save cable
     g_stub.lib_err = emlib::Err::Full;
     ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
     CHECK_EQ(int(g_stub.lib.size()), 0);
@@ -1409,46 +1399,6 @@ static void test_ai_rows_on_lines() {
 
 static constexpr uint32_t kT0 = 40000;
 
-// The row of tool slot `tool` in place `p` (-1 when the place has no such action).
-static int act_row(bench::Place p, int tool) {
-    const bench::Acts a = bench::actions(p);
-    if (p == bench::Place::Charger || p == bench::Place::Cable || p == bench::Place::Device) {   // a place page's rows
-        const conn::Tab tab = p == bench::Place::Charger ? conn::Tab::Source : p == bench::Place::Cable ? conn::Tab::Cable : conn::Tab::Sink;
-        std::array<conn::Item, conn::kMaxItems> it{};
-        const int n = conn::place_actions(tab, conn::ActFacts{}, it);
-        const int first = 0;   // ConnectionPage::first_act() is 0 for every slice's Actions list
-        for (int i = first; i < n; i++) {
-            const conn::Item &x = it[static_cast<size_t>(i)];
-            if (x.act == conn::Act::Bench && a.a[x.arg].kind == bench::ActKind::Tool && a.a[x.arg].arg == tool) return i - first;
-        }
-        return -1;
-    }
-    if (p == bench::Place::Log) {   // the Log place is the PD diagnosis: its findings (less the one the stamp names), then the Black Box row
-        const pd::diag::Report &r = pd::diag::live::report();
-        return tool == 7 ? std::max<int>(1, static_cast<int>(pd::diag::screen::row_count(r)) - (pd::diag::screen::names_top_finding(r) ? 1 : 0)) : -1;
-    }
-    for (int i = 0; i < a.n; i++)
-        if (a.a[i].kind == bench::ActKind::Tool && a.a[i].arg == tool) return i;
-    return -1;
-}
-
-// Bench -> place -> the action's row -> OK, by key presses from the place's top row.
-static void open_act(Ui &ui, bench::Place p, int tool, uint32_t t) {
-    ui.context().keep.place_sel[static_cast<int>(p)] = 0;
-    ui.open_place(p, t);
-    ui.tick(t + 2);
-    const int target = act_row(p, tool);
-    if (ui.menu() == Menu::Connection) {
-        if (!ui.connection_page().actions_mode())
-            ui.on_button(Button::Ok, ButtonEvent::Short, t + 2);
-        int guard = 32;
-        while (ui.connection_page().action_row() < target && guard-- > 0) ui.on_button(Button::Plus, ButtonEvent::Short, t + 5);
-    } else {
-        for (int i = 0; i < target; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t + 5);
-    }
-    ui.on_button(Button::Ok, ButtonEvent::Short, t + 10);
-}
-
 static void open_tool(Ui &ui, int tool, uint32_t t) {
     ui.context().keep.tools_sel = 0;
     ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), t);
@@ -1481,19 +1431,19 @@ static void test_tools_hub() {
     CHECK_EQ(ui.page() == Page::Lines, 1);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);   // the Link overview over Lines
     CHECK_EQ(int(ui.connection_page().tab()), int(conn::Tab::Source));   // the Charger slice has the focus
-    // In Link Overview, OK flips to Actions for the focused slice, short +/- select an action and OK opens it: Charger > Library is
-    // the Charger results (Cable > Resistance was the example until Cable R went in 1.4).
+    // OK opens the focused slice's page; the saved chargers are a Tools row, and BACK returns there with the row kept.
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 36);
-    for (int i = 0; i < act_row(bench::Place::Charger, 9); i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 38);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
+    CHECK_EQ(ui.connection_page().place_mode(), true);
+    CHECK_EQ(ui.menu_depth(), 1u);
+    open_tool(ui, 9, kT0 + 40);
     CHECK_EQ(ui.menu_depth(), 2u);
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Cards));
-    // BACK returns to the place, with the selection kept.
+    const int row = ui.context().keep.tools_sel;
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 50);
     CHECK_EQ(ui.menu_depth(), 1u);
-    CHECK_EQ(ui.menu() == Menu::Connection, 1);
-    CHECK_EQ(ui.connection_page().action_row(), act_row(bench::Place::Charger, 9));
+    CHECK_EQ(ui.menu() == Menu::Tools, 1);
+    CHECK_EQ(int(ui.context().keep.tools_sel), row);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
     CHECK_EQ(ui.menu() == Menu::Cards, 1);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 70);
@@ -1572,7 +1522,7 @@ static void test_submenu_is_modal() {
     CHECK_EQ(g_stub.fc_stops, s2 + 1);
     g_stub.fc_state = 0;
     for (int n = 0; n < 6; ++n) ui.tick(kT0 + 1100 + n * 100);
-    // The stack is three deep at most (Tools > Connection > Saved cables / Spoof / Share).
+    // The stack is three deep at most (Trigger > Emarker > Connection, Tools > Cable library > Share).
     CHECK_EQ(ui.push_menu(Menu::Trigger, kT0 + 1700), 1);
     CHECK_EQ(ui.push_menu(Menu::Emarker, kT0 + 1710), 1);
     CHECK_EQ(ui.push_menu(Menu::Connection, kT0 + 1715), 1);
@@ -2585,16 +2535,15 @@ static void test_emarker_listen_window() {
     g_stub.cc = 1;
     ui.debug_link(true, 79900);
     ui.tick(80000);
-    ui.goto_page(kPdPage + 1, 80000);                     // Connection, Cable place (Spec page)
+    ui.goto_page(kPdPage + 1, 80000);                     // Connection, Cable place
     CHECK_EQ(on_pd(ui), 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 80050);  // Spec -> Actions (Reset & re-read = 0, Read e-marker = 1)
     uint32_t rt = 80060;
     while (ui.connection_page().action_row() >= 0 &&
            ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::ReadCable)
         ui.on_button(Button::Plus, ButtonEvent::Short, rt += 5);
     ui.on_button(Button::Ok, ButtonEvent::Short, 80100);  // Read cable: with a source on VBUS it only listens
     CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Sniff));
-    // The passive window runs 5 s; a new cable_seq inside it ends it (data arrived) and opens the chip details (Spec).
+    // The passive window runs 5 s; a new cable_seq inside it ends it (data arrived); the chip's facts come under the actions.
     ui.tick(82000);
     CHECK_EQ(ui.context().em_listen_until != 0, true);
     CHECK_EQ(ui.connection_page().actions_mode(), true);
@@ -2603,10 +2552,8 @@ static void test_emarker_listen_window() {
     { uint32_t t = 82200; while (ui.painting()) ui.tick(t += 2); }
     CHECK_EQ(ui.context().em_listen_until, 0u);
     CHECK_EQ(ui.context().em_quiet, false);
-    CHECK_EQ(ui.connection_page().actions_mode(), false);
-    CHECK_EQ(ui.connection_page().spec_mode(), true);
-    // Re-enter Actions and listen again; nothing arrives: the window expires into the quiet state; the toast names the replug.
-    ui.on_button(Button::Ok, ButtonEvent::Short, 82300);   // Overview/Spec -> Actions
+    CHECK_EQ(ui.connection_page().actions_mode(), true);
+    // Listen again; nothing arrives: the window expires into the quiet state; the toast names the replug.
     CHECK_EQ(ui.connection_page().actions_mode(), true);
     while (ui.connection_page().action_row() >= 0 &&
            ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::ReadCable)
@@ -2619,11 +2566,11 @@ static void test_emarker_listen_window() {
     { uint32_t t = 88100; while (ui.painting()) ui.tick(t += 2); }
     CHECK_EQ(ui.context().em_listen_until, 0u);
     CHECK_EQ(ui.context().em_quiet, true);
-    CHECK_EQ(ui.connection_page().actions_mode(), false);
+    CHECK_EQ(ui.connection_page().actions_mode(), true);
     CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
     // Leaving the submenu clears the state.
-    ui.on_button(Button::Back, ButtonEvent::Short, 88200);   // Actions -> Overview
+    ui.on_button(Button::Back, ButtonEvent::Short, 88200);   // the page -> Overview
     ui.on_button(Button::Back, ButtonEvent::Short, 88210);   // Overview -> ring view
     ui.on_button(Button::Back, ButtonEvent::Short, 88220);   // ring view -> Home: leaves the page
     CHECK_EQ(ui.context().em_quiet, false);
@@ -2726,7 +2673,6 @@ static void test_identify_page() {
     ui.tick(70000);
     ui.goto_page(kPdPage + 2, 70000);                     // Connection, Device place
     g_stub.identifies = 0;
-    ui.on_button(Button::Ok, ButtonEvent::Short, 70050);   // Spec -> Actions
     uint32_t it = 70060;
     while (ui.connection_page().action_row() >= 0 &&
            ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::Identify)
@@ -3019,27 +2965,6 @@ static void test_ct_settings_by_name() {
 
 // Settings > Long Back: the ring position long Back jumps to. Home out of the box, OK walks the ring's seven positions and
 // remembers each in uiprefs; the ring view's long Back then goes there. restore_long_back is the boot half.
-// Every action of a place is a row of its entered page: the row exists once, and the keys (enter, walk, OK) reach its menu.
-static void test_every_bench_act_is_a_row() {
-    for (const bench::Place p : {bench::Place::Charger, bench::Place::Cable, bench::Place::Device}) {
-        const bench::Acts acts = bench::actions(p);
-        const conn::Tab tab = p == bench::Place::Charger ? conn::Tab::Source : p == bench::Place::Cable ? conn::Tab::Cable : conn::Tab::Sink;
-        std::array<conn::Item, conn::kMaxItems> it{};
-        const int n = conn::place_actions(tab, conn::ActFacts{}, it);
-        for (int k = 0; k < acts.n; k++) {
-            int rows = 0;
-            for (int i = 0; i < n; i++) rows += it[static_cast<size_t>(i)].act == conn::Act::Bench && it[static_cast<size_t>(i)].arg == k;
-            CHECK_EQ(rows, 1);
-            if (acts.a[k].kind != bench::ActKind::Tool) continue;
-            Ui &ui = fresh_ui();
-            open_act(ui, p, acts.a[k].arg, kT0 + 200 + k * 20);
-            CHECK_EQ(ui.ring_view(), false);
-            // Spoof is a shortcut into Connection's Cable tab (see tool_menu).
-            CHECK_EQ(ui.menu() == (acts.a[k].arg == 2 ? Menu::Connection : tool_menu(acts.a[k].arg)), true);
-        }
-    }
-}
-
 static void test_settings_long_back_row() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
@@ -4942,7 +4867,6 @@ int main() {
     test_ct_settings_from_charger_test();
     test_ct_settings_by_name();
     test_settings_long_back_row();
-    test_every_bench_act_is_a_row();
     test_debug_fake_zero_clears();
     test_fake_zero_leaves_no_gone_rows();
     test_memory_page_scrub();

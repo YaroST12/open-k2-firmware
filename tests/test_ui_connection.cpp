@@ -82,9 +82,9 @@ static void test_empty_states() {
     CHECK_STR(e(Tab::Cable, Topology::DirectReceptacle).hint, "Charger plugged in direct");
     CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).title, "Not read");
     // A charger waiting on the cable: the VCONN read runs with it plugged in, so the hint is the read itself (never "unplug").
-    CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).hint, "Actions: Read e-marker");
+    CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).hint, "Use Read e-marker");
     CHECK_STR(e(Tab::Cable, Topology::Unknown).title, "Not read");
-    CHECK_STR(e(Tab::Cable, Topology::Unknown).hint, "Actions: Read e-marker");
+    CHECK_STR(e(Tab::Cable, Topology::Unknown).hint, "Use Read e-marker");
     CHECK_STR(e(Tab::Cable, Topology::NoSource).title, "Not read");
     // Titles fit the band (S24 from x32, 15 cells); every hint is ONE line of 26 cells, and no hint names a key.
     for (int t = 0; t < kTabs; t++) {
@@ -215,7 +215,7 @@ static void test_source_asleep_hint_on_the_tab_and_the_bar() {
     f.open_cc_mv = 2995; f.vbus_mv = 60; f.wake_port_off = true;
     CHECK_EQ(source_asleep(f), 1);
     CHECK_STR(empty_state(Tab::Source, f).title, "Source asleep");
-    CHECK_STR(empty_state(Tab::Source, f).hint, "Refresh or a test wakes it");
+    CHECK_STR(empty_state(Tab::Source, f).hint, "Reset & re-read wakes it");
     StrBuf<40> s;
     StatusIn in;
     in.tab = Tab::Source; in.f = f;
@@ -243,7 +243,7 @@ static void test_source_asleep_hint_on_the_tab_and_the_bar() {
     CHECK_EQ(source_asleep(f), 0);
     f.inline_sink = false; f.detached = true;   // `pd detach`: it outranks every guess from the lines, and nothing wakes by itself
     CHECK_STR(empty_state(Tab::Source, f).title, "Detached by USB");
-    CHECK_STR(empty_state(Tab::Source, f).hint, "Actions: Reset & re-read");
+    CHECK_STR(empty_state(Tab::Source, f).hint, "Use Reset & re-read");
     CHECK_EQ(wake_candidate(f), 0);
     // The Cable and Sink tabs never say it.
     f = facts(false, false, false);
@@ -270,7 +270,7 @@ static void test_silent_cable_chip_words() {
         on.vbus_mv = 5000;
         const Empty e = empty_state(Tab::Cable, on);
         CHECK_STR(e.title, "Chip, no answer");
-        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Actions: Read e-marker");
+        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Use Read e-marker");
     }
     const Empty none = empty_state(Tab::Cable, cable_f(Fact::NoChip));
     CHECK_STR(none.title, "No chip");
@@ -289,7 +289,7 @@ static void test_silent_cable_chip_words() {
     {
         const Empty e = empty_state(Tab::Cable, cable_f(Fact::ChipSilent, Topology::CableSingleCc));
         CHECK_STR(e.title, "Chip, no answer");
-        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Actions: Reset & re-read");
+        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Charger: Reset & re-read");
     }
     CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "No charger");
     CHECK_STR(empty_state(Tab::Sink, cable_f(Fact::NoChip)).title, "No sink");
@@ -588,80 +588,9 @@ static void test_survey_words() {
     CHECK_EQ(tab_shows(Tab::Sink, pd::SvField::Identity), false);
 }
 
-static void test_actions() {
-    std::array<Item, kMaxItems> it{};
-    ActFacts a;
-    a.attached = true; a.caps_valid = true; a.cable_valid = true;
-    int n = actions(Tab::Source, a, it);
-    CHECK_EQ(n, 3);                                                         // Refresh, Details, Share (QR)
-    CHECK_STR(it[0].label, "Refresh");
-    CHECK_EQ(int(it[1].act), int(Act::Details));
-    CHECK_STR(it[1].label, "Details");
-    CHECK_EQ(it[1].enabled, true);
-    CHECK_STR(it[2].label, "Share (QR)");
-    CHECK_EQ(it[2].enabled, true);
-    a.more = true;                                                          // on the second page the same item goes back
-    actions(Tab::Source, a, it);
-    CHECK_STR(it[1].label, "Main page");
-    a.more = false;
-    a.attached = false;
-    actions(Tab::Source, a, it);
-    CHECK_EQ(it[1].enabled, false);                                         // no source: no details
-    CHECK_STR(it[1].why, "No charger");
-    CHECK_EQ(it[0].enabled, true);
-    a.attached = true;
-    a.caps_valid = false;
-    actions(Tab::Source, a, it);
-    CHECK_EQ(it[2].enabled, false);                                         // nothing to share yet
-
-    a.caps_valid = true;
-    n = actions(Tab::Cable, a, it);
-    CHECK_EQ(n, 6);                                                         // the existing items keep their place, Refresh is last
-    CHECK_STR(it[0].label, "Read cable");
-    CHECK_STR(it[1].label, "Save cable");
-    CHECK_EQ(it[1].enabled, true);
-    CHECK_STR(it[2].label, "Spoof as...");
-    CHECK_EQ(it[2].enabled, true);
-    CHECK_STR(it[3].label, "Library");
-    CHECK_STR(it[4].label, "Share (QR)");
-    CHECK_EQ(it[4].enabled, true);
-    CHECK_EQ(int(it[5].act), int(Act::Refresh));
-    CHECK_EQ(it[5].enabled, true);
-    a.inline_sink = true;                                                    // a live sink: Spoof is greyed with the reason
-    actions(Tab::Cable, a, it);
-    CHECK_EQ(it[2].enabled, false);
-    CHECK_STR(it[2].why, "Live sink. Unplug load");
-    CHECK_EQ(it[0].enabled, true);                                           // Read cable stays (inline the driver refuses it, no confirm)
-    CHECK_EQ(it[5].enabled, true);                                           // Refresh stays: the survey blocks its own fields
-    a.cable_valid = false;
-    actions(Tab::Cable, a, it);
-    CHECK_EQ(it[1].enabled, false);                                          // nothing to save / share without a read
-    CHECK_EQ(it[4].enabled, false);
-
-    n = actions(Tab::Sink, a, it);
-    CHECK_EQ(n, 2);
-    CHECK_STR(it[0].label, "Identify");
-    CHECK_EQ(it[0].enabled, true);
-    CHECK_EQ(int(it[1].act), int(Act::Refresh));
-    a.attached = false;
-    actions(Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, false);
-    CHECK_STR(it[0].why, "No sink seen");
-    CHECK_EQ(it[1].enabled, true);
-    for (int t = 0; t < kTabs; t++) {                                         // every label fits the pop-up row (title at x 10, <= 24 chars)
-        ActFacts all;
-        all.attached = all.caps_valid = all.cable_valid = true;
-        const int c = actions(static_cast<Tab>(t), all, it);
-        for (int i = 0; i < c; i++) {
-            CHECK_EQ(k2::strpack::cells_rt(it[std::size_t(i)].label) <= 24, 1);
-            CHECK_EQ(k2::strpack::cells_rt(it[std::size_t(i)].why) <= 24, 1);
-        }
-    }
-}
-
 // ROADMAP 2026-11-10, Row C: the no-PD gate. The copy fits the kit (the message block wraps at 26 cells
 // into at most 6 lines; the title fits the 28-cell small line; the refusal fits the 24-cell pop-up "why"),
-// and Identify is refused with the same words when the settled verdict is no-PD - except the alone path
+// and Ask device is refused with the same words when the settled verdict is no-PD - except the alone path
 // (a dual-role phone alone is PD-capable).
 static void test_no_pd_gate() {
     // Copy fits: the band word and the one line are width-checked in text/connection.hpp; the refusal fits the pop-up "why".
@@ -669,35 +598,32 @@ static void test_no_pd_gate() {
     CHECK_STR(no_pd_line(Tab::Sink, pd::PdNoneWhy::SinkSilentSourceOffered), text::conn::kNoPdUnansweredL);
     CHECK_STR(no_pd_line(Tab::Sink, pd::PdNoneWhy::SourceNeverOffered), text::conn::kNoPdNeverL);
     CHECK_STR(no_pd_line(Tab::Source, pd::PdNoneWhy::SourceNeverOffered), text::conn::kNoPdNeverL);
-    // The gate: Identify refused with the tab's own words when the verdict is no-PD and a device is on the line.
+    // The gate: Ask device is refused with the tab's own words when the verdict is no-PD and a device is on the line.
     std::array<Item, kMaxItems> it{};
     ActFacts a;
     a.attached = true;
     a.pd_none = true;
-    actions(Tab::Sink, a, it);
+    place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[0].enabled, false);
-    CHECK_STR(it[0].why, kWhyNoPd);
     CHECK_STR(it[0].why, "No PD from this device");
     // The alone path stays offered (a dual-role phone alone is PD-capable).
     a.alone = true;
-    actions(Tab::Sink, a, it);
+    place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[0].enabled, true);
     // No device at all: the old word.
     a.alone = false; a.attached = false;
-    actions(Tab::Sink, a, it);
+    place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[0].enabled, false);
-    CHECK_STR(it[0].why, "No sink seen");
+    CHECK_STR(it[0].why, "No device seen");
     // Verdict present: unchanged behaviour.
     a.attached = true; a.pd_none = false;
-    actions(Tab::Sink, a, it);
+    place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[0].enabled, true);
-    // The other tabs do not read the flag.
+    // The other places do not read the flag.
     a.pd_none = true;
-    const int ns = actions(Tab::Source, a, it);
-    CHECK_EQ(ns, 3);
-    CHECK_EQ(it[1].enabled, true);
-    const int nc = actions(Tab::Cable, a, it);
-    CHECK_EQ(nc, 6);
+    CHECK_EQ(place_actions(Tab::Source, a, it), 1);
+    CHECK_EQ(it[0].enabled, true);
+    CHECK_EQ(place_actions(Tab::Cable, a, it), 2);
     CHECK_EQ(it[0].enabled, true);
 }
 
@@ -761,78 +687,50 @@ static void test_id_value() {
 static void test_place_actions() {
     std::array<Item, kMaxItems> it{};
     ActFacts a;
-    a.attached = true; a.caps_valid = true; a.cable_valid = true;
+    a.attached = true; a.cable_valid = true;
 
-    CHECK_EQ(int(act_slot(Act::ResetLink, false, false)), int(sl::Reset));
-    CHECK_EQ(int(act_slot(Act::ResetLink, false, true)), int(sl::ResetShare));
+    CHECK_EQ(int(act_slot(Act::ResetLink, false)), int(sl::Reset));
+    CHECK_EQ(int(act_slot(Act::ResetLink, true)), int(sl::ResetShare));
 
-    // Source (Charger): 0 = Reset & re-read, 1 = Spec & offers, 2.. = Charger bench actions, last = Log.
-    int n = place_actions(Tab::Source, a, it);
-    CHECK_EQ(n, 3 + bench::actions(bench::Place::Charger).n);
-    CHECK_EQ(int(act_slot(Act::ProbeLog, false, false)), int(sl::View));
+    // Charger: Reset & re-read alone; Ask for 5A/EPR joins it above when the cable holds the offers back.
+    CHECK_EQ(place_actions(Tab::Source, a, it), 1);
     CHECK_EQ(int(it[0].act), int(Act::ResetLink));
     CHECK_STR(it[0].label, "Reset & re-read");
     CHECK_STR(it[0].tag, "Link");
-    CHECK_EQ(it[0].caution, false);
-    CHECK_EQ(int(it[1].act), int(Act::Details));
-    CHECK_STR(it[1].label, "Spec & offers");
-    CHECK_EQ(int(it[2].act), int(Act::Bench));
-    CHECK_EQ(int(it[n - 1].act), int(Act::ProbeLog));
-    CHECK_STR(it[n - 1].label, "Log");
-    for (int i = 0; i < n; i++) CHECK(it[std::size_t(i)].act != Act::Refresh);
-    a.reset_inline = true;
+    a.ask_5a = true;
+    CHECK_EQ(place_actions(Tab::Source, a, it), 2);
+    CHECK_EQ(int(it[0].act), int(Act::ReadEpr));
+    CHECK_EQ(it[0].enabled, true);
+    CHECK_EQ(int(it[1].act), int(Act::ResetLink));
+    a.inline_sink = true;                                                     // nothing is sent past a live sink
     place_actions(Tab::Source, a, it);
-    CHECK_EQ(it[0].caution, true);
-    a.reset_inline = false;
+    CHECK_EQ(it[0].enabled, false);
+    CHECK_STR(it[0].why, kWhyLiveSink);
+    CHECK_EQ(it[1].enabled, true);                                            // Reset asks twice instead (ConnectionPage)
+    a.ask_5a = a.inline_sink = false;
 
-    // Cable: 0 = Reset & re-read, 1 = Read e-marker (a good read opens the chip details), bench actions, then Save cable, Saved cables, Spoof as...
-    a.inline_sink = false;
-    n = place_actions(Tab::Cable, a, it);
-    const int cb_n = bench::actions(bench::Place::Cable).n;
-    CHECK_EQ(n, 2 + cb_n + 3);
-    CHECK_EQ(int(it[0].act), int(Act::ResetLink));
-    CHECK_EQ(int(it[1].act), int(Act::ReadCable));
-    CHECK_STR(it[1].label, "Read e-marker");
-    { char b[64]; const std::string exp = std::string("Actions: ") + std::string(strpack::unpack(it[1].label, b)); CHECK_STR(tx::kCableNoneL, exp.c_str()); }
+    // Cable: Read e-marker, Save cable. No reset here, and the saved cables are in Tools.
+    CHECK_EQ(place_actions(Tab::Cable, a, it), 2);
+    CHECK_EQ(int(it[0].act), int(Act::ReadCable));
+    CHECK_STR(it[0].label, "Read e-marker");
+    { char b[64]; const std::string exp = std::string("Use ") + std::string(strpack::unpack(it[0].label, b)); CHECK_STR(tx::kCableNoneL, exp.c_str()); }
+    { char b[64]; const std::string exp = std::string("Use ") + std::string(strpack::unpack(tx::kActResetLink, b)); CHECK_STR(tx::kDetachedL, exp.c_str()); }
     CHECK_STR(tx::kOffersNone, "No offers read");
-    for (int i = 0; i < n; i++) CHECK(it[std::size_t(i)].act != Act::Details);   // Read e-marker is the way to the chip sheet
-    for (int i = 0; i < cb_n; i++) CHECK_EQ(int(it[std::size_t(2 + i)].act), int(Act::Bench));
-    const int save_i = 2 + cb_n;
-    CHECK_EQ(int(it[std::size_t(save_i)].act), int(Act::SaveCable));
-    CHECK_STR(it[std::size_t(save_i)].label, "Save cable");
-    CHECK_EQ(int(it[std::size_t(save_i + 1)].act), int(Act::SavedCables));
-    CHECK_STR(it[std::size_t(save_i + 1)].label, "Library");
-    CHECK_EQ(int(it[std::size_t(save_i + 2)].act), int(Act::SpoofAs));
-    CHECK_STR(it[std::size_t(save_i + 2)].label, "Spoof as...");
-    CHECK_EQ(it[std::size_t(save_i + 2)].enabled, true);
-    CHECK_STR(it[std::size_t(save_i + 2)].tag, "");
-    a.inline_sink = true;
+    CHECK_EQ(int(it[1].act), int(Act::SaveCable));
+    CHECK_STR(it[1].label, "Save cable");
+    CHECK_EQ(it[1].enabled, true);
+    CHECK_STR(it[1].tag, "");
+    a.cable_valid = false;                                                    // a blocked row carries a lower-case tail word
     place_actions(Tab::Cable, a, it);
-    CHECK_EQ(it[0].caution, true);                                            // Reset & re-read inline carries caution
-    CHECK_EQ(it[std::size_t(save_i + 2)].enabled, false);
-    CHECK_STR(it[std::size_t(save_i + 2)].why, kWhyLiveSink);
-    CHECK_STR(it[std::size_t(save_i + 2)].tag, "load");
-    a.inline_sink = false;
+    CHECK_EQ(it[1].enabled, false);
+    CHECK_STR(it[1].tag, "no cable");
 
-    // Sink (Device): standalone omits ResetLink -> 0 = Ask device (Act::Identify), 1 = Sink details, 2.. = Twin / Device bench actions.
-    n = place_actions(Tab::Sink, a, it);
-    CHECK(n >= 2);
+    // Sink alone: Ask device, Save as twin.
+    CHECK_EQ(place_actions(Tab::Sink, a, it), 1 + K2_TWIN);
     CHECK_EQ(int(it[0].act), int(Act::Identify));
     CHECK_STR(it[0].label, "Ask device");
     CHECK_EQ(it[0].enabled, true);
-    CHECK_EQ(int(it[1].act), int(Act::Details));
-    CHECK_STR(it[1].label, "Sink details");
-    a.pd_none = true;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, false);
-    CHECK_STR(it[0].why, kWhyNoPd);
-    a.alone = true;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, true);
-    a.alone = false; a.attached = false; a.drp_source = true;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[0].enabled, false);   // pd_none still blocks when not alone
-    a.pd_none = false;
+    a.attached = false; a.drp_source = true;
     place_actions(Tab::Sink, a, it);
     CHECK_EQ(it[0].enabled, true);    // drp_source keeps Ask device enabled
     a.drp_source = false;
@@ -840,33 +738,33 @@ static void test_place_actions() {
     CHECK_EQ(it[0].enabled, false);
     CHECK_STR(it[0].why, "No device seen");
 
-    // Inline Sink keeps ResetLink at row 0, Sink details at row 1, Ask device at row 2.
+    // Inline the Sink page gets Reset & re-read on top.
     a.inline_sink = true; a.attached = true;
-    n = place_actions(Tab::Sink, a, it);
-    CHECK(n >= 3);
+    CHECK_EQ(place_actions(Tab::Sink, a, it), 2 + K2_TWIN);
     CHECK_EQ(int(it[0].act), int(Act::ResetLink));
-    CHECK_EQ(int(it[1].act), int(Act::Details));
-    CHECK_EQ(int(it[2].act), int(Act::Identify));
-    CHECK_EQ(it[2].enabled, true);
-    a.inline_sink = false;
+    CHECK_EQ(int(it[1].act), int(Act::Identify));
+    CHECK_EQ(it[1].enabled, true);
 
-    // A blocked row carries a lower-case tail word (the blocked-row rule), an enabled one none
-    a = ActFacts{};
-    a.attached = true; a.caps_valid = true; a.cable_valid = false;
-    place_actions(Tab::Cable, a, it);
-    CHECK_STR(it[std::size_t(save_i)].tag, "no cable");
-    a.cable_valid = true;
-    place_actions(Tab::Cable, a, it);
-    CHECK_STR(it[std::size_t(save_i)].tag, "");
+    // Every label and reason fits its row.
+    for (int t = 0; t < kTabs; t++) {
+        ActFacts all;
+        all.attached = all.cable_valid = all.ask_5a = all.inline_sink = true;
+        const int c = place_actions(static_cast<Tab>(t), all, it);
+        CHECK(c <= kMaxItems);
+        for (int i = 0; i < c; i++) {
+            CHECK_EQ(k2::strpack::cells_rt(it[std::size_t(i)].label) <= 24, 1);
+            CHECK_EQ(k2::strpack::cells_rt(it[std::size_t(i)].why) <= 24, 1);
+        }
+    }
     for (bool seen : {false, true}) {
         ActFacts s;
         s.attached = seen; s.pd_none = seen;
-        place_actions(Tab::Sink, s, it);
+        [[maybe_unused]] const int n = place_actions(Tab::Sink, s, it);
         const char *want = seen ? "no PD" : "no sink";
         CHECK_EQ(it[0].enabled, false);
         CHECK_STR(it[0].tag, want);                                           // Ask device
 #if K2_TWIN
-        for (int i = 0; i < kMaxItems; i++)
+        for (int i = 0; i < n; i++)
             if (it[std::size_t(i)].act == Act::TwinSave) { CHECK_EQ(it[std::size_t(i)].enabled, false); CHECK_STR(it[std::size_t(i)].tag, "no sink"); }   // a charger alone is no device to save
 #endif
     }
@@ -1044,7 +942,6 @@ int main() {
     test_status_diag_verdict();
     test_status_survey();
     test_survey_words();
-    test_actions();
     test_place_actions();
     test_debounced_port_sense();
     test_no_pd_gate();

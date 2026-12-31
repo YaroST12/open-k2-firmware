@@ -312,8 +312,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 ## UGREEN chargers
 
 - **A question the survey never sent reads "no answer"** Fixed in 50860dbe; the survey counts were verified 2026-12-24
-  (1.4.3-434-1e359665, UGREEN 65W). **Check:** Link > Charger, Modes row reads "no SVIDs" and its Log reads "2 ok, 3
-  unsup" (after `pd detach`, `pd attach`, 10 s); on a charger with SVIDs the Modes row is as before.
+  (1.4.3-434-1e359665, UGREEN 65W). **Check:** Link > Charger, Modes row reads "no SVIDs" and its Read row "2 of 5
+  answered", the refused questions "not supported" (after `pd detach`, `pd attach`, 10 s); on a charger with SVIDs the Modes row is as before.
 - **A cancelled charger test loses the charger's identity on Link** Fixed in 9442838c; verified for cancel 2026-12-24
   (1.4.3-429-464ddb7d, UGREEN 65W). **Check:** Back on Running: `pd detach`, `pd attach`, wait 5 s, `charger-test
   start --units pd --cable off`, wait 3 s, press Back, wait 8 s: a second `[SURVEY] auto read` in the log, and Link >
@@ -716,8 +716,8 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Role-isolated DRP handling on Link (`Charger` vs `Sink`) & standalone `Identify` fixes** (2026-12-14, host tests
   only). No auto wake on a dual-role port, Identify keeps off the Charger view, Ask device is row 0 on a standalone Sink
   tab.
-  **Check:** phone alone on the K2, open Link: Charger stays passive (Dual-role / Actions: Read as charger, no OTG
-  reverse charging); Sink > Ask device: Sink and Sink details show Sink_Capabilities, Role: Dual-role, SVIDs, Charger
+  **Check:** phone alone on the K2, open Link: Charger stays passive (Dual-role, no OTG
+  reverse charging); Sink > Ask device: Link and the Sink page show Sink_Capabilities, Role: Dual-role, SVIDs, Charger
   stays clean (no LAST 7W). Then a DRP power bank, Charger > Reset & re-read: Charger shows offers, Sink shows Dual-role
   / Ask to read sink caps, and Sink > Ask device keeps both.
 - **Link Settings-controlled wattage smoothing & streamlined active protocol highlight** (2026-12-14, host tests and ARM
@@ -957,11 +957,11 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   2026-12-24, 1.4.3-419-30b05689, 48 V K2: the "Failed to read" toast. An orientation 2 cable with no Ra gave "no chip
   found".
   **Check:** an Orientation A cable (Ra on CC2): Read e-marker reads it; after a failed read the stale cable data is
-  gone, Actions exits to the Cable tab and the toast stays for the full 2 s.
+  gone from the Cable page and the toast stays for the full 2 s.
 - **Compat: Source + Cable + Sink prediction; Link libraries renamed "Library"** Built 2026-12-02
   (`2d94bce8`..`32f9418e`). Seen 2026-12-23 (1.4.3-214-2c32dc0e, 48 V K2, 5 V 3 A dock): Compat from Tools, pre-filled
-  source, auto Result, twin picker, portrait and landscape. **Check:** entry from the Link Charger, Cable and Sink
-  libraries and from a saved cable (none was saved). Expected: Compat opens with that item filled in and shows the
+  source, auto Result, twin picker, portrait and landscape. **Check:** entry from the Charger, Cable and Sink
+  libraries in Tools and from a saved cable (none was saved). Expected: Compat opens with that item filled in and shows the
   verdict once all three are.
 - **Every-page UI pass** Built 2026-11-30 (cdcaaef9..37ed464c): Detail pages became toasts, raw ids removed, plain
   headings. Seen 2026-12-02 (1.3.0-776-df715df6): vendor card titles, NOTES, the step toast, Sweep resolution, Home
@@ -1015,7 +1015,7 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 - **Connection -> Source -> Refresh kills a self-powered K2** (2026-11-09, user). Refresh now sends Get_Source_Cap on
   a live contract, or cycles CC with a Rescan marker so the K2 comes back with Rd (667bca2, 7f73ddf, 8cdc8c3; host
   tests). The lab shell `pd rescan` still calls `fusb302::rescan()` directly.
-  **Check:** self-powered K2 on a Baseus or CUKTECH bottom port, no USB host: Connection, Source, Actions, Refresh,
+  **Check:** self-powered K2 on a Baseus or CUKTECH bottom port, no USB host: Link > Charger > Reset & re-read,
   twice. PD source: `[RESCAN] live contract: Get_Source_Cap` then `refreshed, no CC change`, no reboot, VBUS flat.
   Non-PD source or EPR mode: `bridged cycle: Rescan marker written`, one reboot back on Connection, Source with
   "Rescanned (rebooted)".
@@ -1271,11 +1271,24 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## Any K2, no special setup
 
+- **One page each for Charger, Cable and Sink on Link** Built 2026-12-31 (c904fe8d, f2df10f5; host tests, renders and the ARM build), not verified on hardware.
+  The page replaces Actions, the full sheet and the Log: actions on top, every fact below, one row per question with its answer. Scan protocols, PD Spec, Spoof
+  and the libraries open from Tools only. Image 2868 B smaller on the merged tree.
+  **Check:**
+  - A PD charger alone: Link, OK, OK opens Charger with the offers and the marked one in view. PLUS goes past the actions, the list takes the whole page, OK or
+    MINUS at its top returns, BACK goes to Link. The question rows end with `Read`, and a charger that refuses one reads `not supported`, not `not asked`.
+  - A charger and a phone inline: opening each of the three pages sends nothing (no new line in the log). Reset & re-read asks a second press and VBUS stays up on
+    the first. The Sink page shows the request and its state without scrolling.
+  - A cable read before: the Cable page shows it at once. Read e-marker ends on the same page, a failed read too.
+  - The offers change while the cursor is on an action (a hot charger, or a second device on a two-port one): the cursor stays on that action.
+  - Unplugged: LAST on the pages. A sleeping charger: the page says that Reset & re-read wakes it. A K2 the charger powers: the note of the 5A/EPR ask names the reboot.
+  - `k2_remote page source`, `cable`, `sink`, `pd`, `emarker` and `identify` open the three pages. `stack_free` in the heartbeat after a walk over all three.
+
 - **Fewer screens: Cable library in Tools, Compat on one page, one last stop on a charger card** (2026-12-31, k2/library-pages
   f8e60b8b, 42e88121, 7d682d1e; host tests and ARM build, not verified on hardware). Image 684 B smaller.
   **Check:** one saved cable, one charger card with a PD list, one without and one sink twin.
   - Tools: Charger library, Cable library and Sink library stand right under the charger tools. Cable library opens the list
-    (`CBL LIB`); Link > Cable > Actions > Library opens the same page; `k2_remote page cables` too.
+    (`CBL LIB`); `k2_remote page cables` opens the same page.
   - A cable: seven facts, then Compat and Delete cable, nothing scrolls. OK on Delete cable shows `DELETE?`; +, - or Back only
     disarms, 5 s disarm too; a second OK deletes, the list shows and the toast says "Cable deleted".
   - A charger card, down past the last row: Compat and the Delete cell on one page, Compat focused, + goes to Delete.

@@ -70,7 +70,7 @@ struct Facts {
 // The idle "source asleep" verdict: an open CC line reading the standby signature (pd::standby_signature: >= 2.8 V
 // and < 3.15 V, steady - RdSeek notes only a settled pair) with VBUS dark, no charger and no sink inline, and the
 // Wake sleeping port off (no idle Rd hold is running). The sleeping source is there but answers only to an Rd:
-// START or Refresh wakes it.
+// START or Reset & re-read wakes it.
 constexpr bool source_asleep(const Facts &f) {
     return !f.charger && !f.inline_sink && f.vbus_mv >= 0 && f.vbus_mv < raguard::kVbusAttachedMv &&
            pd::standby_signature(f.open_cc_mv) && f.wake_port_off;
@@ -142,11 +142,11 @@ constexpr bool wake_candidate(const Facts &f) {
     return ps == PortSense::NoCharger || ps == PortSense::SourceAsleep || ps == PortSense::ChargerWaiting;
 }
 
-// Wakes a dark port once per page open of the Charger overview (the same Rd wake + survey as Refresh), and once more per port
+// Wakes a dark port once per page open of the Charger overview (the same Rd wake + survey as Reset & re-read), and once more per port
 // change: an attach edge (the port looked empty, then a waiting Rp, a dual-role toggle, the standby signature or a lit rail) seen
 // outside the K2's own wake. `own` (our Rd, the re-read's attach and linger, the line trial) and kSettleMs after it, or after a
 // try, only move the baseline: the release of a woken bank is no replug. A dark attach on the bias net is no evidence either way.
-// kMaxTries per page open bounds a port that flips between empty and toggling by itself. A manual Refresh spends the try (spend()).
+// kMaxTries per page open bounds a port that flips between empty and toggling by itself. A manual re-read spends the try (spend()).
 class AutoWake {
 public:
     static constexpr std::uint32_t kSettleMs = 3000;
@@ -231,7 +231,7 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
     const bool direct = f.topo == Topology::DirectReceptacle, via_cable = f.topo == Topology::CableSingleCc;
     switch (t) {
     case Tab::Source:
-        if (f.detached) return {tx::kDetached, tx::kCableResetL};   // the K2's own doing: it outranks every guess from the lines
+        if (f.detached) return {tx::kDetached, tx::kDetachedL};   // the K2's own doing: it outranks every guess from the lines
         if (f.inline_sink) return {tx::kLineInUse, tx::kLineInUseL};
         // Crossed CC (pd::Link::cc_cross): the two cables' CC wires land on different K2 lines, so neither far end finds a
         // partner. It outranks the waiting words, which would read the loaded Rp as a charger and the toggle as a phone.
@@ -239,7 +239,7 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
         if (f.cross == raguard::CrossKind::Hint) return {tx::kFlip, tx::kFlipL};
         // A sleeping source (pattern slow-rp-wake): an open line in the standby-signature window with VBUS dark
         // and no idle Rd hold. It outranks the waiting words: the standby pull-up also reads as an Rp to the
-        // trace, but it never answers - only an Rd (START or Refresh) wakes it.
+        // trace, but it never answers - only an Rd (START or Reset & re-read) wakes it.
         if (source_asleep(f)) return {tx::kAsleep, tx::kAsleepL};
         // The one waiting classifier (f.wait, the Rp trace): a steady Rp = a charger waiting for a sink; a toggling
         // Rp = a dual-role port (a phone alone) looking for a partner, not a charger.
@@ -295,7 +295,7 @@ int wrap(std::string_view text, std::size_t width, std::array<std::string_view, 
     return n;
 }
 
-// ---- survey (what Refresh reads, ui side) ------------------------------------------------------------
+// ---- survey (what a re-read asks, ui side) ------------------------------------------------------------
 // The survey fields a tab shows: the Source tab everything the wire answers, the Cable tab the cable, the Sink tab none (its side
 // is passive; Identify is refused inline and shows the sniffed identity instead).
 constexpr bool tab_shows(Tab t, pd::SvField f) {
@@ -384,7 +384,7 @@ struct StatusIn {
     Facts f;
     std::string_view op;        // what the last action says ("Reading cable...", "Live sink: OK again"), "" = none
     bool spoof_armed = false;   // a saved cable is armed for the next charger test or attach
-    const pd::Survey *sv = nullptr;   // the Refresh survey (nullptr: none, the old status only)
+    const pd::Survey *sv = nullptr;   // the survey (nullptr: none, the old status only)
     std::string_view diag;      // the PD diagnosis verdict of the session (pd::diag::screen::verdict), "" = no PD session
     bool no_pd = false;         // the tab shows the no-PD body: there are no caps to read, so no "not read yet"
 };
@@ -418,53 +418,42 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
     if (w[0]) out.fmt<", %s">(w);
 }
 
-// ---- action pop-up ----------------------------------------------------------------------------------
-// Bench: a place page's tool (bench::actions of the place, `arg` its index there); the page fills its readiness.
-// TwinSave: Sink "Save as twin" (K2_TWIN only).
-enum class Act : std::uint8_t { Refresh, ShareCaps, ReadCable, SaveCable, SpoofAs, SavedCables, ShareCable, Identify, Details, Bench, ResetLink,
-                                ReadEpr,   // Charger, maybe cable-limited: present the EPR identity and re-attach (Ui::present_cable)
-                                ProbeLog,  // Charger: PD query summary and per-command replies
+// ---- the actions of a place page ---------------------------------------------------------------------
+// TwinSave: Sink "Save as twin" (K2_TWIN only). ReadEpr: Charger, maybe cable-limited: present the EPR identity and re-attach
+// (Ui::present_cable).
+enum class Act : std::uint8_t { ResetLink, ReadEpr, ReadCable, SaveCable, Identify,
 #if K2_TWIN
                                 TwinSave,
 #endif
 };
 struct Item {
-    Act act = Act::Refresh;
+    Act act = Act::ResetLink;
     const char *label = "";
     bool enabled = true;
-    const char *why = "";       // shown in the status bar when a greyed item is chosen
-    int8_t arg = -1;            // Act::Bench: the index into bench::actions(place)
-    bool caution = false;       // usable, but the footer names a caution (a Bench tool's readiness)
-    const char *tag = "";       // the row's tail word (a Bench tool's readiness tag), "" = none
+    const char *why = "";       // the note of a greyed item, and its toast on OK
+    const char *tag = "";       // the row's tail word, "" = none
 };
-inline constexpr int kMaxItems = 9;
+inline constexpr int kMaxItems = 3;
 
 struct ActFacts {
-    bool more = false;          // the Source tab shows its second page (Details): the item goes back
     bool inline_sink = false;   // a live sink is inline: active tools that would reach it are refused
     bool reset_inline = false;  // Reset & re-read will take the inline Hard Reset path (includes mid-session links)
     bool attached = false;      // a charger or a device answers on a port
     bool alone = false;         // a device is alone on the K2 (dual-role port, VBUS dark, no caps): active Identify is offered
     bool drp_source = false;    // attached source advertises Dual-Role Power (DRP toggle or PDO1 bit 29)
-    bool caps_valid = false;    // Source_Capabilities received
     bool cable_valid = false;   // e-marker data held
     bool pd_none = false;       // the settled verdict is "no PD this attach": a no-PD device cannot be identified
     bool ask_5a = false;        // the cable may be what holds the charger at 3 A (rdintent::link_cable is not Free)
 };
 
 // The strip slot of an action (the kOkVerbs word): a single tool's OK names the action it runs; `share` adds the long Share.
-constexpr sl::Id act_slot(Act a, bool more, bool share) {
+constexpr sl::Id act_slot(Act a, bool share) {
     switch (a) {
-    case Act::Refresh: return share ? sl::RefreshShare : sl::Refresh;
-    case Act::Details: return more ? (share ? sl::CancelShare : sl::Cancel) : (share ? sl::ViewShare : sl::View);
-    case Act::ProbeLog: return share ? sl::ViewShare : sl::View;
-    case Act::ShareCaps: case Act::ShareCable: return share ? sl::ShareShare : sl::Share;
     case Act::ReadCable: return share ? sl::ReadShare : sl::Read;
     case Act::SaveCable: return share ? sl::SaveShare : sl::Save;
 #if K2_TWIN
     case Act::TwinSave: return share ? sl::SaveShare : sl::Save;
 #endif
-    case Act::SpoofAs: case Act::SavedCables: case Act::Bench: return share ? sl::OpenShare : sl::Open;
     case Act::Identify: case Act::ReadEpr: return share ? sl::AskShare : sl::Ask;
     case Act::ResetLink: return share ? sl::ResetShare : sl::Reset;
     }
@@ -475,94 +464,41 @@ inline constexpr const char *kWhyLiveSink = K2_P("Live sink. Unplug load");
 // The no-PD gate's own refusal word (fits the 24-cell pop-up "why"): the same sentence the tab shows.
 inline constexpr const char *kWhyNoPd = K2_P("No PD from this device");
 
-constexpr int actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &out) {
-    int n = 0;
-    switch (t) {
-    case Tab::Source:
-        out[std::size_t(n++)] = {Act::Refresh, K2_P("Refresh"), true, ""};
-        out[std::size_t(n++)] = {Act::Details, a.more ? K2_P("Main page") : K2_P("Details"), a.attached, K2_P("No charger")};
-        out[std::size_t(n++)] = {Act::ShareCaps, K2_P("Share (QR)"), a.caps_valid, K2_P("No caps yet")};
-        break;
-    case Tab::Cable:   // Refresh last: the cable's own items keep their place
-        out[std::size_t(n++)] = {Act::ReadCable, K2_P("Read cable"), true, ""};
-        out[std::size_t(n++)] = {Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read")};
-        out[std::size_t(n++)] = {Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink};
-        out[std::size_t(n++)] = {Act::SavedCables, K2_P("Library"), true, ""};
-        out[std::size_t(n++)] = {Act::ShareCable, K2_P("Share (QR)"), a.cable_valid, K2_P("No cable read")};
-        out[std::size_t(n++)] = {Act::Refresh, K2_P("Refresh"), true, ""};
-        break;
-    case Tab::Sink: {
-        // No PD this attach: a device that never talks PD cannot be identified - refuse with the same
-        // words the tab shows. The alone path (a dual-role phone alone) is PD-capable and stays offered.
-        const bool seen = a.attached || a.alone;
-        const bool id_ok = seen && !(a.pd_none && !a.alone);
-        out[std::size_t(n++)] = {Act::Identify, K2_P("Identify"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No sink seen")};
-        out[std::size_t(n++)] = {Act::Refresh, K2_P("Refresh"), true, ""};
-        break;
-    }
-    }
-    return n;
-}
-
 // ---- place pages (Fieldbook CONCEPT 8): Charger = Source, Cable = Cable, Device = Sink --------------------------------
 constexpr bench::Place place_of(Tab t) {
     return t == Tab::Source ? bench::Place::Charger : t == Tab::Cable ? bench::Place::Cable : bench::Place::Device;
 }
 
-// A slice's Actions menu: the pinned top section is "Reset & re-read" (separated from the rest by a 2 px rule), led by "Ask for
-// 5A/EPR offers" on a Charger the cable may hold at 3 A; then the slice's own spec/read/tool actions in order. Share is long OK, so it has no row.
+// The actions a place page lists over its facts, at most kMaxItems, the ones that act on this partner alone (the tools are in
+// Tools): "Ask for 5A/EPR offers" leads on a Charger the cable may hold at 3 A. Share is long OK, so it has no row.
 inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &out) {
     int n = 0;
     auto put = [&](const Item &it) { if (n < kMaxItems) out[std::size_t(n++)] = it; };
-    const bench::Acts b = bench::actions(place_of(t));
     if (t == Tab::Source && a.ask_5a)   // inline it stays, blocked (no tail: the name takes the row): nothing is sent past a live sink
         put({Act::ReadEpr, K2_P("Ask for 5A/EPR offers"), !a.inline_sink, kWhyLiveSink});
-    const bool sink_reset = t != Tab::Sink || a.inline_sink || a.reset_inline;
-    if (sink_reset)
-        put({Act::ResetLink, tx::kActResetLink, true, "", -1, a.inline_sink || a.reset_inline, "Link"});
-    switch (t) {
-    case Tab::Source:
-        put({Act::Details, tx::kActSpecOffers, true, ""});
-        for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
-        put({Act::ProbeLog, tx::kActChargerLog, true, ""});
-        break;
-    case Tab::Cable:
-        put({Act::ReadCable, tx::kReadEmarker, true, ""});
-        for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
-        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), -1, false, a.cable_valid ? "" : K2_P("no cable")});
-        put({Act::SavedCables, K2_P("Library"), true, ""});
-        put({Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
-        break;
-    case Tab::Sink: {
+    if (t == Tab::Source || (t == Tab::Sink && (a.inline_sink || a.reset_inline)))
+        put({Act::ResetLink, tx::kActResetLink, true, "", "Link"});
+    if (t == Tab::Cable) {
+        put({Act::ReadCable, tx::kReadEmarker});
+        put({Act::SaveCable, K2_P("Save cable"), a.cable_valid, K2_P("No cable read"), a.cable_valid ? "" : K2_P("no cable")});
+    }
+    if (t == Tab::Sink) {
         const bool seen = a.attached || a.alone || a.drp_source;
         const bool id_ok = seen && !(a.pd_none && !a.alone);
-        const Item ask{Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
-                       id_ok ? "" : seen ? K2_P("no PD") : K2_P("no sink")};
-        const Item details{Act::Details, tx::kActSinkDetails, true, ""};
-        if (sink_reset) {
-            put(details);
-            put(ask);
-        } else {
-            put(ask);   // standalone / DRP Sink: Ask device is primary at row 0 (no Charger Reset & re-read trap)
-            put(details);
-        }
+        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"),
+             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no sink")});
 #if K2_TWIN
         {   // a device behind the K2 or alone on it: a charger alone is no device to save
             const bool dev = a.inline_sink || a.alone;
             const bool ok = dev && !(a.pd_none && !a.alone);
-            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No sink seen"), -1, false,
+            put({Act::TwinSave, K2_P("Save as twin"), ok, !ok && dev ? kWhyNoPd : K2_P("No sink seen"),
                  ok ? "" : dev ? K2_P("no PD") : K2_P("no sink")});
         }
 #endif
-        for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
-        break;
-    }
     }
     return n;
 }
 
-// The note of the focused "Reset & re-read" row: the inline Hard Reset reads the same on every tab; the stand-alone
-// reset says what the tab's own data does (Charger: the source caps; Cable: the held read; Sink: the device link).
 // ---- the no-PD body (ROADMAP 2026-11-10, Row C) --------------------------------------------------------
 // With the settled verdict "no PD" the tab drops its placeholder rows and says so in one short message,
 // then keeps only the 2-3 rows that are actually measured. The words fit the 240x240 kit (wrapped at 26

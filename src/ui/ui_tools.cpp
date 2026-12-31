@@ -101,18 +101,7 @@ constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 
 // Tool slots (ui_tools.hpp / text/tools.hpp): 0 Trigger, 1 retired (PD Trigger), 2 Spoof, 3 retired (Cable R), 4 Charger ID, 5 Cable read,
 // 6 Device ID, 7 retired (Black Box, 2026-12-12), 8 PD diagnosis, 9 Charger library (the cards), 10 Diag, 11 Sink library (twins), 12 Loop probe, 13 PD Stress, 14 PD Spec.
-// Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
-// (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
-constexpr Act kCharger[] = {
-    {text::kTestChg, K::Page, pg(Page::ChargerTest), K2_P("Test PD and FC, no load")},
-#if K2_PDSPEC
-    {text::kTestSpec, K::Tool, 14, nullptr},
-#endif
-    {K2_P("Library"), K::Tool, 9, K2_P("Saved charger cards")},
-#if K2_PDSTRESS
-    {K2_P("PD Stress"), K::Tool, 13, nullptr},
-#endif
-};
+// Charger, Cable and Device are the Link pages (the Connection page, conn::place_actions): 4, 5 and 6 open them.
 constexpr Act kTools[] = {
     // Charger section (ToolsPage inserts PD Limit right after Trigger)
     {text::kTestChg, K::Page, pg(Page::ChargerTest), K2_P("Test PD and FC, no load")},
@@ -140,16 +129,6 @@ constexpr Act kTools[] = {
 };
 static_assert(kTools[0].kind == K::Page && kTools[1].kind == K::Tool && kTools[1].arg == 0, "Scan protocols, then Trigger, head the Charger section");
 static_assert(kTools[kToolsPdBase].kind == K::Tool && kTools[kToolsPdBase].arg == 9, "kToolsPdBase ends right before the libraries");
-#if K2_LOOPPROBE
-constexpr Act kCable[] = {
-    {K2_P("Loop probe"), K::Tool, 12, nullptr},
-};
-#endif
-#if K2_TWIN
-constexpr Act kDevice[] = {
-    {K2_P("Library"), K::Tool, 11, nullptr},
-};
-#endif
 // Battery, Log and K2 are pages of their own (the efficiency recorder, the PD diagnosis, the settings
 // with System state and Boot info): they add no Bench tools.
 // k2-plain-begin: tests strcmp/print place names
@@ -177,20 +156,6 @@ std::string_view short_version(const char *v) {
     return b == std::string_view::npos ? s : s.substr(0, b);
 }
 }  // namespace
-
-Acts actions(Place p) {
-    switch (place_list(p, K2_LOOPPROBE, K2_TWIN)) {
-    case PlaceList::Charger: return acts(kCharger);
-#if K2_LOOPPROBE
-    case PlaceList::Cable: return acts(kCable);
-#endif
-#if K2_TWIN
-    case PlaceList::Device: return acts(kDevice);
-#endif
-    default: break;
-    }
-    return {nullptr, 0};
-}
 
 Acts tools() { return acts(kTools); }
 

@@ -15961,10 +15961,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var DIMS = [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]];
   var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
   var TOOLS = [
+    { grp: "PD", k: "scan", label: KK.TEST_NAMES.chg, href: "#test", note: "Try every protocol of a charger", info: ["charger, no load", "grid, card and QR", "Tools, " + KK.TEST_NAMES.chg, "run, review, results"] },
     { grp: "PD", k: "pdreq", label: "PD Trigger", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, Trigger", "request, attach, release"] },
     { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
     { grp: "PD", k: "spec", label: KK.TEST_NAMES.spec, href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, " + KK.TEST_NAMES.spec, "run, review, results"] },
-    { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
+    { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Tools, PD Stress", ""] },
     { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
     { grp: "Other", k: "cables", label: "Cable library", href: "#cable:saved", note: "Saved cables", info: ["a saved cable", "ratings, spoof state", "Tools, Cable library", "rename, spoof, delete"] },
     { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
@@ -15973,7 +15974,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
     { grp: "Other", k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
-    { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] }
+    { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Tools, Loop probe", ""] }
   ];
   function dimHtml(t) { return '<span class="k-dim">' + KK.esc(t) + "</span>"; }
   function vHtml(mv, d) { return KK.unitHtml("v", (mv / 1000).toFixed(d === undefined ? 2 : d), "V"); }
@@ -16153,9 +16154,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.filter(function (x) { return !(x.raw === 0 && !x.max_mv); }).length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     paintAnswers();
     K2Dash.offers();
-    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (cab !== "free" ? actsHtml([acell("eprread", "ASK FOR 5A/EPR OFFERS")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
-      { label: KK.TEST_NAMES.chg, href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
-      { label: KK.TEST_NAMES.spec, href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
+    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (cab !== "free" ? actsHtml([acell("eprread", "ASK FOR 5A/EPR OFFERS")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>');
   }
   // ---- the charger's answers (K2Kit.chargerAnswers): read from the K2 when the attach or an answer changes, never on a timer --------
   // A change is a new attach or list (showState), the end of the K2's own questions, an answer's log line, a contract or run event. The
@@ -16205,8 +16204,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "),
       cableEpr(e) ? [e.speed ? KK.esc(e.speed) : "", KK.kindBadgeHtml("epr") + " " + KK.esc(e.max_voltage_v + "V")].filter(Boolean).join("  ") : undefined)
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
-    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
-      { label: "Library", href: "#cable:saved", tail: K.saved.length + " cables", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
+    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>');
   }
   function paintSink() {
     var m = K.match, sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos : [];
@@ -16223,12 +16221,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       acell("twsave", "SAVE AS TWIN", K.twins && K.twins.length >= 12 ? "Library full" : false)]) +
       '<div class="k-hint">' + (K.twInline
         ? KK.esc("Asking device inline: " + K.twInline.phase + (K.twInline.step && K.twInline.step !== "done" ? " (" + K.twInline.step + ")" : "") + "...")
-        : "A Hard Reset stops charging briefly") + '</div>' + KK.itemRowsHtml([{ label: "PD Trigger", href: "#pdreq", chev: true }, { label: "FC Trigger", href: "#fc", chev: true },
-      { label: "Sink library", href: "#twins", tail: K.twins ? K.twins.length + " twins" : "", chev: true }], { name: "Sink actions" }));
+        : "A Hard Reset stops charging briefly") + '</div>');
   }
   function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
   function toolDetailHtml() {
-    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[2], i = cur.info, last = "";
+    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[0], i = cur.info, last = "";
     var kv = cur.nw ? [{ label: "K2 place", value: i[2] }, { label: "On web", html: dimHtml("no page yet") }]
       : [{ label: "Needs", value: i[0] }, { label: "Output", value: i[1] }, { label: "K2 place", value: i[2] }, { label: "On web", value: i[3] }];
     if (cur.k === "spec") {
@@ -16245,7 +16242,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintToolDetail() { setHtml("tools-det", toolDetailHtml()); }
   function paintTools() {
-    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[2];
+    var cur = TOOLS.filter(function (t) { return t.k === S.toolFocus; })[0] || TOOLS[0];
     var rowOf = function (t) { return { label: t.label, href: t.nw ? "#nw:" + encodeURIComponent(t.label) : t.href, id: "tool:" + t.k, nw: t.nw, chev: !t.nw, focus: t === cur }; };
     var pdRows = TOOLS.filter(function (t) { return t.grp === "PD"; }).map(rowOf);
     var otherRows = TOOLS.filter(function (t) { return t.grp === "Other"; }).map(rowOf);
@@ -16255,7 +16252,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       '<div class="k-hint">' + on + " of " + TOOLS.length + " tools on the web</div></div>" +
       '<div class="k-stk" id="tools-det">' + toolDetailHtml() + "</div>");
   }
-  // ---- Twins (Tools; the K2's Sink > Actions > Twins): the library, each twin against the charger now on CC, Details, rename, delete --
+  // ---- Twins (Tools; the K2's Tools > Sink library): the library, each twin against the charger now on CC, Details, rename, delete --
   function selectedTwin() { var s = null; (K.twins || []).forEach(function (t) { if (String(t.seq) === K.selTwin) s = t; }); return s; }
   function twinNameText() { var s = selectedTwin(), r = K.ren.twin; return r && r.id === K.selTwin ? r.text : s ? s.name || "" : ""; }
   function twinPredRows(p) {

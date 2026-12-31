@@ -319,7 +319,10 @@ public:
     }
     // A fixed window of `rows` one-line rows (no row opens a note): the list ends at y + rows * kRowH, so the page may paint
     // its own part under it (the help window, kit::paint_help).
-    void init_rows(const Surface &s, int16_t y, RowFn fn, void *ctx, int rows) { bind(s, y, fn, ctx, 0, 0, rows); }
+    void init_rows(const Surface &s, int16_t y, RowFn fn, void *ctx, int rows) { bind(s, y, fn, ctx, 0, 0, rows, true); }
+    // The default look over a window of `rows` rows at most: the list ends at y + rows * kRowH + kFocusExtra whether the
+    // focused row opens a note or not, so what the page paints under it never moves.
+    void init_window(const Surface &s, int16_t y, RowFn fn, void *ctx, int rows) { bind(s, y, fn, ctx, 0, 0, rows); }
     // Clears the surface below the list's window (a page that does not clear its body) once, after init.
     void fill_gap() const;
     void set_count(int n) { count_ = n < 0 ? 0 : n; list_.set_count(count_, false); }
@@ -349,8 +352,8 @@ public:
 private:
     static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, RowMemo &m);
     static uint32_t row_sig_cb(void *ctx, int index);
-    // dense_pitch 0: the default look; max_rows > 0: a fixed one-line window of that many rows (init_rows)
-    void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows = 0);
+    // dense_pitch 0: the default look; max_rows > 0: a window of that many rows at most; fixed: no row opens a note
+    void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows = 0, bool fixed = false);
     int16_t extra() const { return fixed_ ? 0 : dense_ ? kDenseNoteH : kFocusExtra; }
     int lit() const { return browsing() ? -1 : sel_; }   // the row that shows focus (-1: none, browse)
 

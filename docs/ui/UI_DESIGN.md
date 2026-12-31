@@ -200,8 +200,8 @@ Rules:
 | Tools | `tools_ready` / `tools_caution` / `tools_blocked` | RowList, 26 px rows (7 visible plus a thumb), icon marker per tool, a chevron when ready, otherwise the readiness tag as value; the footer gives the reason |
 | Settings | (host render `mock_settings`) | RowList, 26 px rows: icon marker, title, the current value as right-aligned tail; the rows and their order: UI_SYSTEM.md 7.10; Rotate buttons toggles directional remapping (remembered); Screenshot toggles remote capture; Smoothing cycles Off / Low / Medium / High; Wake port toggles the idle Rd hold that asks a sleeping source, OFF by default; footer says whether the value is kept across boots |
 | Autorotate | `mock_autorotate` | RowList with radio markers: Auto plus four Manual angles (0/90/180/270 deg); the selected row opens to show its note; OK applies; the solid square (hollow when not picked; the kit's pick-one marker has no circle) marks the current choice |
-| E-marker | (live scan) | the cable scan and its result (rating, speed, VID:PID) are rows of the Who's attached Cable tab (Actions: Read cable); progress and refusals show in the page footer; no Tools row and no separate page. Cable library below |
-| Identify | (footer status) | Actions pop-up of the Who's attached Sink tab; its progress and result are footer text on that page and the ID rows fill in; no Tools row and no separate page |
+| E-marker | (live scan) | the cable scan and its result (rating, speed, VID:PID) are rows of Link's Cable page (action `Read e-marker`); progress and refusals show in the page footer; no Tools row and no separate page. Cable library below |
+| Identify | (footer status) | the action `Ask device` of Link's Sink page; its progress and result are footer text on that page and the ID rows fill in; no Tools row and no separate page |
 | FC trigger | `fc_setup/edit/edit_coarse/review/armed/requesting/run/live_edit/live_review/live_edit_down/releasing/release_after_exit/safe/scan/refused` | staged protocol list → numeric draft → exact review → apply; live edit separates DRAFT, HELD and MEASURED. Every above-5V apply, including downward retargets, needs two short OKs within 3 s. Live retains the 0–20V, 10 s trace; refusal stays beside the reviewed request, never grants an inline bypass. Cleanup is measured asynchronously, including after menu exit |
 | PD trigger | `wiz_offer*`, `wiz_voltage_pps*`, `wiz_current_*`, `wiz_confirm_*`, `wiz_live_*`, `pdtrigger_refused` | step wizard: dots plus `Step N/M: NAME`, one decision per screen. OFFER (list, [+]/[-] pick, OK next), VOLTAGE (PPS/AVS only: big value, ◀ ▶ markers, range bar; 20 mV / 100 mV steps, long [+]/[-] = 1 V), CURRENT (50 mA, long = 0.5 A, capped at the offer, default = offer max), CONFIRM (summary card `9.00V 3.00A = 27.0W`, offer power, above-5V caution band; OK twice above 5 V), LIVE (state banner Requesting / Accepted / PS_RDY / Rejected / Hard reset, REQUESTED vs MEASURED V and A). BACK goes one step back, exits from OFFER, releases to 5 V from LIVE. The footer states a fact about the step ("50mA steps", "Above 5V. Send twice"), never the keys, at most 30 characters |
 | USB rows of the K2 page (their own page until 2026-12-31) | `usblink_off`, `usblink_hid_pending` | up to three rows (HID, Network when built, WebUSB when built; the Drive row went in 1.4), ON/OFF as the value, the focused row opens to show its hint; OK toggles the selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off), [+]/[-] pick; the note says "Replug to apply" until the next boot matches |
@@ -464,7 +464,7 @@ Tests list:
 
 ```
   **Who's attached** (5.3): three tabs, Source / Cable / Sink.
-  - Short +/- switch tabs. OK opens the Actions pop-up. BACK closes the pop-up, else leaves to Tools. Long OK = Share.
+  - Link since 2026-12-31: one page per section with its actions on top, keys in UI_SYSTEM.md 0.3. Long OK = Share.
 
   **Report cards:** a list. -/+ select, OK opens a card.
   - In a card, -/+ move over the units, and BACK returns to the list. + past the last row is Delete (ActionCell: OK arms, OK confirms).
@@ -506,7 +506,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   - Values use unit colours: V `kVolt`, A `kAmp`, W `kWatt`.
   - Source PDOs: one "Fixed" row per current group and per 19-cell line (`5/9/15V 3A`, `20/28/36/48V 5A`; the current always sits at the end of its own line, and nothing is cut). Then one PPS / AVS row each (`3.3-11V 5A`, range in `kVolt`, current in `kAmp`).
   - The sink Caps row lists whole entries and ends with ` +` when more follow.
-  - The Actions pop-up is the shared kit `RowList` (`ctx_.rows`).
+  - The actions over the facts are the shared kit `RowList` (`ctx_.rows`).
 - **Every value fits the 19 cells whole** (host gate: `fit_text` fails on a cut, `test_worst_case_rows_fit`).
   - Optional parts are added only when the whole part fits: the vendor name after VID:PID (a 10-character name leaves the ids alone), the ` x2` and ` TB` / ` USB4` tags after the cable speed, the RDO flag names after the State.
   - A request row names the offer type first (`PDO3 9V 3A`, `PPS6 8.88V 2.05A`, `AVS8 20V 5A`, `BAT5 15V 45W`). The Source tab's Used row and the Sink tab's Request row use the same text.
@@ -522,10 +522,9 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   - The page keeps one hash per painted row (key, value, colour, cut, dim) and the kind, tab and row count of what the body shows.
   - The whole body repaints only when the area was wiped or is stale (new tab, pop-up closed, empty state left, page entered, repaint pass) or the row count moved.
   - A PPS phone that re-requests every second or two repaints its Request and Pwr rows and nothing else (host: `test_live_request_repaints_only_its_rows`; the log line `[CONN] body full=<0|1> rows=<painted>` counts it).
-- **Actions pop-up** (OK; BACK closes it). Source: Refresh, Share (QR). Cable: Read cable, Save cable,
-  Spoof as... (greyed "Live sink. Unplug load" while a sink is inline; arming while a charger is attached shows
-  "Armed. Replug to apply"), Library, Share (QR). Sink: Identify. A greyed row carries its reason. Long OK
-  stays Share. The Tools Spoof row opens this page on the Cable tab's Spoof list.
+- **Actions** (rows on top of the page). Source: Ask for 5A/EPR offers, Reset & re-read. Cable: Read e-marker, Save
+  cable. Sink: Reset & re-read (inline), Ask device, Save as twin. A greyed row carries its reason. Long OK is Share.
+  Spoof, the tests and the libraries open from Tools.
 - **Port-aware empty states.** An empty tab says why, using the topology the passive CC classifier already
   produces (`raguard::classify`): Rp (>= 2400 mV) on both CC lines = direct receptacle (a charger straight in the
   bottom port, no cable), on one line = single-CC cable, none = no source. It is Unknown unless the K2 is
@@ -535,7 +534,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   | :--- | :--- | :--- | :--- |
   | Source | "No charger": plug a charger into the top port or bottom port | "Charger waiting": charger waits for a sink, start a charger test | same |
   | Sink | NO DEVICE: plug a device into the bottom port | NO DEVICE: plug a device into the bottom port | NO DEVICE: charger is on the bottom port, no device side in this setup |
-  | Cable | Not read: Actions: Read e-marker | No cable: charger is plugged straight in | Not read: Actions: Read e-marker (the read runs with the charger plugged in) |
+  | Cable | Not read: Use Read e-marker | No cable: charger is plugged straight in | Not read: Use Read e-marker (the read runs with the charger plugged in) |
 
   **Crossed CC.** The K2 is passive and VBUS has been dark for >= 1 s. Then `pd::Link::cc_cross()` can override the Source row above:
   - `CC CROSSED` (hint "Flip one of the two cables (the CC wires meet no partner).") when a steady line (Rp, or Rp loaded by a cable's Ra) sits next to a toggling one.

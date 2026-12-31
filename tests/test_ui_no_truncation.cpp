@@ -518,16 +518,9 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         enter(kTabNames[tab], rot, sc.name);
         if (!ui.goto_page(static_cast<uint8_t>(kConnTabAlias + tab), g_t)) continue;
         draw_for_a_while(ui, kTabNames[tab], rot, sc.name);
-        // The tab's own Info rows: scroll the list to its end so every row has been shown.
-        for (int i = 0; i < 24; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); g_t += 150; ui.tick(g_t); }   // the Cable tab's 24 rows
+        // Every action row, then the facts to their end.
+        for (int i = 0; i < 64; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); g_t += 150; ui.tick(g_t); }
         draw_for_a_while(ui, kTabNames[tab], rot, sc.name);
-        // Switch to the Actions sub-page via Long Back and walk every action row.
-        if (ui.connection_page().has_pages()) {
-            ui.on_button(Button::Back, ButtonEvent::Long, g_t);
-            draw_for_a_while(ui, kTabNames[tab], rot, sc.name);
-            for (int i = 0; i < 8; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); g_t += 150; ui.tick(g_t); }
-            draw_for_a_while(ui, kTabNames[tab], rot, sc.name);
-        }
     }
 }
 
@@ -603,22 +596,10 @@ void walk_survey(Ui &ui, int rot, const Scenario &sc) {
             std::snprintf(name, sizeof name, "conn-%u %s", unsigned(tab), v.name);
             if (!ui.goto_page(static_cast<uint8_t>(kConnTabAlias + tab), g_t)) continue;
             draw_for_a_while(ui, name, rot, sc.name);
-            for (int step = 0; step < 3; ++step) {
-                ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
-                draw_for_a_while(ui, name, rot, sc.name);
-            }
-            if (tab == 0) {
-                ui.open_place_actions(bench::Place::Charger, g_t += 50);
-                draw_for_a_while(ui, name, rot, sc.name);
-                const int log_idx = ui.connection_page().act_count() - 1;
-                for (int i = 0; i < log_idx; i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 50);
-                draw_for_a_while(ui, name, rot, sc.name);
-                ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 50);
-                draw_for_a_while(ui, "conn-charger-log", rot, sc.name);
+            for (int step = 0; step < 64; ++step) {
                 ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 50);
-                draw_for_a_while(ui, "conn-charger-log-scroll", rot, sc.name);
-                ui.on_button(Button::Back, ButtonEvent::Short, g_t += 50);
-                ui.on_button(Button::Back, ButtonEvent::Short, g_t += 50);
+                if (step < 4 || step % 8 == 7) draw_for_a_while(ui, name, rot, sc.name);
+                else ui.tick(g_t += 50);
             }
         }
     }
@@ -1382,9 +1363,7 @@ void test_emarker_reboot_alert() {
         for (bool go : {false, true}) {
             CHECK_EQ(ui.goto_page(static_cast<uint8_t>(kConnTabAlias + 1), g_t += 100), true);
             ui.tick(g_t += 50);
-            ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 100);     // Actions
-            for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, g_t += 100);   // the top row
-            ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 100);   // Read e-marker
+            for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, g_t += 100);   // the top row, Read e-marker
             ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 100);
             CHECK_EQ(ui.connection_page().reboot_ask(), true);
             draw_for_a_while(ui, "emarker reboot alert", rot, "ask");

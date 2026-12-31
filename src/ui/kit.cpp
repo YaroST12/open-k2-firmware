@@ -299,15 +299,15 @@ void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint1
 
 void RowList::init(const Surface &s, int16_t y, RowFn fn, void *ctx) { bind(s, y, fn, ctx, 0, 0); }
 
-void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows) {
+void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows, bool fixed) {
     const bool rebind = ctx != ctx_;
     surf_ = s; y_ = y; fn_ = fn; ctx_ = ctx;
     dense_ = dense_pitch != 0;
-    fixed_ = max_rows > 0;
+    fixed_ = fixed;
     pitch_ = dense_ ? dense_pitch : kRowH;
     col2_x_ = col2_x;
     int rows = (kFooterY - y - extra()) / pitch_;
-    if (fixed_ && rows > max_rows) rows = max_rows;
+    if (max_rows > 0 && rows > max_rows) rows = max_rows;
     list_.init(s, y, pitch_, rows, draw_row_cb, row_sig_cb, this);
     list_.set_highlight(lit());
     if (rebind) list_.set_offset(0);

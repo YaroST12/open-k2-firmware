@@ -363,11 +363,9 @@ static void test_connection_gallery() {
             ui->goto_page(uint8_t(kConnTabAlias + tab), now += 100);
             for (int i = 0; i < 12; i++) ui->tick(now += 100);
         };
-        const auto subpage = [&](const char *scene) {
-            if (!ui->connection_page().has_pages()) return;
-            ui->on_button(Button::Back, ButtonEvent::Long, now += 100);
+        const auto facts = [&](const char *scene) {   // Down past the last action: the facts have the page
+            for (int i = 0; i < 6 && !ui->connection_page().facts_mode(); i++) ui->on_button(Button::Plus, ButtonEvent::Short, now += 100);
             shot(scene);
-            ui->on_button(Button::Back, ButtonEvent::Long, now += 100);
         };
         // Empty states: each combination of tab and port topology
         fresh(); cc(0, 0);        open(0); shot("source_empty");
@@ -388,14 +386,14 @@ static void test_connection_gallery() {
         g_stub.em.is_active = false; g_stub.em.epr_capable = true; g_stub.em.sop = 1; g_stub.em.spec_rev = 2;
         ui->debug_link(true, now += 100);
         for (int i = 0; i < 4; i++) ui->tick(now += 100);
-        open(0); shot("source_filled"); subpage("source_actions");
-        open(1); shot("cable_filled"); subpage("cable_actions");
+        open(0); shot("source_filled"); facts("source_facts");
+        open(1); shot("cable_filled"); facts("cable_facts");
         g_stub.sink_vdm.identity.valid = true; g_stub.sink_vdm.identity.vid = 0x05AC; g_stub.sink_vdm.identity.pid = 0x1A2B;
         g_stub.sink_vdm.identity.vendor = "Apple"; g_stub.sink_vdm.identity.model = "iPad Air 5";
         g_stub.sink_vdm.num_svids = 2; g_stub.sink_vdm.svids[0] = 0x05AC; g_stub.sink_vdm.svids[1] = 0x8087;
         g_stub.sink_vdm.identity.id_header = 0xC0000000u | (2u << 27);
         g_stub.ident.state = k2::pd::IdState::Done; g_stub.ident.ok_mask = 0x1F; g_stub.ident.revision = 0x30000000;
-        open(2); shot("sink_filled"); subpage("sink_actions");
+        open(2); shot("sink_filled"); facts("sink_facts");
         // Tools: the new row order
         ui->goto_page(static_cast<uint8_t>(Page::Lines), now += 100);
         ui->tick(now += 100);
@@ -708,13 +706,7 @@ static void test_emarker_menu_scenes() {
     ui.goto_page(kConnTabAlias + 1, 1200);                        // Connection, Cable place
     ui.run_action(Action::EmarkerScan, 1300); ui.tick(1350);
     test_screen(ui, "conn_cable", 1380);
-    // Navigate to Saved cables action row on the Cable Actions sub-page
-    ui.on_button(Button::Ok, ButtonEvent::Short, 1420);
-    uint32_t ct = 1440;
-    while (ui.connection_page().action_row() >= 0 &&
-           ui.connection_page().item(ui.connection_page().action_row()).act != conn::Act::SavedCables)
-        ui.on_button(Button::Plus, ButtonEvent::Short, ct += 5);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 1550);           // Saved cables
+    ui.goto_page(static_cast<uint8_t>(kMenuPageBase + uint8_t(Menu::Emarker)), 1550);   // the Cable library
     test_screen(ui, "em_saved", 1600);
     CHECK_EQ(g_panel[12 * 240 + kOx + 1], kFocus);
     CHECK_EQ(g_panel[12 * 240 + kOx + 134], kFocusT);
@@ -1474,18 +1466,16 @@ int main() {
         for (uint32_t t = 34000; t < 34400; t += 100) ui.tick(t);
         ui.goto_page(kPdPage + 1, 34400);
         ui.tick(34405);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 34410);     // Actions
-        ui.on_button(Button::Plus, ButtonEvent::Short, 34420);   // Read e-marker
-        ui.on_button(Button::Ok, ButtonEvent::Short, 34430);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 34430);     // Read e-marker
         CHECK_EQ(ui.connection_page().reboot_ask(), true);
         test_screen(ui, "conn_cable_reboot_ask", 34500);
-        ui.on_button(Button::Back, ButtonEvent::Short, 34600);   // Cancelled: back on Actions, nothing of the alert left
+        ui.on_button(Button::Back, ButtonEvent::Short, 34600);   // Cancelled: back on the page, nothing of the alert left
         CHECK_EQ(ui.connection_page().actions_mode(), true);
         test_screen(ui, "conn_cable_reboot_back", 34700 + k2::kToastDefaultMs);
         ui.on_button(Button::Ok, ButtonEvent::Short, 38000);     // Read e-marker again: the alert
         CHECK_EQ(ui.connection_page().reboot_ask(), true);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 38100);     // Go, the cycle refused: the Cable Spec
-        CHECK_EQ(ui.connection_page().spec_mode(), true);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 38100);     // Go, the cycle refused: the Cable page
+        CHECK_EQ(ui.connection_page().place_mode(), true);
         test_screen(ui, "conn_cable_reboot_refused", 38200 + k2::kToastDefaultMs);
         g_stub.em = saved; g_stub.pm.vbus_mv = saved_vbus; g_stub.scan_result = saved_result; g_stub.usb_configured = saved_usb;
         g_stub.cc = saved_cc; g_stub.pin = saved_pin;
@@ -1507,9 +1497,9 @@ int main() {
     ui.tick(9050);
     test_screen(ui, "conn_cable_full", 9200);
     CHECK_EQ(footer_painted(), 1);                         // the fact line is painted
-    ui.on_button(Button::Back, ButtonEvent::Long, 9300);   // Cable Actions sub-page
-    test_screen(ui, "conn_cable_actions", 9400);
-    ui.on_button(Button::Back, ButtonEvent::Long, 9500);   // back to Cable Info sub-page
+    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 9300);   // past the last action: the facts
+    CHECK_EQ(ui.connection_page().facts_mode(), true);
+    test_screen(ui, "conn_cable_facts", 9400);
     // Cable swap: CC gone for more than 300 ms, then back. The scan data stays, dimmed, with LAST.
     ui.tick(10000);
     g_stub.cc = 0;
@@ -1913,7 +1903,7 @@ int main() {
         ui.open_place(bench::Place::Meter, 31530);
         ui.on_button(Button::Back, ButtonEvent::Short, 31535);         // Home entered -> the ring
     }
-    {   // Cable tab with no cable data: the large "not read" message, no rows.
+    {   // Cable tab with no cable data: the large "not read" message over the actions, no facts.
         const auto saved = g_stub.em;
         const auto saved_vbus = g_stub.pm.vbus_mv;
         g_stub.pm.vbus_mv = 0;                                 // no source on the cable: the VCONN scan
@@ -1931,10 +1921,10 @@ int main() {
             for (int x = 8; x < 200; x++) ink += g_panel[y * 240 + x] != k2::kBg;
         CHECK_EQ(ink > 0, 1);                                  // the "Not read" identity block
         int body_ink = 0;
-        for (int y = kit::kPlaceListY; y < kit::kPlaceListY + 20; y++)
+        for (int y = ui.connection_page().facts_y(); y < k2::kFooterY; y++)
             for (int x = kOx + 8; x < kOx + 192; x++) body_ink += g_panel[y * 240 + x] != k2::kBg;
-        CHECK_EQ(body_ink, 0);                                 // no action or fact rows on empty Info page
-        CHECK_EQ(ui.list_state().count, 0);
+        CHECK_EQ(body_ink, 0);                                 // the actions, and no fact under them
+        CHECK_EQ(ui.list_state().count, 2);
         g_stub.em = saved;
         g_stub.pm.vbus_mv = saved_vbus;
     }

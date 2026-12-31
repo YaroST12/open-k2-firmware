@@ -190,64 +190,50 @@ static void test_empty_states_are_passive() {
     }
 }
 
-static void test_place_items_per_tab() {
-    Ui &ui = fresh_ui();
-    ui.goto_page(kConnTabAlias, 20000);                              // Charger Spec
-    ui.tick(20050);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
-    CHECK_EQ(cp(ui).item_count(), 3 + bench::actions(bench::Place::Charger).n);
-    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));    // row 0: pinned Reset & re-read (includes Read again)
-    CHECK_EQ(cp(ui).item(0).enabled, true);
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Bench));        // Test charger
-    for (int i = 0; i < cp(ui).item_count(); i++) {
-        CHECK(cp(ui).item(i).act != conn::Act::Refresh);
-        CHECK(std::strcmp(cp(ui).item(i).label, "Request voltage") != 0);
-        CHECK(std::strcmp(cp(ui).item(i).label, "Fast charge") != 0);
-    }
-    ui.goto_page(kConnTabAlias + 1, 20300);                          // Cable Spec
-    ui.tick(20350);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
-    const int cb_n = bench::actions(bench::Place::Cable).n;
-    CHECK_EQ(cp(ui).item_count(), 2 + cb_n + 3);
-    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::ReadCable));
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Bench));        // no Chip details row: Read e-marker opens the sheet
-    CHECK_EQ(int(cp(ui).item(2 + cb_n + 2).act), int(conn::Act::SpoofAs));
-    ui.goto_page(kConnTabAlias + 2, 20450);                          // Device Spec
-    ui.tick(20500);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
-    CHECK(cp(ui).item_count() >= 2);
-    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));     // standalone Sink: Ask device is row 0
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));
-    CHECK_EQ(cp(ui).item(0).enabled, false);                         // no device attached
-    ui.on_button(Button::Back, ButtonEvent::Short, 20600);           // BACK leaves Connection
-    CHECK_EQ(on_pd(ui), 0);
+// Which actions each page lists, in order: the ones that act on this partner alone, the tools are in Tools.
+static void check_acts(Ui &ui, std::initializer_list<conn::Act> want) {
+    CHECK_EQ(cp(ui).item_count(), int(want.size()));
+    int i = 0;
+    for (const conn::Act a : want) { CHECK_EQ(int(cp(ui).item(i).act), int(a)); i++; }
 }
-
-static void test_cable_place_has_spoof_row() {
-    const int cb_n = bench::actions(bench::Place::Cable).n;
-    const int save_i = 2 + cb_n;
-    for (bool inl : {false, true}) {
+static void test_place_items_per_tab() {
+    using A = conn::Act;
+    for (const bool inl : {false, true}) {
         Ui &ui = fresh_ui();
-        if (inl) make_inline(ui, 20000);
-        ui.goto_page(kConnTabAlias + 1, 20100);                      // Cable Spec
-        ui.tick(20150);
-        CHECK_EQ(cp(ui).item_count(), save_i + 3);
-        CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
-        CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::ReadCable));
-        CHECK_EQ(int(cp(ui).item(save_i).act), int(conn::Act::SaveCable));
-        CHECK_EQ(int(cp(ui).item(save_i + 1).act), int(conn::Act::SavedCables));
-        CHECK_EQ(int(cp(ui).item(save_i + 2).act), int(conn::Act::SpoofAs));
-        CHECK_EQ(cp(ui).item(save_i + 2).enabled, !inl);
-        CHECK_STR(cp(ui).item(save_i + 2).tag, inl ? "load" : "");
+        uint32_t t = 20000;
+        if (inl) make_inline(ui, t);
+        ui.goto_page(kConnTabAlias, t += 100);
+        ui.tick(t += 50);
+        CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
+        check_acts(ui, {A::ResetLink});
+        CHECK_EQ(cp(ui).item(0).enabled, true);
+        CHECK_EQ(cp(ui).actions_mode(), true);                       // the page itself: the actions, the facts under them
+        ui.goto_page(kConnTabAlias + 1, t += 100);
+        ui.tick(t += 50);
+        CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
+        check_acts(ui, {A::ReadCable, A::SaveCable});   // no Reset: that is the charger's (and the sink's inline)
+        ui.goto_page(kConnTabAlias + 2, t += 100);
+        ui.tick(t += 50);
+        CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
+#if K2_TWIN
+        if (inl) check_acts(ui, {A::ResetLink, A::Identify, A::TwinSave});
+        else check_acts(ui, {A::Identify, A::TwinSave});
+#else
+        if (inl) check_acts(ui, {A::ResetLink, A::Identify});
+        else check_acts(ui, {A::Identify});
+#endif
+        if (!inl) CHECK_EQ(cp(ui).item(0).enabled, false);           // no device attached
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);     // up one level: the Overview, opened by name or not
+        CHECK_EQ(cp(ui).overview_mode(), true);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);     // then out, to the page it was opened over
+        CHECK_EQ(on_pd(ui), 0);
     }
 }
 
 // Cable > Save says what the library did: a new entry, one that took the full read, answers that did not fit, no room.
 namespace k2::storage { extern bool k2_stub_volume_full; }
 static void test_save_cable_says_what_happened() {
-    const int save_i = 2 + bench::actions(bench::Place::Cable).n;
+    constexpr int save_i = 1;
     using E = emlib::Err;
     using T = k2::FooterTone;
     struct Want { emlib::Result r; bool volume_full; const char *text; T tone; };
@@ -270,7 +256,6 @@ static void test_save_cable_says_what_happened() {
         ui.tick(20150);
         g_stub.lib_current = w.r;
         storage::k2_stub_volume_full = w.volume_full;
-        ui.on_button(Button::Ok, ButtonEvent::Short, 20160);        // Info: OK opens the actions
         CHECK_EQ(cp(ui).actions_mode(), true);
         for (int i = 0; i < save_i; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20200 + 10 * i);
         ui.on_button(Button::Ok, ButtonEvent::Short, 20500);
@@ -313,28 +298,35 @@ static void test_cable_share_carries_the_full_read() {
     g_stub.cable_full = {};
 }
 
-static void test_tools_spoof_shortcut_opens_the_cable_tab_list() {
-    Ui &ui = fresh_ui();
-    CHECK(ui.open_connection(conn::Tab::Cable, true, 20000));
-    ui.tick(20050);
-    CHECK(ui.menu() == Menu::Spoof);                                // the same list as Cable > Spoof as...
-    CHECK_EQ(int(ui.menu_depth()), 2);
-    ui.on_button(Button::Back, ButtonEvent::Short, 20100);
-    ui.tick(20150);
-    CHECK(ui.menu() == Menu::Connection);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
-    CHECK_EQ(cp(ui).actions_mode(), true);
-}
-
 // ---- which side a VDM answer belongs to (the engine files them by the sender's power role) ----
 
 static std::vector<uint16_t> frame() { return std::vector<uint16_t>(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT); }
 
-// The tab as the user sees it after the page had a second to settle.
+static void settle(Ui &ui, uint32_t &t);
+// Down past the last action: the facts get the whole page. Stays on the last action when they all fit under it.
+static void open_facts(Ui &ui, uint32_t &t) {
+    for (int i = 0; i <= cp(ui).act_count() && !cp(ui).facts_mode(); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+    ui.context().toast.clear();   // a greyed action's reason, passed on the way
+    settle(ui, t);
+}
+// Every text the page draws from its top to the last fact.
+static std::string facts_text(Ui &ui, uint32_t &t) {
+    static std::string all;
+    all.clear();
+    trunc::set_text_hook([](const Font *, std::string_view s, int, int, int, int, int, int, int, bool, unsigned) { all += s; all += '\n'; });
+    const_cast<ConnectionPage &>(cp(ui)).invalidate();
+    settle(ui, t);
+    open_facts(ui, t);
+    for (int i = cp(ui).result_rows(); i > ConnectionPage::kPlaceRows; i--) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 20); settle(ui, t); }
+    trunc::set_text_hook(nullptr);
+    return all;
+}
+
+// The slice's facts as the user sees them after the page had a second to settle.
 static std::vector<uint16_t> show(Ui &ui, uint8_t tab, uint32_t &t) {
     ui.goto_page(static_cast<uint8_t>(kConnTabAlias + tab), t += 100);
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
-    while (ui.painting()) ui.tick(t += 2);
+    open_facts(ui, t);
     if (const char *dir = std::getenv("K2_DUMP")) {
         static int n = 0;
         char path[4096];
@@ -452,9 +444,10 @@ static void test_source_tab_leaves_waiting_after_timeout() {
     CHECK_EQ(int(ui.link().waiting()), 0);             // the timeout ended the wait
 }
 
-// Place-page list geometry (Option B 208x240, x offset +16 for left OppRail in rot 0): rows from kit::kPlaceListY (46), pitch 21, value at logical x 52 (panel x 68).
+// Place-page list geometry (Option B 208x240, x offset +16 for left OppRail in rot 0): rows from the page's facts_y() (kPlaceListY without the actions), pitch 21, value at logical x 52 (panel x 68).
 static bool place_row_value_is(int idx, const char *text, uint16_t colour = kText) {
-    constexpr int kValX = kOppRailThickness + 52, kPitch = 21, kRowY0 = kit::kPlaceListY;
+    constexpr int kValX = kOppRailThickness + 52, kPitch = 21;
+    const int kRowY0 = cp(*g_ui).facts_y();
     constexpr int W = 204 - 52;
     const int y = kRowY0 + idx * kPitch;
     const int vy = y + kit::row_text_y(kPitch, 16);
@@ -475,7 +468,8 @@ static bool place_row_value_is(int idx, const char *text, uint16_t colour = kTex
 
 // A row whose value is two runs: the volts, then the tail (a current, or the watts of an AVS) in its own colour.
 static bool place_row_split_is(int idx, const char *head, const char *tail, uint16_t hc, uint16_t tc) {
-    constexpr int kValX = kOppRailThickness + 52, kPitch = 21, kRowY0 = kit::kPlaceListY;
+    constexpr int kValX = kOppRailThickness + 52, kPitch = 21;
+    const int kRowY0 = cp(*g_ui).facts_y();
     constexpr int W = 204 - 52;
     const int y = kRowY0 + idx * kPitch;
     const int vy = y + kit::row_text_y(kPitch, 16);
@@ -801,6 +795,7 @@ static void test_sink_tab_pwr_row_is_a_budget_without_pd() {
         g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.accepted = true;
         g_stub.contract.pos = 1; g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 2000;
         uint32_t t = 20000;
+        g_stub.pd_seen_attach = true; g_stub.ol_facts.far_pd_message = true;
         ui.tick(t);
         show(ui, 2, t);                       // Sink tab
         CHECK_EQ(cp(ui).result_rows(), 6);    // ID, Request, State, Pwr, USB, Caps
@@ -946,7 +941,6 @@ static void test_cable_full_rows() {
     };
     look();
     dump(0);
-    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // unfocus the action row, then page down to the end
     for (int p = 0, last = -1; p < 40 && cp(ui).window_first() != last; p++) {   // one row per press
         last = cp(ui).window_first();
         ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
@@ -1225,7 +1219,7 @@ static void bank_port(Ui &ui) {
     (void)ui;
 }
 
-// The Who's attached overview on its Charger tab, the way the ring opens it (the page aliases open the Spec sheet).
+// The Who's attached overview on its Charger tab, the way the ring opens it (the page aliases open the Charger page itself).
 static uint32_t open_overview(Ui &ui, uint32_t t) {
     ui.open_place(bench::Place::Charger, t);
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
@@ -1278,10 +1272,10 @@ static void test_reset_link_attaches_after_pd_detach() {
     trunc::set_text_hook(nullptr);
     dump_panel("k2_link_detached");
     CHECK_COND(drawn.find("Detached by USB") != std::string::npos);
-    CHECK_COND(drawn.find("Actions: Reset & re-read") != std::string::npos);
+    CHECK_COND(drawn.find("Use Reset & re-read") != std::string::npos);
     CHECK_EQ(g_stub.unit_attaches, 0);
     CHECK_EQ(wake_asks(), 0);
-    ui.open_place_actions(bench::Place::Charger, t += 100);
+    ui.open_connection(conn::Tab::Source, t += 100);
     settle(ui, t);
     CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::ResetLink));
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
@@ -1941,7 +1935,7 @@ static void test_the_rescan_comeback_lands_on_the_source_tab() {
     CHECK_EQ(ui.land_rescanned(20100), true);
     CHECK_EQ(ui.menu() == Menu::Connection, true);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
-    ui.open_connection(conn::Tab::Cable, false, 20150);   // from another tab: back on Source
+    ui.open_connection(conn::Tab::Cable, 20150);   // from another tab: back on Source
     CHECK_EQ(ui.land_rescanned(20200), true);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
 }
@@ -1975,7 +1969,7 @@ static void present_run(Ui &ui, uint32_t &t, bool asked, bool five, const char *
     attach_charger(ui, t);
     g_stub.sink.state = pd::SinkState::Ready;
     g_stub.caps_this_attach = true;
-    ui.open_connection(conn::Tab::Source, false, t);
+    ui.open_connection(conn::Tab::Source, t);
     settle(ui, t);
     const int gaps = g_stub.gap_begins, ends = g_stub.gap_ends, rr = g_stub.reread_starts, req = g_stub.rescan_requests;
     CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Started));
@@ -2032,7 +2026,7 @@ static void test_refresh_refused_present_says_why() {
     g_stub.caps_this_attach = true;
     emk_spoof::arm(emrec::builtin_cable(1), {});
     g_stub.eekeep_user = {ctcable::Kind::Builtin, 1};
-    ui.open_connection(conn::Tab::Source, false, t);
+    ui.open_connection(conn::Tab::Source, t);
     settle(ui, t);
     g_stub.ra_refuse = true;
     const int req = g_stub.rescan_requests, gaps = g_stub.gap_begins;
@@ -2127,7 +2121,7 @@ static Shown ask_shown(Ui &ui, uint32_t &t, const char *dump = nullptr) {
     char name[64];
     if (dump) { std::snprintf(name, sizeof name, "k2_ask_%s", dump); dump_panel(name); }
     ask_capture(true);
-    ui.open_place_actions(bench::Place::Charger, t += 100);
+    ui.open_connection(conn::Tab::Source, t += 100);
     settle(ui, t);
     ask_capture(false);
     if (dump) { std::snprintf(name, sizeof name, "k2_ask_%s_actions", dump); dump_panel(name); }
@@ -2385,16 +2379,15 @@ static void test_survey_nothing_active_before_refresh() {
     CHECK_EQ(g_stub.survey_refreshes, 0);
 }
 
-// Standalone Reset & re-read (row 0 on Charger [Actions], with Read again merged in) starts the survey.
+// Standalone Reset & re-read starts the survey.
 static void test_survey_refresh_item_starts_it() {
     Ui &ui = fresh_ui();
     uint32_t t = 20000;
     attach_charger(ui, t);
     g_stub.pm.vbus_mv = 5000;                                 // standalone 5 V charger (no external >5.5 V contract)
     ui.tick(t += 100);
-    show(ui, 0, t);
+    t = open_and_settle(ui, kConnTabAlias, t += 100);
     g_stub.rescan_result = rescan::Result::Asked;
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Spec -> Actions (row 0 = Reset & re-read)
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // activate Reset & re-read
     CHECK_EQ(g_stub.survey_refreshes, 1);
     CHECK_EQ(int(g_stub.survey_last), int(rescan::Result::Asked));
@@ -2423,7 +2416,7 @@ static void test_survey_status_line() {
     settle(ui, t);
     CHECK(g_stub.survey.ran());
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Read: 1 got, 7 no answer");
-    // Finished survey must NOT pop a "Read: ..." toast on top of the screen (moved to Link -> Charger -> Log).
+    // Finished survey must NOT pop a "Read: ..." toast on top of the screen (its count is a row).
     CHECK_EQ(ui.context().toast.active(t), false);
 }
 
@@ -2472,7 +2465,7 @@ static void test_survey_details_rows_follow_the_survey() {
     uint32_t t = 20000;
     attach_charger(ui, t);
     show(ui, 0, t);
-    while (cp(ui).action_row() >= 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+    open_facts(ui, t);
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);       // scroll down to survey rows (Caps, Mfr, Ext...)
     settle(ui, t);
     const auto unasked = frame();
@@ -2507,7 +2500,7 @@ static void test_sink_id_row_marks_a_sniffed_identity() {
     set_id(g_stub.sink_vdm, 0x05C6, 0x209E, "OnePlus");
     g_stub.ident_current = false;                       // nothing was asked this attach: sniffed
     show(ui, 2, t);
-    while (cp(ui).action_row() >= 0 || cp(ui).window_first() > 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // scroll to top so ID row is visible
+    open_facts(ui, t);   // scroll to top so ID row is visible
     settle(ui, t);
     const auto sniffed = frame();
     g_stub.ident_current = true;                        // a same-session Identify collected it
@@ -2630,11 +2623,10 @@ static void test_sink_tab_no_pd_offered_unanswered() {
     CHECK(ink_in(22, 67) > 100);
     CHECK_EQ(cp(ui).result_rows(), 2);
     CHECK(ink_in(kit::kPlaceListY + 1, kit::kPlaceListY + 40) > 50);
-    // The place's Ask device item (row 2) is greyed with the same words the page shows.
-    CHECK(cp(ui).item_count() >= 3);
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Identify));
-    CHECK_EQ(cp(ui).item(2).enabled, false);
-    CHECK_STR(cp(ui).item(2).why, "No PD from this device");
+    // Ask device (under Reset) is greyed with the same words the page shows.
+    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Identify));
+    CHECK_EQ(cp(ui).item(1).enabled, false);
+    CHECK_STR(cp(ui).item(1).why, "No PD from this device");
 }
 
 // A plain Type-C source (Rp only, never offered PD) with a load behind the K2: after the settle the verdict
@@ -2902,9 +2894,8 @@ static void test_sink_tab_pd_body_shows_the_raw_vooc_note() {
     g_stub.vooc = {};
 }
 
-// The place pages (Fieldbook): Charger, Cable and Device are this page locked to one tab, opened over the Bench. No tab strip,
-// Plus/Minus never switch the tab; a place comes back on its last row, Up past the first row lets go of the focus (OK then
-// runs the place's own read), BACK pops back to the Bench with the place focused.
+// The place pages: Charger, Cable and Sink are this page locked to one slice. Plus/Minus never switch the slice; a page opens on its
+// last action; BACK goes to the Overview, then to the ring.
 static const char *ok_label(Ui &ui) { return ui.labels().b[static_cast<int>(Button::Ok)].shrt; }
 
 static void test_single_tools_lock_one_tab() {
@@ -2929,23 +2920,23 @@ static void test_single_tools_lock_one_tab() {
     CHECK_EQ(label_violation(ui.labels()) == nullptr, true);
     ui.on_button(Button::Plus, ButtonEvent::Long, 20075);              // Long Plus does nothing (hardware Rd safety)
     CHECK_EQ(cp(ui).overview_mode(), true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 20080);               // Short OK -> Cable Actions sub-page
+    ui.on_button(Button::Ok, ButtonEvent::Short, 20080);               // Short OK -> the Cable page
     ui.tick(20090);
     CHECK_EQ(cp(ui).actions_mode(), true);
     CHECK_STR(ui.labels().b[static_cast<int>(Button::Back)].shrt, "Back");
     CHECK_STR(ui.labels().b[static_cast<int>(Button::Back)].lng, "");
-    CHECK_EQ(cp(ui).action_row(), 0);                                  // row 0: Reset & re-read
-    CHECK_STR(ok_label(ui), "Reset");
-    ui.on_button(Button::Plus, ButtonEvent::Short, 20100);             // Dn: Read e-marker
+    CHECK_EQ(cp(ui).action_row(), 0);
+    CHECK_STR(ok_label(ui), "Read");
+    ui.on_button(Button::Plus, ButtonEvent::Short, 20100);             // Dn: Save cable
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));                // never a tab switch
     CHECK_EQ(cp(ui).action_row(), 1);
-    CHECK_STR(ok_label(ui), "Read");
+    CHECK_STR(ok_label(ui), "Save");
     for (int i = 0; i < 10; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20150 + i * 10);
-    CHECK_EQ(cp(ui).action_row(), cp(ui).act_count() - 1);             // stops on the last Cable action row (Spoof as...)
-    CHECK_STR(ok_label(ui), "Open");
+    CHECK_EQ(cp(ui).action_row(), cp(ui).act_count() - 1);             // no facts to scroll: stops on the last action
+    CHECK_STR(ok_label(ui), "Save");
     for (int i = 0; i < 10; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 20300 + i * 10);
-    CHECK_EQ(cp(ui).action_row(), 0);                                  // Actions page: clamped on row 0 (Reset & re-read)
-    CHECK_STR(ok_label(ui), "Reset");
+    CHECK_EQ(cp(ui).action_row(), 0);
+    CHECK_STR(ok_label(ui), "Read");
     ui.on_button(Button::Back, ButtonEvent::Short, 20450);             // Short Back -> back to 3-slice Overview
     ui.tick(20460);
     CHECK_EQ(cp(ui).overview_mode(), true);
@@ -2959,7 +2950,7 @@ static void test_single_tools_lock_one_tab() {
     ui.tick(21050);
     CHECK_EQ(cp(ui).overview_mode(), true);
     CHECK_STR(ok_label(ui), "Open");
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21055);               // Short OK -> Charger Actions
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21055);               // Short OK -> the Charger page
     CHECK_EQ(cp(ui).actions_mode(), true);
     CHECK_EQ(cp(ui).action_row(), 0);                                  // row 0 = Reset & re-read
     CHECK_STR(ok_label(ui), "Reset");
@@ -2971,23 +2962,19 @@ static void test_single_tools_lock_one_tab() {
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
     CHECK_EQ(cp(ui).overview_mode(), true);
     CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));       // standalone Sink: Ask device at row 0
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));        // Sink details at row 1
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21160);               // Overview -> Device Actions
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21160);               // Overview -> the Sink page
     CHECK_EQ(cp(ui).actions_mode(), true);
     CHECK_EQ(cp(ui).action_row(), 0);                                  // row 0: Ask device
     CHECK_STR(ok_label(ui), "Ask");
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21165);             // row 1: Sink details
-    CHECK_STR(ok_label(ui), "View");
-    ui.on_button(Button::Back, ButtonEvent::Short, 21180);             // Short Back on Actions -> returns to Overview
+    ui.on_button(Button::Back, ButtonEvent::Short, 21180);             // Short Back -> the Overview
     CHECK_EQ(cp(ui).overview_mode(), true);
     ui.on_button(Button::Back, ButtonEvent::Short, 21200);
     CHECK_EQ(ui.ring_view(), true);                                    // Short Back on Overview leaves to the ring
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
 }
 
-// The ring opens the unified Link page (Home + 5 steps, then OK). Slice Actions open tools over the Connection page
-// (BACK comes back to Actions); Test charger replaces both and its BACK lands on Charger Actions again.
-// The Spoof shortcut opens Cable Actions underneath Menu::Spoof.
+// The ring opens the Link page (Home + 3 steps, then OK). The tools left it: Scan protocols opened by name belongs to Tools, and so
+// does its BACK.
 static void test_tools_rows_open_single_tools() {
     Ui &ui = fresh_ui();
     ui.open_place(bench::Place::Meter, 20000);
@@ -3003,49 +2990,17 @@ static void test_tools_rows_open_single_tools() {
     ui.on_button(Button::Back, ButtonEvent::Short, 20600);
     CHECK_EQ(ui.ring_view(), true);                                    // Overview -> out to the ring
 
-    // Charger Actions: 0=Reset & re-read, 1=Spec & offers, 2=Test charger, [3=PD Spec], 4=Library
-    constexpr int lib_row = K2_PDSPEC ? 4 : 3;
-    ui.context().keep.place_sel[static_cast<int>(bench::Place::Charger)] = lib_row;   // Library
-    ui.open_place(bench::Place::Charger, 24000);
-    CHECK_EQ(cp(ui).overview_mode(), true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24050);
-    CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), lib_row);
-    CHECK_STR(cp(ui).item(lib_row).label, "Library");
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24100);
-    CHECK_EQ(int(ui.menu()), int(Menu::Cards));
-    CHECK_EQ(int(ui.menu_depth()), 2);                                 // over the place page
-    ui.on_button(Button::Back, ButtonEvent::Short, 24200);
-    CHECK_EQ(on_pd(ui), 1);
-    CHECK_EQ(cp(ui).actions_mode(), true);
-#if K2_PDSPEC
-    ui.on_button(Button::Minus, ButtonEvent::Short, 24250);            // PD Spec (row 3)
-    CHECK_EQ(cp(ui).action_row(), 3);
-    CHECK_STR(cp(ui).item(3).label, "Validate PD Spec");
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24270);
-    CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
-    CHECK_EQ(int(ui.menu_depth()), 2);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24290);
-    CHECK_EQ(on_pd(ui), 1);
-    CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), 3);
-#endif
-    ui.on_button(Button::Minus, ButtonEvent::Short, 24300);            // Test charger (row 2)
-    CHECK_EQ(cp(ui).action_row(), 2);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24400);
+    ui.goto_page(uint8_t(Page::ChargerTest), 24400);
     CHECK_EQ(int(ui.page()), int(Page::ChargerTest));
-    CHECK_EQ(int(ui.menu_depth()), 0);
+    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     ui.on_button(Button::Back, ButtonEvent::Short, 24500);
-    CHECK_EQ(on_pd(ui), 1);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
-    CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), 2);
-    CHECK(ui.open_connection(conn::Tab::Cable, true, 25000));
-    CHECK_EQ(int(ui.menu()), int(Menu::Spoof));
-    ui.on_button(Button::Back, ButtonEvent::Short, 25100);
-    CHECK_EQ(on_pd(ui), 1);
-    CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
-    CHECK_EQ(cp(ui).actions_mode(), true);
+    CHECK_EQ(int(ui.menu()), int(Menu::Tools));
+    CHECK_EQ(ui.ring_view(), false);
+    for (const Menu m : {Menu::Spoof, Menu::Cards, Menu::LoopProbe, Menu::PdSpec, Menu::Twin}) {   // by name, as before
+        if (!ui.goto_page(kMenuPageBase + uint8_t(m), 25000)) continue;
+        CHECK_EQ(int(ui.menu()), int(m));
+        CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
+    }
 }
 
 // Hardware 2026-11-15 (OnePlus 120 W, charger test SVOOC ceiling stage, PD-silent legacy session, no contract): the adapter
@@ -3092,9 +3047,7 @@ static void test_device_place_inline_interrogate_and_readout() {
     ui.goto_page(kConnTabAlias + 2, t += 100);   // Sink Spec
     settle(ui, t);
     const int before_rows = cp(ui).result_rows();
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Spec -> Actions (row 0 = Reset & re-read)
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 1 = Sink details
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 2 = Ask device
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Ask device
     // First press arms confirmation ("OK again resets the link")
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_EQ(g_stub.iq_starts, 0);
@@ -3129,9 +3082,8 @@ static void test_device_place_inline_interrogate_and_readout() {
     g_stub.iq_status.status.temp_status = 1; g_stub.iq_status.status.present_input = 0x02;
     g_stub.iq_status.num_svids = 2; g_stub.iq_status.svids[0] = 0xFF01; g_stub.iq_status.svids[1] = 0x18D1;
     g_stub.iq_status.num_epr_pdos = 9;
-    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec to inspect rows
     settle(ui, t);
+    open_facts(ui, t);
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Device read");
     // Mfr, Rev, PDP, Sink, Batt, Health, Bat mfr (two rows), Status, SVIDs, EPR all added (+11 rows) with zero truncation
     CHECK_EQ(cp(ui).result_rows(), before_rows + 11);   // the battery maker's name takes its own row
@@ -3140,7 +3092,7 @@ static void test_device_place_inline_interrogate_and_readout() {
             ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
             settle(ui, t);
         }
-        while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
+        for (int k = 0; k < 64 && cp(ui).window_first() + cp(ui).fact_slots() <= row_idx; k++) {
             ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
             settle(ui, t);
         }
@@ -3171,9 +3123,7 @@ static void test_device_place_inline_interrogate_with_sink_pdos() {
     ui.goto_page(kConnTabAlias + 2, t += 100);   // Sink Spec
     settle(ui, t);
     const int before_rows = cp(ui).result_rows();   // includes Caps: Not seen (1 row)
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Sink details
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 2 = Ask device
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Ask device
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // arm
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // confirm
     g_stub.iq_running = false;
@@ -3201,9 +3151,8 @@ static void test_device_place_inline_interrogate_with_sink_pdos() {
     g_stub.iq_status.status.temp_status = 2; g_stub.iq_status.status.present_input = 0x06; g_stub.iq_status.status.event_flags = 0x08;
     g_stub.iq_status.num_svids = 2; g_stub.iq_status.svids[0] = 0xFF01; g_stub.iq_status.svids[1] = 0x18D1;
     g_stub.iq_status.num_epr_pdos = 9;
-    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec
     settle(ui, t);
+    open_facts(ui, t);
     // Caps: Not seen (1 row) -> grouped Fixed (1 row) + PPS (1 row) (+1 net), plus Mfr, Rev, PDP, Sink, Batt, Health, Bat mfr, Status, SVIDs, EPR (+10) = +11 rows
     CHECK_EQ(cp(ui).result_rows(), before_rows + 11);
     auto row_visible_is = [&](int row_idx, const char *val, uint16_t ink = kText) {
@@ -3211,7 +3160,7 @@ static void test_device_place_inline_interrogate_with_sink_pdos() {
             ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
             settle(ui, t);
         }
-        while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
+        for (int k = 0; k < 64 && cp(ui).window_first() + cp(ui).fact_slots() <= row_idx; k++) {
             ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
             settle(ui, t);
         }
@@ -3254,7 +3203,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         g_stub.ident_ext.battery_status.charging = 0; g_stub.ident_ext.battery_status.present_dwh = 120;
         ui.goto_page(kConnTabAlias + 2, t += 100);
         settle(ui, t);
-        while (cp(ui).action_row() >= 0 || cp(ui).window_first() > 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        open_facts(ui, t);
         settle(ui, t);
         // Report card rows only: ID, Fixed, PPS, Rev, Batt, Health (6 rows; no Request/Pwr/USB noise)
         CHECK_EQ(cp(ui).result_rows(), 6);
@@ -3275,7 +3224,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         settle(ui, t);
         CHECK_EQ(cp(ui).result_rows(), 9);   // + Role, PDP, Sink
         auto visible_is = [&](int row_idx, const char *val) {
-            while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
+            for (int k = 0; k < 64 && cp(ui).window_first() + cp(ui).fact_slots() <= row_idx; k++) {
                 ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
                 settle(ui, t);
             }
@@ -3315,7 +3264,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         for (int i = 0; i < 5; i++) ui.tick(t += 100);
         ui.goto_page(kConnTabAlias + 2, t += 100);
         settle(ui, t);
-        while (cp(ui).action_row() >= 0 || cp(ui).window_first() > 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        open_facts(ui, t);
         settle(ui, t);
         CHECK_EQ(cp(ui).result_rows(), 3);   // pre-Identify: ID: K2, Sink: K2 (sink mode OK), USB
         g_stub.ident_current = true;
@@ -3347,7 +3296,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         ui.tick(t += 100);
         settle(ui, t);
         CHECK_EQ(cp(ui).result_rows(), 9);   // + Role, PDP, Sink; the pre-Identify "Sink: K2" row stays gone
-        while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= 6) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); settle(ui, t); }
+        while (cp(ui).window_first() + cp(ui).fact_slots() <= 6) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); settle(ui, t); }
         CHECK(row_value_is(4 - cp(ui).window_first(), "Dual-role"));
         CHECK(row_value_is(5 - cp(ui).window_first(), "SPR 27/45W"));
         CHECK(row_value_is(6 - cp(ui).window_first(), "VBUS"));
@@ -3363,38 +3312,25 @@ static void test_device_place_standalone_and_self_powered_identify() {
     }
 }
 
-static void test_place_two_page_info_and_actions() {
-    // 1. Empty Cable Spec page: opens on Spec (result_rows == 0, action_row == -1); Short OK enters Actions.
-    {
+// One page: the actions, the facts under them. Dn past the last action gives the actions' rows to the facts and scrolls them; Up at
+// their top, or OK, brings the actions back.
+static void test_place_actions_then_facts() {
+    {   // an empty Cable page: no facts to scroll, Dn stops on the last action
         Ui &ui = fresh_ui();
         uint32_t t = 20000;
         ui.goto_page(kConnTabAlias + 1, t);
         settle(ui, t);
-        CHECK_EQ(cp(ui).spec_mode(), true);
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        CHECK_EQ(cp(ui).result_rows(), 0);
-        CHECK_EQ(cp(ui).window_first(), 0);
-        CHECK_EQ(cp(ui).action_row(), -1);
-        CHECK_EQ(ui.list_state().count, 0);
-        ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
-        settle(ui, t);
-        CHECK_EQ(cp(ui).window_first(), 0);
-        CHECK_EQ(cp(ui).action_row(), -1);
-
-        // Short OK enters Actions page using kit::RowList
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
-        settle(ui, t);
         CHECK_EQ(cp(ui).actions_mode(), true);
+        CHECK_EQ(cp(ui).result_rows(), 0);
         CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(ui.list_state().count, cp(ui).act_count());
-        ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        for (int i = 0; i < 6; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
         settle(ui, t);
-        CHECK_EQ(cp(ui).action_row(), 0);
+        CHECK_EQ(cp(ui).action_row(), cp(ui).act_count() - 1);
+        CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
     }
 
-    // 2. Populated Cable Spec with >= 8 fact rows:
-    //    - Spec opens at window_first() == 0, action_row() == -1; Short OK switches to Actions;
-    //      Short +/- step through Actions; Short Back switches to Overview.
+    // A read cable with more facts than the room under the actions.
     Ui &ui = fresh_ui();
     make_inline(ui, 50000);
     g_stub.pm_online = true;
@@ -3405,65 +3341,120 @@ static void test_place_two_page_info_and_actions() {
     g_stub.cable_seq++;
     uint32_t t = 51000;
     ui.tick(t);
+    const int scans = g_stub.scans;
     ui.goto_page(kConnTabAlias + 1, t += 100);
     settle(ui, t);
-
-    const int res = cp(ui).result_rows();
-    CHECK(res >= 8);
-    CHECK_EQ(cp(ui).spec_mode(), true);
-    CHECK_EQ(cp(ui).window_first(), 0);
-    CHECK_EQ(cp(ui).action_row(), -1);
-
-    // Scroll down 1 fact row at a time until all fact rows are visible (first == max(0, res - kPlaceRows)).
-    const int max_fact_first = std::max(0, res - ConnectionPage::kPlaceRows);
-    for (int f = 1; f <= max_fact_first; f++) {
+    const int res = cp(ui).result_rows(), last = cp(ui).act_count() - 1;
+    CHECK(res >= 8);                                 // the read is on the page at once, nothing asked again
+    CHECK_EQ(g_stub.scans, scans);
+    CHECK_EQ(cp(ui).actions_mode(), true);
+    CHECK(cp(ui).fact_slots() >= 4 && cp(ui).fact_slots() < res);
+    const int16_t y = cp(ui).facts_y();
+    for (int i = 0; i < last; i++) {                 // a cursor step moves no fact
         ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
         settle(ui, t);
-        CHECK_EQ(cp(ui).window_first(), f);
-        CHECK_EQ(cp(ui).action_row(), -1);
+        CHECK_EQ(cp(ui).facts_y(), y);
+        CHECK_EQ(cp(ui).window_first(), 0);
     }
-    // Further Short Plus on Spec clamps at max_fact_first (does not enter Actions).
+    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, false);
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
     settle(ui, t);
-    CHECK_EQ(cp(ui).window_first(), max_fact_first);
-    CHECK_EQ(cp(ui).action_row(), -1);
-    CHECK_EQ(cp(ui).actions_mode(), false);
-
-    // Minus scrolls back 1 row at a time to 0.
-    for (int f = max_fact_first - 1; f >= 0; f--) {
+    CHECK_EQ(cp(ui).facts_mode(), true);
+    CHECK_EQ(cp(ui).fact_slots(), ConnectionPage::kPlaceRows);
+    CHECK_EQ(cp(ui).window_first(), 0);
+    CHECK_STR(ok_label(ui), "Actions");
+    CHECK_EQ(label_violation(ui.labels()) == nullptr, true);
+    const int end = std::max(0, res - ConnectionPage::kPlaceRows);
+    for (int f = 1; f <= end + 1; f++) {             // one row a press, then it stops
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).window_first(), std::min(f, end));
+    }
+    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
+    for (int f = end - 1; f >= 0; f--) {
         ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
         settle(ui, t);
         CHECK_EQ(cp(ui).window_first(), f);
-        CHECK_EQ(cp(ui).action_row(), -1);
     }
-
-    // Short OK switches to Actions sub-page.
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_EQ(cp(ui).facts_mode(), true);
+    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // Up at the top: the last action
     settle(ui, t);
-    CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), 0);
-    CHECK_EQ(ui.list_state().count, cp(ui).act_count());
-    const int spoof_row = cp(ui).act_count() - 1;
-    for (int k = 0; k < spoof_row; k++) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); settle(ui, t); }
-    CHECK_EQ(cp(ui).action_row(), spoof_row);
-    CHECK_EQ(int(cp(ui).item(spoof_row).act), int(conn::Act::SpoofAs));
-    CHECK_EQ(cp(ui).item(spoof_row).enabled, false);
-    CHECK_STR(cp(ui).item(spoof_row).tag, "load");
-    {   // the greyed row greys its OK verb; the last row dims Dn
-        const PanelLabels pl = ui.labels();
-        CHECK_STR(pl.b[static_cast<int>(Button::Ok)].shrt, "Open");
-        CHECK_EQ(pl.b[static_cast<int>(Button::Ok)].dim, true);
-        CHECK_EQ(pl.b[static_cast<int>(Button::Plus)].dim, true);
-        CHECK_EQ(pl.b[static_cast<int>(Button::Minus)].dim, false);
-    }
-    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Live sink. Unplug load");
-    // Short Back on Actions switches back to Overview.
+    CHECK_EQ(cp(ui).action_row(), last);
+    const std::vector<uint16_t> back = frame();
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // OK brings the actions back too, and runs none
+    settle(ui, t);
+    CHECK_EQ(cp(ui).action_row(), last);
+    CHECK_EQ(int(ui.menu()), int(Menu::Connection));
+    CHECK(frame() == back);
+    // BACK goes to the Overview, from the facts as from the actions.
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+    CHECK_EQ(cp(ui).facts_mode(), true);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
     CHECK_EQ(cp(ui).action_row(), -1);
     CHECK_EQ(ui.list_state().count, 0);
     g_stub.em = {}; g_stub.cable_ans = {};
+}
+
+// A list that changes under the user: the cursor stays on its action, the scrolled facts on their row.
+static void test_changing_lists_keep_their_place() {
+    {   // Sink: a load comes inline, Reset & re-read appears over Ask device
+        Ui &ui = fresh_ui();
+        uint32_t t = open_and_settle(ui, kConnTabAlias + 2, 20000);
+        CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::Identify));
+        make_inline(ui, t += 100);
+        settle(ui, t += 300);
+        CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
+        CHECK_EQ(cp(ui).action_row(), 1);
+        CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Identify));
+    }
+    Ui &ui = fresh_ui();
+    uint32_t t = 20000;
+    attach_charger(ui, t);
+    g_stub.sink.state = pd::SinkState::Ready;
+    g_stub.caps_this_attach = true;
+    ui.goto_page(kConnTabAlias, t += 100);
+    settle(ui, t);
+    CHECK_EQ(cp(ui).action_row(), 0);
+    CHECK_EQ(g_panel[cp(ui).facts_y() * LCD_WIDTH + kOppRailThickness + 20], kRule);   // a hairline between the actions and the facts
+    open_facts(ui, t);
+    CHECK_EQ(cp(ui).facts_mode(), true);
+    CHECK_EQ(cp(ui).window_first(), 0);
+    const auto new_offer = [&](uint32_t mv) {   // a level with a current of its own: one more row at the top of the list
+        g_stub.caps.pdos[g_stub.caps.num_pdos] = {pd::PdoType::Fixed, uint16_t(mv), uint16_t(mv), uint16_t(mv / 10), 0, mv * mv / 10000};
+        g_stub.caps.num_pdos++;
+        g_stub.caps.rx_count++;
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        settle(ui, t);
+    };
+    const int rows = cp(ui).result_rows();
+    new_offer(15000);
+    CHECK_EQ(cp(ui).result_rows(), rows + 1);
+    CHECK_EQ(cp(ui).window_first(), 0);              // at the top: the new row shows
+    CHECK(cp(ui).result_rows() > ConnectionPage::kPlaceRows + 1);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+    settle(ui, t);
+    CHECK_EQ(cp(ui).window_first(), 2);
+    const auto body = [] {
+        std::vector<uint16_t> v;
+        for (int y = kit::kPlaceListY; y < kit::kPlaceListY + 9 * 21; y++)
+            for (int x = kOppRailThickness; x < kOppRailThickness + 200; x++) v.push_back(g_panel[y * LCD_WIDTH + x]);   // not the thumb
+        return v;
+    };
+    const auto before = body();
+    new_offer(20000);
+    CHECK_EQ(cp(ui).window_first(), 3);              // one row came in above
+    CHECK(body() == before);                         // and the user still reads the same rows
+    g_stub.caps.num_pdos -= 1;                       // a cut takes it away again
+    g_stub.caps.rx_count++;
+    for (int i = 0; i < 60; i++) ui.tick(t += 100);  // and the pop-up about the cut is over
+    settle(ui, t);
+    CHECK_EQ(cp(ui).window_first(), 2);
+    CHECK(body() == before);
+    g_stub.caps = {};
 }
 
 static void test_cable_identity_positive_chips_and_no_trunc() {
@@ -3609,9 +3600,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
     ui.goto_page(kConnTabAlias + 2, t += 100);
     settle(ui, t);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Sink details
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 2 = Ask device
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Ask device
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     g_stub.iq_running = false;
@@ -3620,13 +3609,12 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     g_stub.iq_status.sink_ext_len = 24;
     g_stub.iq_status.sink_ext[18] = 15;
     g_stub.iq_status.sink_ext[20] = 45;   // SPR 45W min 15 (spr_op == 0, epr_max == 0)
-    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec
     settle(ui, t);
+    open_facts(ui, t);
     const int base_rows = cp(ui).result_rows();   // includes PDP ("SPR 45W min 15"), no Sink/Bat mfr/Status yet
     auto row_visible_is = [&](int row_idx, const char *val, uint16_t ink = kText) {
         while (cp(ui).window_first() > row_idx) { ui.on_button(Button::Minus, ButtonEvent::Short, t += 100); settle(ui, t); }
-        while (cp(ui).window_first() + ConnectionPage::kPlaceRows <= row_idx) {
+        for (int k = 0; k < 64 && cp(ui).window_first() + cp(ui).fact_slots() <= row_idx; k++) {
             ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); settle(ui, t);
         }
         return row_value_is(row_idx - cp(ui).window_first(), val, ink);
@@ -3689,7 +3677,7 @@ static void test_device_place_telemetry_rows_and_live_repaints() {
     g_stub.ident_ext.status.valid = true; g_stub.ident_ext.status.internal_temp_c = 29; g_stub.ident_ext.status.present_input = 0x02;
     ui2.goto_page(kConnTabAlias + 2, t2 += 100);
     settle(ui2, t2);
-    while (cp(ui2).action_row() >= 0 || cp(ui2).window_first() > 0) ui2.on_button(Button::Minus, ButtonEvent::Short, t2 += 100);
+    open_facts(ui2, t2);
     settle(ui2, t2);
     CHECK_EQ(cp(ui2).result_rows(), 3);   // ID, Bat mfr, Status
     CHECK(row_value_is(1, "04A9:1234"));
@@ -3726,9 +3714,7 @@ static void emk_miss_scene(Ui &ui, uint32_t &t, bool self_powered) {
     g_stub.emk_cycles = 0;
     ui.goto_page(kConnTabAlias + 1, t += 100);              // Cable Spec
     settle(ui, t);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 1 = Read e-marker
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::ReadCable));
+    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ReadCable));
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Read e-marker: VCONN, no answer
     CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
 }
@@ -3782,13 +3768,13 @@ static void test_emarker_reboot_alert() {
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(g_stub.emk_cycles, 1);
         CHECK_EQ(cp(ui).reboot_ask(), false);
-        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(cp(ui).place_mode(), true);
         CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
         CHECK_STR(ui.context().toast.view().data(), "Reboot refused. Read again");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
         settle(ui, t);
     }
-    {   // BACK: no cycle, "Cancelled", back on the Actions list; the recorded miss stays
+    {   // BACK: no cycle, "Cancelled", back on the action; the recorded miss stays
         Ui &ui = fresh_ui();
         uint32_t t = 60000;
         emk_miss_scene(ui, t, true);
@@ -3870,7 +3856,7 @@ static void test_emarker_read_is_stepped() {
         g_stub.scan_steps = g_stub.probe_steps = 0;
         settle(ui, t);
     }
-    {   // a cable that answers: the details open when the stepped read lands
+    {   // a cable that answers: its rows come when the stepped read lands
         Ui &ui = fresh_ui();
         uint32_t t = 100000;
         g_stub.scan_steps = 3;
@@ -3881,7 +3867,7 @@ static void test_emarker_read_is_stepped() {
         for (int i = 0; i < 5; i++) ui.tick(t += 20);
         CHECK_EQ(ui.context().em_scanning, false);
         CHECK_EQ(int(ui.context().em_found), 1);
-        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(cp(ui).action_row(), 0);                       // the cursor stays, the rows are under it
         CHECK_EQ(g_stub.emk_cycles, 0);
         g_stub.scan_steps = 0;
         settle(ui, t);
@@ -3933,8 +3919,6 @@ static Ui &retry_scene(uint32_t &t, emk_attached::Mode mode = emk_attached::Mode
     g_stub.cable_read = {mode, 0};
     ui.goto_page(kConnTabAlias + 1, t);   // Cable Spec
     ui.tick(t += 50);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);    // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);  // row 1 = Read cable
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
     ui.tick(t += 50);
     return ui;
@@ -3946,7 +3930,7 @@ static void test_cable_alone_miss_retries_until_back() {
     Ui &ui = retry_scene(t);
     CHECK_EQ(g_stub.retry_starts, 1);
     CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Running));
-    CHECK_EQ(cp(ui).actions_mode(), false);
+    CHECK_EQ(cp(ui).action_row(), 0);
     CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
     CHECK_STR(back_label(ui), "Stop");
     CHECK_EQ(label_violation(ui.labels()) == nullptr, true);
@@ -3981,8 +3965,6 @@ static void test_cable_alone_retry_drops_the_old_cable_rows() {
     CHECK_EQ(cp(ui).facts().cable, true);
     g_stub.scan_result = false;
     g_stub.on_scan = [] { g_stub.em = {}; };   // the scan resets the driver's cable before it asks
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);    // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);  // row 1 = Read cable
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
     for (int i = 0; i < 5; i++) ui.tick(t += 50);
     g_stub.on_scan = nullptr;
@@ -4044,7 +4026,6 @@ static void test_cable_alone_retry_stops_on_leave_vbus_inline_and_its_own_end() 
     {   // an action row stops it before it runs
         uint32_t t = 78000;
         Ui &ui = retry_scene(t);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 20);    // Spec -> Actions (the cursor stays on Read cable)
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);    // Read cable again: the retry ends, the one-shot runs
         CHECK_EQ(g_stub.retry_stops, 1);
         CHECK_EQ(g_stub.retry_starts, 2);                         // and a miss alone retries again
@@ -4085,8 +4066,6 @@ static void test_a_miss_not_alone_never_retries() {
         ui.debug_link(true, t);
         ui.goto_page(kConnTabAlias + 1, t += 50);
         ui.tick(t += 50);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-        ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
         ui.tick(t += 50);
         CHECK_EQ(g_stub.retry_starts, 1);
@@ -4100,7 +4079,7 @@ static void test_a_miss_not_alone_never_retries() {
 }
 
 static void test_cable_read_emarker_ux_paths() {
-    // 1. VCONN ReadCable success -> opens the chip details (Spec) (actions_mode() == false, spec_mode() == true), no error toast.
+    // 1. VCONN ReadCable success -> the chip's rows fill the page, the cursor stays on Read e-marker, no toast.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -4109,15 +4088,12 @@ static void test_cable_read_emarker_ux_paths() {
         g_stub.scan_result = true;
         ui.goto_page(kConnTabAlias + 1, 20000);   // Cable Spec
         ui.tick(20050);
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 20100);   // Spec -> Actions (row 0 = Reset & re-read)
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(cp(ui).actions_mode(), true);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 20125); // row 1 = Read e-marker
         ui.on_button(Button::Ok, ButtonEvent::Short, 20150);   // Read e-marker (VCONN)
         ui.tick(20200);
         CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(ui.context().toast.active(20200), false);
     }
 
@@ -4131,14 +4107,12 @@ static void test_cable_read_emarker_ux_paths() {
         g_stub.cable_read = {emk_attached::Mode::Alone, 0};
         ui.goto_page(kConnTabAlias + 1, 30000);
         ui.tick(30050);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 30100);   // Spec -> Actions
         CHECK_EQ(cp(ui).actions_mode(), true);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 30125); // row 1 = Read e-marker
         ui.on_button(Button::Ok, ButtonEvent::Short, 30150);   // Read e-marker (VCONN misses -> enters loop)
         ui.tick(30200);
         CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
         CHECK_EQ(g_stub.retry_starts, 1);
-        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
         g_stub.retry_state = emk_retry::State::Off;
         for (int i = 0; i < 12; i++) ui.tick(30250 + i * 20);
@@ -4149,7 +4123,7 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(ui.context().toast.active(30470 + k2::kToastDefaultMs), false);
     }
 
-    // 3. Sniff async success (cable_seq++) -> switches to Spec (actions_mode() == false).
+    // 3. Sniff async success (cable_seq++) -> the rows fill the page.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -4162,10 +4136,6 @@ static void test_cable_read_emarker_ux_paths() {
         ui.tick(t += 50);
         ui.goto_page(kConnTabAlias + 1, t += 50);
         while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Spec -> Actions
-        while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); // row 1 = Read e-marker
-        while (ui.painting()) ui.tick(t += 2);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Read e-marker (Sniff listen)
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Sniff));
@@ -4175,13 +4145,12 @@ static void test_cable_read_emarker_ux_paths() {
         ui.tick(t += 500);
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(ui.context().em_listen_until, 0u);
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(ui.context().toast.active(t), false);
         ui.debug_link(false, t += 100);
     }
 
-    // 4. Sniff async timeout (em_quiet), no held record -> exits Actions to Cable tab; the listen heard nothing, so the one action left
+    // 4. Sniff async timeout (em_quiet), no held record -> the page shows the verdict; the listen heard nothing, so the one action left
     // is the charger end's replug (its attach query): "Replug charger to read", Caution.
     {
         Ui &ui = fresh_ui();
@@ -4195,10 +4164,6 @@ static void test_cable_read_emarker_ux_paths() {
         ui.tick(t += 50);
         ui.goto_page(kConnTabAlias + 1, t += 50);
         while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Spec -> Actions
-        while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); // row 1 = Read e-marker
-        while (ui.painting()) ui.tick(t += 2);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Read e-marker (Sniff listen)
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(cp(ui).actions_mode(), true);
@@ -4206,7 +4171,7 @@ static void test_cable_read_emarker_ux_paths() {
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(ui.context().em_listen_until, 0u);
         CHECK_EQ(ui.context().em_quiet, true);
-        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
         CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
@@ -4214,7 +4179,7 @@ static void test_cable_read_emarker_ux_paths() {
         ui.debug_link(false, t += 100);
     }
 
-    // 5. VCONN miss with a held cable record -> clears old cable data, exits Actions, enters loop, then "Failed to read" on Off.
+    // 5. VCONN miss with a held cable record -> clears old cable data, enters loop, then "Failed to read" on Off.
     {
         Ui &ui = fresh_ui();
         g_stub.pm = {};
@@ -4225,22 +4190,17 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(held::cable_em().valid, true);
         ui.goto_page(kConnTabAlias + 1, 60500);
         ui.tick(60550);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 60600);   // Spec -> Actions
-        ui.on_button(Button::Plus, ButtonEvent::Short, 60625); // row 1 = Read e-marker
         ui.on_button(Button::Ok, ButtonEvent::Short, 60650);   // misses -> enters loop
         CHECK_EQ(held::cable_em().valid, false);
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(cp(ui).action_row(), 0);
         g_stub.retry_state = emk_retry::State::Off;
         for (int i = 0; i < 12; i++) ui.tick(60700 + i * 20);
         CHECK_EQ(ui.context().toast.active(60920), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
-        ui.on_button(Button::Ok, ButtonEvent::Short, 61000);   // one press from Actions again
-        CHECK_EQ(cp(ui).actions_mode(), true);
     }
 
-    // 6. Sniff timeout with a held cable record -> clears old cable data, exits Actions, "Replug charger to read".
+    // 6. Sniff timeout with a held cable record -> clears old cable data, "Replug charger to read".
     {
         Ui &ui = fresh_ui();
         g_stub.scan_result = false;
@@ -4255,18 +4215,13 @@ static void test_cable_read_emarker_ux_paths() {
         t += 600;
         ui.goto_page(kConnTabAlias + 1, t += 50);
         while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Spec -> Actions
-        while (ui.painting()) ui.tick(t += 2);
-        ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); // row 1 = Read e-marker
-        while (ui.painting()) ui.tick(t += 2);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Read e-marker (Sniff listen)
         while (ui.painting()) ui.tick(t += 2);
-        CHECK_EQ(cp(ui).actions_mode(), true);                   // listening: still on the menu
+        CHECK_EQ(cp(ui).actions_mode(), true);                   // listening
         ui.tick(t += 5200);                                      // 5 s listen window expires
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(ui.context().em_quiet, true);
-        CHECK_EQ(cp(ui).actions_mode(), false);
-        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(cp(ui).action_row(), 0);
         CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
         CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
@@ -4291,9 +4246,7 @@ static void setup_scrollable_device(Ui &ui, uint32_t &t) {
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
     ui.goto_page(kConnTabAlias + 2, t += 100);
     settle(ui, t);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // Spec -> Actions
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Sink details
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 2 = Ask device
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);    // row 1 = Ask device
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     g_stub.iq_running = false;
@@ -4321,9 +4274,8 @@ static void setup_scrollable_device(Ui &ui, uint32_t &t) {
     g_stub.iq_status.status.temp_status = 2; g_stub.iq_status.status.present_input = 0x06; g_stub.iq_status.status.event_flags = 0x08;
     g_stub.iq_status.num_svids = 2; g_stub.iq_status.svids[0] = 0xFF01; g_stub.iq_status.svids[1] = 0x18D1;
     g_stub.iq_status.num_epr_pdos = 9;
-    ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);   // row 1 = Sink details
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);      // -> View::Spec
     settle(ui, t);
+    open_facts(ui, t);
 }
 
 static void test_device_scroll_thumb_reaches_bottom() {
@@ -4334,7 +4286,7 @@ static void test_device_scroll_thumb_reaches_bottom() {
     CHECK(total > ConnectionPage::kPlaceRows);
     const int max_offset = total - ConnectionPage::kPlaceRows;
     const auto dim = [&](Button b) { return ui.labels().b[static_cast<int>(b)].dim; };
-    CHECK_EQ(dim(Button::Minus), true);    // the sheet scrolls: Up dims at its top, Dn at its end
+    CHECK_EQ(dim(Button::Minus), false);   // Up at the top goes back to the actions; Dn dims at the end
     CHECK_EQ(dim(Button::Plus), false);
     for (int i = 0; i < max_offset; i++) {
         ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
@@ -4405,7 +4357,7 @@ static void test_device_scroll_toast_stays_on_top() {
     }
 }
 
-// Track 2B: 3-slice Overview, Direct Slice Focus, Spec drill-in & full Back chain (Spec -> Actions -> Overview -> Ring).
+// Track 2B: 3-slice Overview, Direct Slice Focus, the page of a slice & the Back chain (page -> Overview -> Ring).
 static void test_overview_3slice_focus_and_navigation() {
     Ui &ui = fresh_ui();
     uint32_t t = 20000;
@@ -4449,30 +4401,17 @@ static void test_overview_3slice_focus_and_navigation() {
     ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);  // clamped at Source
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
 
-    // OK -> View::Actions for Charger; Row 0 = Reset & re-read, Row 1 = Spec & offers (2 px kRule top divider).
+    // OK -> the Charger page: Reset & re-read, a hairline, the facts.
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(cp(ui).actions_mode(), true);
     CHECK_EQ(cp(ui).action_row(), 0);
     CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
     CHECK_STR(ok_label(ui), "Reset");
-    // Row 0 (Reset & re-read on Charger) opens by kFocusExtra for its help note, so Row 1 starts at kPlaceListY + kRowH + kFocusExtra.
-    const int div_y = kit::kPlaceListY + kit::kRowH + kit::kFocusExtra;
-    CHECK_EQ(g_panel[div_y * LCD_WIDTH + kOppRailThickness + 20], kRule);
-    CHECK_EQ(g_panel[(div_y + 1) * LCD_WIDTH + kOppRailThickness + 20], kRule);
+    CHECK_EQ(cp(ui).facts_y(), kit::kPlaceListY + kit::kRowH + kit::kFocusExtra);
+    CHECK_EQ(cp(ui).result_rows(), 0);   // nothing on the port: no facts, no hairline
 
-    // Step to Row 1 (Spec & offers) and press OK -> View::Spec.
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-    CHECK_EQ(cp(ui).action_row(), 1);
-    CHECK_STR(ok_label(ui), "View");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-    settle(ui, t);
-    CHECK_EQ(cp(ui).spec_mode(), true);
-
-    // Full Short Back chain: Spec -> Actions -> Overview -> Ring view.
-    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
-    settle(ui, t);
-    CHECK_EQ(cp(ui).actions_mode(), true);
+    // Short Back: the page -> Overview -> Ring view.
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
@@ -4482,9 +4421,9 @@ static void test_overview_3slice_focus_and_navigation() {
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
 
-    // Long Back from Actions leaves straight to Ring view.
+    // Long Back from the page leaves straight to Ring view.
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Ring -> Overview
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> Actions
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> the page
     CHECK_EQ(cp(ui).actions_mode(), true);
     ui.on_button(Button::Back, ButtonEvent::Long, t += 50);
     CHECK_EQ(ui.ring_view(), true);
@@ -4504,7 +4443,7 @@ static void test_reset_link_actions_standalone_inline_selfpowered() {
         g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
         uint32_t t = 20000;
         for (int i = 0; i < 4; i++) ui.tick(t += 100);
-        ui.open_place_actions(bench::Place::Charger, t += 100);
+        ui.open_connection(conn::Tab::Source, t += 100);
         settle(ui, t);
         CHECK_EQ(cp(ui).actions_mode(), true);
         CHECK_EQ(cp(ui).action_row(), 0);
@@ -4520,7 +4459,7 @@ static void test_reset_link_actions_standalone_inline_selfpowered() {
         make_inline(ui, 30000);
         g_stub.self_powered = false;
         uint32_t t = 31000;
-        ui.open_place_actions(bench::Place::Charger, t);
+        ui.open_connection(conn::Tab::Sink, t);   // Reset, then Ask device under it
         settle(ui, t);
         CHECK_EQ(cp(ui).actions_mode(), true);
         CHECK_EQ(cp(ui).action_row(), 0);
@@ -4553,7 +4492,7 @@ static void test_reset_link_actions_standalone_inline_selfpowered() {
         make_inline(ui, 40000);
         g_stub.self_powered = true;
         uint32_t t = 41000;
-        ui.open_place_actions(bench::Place::Charger, t);
+        ui.open_connection(conn::Tab::Source, t);
         settle(ui, t);
         CHECK_EQ(cp(ui).actions_mode(), true);
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
@@ -4617,7 +4556,7 @@ static void test_overview_provenance_lowered_and_bottleneck() {
     // Cable Spec view.
     ui.goto_page(kConnTabAlias + 1, t += 100);
     settle(ui, t);
-    CHECK_EQ(cp(ui).spec_mode(), true);
+    CHECK_EQ(cp(ui).place_mode(), true);
     CHECK(cp(ui).result_rows() >= 7);
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
@@ -5120,8 +5059,8 @@ static void test_charger_place_goes_stale_on_detach() {
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), false);
     const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdY, hy1 = kit::kIdY + kit::kSecHeadH + kit::kSecRowH;   // the heading and the headline row
-    const int ly0 = kit::kPlaceListY, ly1 = kFooterY;
-    auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt); };
+    const int ly1 = kFooterY;
+    auto unit_px = [&] { const int y = cp(ui).facts_y(); return count_px(y, ly1, px0, px1, kAmp) + count_px(y, ly1, px0, px1, kVolt); };
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
     CHECK(unit_px() > 0);
     CHECK(count_px(hy0, hy1, px0, px1, kWatt) > 0);   // the headline watts in unit colour
@@ -5350,7 +5289,7 @@ static void test_failed_cable_reread_marks_the_read_last() {
     CHECK_EQ(count_px(hy0, hy1, kOppRailThickness, hx1, kInk), 0);   // the head is dim, like the stale slice
     CHECK(count_px(hy0, hy1, kOppRailThickness, hx1, kInk2) > 0);
     // Grey everywhere, like the slice: a LAST pill instead of the W/EPR chips, no unit colour in the rows.
-    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, ly0 = kit::kPlaceListY, ly1 = kFooterY;
+    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, ly0 = cp(ui).facts_y(), ly1 = kFooterY;
     auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt) +
                                 count_px(ly0, ly1, px0, px1, kOk); };
     CHECK(count_px(hy0, hy1, px0, px1, kStale) > 0);
@@ -5543,7 +5482,7 @@ static void test_charger_header_hero_matches_slice() {
             g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++;
             for (int i = 0; i < 3; i++) ui.tick(t += 100);
         }
-        ui.open_connection(conn::Tab::Source, false, t);
+        ui.open_connection(conn::Tab::Source, t);
         settle(ui, t);
         dump_panel(name);
         std::vector<uint16_t> px;
@@ -5577,7 +5516,7 @@ static void test_charger_header_pd_label_matches_slice() {
             for (int i = 0; i < 3; i++) ui.tick(t += 100);
             if (scene == 2) g_stub.ext.revision = {true, 3, 1, 0, 0};   // a Revision message: 3.1 by another proof
         }
-        ui.open_connection(conn::Tab::Source, false, t);
+        ui.open_connection(conn::Tab::Source, t);
         settle(ui, t);
         dump_panel(name);
         std::vector<uint16_t> px;
@@ -6036,8 +5975,7 @@ static Ui &sink_actions_at_twin_save(bool inl, uint32_t &t) {
     for (int i = 0; i < 20; i++) ui.tick(t += 100);
     ui.goto_page(kConnTabAlias + 2, t += 100);                  // Sink Spec
     settle(ui, t);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // Spec -> Actions
-    const int twin_row = inl ? 3 : 2;
+    const int twin_row = inl ? 2 : 1;
     for (int i = 0; i < twin_row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
     return ui;
 }
@@ -6053,17 +5991,16 @@ static void test_sink_twin_save_row() {
     uint32_t t = 0;
     {
         Ui &ui = sink_actions_at_twin_save(false, t);
-        CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::TwinSave));
-        CHECK_STR(cp(ui).item(2).label, "Save as twin");
-        CHECK_EQ(cp(ui).item(2).enabled, false);                // no device behind the K2
+        CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::TwinSave));
+        CHECK_STR(cp(ui).item(1).label, "Save as twin");
+        CHECK_EQ(cp(ui).item(1).enabled, false);                // no device behind the K2
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(g_stub.twin_saves, 0);
     }
     {
         Ui &ui = sink_actions_at_twin_save(true, t);
-        CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
-        CHECK_EQ(cp(ui).item(3).enabled, true);
-        CHECK_EQ(int(cp(ui).item(4).act), int(conn::Act::Bench));   // the place's Twins tool stays after it
+        CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::TwinSave));
+        CHECK_EQ(cp(ui).item(2).enabled, true);
         settle(ui, t);
         dump_panel("k2_twinsave_row");                              // the focused row's note: learn inline
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // armed: the confirm toast over the focused row
@@ -6505,12 +6442,12 @@ static void test_op_message_tones() {
     Ui &ui = fresh_ui();
     const uint32_t t = open_and_settle(ui, kConnTabAlias, 20000);
     ConnectionPage &page = const_cast<ConnectionPage &>(cp(ui));
-    // "Device read" only toasts over the actions list.
+    // "Device read" only toasts on the Sink page.
     ui.context().toast.show(T::Error, "-", t, 0);
     page.*grab_view() = ConnectionPage::View::Overview;
     (page.*grab_set_op())("Device read", t, 500);
     CHECK_STR(ui.context().toast.view().data(), "-");
-    page.*grab_view() = ConnectionPage::View::Actions;
+    page.*grab_view() = ConnectionPage::View::Place;
     for (const Want &w : want) {
         ui.context().toast.show(T::Error, "-", t, 0);
         (page.*grab_set_op())(w.text, t, 500);
@@ -6519,7 +6456,7 @@ static void test_op_message_tones() {
     }
 }
 
-// ---- the charger's answers: the header, the Limit row, Details, Log, and the pop-up of a power cut ----
+// ---- the charger's answers: the header, the Limit row, the answers, how the questions ended, and the pop-up of a power cut ----
 static void answers_charger(unsigned w) {   // 5 V 3 A, 9 V 3 A, one 20 V level, PPS
     g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 4;
     g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 5000, 5000, 3000, 0, 15000};
@@ -6596,22 +6533,12 @@ static void test_the_chargers_answers() {
             g_drawn.clear();
             ui.goto_page(kConnTabAlias, t += 100);
             const_cast<ConnectionPage &>(cp(ui)).invalidate();
-            if (st == Log) {   // Link > Charger > Actions > Log
-                ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-                settle(ui, t);
-                for (int i = 0; i < 12; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
-                int at = 0;
-                while (at < 12 && cp(ui).item(at).act != conn::Act::ProbeLog) at++;
-                CHECK(at < 12);
-                for (int i = 0; i < at; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-                ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-            }
             settle(ui, t);
             if (r == 0 && ui.power_cut().cut()) dump(r, "_toast");
             for (int i = 0; i < 40; i++) ui.tick(t += 100);   // the pop-up is over
             settle(ui, t);
             dump(r);
-            for (int p = 1; p < 4 && (st == Details || st == Log); p++) {   // the longer lists: the windows below
+            for (int p = 1; p < 7 && (st == Details || st == Log); p++) {   // the longer lists: the windows below
                 for (int i = 0; i < 6; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 50); ui.tick(t += 50); }
                 settle(ui, t);
                 char more[8];
@@ -6633,7 +6560,8 @@ static void test_the_chargers_answers() {
                     if (!drawn(s)) std::printf("details: no \"%s\"\n", s);
                     CHECK(drawn(s));
                 }
-            if (r == 0 && st == Log) { CHECK(drawn("answered")); CHECK(drawn("not supported")); CHECK(drawn("no answer")); CHECK(drawn("UF wdog")); CHECK(drawn("UF auth")); CHECK(drawn("cut")); CHECK(!drawn("asking...")); }
+            if (r == 0 && st == Log) { CHECK(!drawn("answered"));   // an answer shows its value
+                CHECK(drawn("not supported")); CHECK(drawn("no answer")); CHECK(drawn("UF wdog")); CHECK(drawn("UF auth")); CHECK(drawn("cut")); CHECK(!drawn("asking...")); }
         }
         ui.set_rotation(0, t += 100);
         if (st == Hot) {   // the power is back: the row and the header go, no second pop-up
@@ -6938,7 +6866,7 @@ static void test_the_offer_in_use_on_the_charger_and_sink_pages() {
         settle(ui, t);
         int bars = 0;
         for (int i = 0; i < 9; i++) {
-            const int y = kit::kPlaceListY + i * 21;
+            const int y = cp(ui).facts_y() + i * 21;
             const bool bar = g_panel[(y + 10) * LCD_WIDTH + kOppRailThickness + 1] == kInk;
             bars += bar;
             CHECK_EQ(int(bar), int(i == c.row));
@@ -7048,10 +6976,8 @@ int main() {
     test_topology_unknown_unless_passive_and_dead();
     test_empty_states_are_passive();
     test_place_items_per_tab();
-    test_cable_place_has_spoof_row();
     test_save_cable_says_what_happened();
     test_cable_share_carries_the_full_read();
-    test_tools_spoof_shortcut_opens_the_cable_tab_list();
     test_sink_id_row_marks_a_sniffed_identity();
     test_sink_tab_no_pd_offered_unanswered();
     test_source_tab_no_pd_never_offered_all_rotations();
@@ -7065,7 +6991,8 @@ int main() {
     test_device_place_inline_interrogate_and_readout();
     test_device_place_inline_interrogate_with_sink_pdos();
     test_device_place_standalone_and_self_powered_identify();
-    test_place_two_page_info_and_actions();
+    test_place_actions_then_facts();
+    test_changing_lists_keep_their_place();
     test_cable_identity_positive_chips_and_no_trunc();
     test_cable_with_vid_0_shows_no_zero_ids();
     test_device_with_a_placeholder_vid_shows_no_ids();
@@ -7122,7 +7049,7 @@ int main() {
         g_stub.ext.caps_ext.vid = 0x2717;
         g_stub.ext.caps_ext.pid = 0x4321;
         show(ui, 0, t);
-        while (cp(ui).action_row() >= 0 || cp(ui).window_first() > 0) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        open_facts(ui, t);
         settle(ui, t);
         auto has_row = [](const char *val) {
             for (int i = 0; i < ConnectionPage::kPlaceRows; ++i)
@@ -7153,15 +7080,11 @@ int main() {
         settle(ui, t += 100);
         CHECK(has_row("291A:0102 ANKER"));
 
-        // Open Details page (item 1 in Actions): Mfr shows VID:PID alongside non-empty name, Ext shows SCEDB VID:PID.
-        if (cp(ui).action_row() < 0) ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
-        while (cp(ui).action_row() > 1) ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
-        while (cp(ui).action_row() < 1) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
-        settle(ui, t);
-        CHECK(has_row("291A:0102"));
-        CHECK(has_row("Anker Innovations"));   // whole, on its own row
-        CHECK(has_row("2717:4321 XIAOMI"));
+        // Further down the same page: Mfr shows VID:PID alongside the name (whole, on its own row), Ext ID the SCEDB VID:PID.
+        const std::string all = facts_text(ui, t);
+        CHECK(all.find("291A:0102\n") != std::string::npos);
+        CHECK(all.find("Anker Innovations\n") != std::string::npos);
+        CHECK(all.find("2717:4321 XIAOMI\n") != std::string::npos);
 #ifdef K2_TRUNC_LOG
         CHECK_EQ(k2::trunc::failures(), 0);
 #endif
@@ -7303,7 +7226,7 @@ int main() {
                 g_stub.epr_info_caps.pdos[0] = g_stub.caps.pdos[0]; g_stub.epr_info_caps.pdos[1] = g_stub.caps.pdos[1];
                 g_stub.epr_info_caps.pdos[7].raw = (1400u << 10) | 500u;   // fixed 28 V 5 A
             }
-            ui.open_connection(conn::Tab::Source, false, t);   // the Charger page header: the one hero left
+            ui.open_connection(conn::Tab::Source, t);   // the Charger page header: the one hero left
             settle(ui, t);
             uint64_t h = 1469598103934665603ull;   // the hero only: the rows under it differ (the EPR row)
             for (int y = 2; y < 26; y++)
@@ -7399,7 +7322,7 @@ int main() {
         g_stub.eekeep_user = {};
         emk_spoof::disarm();
     }
-    // Every selection in Link -> Charger Actions expands its focused row with a non-empty help note.
+    // Every action of the Charger page expands its focused row with a non-empty help note.
     for (bool limited : {false, true}) {
         Ui &ui = fresh_ui();
         uint32_t t = 26000;
@@ -7407,10 +7330,10 @@ int main() {
         g_stub.sink.state = pd::SinkState::Ready;
         g_stub.caps_this_attach = true;
         g_stub.caps.pdos[0].raw = limited ? (0x0A01912Cu | (1u << 23)) : 0x0A01912Cu;
-        ui.open_place_actions(bench::Place::Charger, t);
+        ui.open_connection(conn::Tab::Source, t);
         settle(ui, t);
         const int count = cp(ui).act_count();
-        CHECK(count >= 5);
+        CHECK_EQ(count, limited ? 2 : 1);
         for (int i = 0; i < count; i++) {
             CHECK_EQ(cp(ui).action_row(), i);
             const int fill_px = count_px(kit::kPlaceListY, kFooterY, kOppRailThickness, kOppRailThickness + 208, kFocusFill);
@@ -7432,7 +7355,7 @@ int main() {
         make_inline(ui, t += 50);
         ui.goto_page(kMenuPageBase + uint8_t(Menu::Connection), t += 50);
         settle(ui, t);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> Actions (row 0 = Reset & re-read)
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> the Charger page (row 0 = Reset & re-read)
         settle(ui, t);
         CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::ResetLink));
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // 1st press arms confirmation
@@ -7442,7 +7365,7 @@ int main() {
         CHECK_EQ(g_stub.hard_resets, 0);
         CHECK_STR(ui.context().toast.view().data(), "Resetting link...");
     }
-    // Link -> Charger -> Log renders summary + per-command replies/unsupported rows, hides Read toast, and Back returns to Actions.
+    // The Charger page says how each question of the survey ended, and no "Read:" toast comes up.
     {
         Ui &ui = fresh_ui();
         uint32_t t = 30000;
@@ -7464,28 +7387,15 @@ int main() {
         g_stub.survey.abandon();
         CHECK(g_stub.survey.ran());
         CHECK_EQ(g_stub.survey.got(), 1u);
-        ui.open_place_actions(bench::Place::Charger, t += 50);
+        ui.open_connection(conn::Tab::Source, t += 50);
         settle(ui, t);
         // No "Read:" completion toast.
         CHECK_EQ(ui.context().toast.active(t), false);
-        const int log_idx = cp(ui).act_count() - 1;
-        CHECK_EQ(int(cp(ui).item(log_idx).act), int(conn::Act::ProbeLog));
-        for (int i = 0; i < log_idx; i++) {
-            ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-            settle(ui, t);
-        }
-        CHECK_EQ(cp(ui).action_row(), log_idx);
-        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-        settle(ui, t);
-        CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Spec));
-        CHECK_STR(std::string(cp(ui).opp_rail().title).c_str(), "LOG");
-        CHECK_EQ(place_row_value_is(0, "1 ok, 4 unsup", kText), true);
-        CHECK_EQ(place_row_value_is(1, "2 PDOs, 100W", kOk), true);
-        CHECK_EQ(place_row_value_is(2, "not supported", kFaint), true);
-        CHECK_EQ(place_row_value_is(4, "no SVIDs", kFaint), true);
-        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
-        settle(ui, t);
-        CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Actions));
+        // How each question ended, on the one page: refused, never sent, not asked; the count of answers last.
+        const std::string all = facts_text(ui, t);
+        CHECK(all.find("not supported") != std::string::npos);
+        CHECK(all.find("no SVIDs") != std::string::npos);
+        CHECK(all.find("1 of 5 answered") != std::string::npos);
     }
     // Lightened Link Overview with inline sink: no Charger/Sink left-column "now" wattage, no right-hand wattage on the
     // negotiated Sink row, "Neg: XW, Act: YW" directly below it, and no "Requested" chip or "Request only" row.

@@ -71,10 +71,10 @@ A press on PLUS or MINUS does not switch the page at once. A small box names the
 Home > Link > Numbers > Graph > K2 > Log > Tools > (Home)
 
  Home ......... W, V, A, three info boxes; entered: hero W/V/A, trend window, reset energy
- Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
-   Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
-   Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
-   Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
+ Link ......... Charger, Cable and Sink slices; OK on a slice opens its page, the actions over all it knows:
+   Charger        Reset & re-read, [Ask for 5A/EPR offers]
+   Cable          Read e-marker, Save cable
+   Sink           [Reset & re-read], Ask device, Save as twin
  Numbers ...... every reading in a grid; entered, PLUS shows Lines: D+, D-, CC1, CC2 levels, Rp, PD revision
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom, and PLUS shows Ripple, the VBUS ripple scope
  K2 ........... version, serial, uptime, USB mode and the settings
@@ -97,12 +97,12 @@ Home > Link > Numbers > Graph > K2 > Log > Tools > (Home)
 ### See what a charger offers over PD
 
 1. Plug the charger in.
-2. Go to **Link** (MINUS five times from Home, or PLUS five times). The Charger slice shows the best offer, the PD revision and the offers. Opening it sends nothing. Inline, the K2 reads the offers from the wire, and before any read it says so.
-3. Enter Link, select Charger and press OK: **Reset & re-read** asks the charger again, **Spec & offers** opens the full list.
+2. Go to **Link** (PLUS once from Home). The Charger slice shows the best offer, the PD revision and the offers. Opening it sends nothing. Inline, the K2 reads the offers from the wire, and before any read it says so.
+3. Enter Link, select Charger and press OK: the full list of offers is there, the one in use marked. PLUS goes on to the identity and the charger's answers. **Reset & re-read** asks the charger again.
 
 ### Run the charger test and share the result
 
-1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Scan protocols**.
+1. Plug the charger in with **no load** and nothing on the other port. Go to **Tools** and choose **Scan protocols**.
 2. Pick the depth and a preset (for example **PD only**), then a cable identity, then the Review step.
 3. Press OK on START, then OK again within 5 seconds. Wait while the K2 steps through voltages and holds each briefly.
 4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger library**.
@@ -110,8 +110,8 @@ Home > Link > Numbers > Graph > K2 > Log > Tools > (Home)
 ### Read a cable's e-marker
 
 1. Plug the cable into the bottom port alone, or with its other end in a charger. No phone or laptop on the other port.
-2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**. When the read ends, the chip details open. The record stays through sleep and unplug until the K2 reads a different cable identity. With a device inline the K2 never transmits. The cable read only listens and uses no VCONN.
-   - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
+2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**. When the read ends, the chip details stand under the actions. The record stays through sleep and unplug until the K2 reads a different cable identity. With a device inline the K2 never transmits. The cable read only listens and uses no VCONN.
+   - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: **Reset & re-read** on the Charger page wakes the charger, which asks the cable when it attaches.
    - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
 3. **Save cable** keeps it. Saved cables are listed in **Tools > Cable library** and exported as JSON with `k2_remote.py emarker`.
 
@@ -258,15 +258,17 @@ Entered, OK opens the settings and a long OK holds the picture.
 
 ![Link](img/ui/link.png)
 
-Three slices, one per party on the two ports: **Charger** (the best offer in W, the PD revision, the offer count and the offers), **Cable** (the e-marker rating, vendor and type) and **Sink** (what the device asks for, of the offer it uses). Chips mark exceptions (`LIMIT`, `3A?`, `WARN`, `NO PD`). After a detach the slices stay readable in grey with a **LAST** pill until the next attach. Entered, PLUS / MINUS step the slices and OK opens that slice's actions:
+Three slices, one per party on the two ports: **Charger** (the best offer in W, the PD revision, the offer count and the offers), **Cable** (the e-marker rating, vendor and type) and **Sink** (what the device asks for, of the offer it uses). Chips mark exceptions (`LIMIT`, `3A?`, `WARN`, `NO PD`). After a detach the slices stay readable in grey with a **LAST** pill until the next attach. Entered, PLUS / MINUS step the slices and OK opens that slice's page: its actions on top, all it knows below. A cable that was read is there at once. PLUS past the last action gives the list the whole page and scrolls it. OK returns to the actions.
 
 ![Charger actions](guide/img/link-actions.png)
 
 | Slice | Actions |
 | :--- | :--- |
-| Charger | Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library |
-| Cable | Reset & re-read, Read e-marker, Save cable, Library, Spoof as... |
-| Sink | Reset & re-read, Sink details, Ask device, Save as twin, Library |
+| Charger | Reset & re-read; Ask for 5A/EPR offers when the cable may hold the charger at 3 A |
+| Cable | Read e-marker, Save cable |
+| Sink | Ask device, Save as twin; Reset & re-read with a device inline |
+
+Scan protocols, PD Spec, Spoof and the three libraries open from [Tools](#tools).
 
 **Reset & re-read** rescans the link; with a device inline it is a Hard Reset behind a two-press confirm (VBUS drops for about 0.8 s), refused while the K2 is powered from that line. Details: [Link slices in detail](#link-slices-in-detail).
 
@@ -295,7 +297,7 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ![Charger test: Review](img/ui/ct-review.png)
 
-Start it from **Tools > Scan protocols** or **Link > Charger > Scan protocols**. It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
+Start it from **Tools > Scan protocols**. It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
 The page opens on **Review**, on START, with your last picks filled in: two OK presses run the same test again. To change a pick, move up to **Tests**, **Depth** or **Spoof** and press OK. A pick brings you back to START; BACK without a pick brings you back to the row. BACK on Review leaves the page.
 
@@ -406,7 +408,7 @@ Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK b
 
 ## Tools reference
 
-Each tool opens from **Tools** or from a slice's actions on **Link** (Scan protocols, Validate PD Spec, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
+Each tool opens from **Tools**; Diag from **K2 > System state**. BACK from a tool returns where it was opened.
 
 ### FC Trigger
 
@@ -462,7 +464,7 @@ Status: **partly verified** (a 100 W charger with a laptop inline).
 
 ![Spoof](guide/img/spoof.png)
 
-Opens from **Tools > Spoof**, or **Link > Cable > Spoof as...** for a saved cable.
+Opens from **Tools > Spoof**. The saved cables are in its list.
 
 Makes the K2 answer a charger's cable query (SOP') as if it were a chosen cable, so you can see how a charger reacts to, say, a 5 A or EPR cable without owning one. Facts and measurements: [`hardware/PORTS.md`](hardware/PORTS.md). Status: **verified** on the top port with a charger and no cable (a 5 A and an EPR 28 V contract were obtained with a spoofed identity).
 
@@ -472,10 +474,10 @@ The page shows State (OFF or ARMED) and the cable list: "Off (real cable)", buil
 
 ![Cable spec sheet](guide/img/cable-sheet.png)
 
-The [Link](#link) page holds the three records: **Charger** (the source), **Cable** (the e-marker) and **Sink** (the device on the other port). **Spec & offers**, **Read e-marker** and **Sink details** open the full sheet of a record; long OK shares the offers or the cable record as a QR code. Background: [`SOURCE_SINK_DETECTION.md`](protocols/SOURCE_SINK_DETECTION.md).
+The [Link](#link) page holds the three records: **Charger** (the source), **Cable** (the e-marker) and **Sink** (the device on the other port). Each has one page with its actions on top and the full record below; long OK shares the offers or the cable record as a QR code. Background: [`SOURCE_SINK_DETECTION.md`](protocols/SOURCE_SINK_DETECTION.md).
 
 - **The offers** (Charger). The headline is the charger's rated watts (its extended capabilities' PDP, the EPR rating when it has one), else its best offer; the line under it counts the offers and says what the identity read found. Then one group per kind, always in this order: **SPR** (the fixed voltages up to 20 V, grouped by current: `5/9/15V 3A`, `20V 5A`), **EPR** (28 V and up), **PPS** (one row per range: `3.3-21V 5A`) and **AVS** (`15-28V 140W`, rated in watts). A kind the charger does not offer reads a dim `none`; EPR on a charger that can do it but was not read yet says why (the survey's word) instead. Then the contract in use and the identity rows.
-- **On attach** the K2 asks the charger for its identity, vendor name, modes and extended capabilities by itself, once, when it holds the contract and nothing else uses the link. A toast shows "Reading charger 3/5", then "Read: 4 got, 1 unsupported", while the rows fill in. Load current or another device's request stops it; the rows then say `inline: blocked`. Rows never asked read `not asked`. Reset & re-read asks everything again.
+- **On attach** the K2 asks the charger for its identity, vendor name, modes and extended capabilities by itself, once, when it holds the contract and nothing else uses the link. A toast shows "Reading charger 3/5", then "Read: 4 got, 1 unsupported", while the rows fill in. Load current or another device's request stops it; the rows then say `inline: blocked`. Each question has its row: the answer, `no answer`, `not supported` or `refused`. Rows never asked read `not asked`. Reset & re-read asks everything again.
 - **A sleeping charger or power bank** (no VBUS and nothing else on the port, for example a bank that idles dark, or after a K2 reboot on the PC's USB): the Charger slice wakes it once. The K2 presents Rd, the toast says "Waking charger", then the read above follows.
   - An empty port gets the same single try and then says "No charger". A dual-role bank and a charger waiting with VBUS off are woken the same way.
   - The K2 tries once per page open and once per replug (up to three). To try again, leave the page and come back, or use Reset & re-read.
@@ -490,7 +492,7 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 
 ![Cable library](guide/img/saved-cables.png)
 
-Open it from **Tools > Cable library**, or from **Link > Cable > Actions > Library**. It lists your saved cables, up to 140. Labels: Back, Up, **View**, Dn. OK opens a cable:
+Open it from **Tools > Cable library**. It lists your saved cables, up to 140. Labels: Back, Up, **View**, Dn. OK opens a cable:
 
 ![Saved cable detail](guide/img/saved-cable-detail.png)
 
@@ -512,7 +514,7 @@ For the raw trace use `python3 tools/pd_trace.py live | dump | captures | captur
 
 ![Charger library](guide/img/charger-results.png)
 
-Opens from **Tools > Charger library** or **Link > Charger > Charger library**.
+Opens from **Tools > Charger library**.
 
 Every charger test run is stored as a card for that charger.
 - The list shows the name, two icons and, on the focused row, the tally.
@@ -537,7 +539,7 @@ Cards are saved in flash and exported with `k2_remote.py cards list | show | exp
 
 ### Device twins
 
-Opens from **Tools > Other > Sink library** or **Link > Sink > Library**.
+Opens from **Tools > Other > Sink library**.
 
 **Will this charger charge my device, and how fast?** A twin is a stored device: its sink capabilities (what it asks a charger for), and optionally the Request it was seen to make.
 - The page lists your twins against the charger that is attached now.
@@ -563,7 +565,7 @@ Opens from a saved **charger card** (past its last row), a **saved cable** or a 
 
 ### PD Stress
 
-A separate tool, started from the computer. A build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools and the Charger actions.
+A separate tool, started from the computer. A build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools.
 - It renegotiates the attached charger hard, inside the PD protocol and with nothing on the output, and scores the result (0 = ideal).
 - While it runs, a one-line note on whatever page is up shows the sequence.
 - Start it with `python3 tools/pd_stress.py run --charger NAME --confirm`.
