@@ -95,7 +95,12 @@ Rules:
     CC1 follows it: 0.45 V at 5.3 V, 0.80 V at 8.6 V. The same phone on the C-to-C cable: none.
   - One "Hard reset received from the source" 1.7 s after the phone was plugged in, with no PD message before or after. A USB-A port sends none; likely (not proven) the
     phone's own, as a PD sink that hears no offers. Home then showed a red `Hard reset` line and Diag "PD link unstable, contract missed", beside a session that ran well.
-  **Left:** no detach while the load current flows; a Hard Reset with no PD source heard is not the source's and no fault.
+  **Fixed** in 48760d01, not verified on hardware. A load beyond the K2's own supply holds the attach whatever CC1 reads. A Hard Reset with a sink inline
+  and no PD source heard on the attach logs `Hard reset received, no PD source heard on this attach`; Diag lists it as a plain note and Home shows no Diag word.
+  **Check:** same setup, K2 inline, charge the phone for 2 minutes at 7 A or more: no `the sink left` in the log, one attach, no red line on Home, and Diag reads
+  "No PD seen" with no FAIL or WARN. Then pull the phone under load: one detach within about 0.6 s. Then a PD charger inline with the phone: a Hard Reset
+  still reads "from the source" and is a FAIL in Diag.
+  **Left:** a phone that stops drawing (under 50 mA) for 0.5 s with CC1 still between 0.45 and 0.8 V is still read as gone, as before. Look for it when the phone is full.
 - **UFCS: a charger that accepts a level and never says it is ready fails the row** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 639 runs (Light): Request 5 V,
   Accept 6 ms later, our ACK, then no Power_Ready in 600 ms and no other frame; VBUS stood at 5.17 V, then the charger restarted its port. The row reads
   "voltage not reached at 5.17 V". The K2's frames and their timing match a good run. **Left:** one new handshake and Request before the row fails, and
