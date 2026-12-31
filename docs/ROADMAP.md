@@ -103,7 +103,9 @@ Rules:
   while the SPR offers are not the ones it was read with (`not asked`), but stays when only the K2's own cable identity changed (the last attach of a
   charger test, behind a legacy unit). `PEAK` and `Now offering` are gone from Link.
   **Check:** the UGREEN 65W under a load until it cuts: rows `20V 2.5A` and `5-21V 2.35A`, `match` have_ma 2500 and src_max_w 50; the full list again when the
-  power is back. A Hard Reset inline: the rows do not flicker. Baseus 140W, 5 A identity, units pd,scp: after the run the 28 V row is still there, beside a 3 A list.
+  power is back. A Hard Reset inline: the rows do not flicker.
+  Seen on the Baseus 140W 2026-12-31 (1.4.3-842, 5 A identity): after each of 3 Light, 2 Medium and 1 Deep run, which end behind the UFCS unit, the 28 V and
+  15-28 V rows are still there, and Link > Charger shows them beside the 3 A list.
 - **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad (17EF:A5B2)
   on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
   and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
@@ -311,28 +313,9 @@ Rules:
     return of the power is logged only.
   **Check:** A120M under a load until it cuts: one pop-up, one log line, header and Limit row; cooled down, both go without a second pop-up.
   The same charger: Scan protocols, spoof on and off, a charger test, a re-attach: no pop-up. A shared-port charger with a second device
-  plugged in: `Charger cut to`. Baseus 140W, UGREEN 65W: the pages look as before. Heartbeat `stack_free` as before.
-- **UFCS: every question a sink may ask** (d687f9c6, 5aa2532b, 5e84c091; moved behind the rows in a72ea16d, 16f9776e, 00a130cd). Get_Source_Info, Get_Device_Info,
-  Get_Cable_Info, Get_Error_Info, Config_Watchdog (1000 ms, the default) and Verify_Request (random, not checked), each once, only when the
-  UFCS unit's rows are done and the source is back at 5 V, before the exit. Medium: the four information ones. Deep: all six. Light: none.
-  A session held by hand or by `fc trigger` asks nothing by itself: `k2_remote.py ufcs info --ask` (the four), `--more` (all). 20 ms of quiet
-  before each. One `[UFCS]` line per answer; `k2_remote.py --json ufcs info` tells answered, accepted, refused, no-answer, cut and not-asked
-  apart. A run that ends (stop, load, loop) asks nothing more and sends the Exit at once (d92c5f72). A question in the air at a session's end
-  is closed as cut; answers of an earlier charger are not given out (a831c437). Time added: Medium 0.17 s answered or refused, 0.44 s silent; Deep 0.24 to 1.25 s (host model).
-  **Hardware, Anker A120M, 2026-12-30, the build that asked during the rows:** about 34 sessions, one Light run lost its UFCS row: 1 ms
-  behind our ACK of Source_Information we sent Get_Device_Info; the source ACKed it, sent `AA460903AD` three times (its last message again
-  without length and payload, CRC good), then Soft_Reset. The K2 ended the session at once as "no response" and cut VBUS for 1.4 s: a fault
-  of its own (a72ea16d), also possible without a question. 18 sessions without questions the same day had no failure. In 4 sessions
-  Get_Source_Info or Get_Error_Info got no answer, no harm. Deep: Config_Watchdog accepted, Verify_Request refused "not supported",
-  exit acked after 4 ms.
-  **The build that asks behind the rows, A120M, 48 V K2, 1.4.3-840, night of 2026-12-30:** 639 runs in 13 hours (256 Light, 255 Medium, 128 Deep), no
-  restart. All 383 Medium and Deep runs kept every UFCS and QC2 row; Source, Device and Error_Information answered in all, Get_Cable_Info refused; Deep:
-  Config_Watchdog accepted, Verify_Request refused. One Light run lost its UFCS row, with no question in it (see Current bugs). The A120M part is verified.
-  Not sent: Detect_Cable_Info, Start_Cable_Detect, End_Cable_Detect (the reference does not show that the session and the output stay as
-  they are), Sink_Information and its extended form (answers, not questions), Test Request (a test mode).
-  **Check:** Baseus FH22 or 140W: the same rows and verdicts as before; Source_Information within 100 mV of the meter. `fc trigger ufcs --volts 5`, then
-  `ufcs info --ask` and `--more`: the session holds.
-  The K2 pages and the web Charger page show them (see the entries above). Get_Cable_Info goes to the source's address; the reference names the cable chip.
+  plugged in: `Charger cut to`. UGREEN 65W: the pages look as before. Heartbeat `stack_free` as before.
+  Seen on the Baseus 140W 2026-12-31 (1.4.3-842): 6 charger tests with the 5 A identity, no pop-up and no power-cut log line; Link > Charger lists all 8 offers
+  and a `Limit` row `cable 3A`; lowest `stack_free` 4080.
 - **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
   recognises the load by its 5 ohm and shows `Cable 91mOhm V55 G36` (total, VBUS leg, GND leg) in the Result row; after the
   button the value stays 8 s in grey under `Last`. The same from `k2_remote.py cable-r` and the web Lines page. No menu,
