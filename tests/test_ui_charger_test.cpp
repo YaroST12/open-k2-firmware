@@ -1464,6 +1464,30 @@ static void test_review_last_result_names_its_source() {
     stub_cards_reset();   // the card deleted, the run still in RAM: it opens, and the row says it is not saved
     for (int i = 0; i < 60; ++i) ui.tick(t += 20);
     CHECK_EQ(ui.charger_test_view().rows, 5);
+    check_last_row("In memory", "Not saved to a card", true);
+}
+// The same with the card deleted before Review ever showed the row: the run in RAM still opens from there.
+static void test_review_last_result_without_its_card() {
+    fixture();
+    Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
+    CHECK_EQ(ui.charger_test_view().rows, 4);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    stub_cards_reset();
+    press(ui, Button::Back, t += 100);
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_stage(), kReviewStage);
+    CHECK_EQ(ui.charger_test_view().rows, 5);
+    press(ui, Button::Plus, t += 100);
+    for (int i = 0; i < 60; ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_cursor(), kLastRow);
+    check_last_row("In memory", "Not saved to a card", true);
+    press(ui, Button::Ok, t += 100);
+    for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_stage(), 6);
 }
 // The row under START: "Last result", which one it opens as the dim tail, whose it is as the note while it has the focus.
 static void check_last_row(std::string_view tail, std::string_view note, bool lit) {
@@ -9607,7 +9631,7 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_names_its_source(); test_review_status_never_covers_the_focused_row(); test_review_status_moves_off_the_focused_row(); test_review_counts_only_rows_that_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_names_its_source(); test_review_last_result_without_its_card(); test_review_status_never_covers_the_focused_row(); test_review_status_moves_off_the_focused_row(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
     test_review_pill_covers_its_row();
     test_review_pill_close_renders_its_rows();
