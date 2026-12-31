@@ -1938,6 +1938,20 @@ static void test_the_rescan_comeback_lands_on_the_source_tab() {
     ui.open_connection(conn::Tab::Cable, 20150);   // from another tab: back on Source
     CHECK_EQ(ui.land_rescanned(20200), true);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
+    // On the facts, so that an OK pressed over the dark screen runs no action again: it only brings the actions back.
+    CHECK_EQ(cp(ui).facts_mode(), true);
+    uint32_t t = 20300;
+    const int rescans = g_stub.rescan_requests, rereads = g_stub.reread_starts;
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+    ui.tick(t += 100);
+    CHECK_EQ(cp(ui).action_row(), 0);
+    CHECK_EQ(g_stub.rescan_requests, rescans);
+    CHECK_EQ(g_stub.reread_starts, rereads);
+    CHECK_EQ(ui.land_rescanned(t += 100), true);    // on that very page already
+    CHECK_EQ(cp(ui).facts_mode(), true);
+    ui.goto_page(uint8_t(Page::Home), t += 100);
+    CHECK_EQ(ui.open_connection(conn::Tab::Source, t += 100), true);   // opened by name: the first action, as before
+    CHECK_EQ(cp(ui).action_row(), 0);
 }
 
 // ---- the survey on the page: nothing asked until Refresh, a hint, progress, a summary, a Details page ----
@@ -6890,8 +6904,90 @@ static void test_the_offer_in_use_on_the_charger_and_sink_pages() {
     g_stub.contract = {}; g_stub.caps = {}; g_stub.sink = {};
 }
 
+// The pixels of the in-use marks (bar and level line, live or dim) beside the facts of the Charger page.
+static int use_marks(Ui &ui) {
+    int n = 0;
+    for (int i = 0; i < cp(ui).fact_slots(); i++) {
+        const int y = cp(ui).facts_y() + i * ConnectionPage::kFactPitch;
+        for (const uint16_t c : {kInk, kInk2})
+            n += count_px(y + 3, y + 18, kOppRailThickness, kOppRailThickness + 2, c) + count_px(y + 19, y + 21, kOppRailThickness + 52, kOppRailThickness + 200, c);
+    }
+    return n;
+}
+static std::vector<uint16_t> section_px(Ui &ui, int s) {
+    return {g_panel + cp(ui).section_y(s) * LCD_WIDTH, g_panel + cp(ui).section_y(s + 1) * LCD_WIDTH};
+}
+
+// No offer is in use once the device left or the charger went, nor while its Request stands refused (Reject, Wait). A role swap the
+// partner refused sets `rejected` too: there PS_RDY still stands and so does the mark.
+static void test_no_offer_in_use_after_the_contract() {
+    enum { Live, SwapRefused, Refused, SinkLeft, Detached, DetachedHeld, Cases };
+    std::vector<uint16_t> refused_slice, plain_slice;
+    for (int k = Live; k < Cases; k++) {
+        Ui &ui = blank_ui();
+        uint32_t t = 90000;
+        inline_pd_scene(ui, t);
+        pd::Contract &ct = g_stub.contract;
+        if (k == SwapRefused || k == Refused) ct.rejected = true;
+        if (k == Refused) ct.ready = false;
+        if (k == SinkLeft) g_stub.pm.current_ma = 0;
+        if (k >= Detached) {   // the page open across it keeps the last offers, in grey, also under a contract the driver still holds
+            const pd::Contract kept = ct;
+            ui.goto_page(kConnTabAlias, t += 100);
+            settle(ui, t);
+            unplug_charger(ui, t);
+            if (k == DetachedHeld) ct = kept;
+        } else for (int i = 0; i < 70; i++) ui.tick(t += 100);
+        CHECK_EQ(int(ui.link().attached()), int(k < Detached));
+        CHECK_EQ(ui.link().sink_left() && ui.link().attached(), k == SinkLeft);
+        settle(ui, t);
+        if (k == Refused) {   // Link: the refused level has neither a mark nor a row of its own
+            refused_slice = section_px(ui, 0);
+            const pd::Contract kept = ct;
+            ct = {};
+            for (int i = 0; i < 10; i++) ui.tick(t += 100);
+            settle(ui, t);
+            plain_slice = section_px(ui, 0);
+            ct = kept;
+            CHECK(refused_slice == plain_slice);
+        }
+        if (k < Detached) ui.goto_page(kConnTabAlias, t += 100);
+        for (int i = 0; i < 40; i++) ui.tick(t += 100);
+        settle(ui, t);
+        CHECK_EQ(held::shown_caps().valid, true);
+        const int marks = use_marks(ui);
+        if ((marks > 0) != (k == Live || k == SwapRefused)) std::printf("case %d: %d mark pixels\n", k, marks);
+        CHECK_EQ(marks > 0, k == Live || k == SwapRefused);
+        if (k < Detached) CHECK_EQ(facts_text(ui, t).find("Used\n") != std::string::npos, k != Refused);
+    }
+    g_stub.contract = {}; g_stub.caps = {}; g_stub.em = {};
+}
+
+// A question answered with nothing in it, or refused, keeps its row (UI_SYSTEM 0.3: one row per question).
+static void test_an_empty_or_refused_answer_keeps_its_row() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 20000;
+    attach_charger(ui, t);
+    g_stub.survey.start(kSurveyCtx, t);
+    for (unsigned f = 0; f < pd::kSvFields; f++) g_stub.survey.set(pd::SvField(f), pd::SvOutcome::Answered);
+    g_stub.ext.caps_ext = {};
+    g_stub.ext.caps_ext.valid = true;   // Source_Capabilities_Extended with no PDP and no vendor id
+    static constexpr uint8_t bat[] = {0, 0x06, 533 & 0xFF, 533 >> 8};   // present, discharging
+    g_stub.asked.keep(uint16_t(pd::make_header(pd::kDataBatteryStatus, 1, 2) | 0x100), bat);
+    g_stub.asked.ask[pd::kAskBatteryCap] = pd::Asked::NotSupported;
+    ui.goto_page(kConnTabAlias, t += 100);
+    settle(ui, t);
+    std::string s = facts_text(ui, t);
+    CHECK(s.find("Ext\nnone\n") != std::string::npos);
+    CHECK(s.find("discharging") != std::string::npos);
+    CHECK(s.find("Bat cap\nnot supported\n") != std::string::npos);
+    g_stub.asked = {}; g_stub.ext = {}; g_stub.survey = {};
+}
+
 int main() {
     test_the_offer_in_use_on_the_charger_and_sink_pages();
+    test_no_offer_in_use_after_the_contract();
+    test_an_empty_or_refused_answer_keeps_its_row();
     test_link_contract_is_pinned_to_the_bottom();
     test_link_pinned_contract_is_never_focused();
     test_auto_wake_waits_for_the_drivers_reread();

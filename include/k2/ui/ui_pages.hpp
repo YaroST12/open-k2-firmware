@@ -1054,6 +1054,7 @@ public:
     bool place_mode() const { return view_ == View::Place; }
     bool actions_mode() const { return view_ == View::Place && act_sel_ >= 0; }   // the cursor is on an action
     bool facts_mode() const { return view_ == View::Place && act_sel_ < 0; }       // the facts have the whole page
+    void show_facts();   // a place page goes there, as Dn past the last action does
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
     bool ring_rest() const {
         return view_ == View::Overview && !reboot_ask_ && !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() &&

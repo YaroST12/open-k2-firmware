@@ -50,6 +50,24 @@ static void test_pd_fixed() {
     CHECK_EQ(p.max_mv, 28000);            // the highest voltage the source offers
 }
 
+// A Request the charger refused (Reject or Wait, no PS_RDY) puts no offer in use: Home names the charger's best one and its highest
+// voltage. With PS_RDY the refusal was a role swap's and the offer stays.
+static void test_pd_refused_request_uses_no_offer() {
+    const pd::SourceCaps c = caps_epr();
+    ProtoSource s = pd_source(c, 2, 9000);
+    CHECK_EQ(int(derive_proto(s).offer_used), 1);
+    CHECK_EQ(max_volts(derive_proto(s)), 9000u);
+    s.ctr.rejected = true;
+    CHECK_EQ(int(derive_proto(s).offer_used), 1);
+    s.ctr.ready = false;
+    const ProtoInfo p = derive_proto(s);
+    CHECK_EQ(int(p.offer_used), 0);
+    CHECK_EQ(max_volts(p), 28000u);
+    CHECK_EQ(p.offer_mv, 28000u);
+    s.ctr.rejected = false;               // asked, not answered yet
+    CHECK_EQ(int(derive_proto(s).offer_used), 1);
+}
+
 // A Variable or Battery contract is a range: its figure is the top of it, so Home measures no sag or drop against it.
 static void test_pd_range_offer_is_no_sag_level() {
     for (const pd::PdoType type : {pd::PdoType::Variable, pd::PdoType::Battery}) {
@@ -459,6 +477,7 @@ int main() {
     test_shell_label_and_home_row_agree_on_a_live_session();
     test_inline_vooc_session_shows_measured_level_and_current();
     test_pd_fixed();
+    test_pd_refused_request_uses_no_offer();
     test_pd_epr();
     test_pd_range_offer_is_no_sag_level();
     test_pd_pps();

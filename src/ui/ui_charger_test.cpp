@@ -2888,7 +2888,10 @@ void ChargerTestPage::sync_last() {
     const In in = mine || (no == 0 && s_.runner_.run_id() != 0) ? In::Ram : no != 0 ? In::Card : In::None;
     if (in == In::Ram) no = s_.card_no_;
     StrBuf<32> name;
-    if (no != 0 && !ct_title_of(no, name)) return;
+    if (no != 0 && !ct_title_of(no, name)) {   // last_ct() just had the scratch arena, so the card is gone
+        if (in != In::Ram) return;
+        no = 0;
+    }
     g_last.known = true;
     g_last.gen = gen;
     g_last.fp = id.fp;
