@@ -90,9 +90,12 @@ Rules:
 ## Current bugs
 
 - **UFCS: a charger that accepts a level and never says it is ready fails the row** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 639 runs (Light): Request 5 V,
-  Accept 6 ms later, our ACK, then no Power_Ready in 600 ms and no other frame; VBUS stood at 5.17 V, then the charger restarted its port. The row reads
-  "voltage not reached at 5.17 V". The K2's frames and their timing match a good run. **Left:** one new handshake and Request before the row fails, and
-  words that fit (no ready answer).
+  Accept 6 ms after its ACK, our ACK, then no Power_Ready in 600 ms and no other frame; VBUS stood at 5.17 V. Good rows had Power_Ready within 88 ms (9597
+  Requests). The port restart behind it came from the K2's own bus reset at the end of the wait. The row read "voltage not reached at 5.17 V".
+  **Fixed** (f0340913), **not verified on hardware** (host tests and ARM build only): one new handshake and the same Request, then the row passes or fails
+  "no ready answer". The manual trigger and the UFCS tuner do not ask again.
+  **Check:** Light runs on the A120M, a night of them, with the log recorded: every run without the fault has the same rows and length as before. A line
+  `[CT] UFCS retry row=` is followed by `passed on the second try` and a passed row, or by a row that fails "no ready answer"; the run goes on with QC2.
 - **QC3 deep sweep: "overvoltage" at 5.4 V** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 128 Deep runs: one pulse from 5.2 V read 5603 mV, the limit was 5600.
   This charger sometimes shows one pulse as two steps and settles back. The limit now has one step and 100 mV of room. **Check:** Deep on the A120M,
   100 or more runs without an overvoltage in the sweep.
