@@ -6404,6 +6404,131 @@ void test_the_far_sink_belongs_to_one_attach_for_the_rd_policy() {
     self_hold_end();
 }
 
+// Hardware 2026-12-30 (48 V K2, a ThinkPad on the bottom port that had been the K2's 5 V source, the K2 then plugged into an Anker A120M):
+// the K2 kept its Rd and answered the charger's offers beside the laptop, 7 Hard Resets in 8.9 s. In each of the five rounds the laptop's
+// GoodCRC to the offer (sink role, the offer's MessageID) was in the RX FIFO 0.6 ms before our Request left. The frames as recorded.
+const std::vector<std::uint32_t> kA120mFull = {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x00064145u, 0xE006B945u, 0xC8DC3264u, 0xC9A42D41u};
+const std::vector<std::uint32_t> kA120m45w = {0x0801912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x00064145u};
+bool sent_nothing();
+constexpr std::uint16_t kLaptopAck = 0x0041;                        // GoodCRC, id 0, PD 2.0, sink
+bool auto_crc_on() { return (g_reg[0x03] & 0x04u) != 0; }
+void source_hard_reset() { g_ia_script = {0x01}; service_ms(3); }
+// The attach that the laptop fed: Rd on, a 5 V contract with it, then the charger's first offer and the laptop's GoodCRC.
+void laptop_behind_a_k2_on_a_charger() {
+    start_attach_to_ready();
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(sw0_rd() != 0 && auto_crc_on(), true);
+    g_auto_txsent = false;                                           // nobody GoodCRCs a Request of ours there
+    g_log.clear(); g_usb.clear(); g_txfifo.clear();
+    push_frame(0xE0, 0x71A1, kA120mFull);
+    push_frame(0xE0, kLaptopAck, {});
+}
+
+void test_a_far_sinks_goodcrc_to_the_offers_lets_the_line_go_before_our_request() {
+    laptop_behind_a_k2_on_a_charger();
+    service_ms(1);
+    CHECK_EQ(fusb302::sink_downstream(), true);
+    CHECK_EQ(fusb302::far_sink_seen(), false);                       // no Request yet: that tracker keeps its meaning
+    CHECK_EQ(int(fusb302::trigger_refusal()) != int(pd::TriggerRefusal::None), true);
+    CHECK_EQ(sw0_rd(), 0u);
+    CHECK_EQ(auto_crc_on(), false);                                  // no linger: our GoodCRC met the charger's on each laptop message
+    CHECK_EQ(usb_has("Sink downstream (inline=0 far sink=2)"), true);
+    service_ms(12);
+    source_hard_reset();                                             // the rest of the recording: nothing of ours in any of it
+    for (int round = 0; round < 4; ++round) {
+        push_frame(0xE0, 0x41A1, kA120m45w);
+        push_frame(0xE0, kLaptopAck, {});
+        service_ms(15);
+        source_hard_reset();
+        settle_ms(1000);
+    }
+    CHECK_EQ(sw0_rd(), 0u);
+    CHECK_EQ(auto_crc_on(), false);
+    push_frame(0xE0, 0x41A1, kA120m45w);
+    push_frame(0xE0, kLaptopAck, {});
+    push_frame(0xE0, 0x1082, {0x43851545u});                         // the laptop's Request, 20 V
+    push_frame(0xE0, 0x0121, {});
+    push_frame(0xE0, 0x03A3, {});
+    push_frame(0xE0, 0x0241, {});
+    push_frame(0xE0, 0x05A6, {});
+    service_ms(20);
+    CHECK_EQ(fusb302::contract().valid, true);
+    CHECK_EQ(fusb302::far_sink_seen(), true);
+    CHECK_EQ(sent_nothing(), true);
+    clean_up_rd_tests();
+    CHECK_EQ(fusb302::sink_downstream(), false);                     // it belongs to the attach
+}
+
+// The same sign while a run's Rd waits in the attach sniff (the detached K2 of that day, after `pd attach` with the laptop on): the offer
+// that ends the sniff is owed nothing once the laptop has answered it.
+void test_a_far_sinks_goodcrc_ends_a_run_start_too() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    settle_ms(1100);                                                 // the sniff window is over: Auto-CRC on, the first offer comes now
+    CHECK_EQ(auto_crc_on(), true);
+    g_log.clear(); g_txfifo.clear();
+    push_frame(0xE0, 0x61A1, {0x0801912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x00064145u, 0xC8DC325Au, 0xC9A4323Cu});
+    push_frame(0xE0, kLaptopAck, {});
+    service_ms(5);
+    CHECK_EQ(sw0_rd(), 0u);
+    CHECK_EQ(auto_crc_on(), false);
+    push_frame(0xE0, 0x43A1, kA120m45w);                             // the next offer, before the laptop's GoodCRC: rd_start still stands
+    service_ms(40);
+    CHECK_EQ(sent_nothing(), true);
+    clean_up_rd_tests();
+}
+
+// A lone K2 whose Request got no GoodCRC and whose source then sent a Hard Reset (Baseus 140W, a Thunderbolt 3 dock) keeps its Rd and asks
+// again at the next offer: that pair of signs says nothing about a second sink.
+void test_a_lone_k2_keeps_its_rd_after_an_unanswered_request_and_a_hard_reset() {
+    start_attach_to_ready();
+    const unsigned rd = sw0_rd();
+    g_auto_txsent = false;
+    for (int round = 0; round < 3; ++round) {
+        g_txfifo.clear();
+        push_frame(0xE0, 0x41A1, kA120m45w);
+        service_ms(20);
+        CHECK_EQ(pdo_request_on_the_wire(), true);
+        source_hard_reset();
+        CHECK_EQ(fusb302::sink_downstream(), false);
+        CHECK_EQ(sw0_rd(), rd);
+        settle_ms(200);
+    }
+    CHECK_EQ(usb_has("Sink downstream"), false);
+    clean_up_rd_tests();
+}
+
+// What is no sign: a GoodCRC in the source's role, one with another MessageID, one that follows no offer, and a role-less one after a send
+// of ours (the source's own, to that send).
+void test_only_a_sinks_goodcrc_to_the_last_offer_counts() {
+    start_attach_to_ready();
+    g_auto_txsent = true;
+    push_frame(0xE0, 0x41A1, kA120m45w);
+    push_frame(0xE0, 0x0141, {});                                    // source role
+    service_ms(20);
+    CHECK_EQ(fusb302::sink_downstream(), false);
+    push_frame(0xE0, 0x43A1, kA120m45w);                             // id 1
+    push_frame(0xE0, 0x0441, {});                                    // id 2
+    service_ms(20);
+    CHECK_EQ(fusb302::sink_downstream(), false);
+    push_frame(0xE0, 0x05A6, {});                                    // PS_RDY, id 2
+    push_frame(0xE0, 0x0441, {});
+    service_ms(20);
+    CHECK_EQ(fusb302::sink_downstream(), false);
+    g_txfifo.clear();
+    push_frame(0xE0, 0x41A1, kA120m45w);
+    service_ms(20);
+    CHECK_EQ(pdo_request_on_the_wire(), true);
+    push_frame(0xE0, kLaptopAck, {});
+    service_ms(20);
+    CHECK_EQ(fusb302::sink_downstream(), false);
+    CHECK_EQ(sw0_rd() != 0, true);
+    clean_up_rd_tests();
+}
+
 // A sink's Rd in the sink band on a CC line while the K2 pulls none down is NOT evidence of a device behind the K2 any more
 // (user decision 2026-11-15; hardware 2026-11-15: a USB-A charger with nothing plugged in read ~1.75 V on CC2). Only a
 // foreign Request, a PD message only a sink sends, or the link's load latch make the over-load facts say "far sink".
@@ -9557,6 +9682,73 @@ void test_a_read_cut_by_start_does_not_say_no_answer() {
     cmd_end_case();
 }
 
+// Hardware 2026-12-30 (UGREEN 65W, a ThinkPad plugged in behind a K2 detached by `pd detach`): 5 V, then 20 V, inline by the load 0.7 s
+// later, and no PD message in the 370 s until `pd attach`. The path now closes on the latch, never on levels, and only to listen.
+void test_a_detached_k2_listens_behind_a_far_sink_and_opens_again() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    cmd_stays_off(5);
+    g_log.clear(); g_usb.clear(); g_txfifo.clear();
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100; i++) {                                  // the laptop's 20 V and its Rd's level: no evidence
+        g_ms += 20;
+        fusb302::sink_vbus(i < 16 ? 5000 : 20090);
+        fusb302::sink_cc(1670, 580);
+        fusb302::poll();
+        fusb302::service();
+    }
+    CHECK_EQ(path_open(), true);
+    g_log.clear();
+    fusb302::set_inline(true, true);                                 // the load
+    for (int i = 0; i < 50 && fusb302::active_cc() == 0; i++) {
+        g_ms += 20;
+        fusb302::sink_vbus(20090);
+        fusb302::poll();
+        fusb302::service();
+    }
+    CHECK_EQ(g_pin[1] && g_pin[2] && !g_pin[0], true);
+    CHECK_EQ(fusb302::active_cc() != 0, true);
+    CHECK_EQ(find_from("W 02=00") >= 0 && find_from("W 02=00") < find_from("PC14=1"), true);   // no Rd behind the switches as they close
+    CHECK_EQ(find_from("PC13=1"), -1);
+    CHECK_EQ(fusb302::cmd_detached(), true);
+    push_frame(0xE0, 0x41A1, kA120m45w);                             // the charger offers again, the laptop asks
+    push_frame(0xE0, kLaptopAck, {});
+    push_frame(0xE0, 0x1082, {0x43851545u});
+    push_frame(0xE0, 0x0121, {});
+    push_frame(0xE0, 0x03A3, {});
+    push_frame(0xE0, 0x0241, {});
+    push_frame(0xE0, 0x05A6, {});
+    bool quiet = true;
+    for (int i = 0; i < 1500; i++) {
+        g_ms += 20;
+        fusb302::sink_vbus(20090);
+        fusb302::poll();
+        fusb302::service();
+        quiet = quiet && sw0_pdwn() == 0 && !auto_crc_on() && !path_open();
+    }
+    CHECK_EQ(quiet, true);
+    CHECK_EQ(fusb302::contract().valid, true);
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(sent_nothing(), true);
+    for (const std::string& s : g_log)                               // never an Rd or VCONN, not for one write
+        if (s.rfind("W 02=", 0) == 0) CHECK_EQ(int(std::stoul(s.substr(5), nullptr, 16) & 0x33u), 0);
+    CHECK_EQ(fusb302::rd_for_run(true), false);                      // still refused inline
+    CHECK_EQ(fusb302::cmd_detached(), true);
+    g_reg[0x40] = 0x00;                                              // the laptop is unplugged, the charger's output goes off
+    fusb302::set_inline(false);
+    for (int i = 0; i < 80; i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(path_open(), true);
+    g_reg[0x40] = 0x20;
+    cmd_stays_off(10);                                               // the detach holds as before
+    CHECK_EQ(sent_nothing(), true);
+    cmd_attach_20v();                                                // and `pd attach` ends it
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));   // the held 20 V does not reach the next test
+    cmd_end_case();
+    fusb302::init();                                                 // a boot counts Requests from 0 on both sides; the statics here do not
+    fusb302::detail::rebase_far_sink();
+}
+
 void test_cmd_detach_refuses_a_read_cable_in_steps() {
     svy_world();
     CHECK_EQ(fusb302::cable_scan_start(true), true);
@@ -11015,6 +11207,10 @@ int main() {
     test_inline_survives_a_detach_and_the_pinned_rd_stays_off_until_the_link_clears_it();
     test_rescan_and_cc_open_are_passive_with_a_far_sink();
     test_the_far_sink_belongs_to_one_attach_for_the_rd_policy();
+    test_a_far_sinks_goodcrc_to_the_offers_lets_the_line_go_before_our_request();
+    test_a_far_sinks_goodcrc_ends_a_run_start_too();
+    test_a_lone_k2_keeps_its_rd_after_an_unanswered_request_and_a_hard_reset();
+    test_only_a_sinks_goodcrc_to_the_last_offer_counts();
     test_a_sink_band_level_without_rd_of_our_own_is_no_evidence();
     test_pinned_boot_never_soft_resets_so_no_rd_pair_at_sw_res();   // last: ends with a detach / Rd off
     test_plain_boot_opens_cc_switches_during_sw_res();
@@ -11145,6 +11341,7 @@ int main() {
     test_cmd_detach_from_epr_stops_the_keepalive();
     test_cmd_detach_refuses_lone_reads_and_a_run_ends_it();
     test_cmd_detach_survives_the_releases_that_close_a_detach_gap();
+    test_a_detached_k2_listens_behind_a_far_sink_and_opens_again();
     test_cmd_detach_ends_the_auto_read_before_it_starts();
     test_cmd_detach_ends_the_auto_read_before_its_first_message();
     test_cmd_detach_ends_the_auto_read_waiting_for_an_answer();
