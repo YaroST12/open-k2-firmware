@@ -20,6 +20,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/pill_hold.hpp"
+#include "k2/core/current_warn.hpp"
 #include "k2/core/mcu_heat.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/drivers/systick.hpp"
@@ -260,6 +261,7 @@ bool Ui::alert_active() const {
     }
     ctx_.analog = adc::read();
     mcuheat::poll(now_ms, ctx_.analog && ctx_.analog->mcu.valid, ctx_.analog ? ctx_.analog->mcu.deci_c : std::int16_t{0});
+    curwarn::poll(now_ms, power::fresh(now_ms), ctx_.pm.current_ma);
     ctx_.plus_key = down_[static_cast<int>(Button::Plus)];   // the physical key (remote presses never set down_): the Waiting stage logs while it is held
     {   // remember the last live reading for the stale state (Home and the LAST pill)
         const bool live = ctx_.pm_online && ctx_.pm.vbus_mv >= 1000;

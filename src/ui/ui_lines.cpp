@@ -36,6 +36,13 @@ void mcu_hot_text(StrBufBase &out, int degrees) {
     out.fmt<"K2 is hot, %0C">(degrees * 1000);
 }
 
+void warning_text(StrBufBase &out, curwarn::Warning w) {
+    using curwarn::Kind;
+    if (w.kind == Kind::Hot) return mcu_hot_text(out, w.value);
+    static_assert(sizeof("Over 10A: 65.5A") - 1 <= 16);   // the most a u16 of mA holds
+    out.fmt<"Over %uA: %1A">(w.kind == Kind::Over10 ? 10u : 6u, static_cast<std::int32_t>(w.value));
+}
+
 namespace {
 // Indexed by fastcharge::Protocol.
 constexpr const char *kDpDmWords[] = {

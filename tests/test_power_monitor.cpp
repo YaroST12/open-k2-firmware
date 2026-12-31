@@ -31,6 +31,7 @@ double g_cfg_us;                            // its last write
 double g_held_mv;                           // what the result register held then
 double g_glitch_end = -1;                   // the VBUS / count result holds until then
 double g_glitch_mv;
+bool g_dead;                                // the chip stopped answering
 struct Write { std::uint8_t reg; std::uint16_t val; };
 std::vector<Write> g_writes;
 
@@ -68,6 +69,7 @@ std::uint16_t fast_cfg() { return is226() ? 0x0007 : 0xB490; }
 namespace k2 {
 namespace i2c {
 bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
+    if (g_dead) return false;
     std::uint32_t v = 0;
     if (reg == 0x3F) v = g_chip == Chip::Ina228 ? 0x2281 : 0;
     else if (reg == 0xFF) v = is226() ? 0x2260 : 0;
@@ -323,6 +325,25 @@ void test_rearm_in_settle() {
     }
 }
 
+// A chip that stops answering: the readers keep its last values, fresh() says so.
+void test_fresh() {
+    reset_world(5000);
+    power::poll();
+    const auto now = [] { return systick::millis(); };
+    CHECK_COND(power::fresh(now()));
+    CHECK_COND(power::fresh(now() - 3));   // the caller's time stamp from before the sample
+    g_dead = true;
+    for (int i = 0; i < 24; ++i) { g_us += 20000; power::poll(); }
+    CHECK_COND(power::fresh(now()));       // 480 ms
+    g_us += 20000;
+    power::poll();
+    CHECK_COND(!power::fresh(now()));
+    CHECK_COND(power::read_raw().has_value());
+    g_dead = false;
+    power::poll();
+    CHECK_COND(power::fresh(now()));
+}
+
 }  // namespace
 
 int main() {
@@ -336,6 +357,7 @@ int main() {
         test_real_drop_latency();
         test_rearm_before_restore();
         test_rearm_in_settle();
+        test_fresh();
     }
     return test_report("test_power_monitor");
 }

@@ -1206,6 +1206,14 @@ test("state: the heat warning and its injected reading are bits 4 and 5 of the f
   assert.deepEqual([s.mcu_hot, s.mcu_temp_injected, s.mcu_valid, s.mcu_temp_c], [true, true, true, 45.6]);
 });
 
+test("state: the current warnings are bits 6 and 7 of the flags byte", () => {
+  const p = [...STATE40];
+  const at = (flags) => { p[37] = flags; const s = P.decodeState(u8(...p)); return [s.over_6a, s.over_10a, s.mcu_hot]; };
+  assert.deepEqual(at(0x0B), [false, false, false]);
+  assert.deepEqual(at(0x4B), [true, false, false]);
+  assert.deepEqual(at(0x8B), [false, true, false]);
+});
+
 test("state: a 38-byte payload (no MCU temperature) still decodes", () => {
   const s = P.decodeState(u8(...STATE40.slice(0, 38)));
   assert.equal(s.cc2_mv, 400);

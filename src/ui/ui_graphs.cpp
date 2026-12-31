@@ -3,7 +3,7 @@
 // The Graphs page: four stacked graphs (W, V, A, Wh) over the shared trend, their header rows and one info line
 // (include/k2/ui/ui_graphs.hpp). Pure parts: graphs_model.hpp (tests/test_graphs_model.cpp); the scroll-diff draw is
 // checked pixel for pixel against a full repaint in tests/test_ui_graphs.cpp.
-#include "k2/core/mcu_heat.hpp"
+#include "k2/core/current_warn.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/ui_graphs.hpp"
 
@@ -106,10 +106,10 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         s.word.put(s.mode == hm::Mode::NoMeter ? K2_R("No meter") : s.pulsing ? K2_R("Port pulses") : K2_R("No source"));
         s.word_ink = kDim;
     }
-    // The K2's own "hot" warning takes the word's place, unless that one is red.
-    if (mcuheat::monitor.hot() && s.word_ink != kError) {
+    // The K2's own warning (too hot, too much current) takes the word's place, unless that one is red.
+    if (const curwarn::Warning w = curwarn::warning(); w && s.word_ink != kError) {
         s.word.clear();
-        mcu_hot_text(s.word, mcuheat::monitor.degrees());
+        warning_text(s.word, w);
         s.word_ink = kCaution;
     }
 }

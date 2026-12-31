@@ -40,6 +40,7 @@ struct ModuleState {
     std::uint32_t last_probe_ms{};
     std::uint32_t init_ms{};
     std::uint32_t cfg_ms{};
+    std::uint32_t sample_ms{};  // when raw_ma and fast_raw were read
     Chip chip = Chip::None;
     Average avg_v{}, avg_i{};
 };
@@ -177,7 +178,8 @@ void poll() {
     g_st.avg_v.push(align_vbus(g_st.chip, reg_v));
     g_st.fast_raw = align_vbus(g_st.chip, reg_v);
     g_st.raw_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
-    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, systick::millis());
+    g_st.sample_ms = systick::millis();
+    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, g_st.sample_ms);
     g_st.fast_valid = true;
 }
 
@@ -233,7 +235,8 @@ void restart_average() {
     g_st.fast_raw = align_vbus(g_st.chip, reg_v);
     g_st.raw_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
     g_disp.reset();   // the display restarts from this direct reading too
-    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, systick::millis());
+    g_st.sample_ms = systick::millis();
+    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, g_st.sample_ms);
     g_st.fast_valid = true;
 }
 
@@ -265,6 +268,8 @@ std::optional<Metrics> read_raw() {
     if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
     return metrics_of(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma);
 }
+
+bool fresh(std::uint32_t now_ms) { return g_st.chip != Chip::None && g_st.fast_valid && static_cast<std::int32_t>(now_ms - g_st.sample_ms) < static_cast<std::int32_t>(kFreshMs); }
 
 void set_smoothing(smoothing::Preset preset) { g_disp.set(preset); }
 

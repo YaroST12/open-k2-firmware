@@ -674,7 +674,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/pdspec/caps_rules.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/oem_watts.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/mi_unlock.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/core/mcu_heat.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/core/mcu_heat.cpp $(SRC_DIR)/core/current_warn.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
@@ -686,7 +686,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/guard/guard.cpp $(SRC_DIR)/guard/supply.cpp $(SRC_DI
 # library. `make host-build/test_x && ./host-build/test_x` still builds any one alone, `./host-build/suite_pd test_pd_crc`
 # runs some members. Not in a suite: tests with flags, sources or a link line of their own.
 SUITES = core pd app spec ct remote ui_tools ui_pages ui_paint
-SUITE_core = test_home_cell test_accp test_adc_calc test_afc test_ai_recog test_bootmode test_boottrace test_cc_probe test_device_serial \
+SUITE_core = test_home_cell test_accp test_adc_calc test_afc test_ai_recog test_bootmode test_boottrace test_cc_probe test_current_warn test_device_serial \
     test_dpdm test_edge_guard test_eekeep test_eeprom_calc test_factory_wipe test_fastcharge_classify test_fault \
     test_fc_pd_exit test_fc_release test_fc_scan test_flash test_flash_map test_gap_meter test_hclk_div \
     test_hw_revision test_i2c_retry test_i2c_timing test_idle test_idle_cfg test_lab test_linefallback \

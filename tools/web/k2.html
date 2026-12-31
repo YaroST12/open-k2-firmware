@@ -1709,6 +1709,7 @@ var K2Proto = (function () {
       st.fc_code = p[36]; st.fc = name(FC_NAMES, p[36]);
       st.adc_valid = !!(f & 1); st.temp_valid = !!(f & 2); st.temp_calibrated = !!(f & 4); st.mcu_valid = p.length >= 40 && !!(f & 8);
       st.mcu_hot = !!(f & 16); st.mcu_temp_injected = !!(f & 32);   // the "K2 is hot" warning, on a lab reading
+      st.over_6a = !!(f & 64); st.over_10a = !!(f & 128);   // the current warnings: above 6 A for 2 minutes, above 10 A for 5 s
     }
     if (p.length >= 40) st.mcu_temp_c = v.getInt16(38, true) / 10;
     if (p.length >= 49) {

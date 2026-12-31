@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The "K2 is hot" warning on screen, in all four rotations: Home's and Graphs' own warning row, the shared amber line on the
-// other pages, and where it keeps off (a red alert, a run and its results). The figures: tests/test_mcu_heat.cpp.
+// other pages, and where it keeps off (a red alert, a run and its results). The current warnings ("Over 10A", "Over 6A") in the
+// same places. The figures: tests/test_mcu_heat.cpp, tests/test_current_warn.cpp.
 #include "tier.hpp"
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
+#include "k2/core/current_warn.hpp"
 #include "k2/core/mcu_heat.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
@@ -58,6 +60,7 @@ Ui &fresh(uint8_t rot) {
     static Ui ui;
     base_stub();
     mcuheat::monitor = {};
+    curwarn::monitor = {};
     ui.~Ui();
     new (&ui) Ui;
     g_stub.ms = g_t;
@@ -100,6 +103,93 @@ void test_text() {
     s.clear();
     mcu_hot_text(s, 150);
     CHECK_STR(s.c_str(), "K2 is hot, 150C");
+}
+
+void amps(int ma) { g_stub.pm.current_ma = ma; g_stub.pm.power_mw = ma * 20; }
+
+void test_over_text() {
+    const auto is = [](curwarn::Kind k, int v, const char *want) {
+        StrBuf<20> s;
+        warning_text(s, {static_cast<uint16_t>(v), k});
+        CHECK_STR(s.c_str(), want);
+    };
+    is(curwarn::Kind::Over10, 10500, "Over 10A: 10.5A");
+    is(curwarn::Kind::Over10, 65500, "Over 10A: 65.5A");
+    is(curwarn::Kind::Over6, 7100, "Over 6A: 7.1A");
+    is(curwarn::Kind::Hot, 76, "K2 is hot, 76C");
+}
+
+// The current warnings take the heat warning's places: Home's row, the Graphs word, the shared line; not a charger test.
+void test_over(uint8_t rot) {
+    {
+        Ui &ui = fresh(rot);
+        g_stub.link_inline = true;
+        open_page(ui, Page::Home);
+        amps(10500);
+        run_ms(ui, 4000);
+        CHECK_EQ(curwarn::monitor.on(curwarn::kOver10), false);
+        run_ms(ui, 2000);
+        CHECK_EQ(curwarn::monitor.on(curwarn::kOver10), true);
+        dump("over10_home", rot);
+        const int amber = ink(kCaution);
+        CHECK_EQ(amber > 1500, true);
+        CHECK_EQ(line_px(), 0);
+        open_page(ui, Page::Graphs);
+        dump("over10_graphs", rot);
+        CHECK_EQ(line_px(), 0);
+        open_page(ui, Page::Settings);
+        dump("over10_settings", rot);
+        CHECK_EQ(line_px() > 1000, true);
+        open_page(ui, Page::ChargerTest);
+        CHECK_EQ(line_px(), 0);
+        CHECK_EQ(open_menu(ui, Menu::Tools), true);
+        dump("over10_tools", rot);
+        CHECK_EQ(line_px() > 1000, true);
+        amps(3000);
+        run_ms(ui, 5500);
+        CHECK_EQ(line_px(), 0);
+    }
+    Ui &ui = fresh(rot);
+    open_page(ui, Page::Settings);
+    amps(-7100);
+    run_ms(ui, 119000);
+    CHECK_EQ(line_px(), 0);
+    run_ms(ui, 2000);
+    dump("over6_settings", rot);
+    CHECK_EQ(line_px() > 1000, true);
+    open_page(ui, Page::Home);
+    dump("over6_home", rot);
+    CHECK_EQ(ink(kCaution) > 1500, true);
+    open_page(ui, Page::Graphs);
+    dump("over6_graphs", rot);
+    CHECK_EQ(line_px(), 0);
+    open_page(ui, Page::Settings);
+    g_stub.pm_fresh = false;   // a meter that stopped answering keeps its last reading: the warning goes
+    run_ms(ui, 5500);
+    CHECK_EQ(line_px(), 0);
+}
+
+// One line at a time, and a change of warning redraws it.
+void test_over_and_heat() {
+    Ui &ui = fresh(0);
+    open_page(ui, Page::Settings);
+    amps(7100);
+    run_ms(ui, 121000);
+    const auto px = [] { int n = 0; for (int i = 0; i < 240 * 240; ++i) n += (g_panel[i] == kInk) * (i % 251 + 1); return n; };
+    const int over6 = px();
+    heat(ui);
+    CHECK_EQ(line_px() > 1000, true);
+    const int hot = px();
+    CHECK_EQ(hot != over6, true);
+    amps(10500);
+    run_ms(ui, 6000);
+    CHECK_EQ(line_px() > 1000, true);
+    CHECK_EQ(px() != hot && px() != over6, true);
+    amps(7100);
+    run_ms(ui, 6000);
+    CHECK_EQ(px(), hot);
+    cool(ui);
+    CHECK_EQ(px(), over6);
 }
 
 void test_home(uint8_t rot) {
@@ -238,13 +328,16 @@ void test_no_repaint() {
 
 int main() {
     test_text();
+    test_over_text();
     for (uint8_t rot = 0; rot < rotations(); ++rot) {
         test_home(rot);
         test_home_red_wins(rot);
         test_graphs(rot);
         test_shared_line(rot);
         test_kept_off(rot);
+        test_over(rot);
     }
+    test_over_and_heat();
     test_toast_over_line();
     test_no_repaint();
     CHECK_EQ(trunc::failures(), 0);

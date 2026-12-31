@@ -1197,6 +1197,8 @@
   "1200": "[PD] charger power %s: now %uW (0 = not told) of %uW, reason %u (0 none given 1 hot 2 shared 3 low input 4 cable)\n",
   "1201": "[PD] Source_Capabilities of the sink (%d PDOs): the charger's list stands\n",
   "1202": "[UFCS] %s: cut, the session ended first\n",
-  "1203": "[PD] t=%u Hard reset received, no PD source heard on this attach\n"
+  "1203": "[PD] t=%u Hard reset received, no PD source heard on this attach\n",
+  "1204": "[CUR] over %dA for %ds: peak=%dmA\n",
+  "1205": "[CUR] over %dA clear: peak=%dmA meter=%d\n"
  }
 }

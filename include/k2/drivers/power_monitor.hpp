@@ -55,6 +55,10 @@ std::optional<Metrics> read_display();
 // that must see every dip. Nullopt while offline or before the first sample.
 std::optional<Metrics> read_raw();
 
+// A sample came in within the last kFreshMs. The readers above keep the last values of a chip that no longer answers.
+inline constexpr std::uint32_t kFreshMs = 500;
+bool fresh(std::uint32_t now_ms);   // now_ms may be a little older than the sample: the loop takes its time stamp first
+
 // Choose the preset read_display() uses. Changing it re-seeds the filter from the next sample.
 void set_smoothing(smoothing::Preset preset);
 smoothing::Preset smoothing_preset();

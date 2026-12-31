@@ -745,7 +745,9 @@ def decode_state(p):
                    "adc_valid": bool(flags & 1), "temp_valid": bool(flags & 2),
                    "temp_calibrated": bool(flags & 4),
                    # the "K2 is hot" warning, and whether its input is `debug mcu-temp`'s (older firmware: both 0)
-                   "mcu_hot": bool(flags & 16), "mcu_temp_injected": bool(flags & 32)})
+                   "mcu_hot": bool(flags & 16), "mcu_temp_injected": bool(flags & 32),
+                   # the current warnings: above 6 A for 2 minutes, above 10 A for 5 s (older firmware: both 0)
+                   "over_6a": bool(flags & 64), "over_10a": bool(flags & 128)})
     if len(p) >= 49:                              # link state: charger / cable data live or last seen
         lf = p[40]
         st.update({"stale": bool(lf & 1), "waiting": bool(lf & 2), "inline": bool(lf & 4),
