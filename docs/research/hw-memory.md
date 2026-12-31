@@ -318,8 +318,8 @@ free after the worst static path, against the gate's 1 024 B floor.
 | ---: | :--- | ---: | :--- |
 | 1 | `pd::diag::live::g_st` into the page arena (it lives with its page) | 1 528 | the page arena must cover it at its largest page; check the arena size |
 | 2 | `fctrig::g_engine` + `g_prober` into the mode overlay (live only during FC tests) | 1 288 | the overlay's tenants must not run with an FC test (dpsniff, transcap) |
-| 3 | `lcd::g_ping` and the paint line buffers `g_line`/`g_fast_line` share one buffer (all live only while painting) | up to 960 | only if no paint streams a line while a DMA half is in flight; needs a lifetime check |
-| 4 | MSP reservation 1 664 B down to the gate's current need (1 276 B) plus 64 B | 320 | the 236 B margin was kept for a 692 B nested-ISR path (link.ld); dropping it needs that path gone for good |
+| 3 | `lcd::g_queue` (was `g_ping`) and the paint line buffers `g_line`/`g_fast_line` share one buffer | 0 | ruled out by the queue (2026-12-23): a painter fills its line while earlier pixels are still going out |
+| 4 | MSP reservation 1 664 B down to the gate's need plus 64 B | 0 | done 2026-12-13: `_msp_size` is 1 344 B (link.ld), 320 B went to the PSP |  and below the table: "Ranks 1, 2 and 5 are about 3.5 KB together, each pending the check in its row." the 236 B margin was kept for a 692 B nested-ISR path (link.ld); dropping it needs that path gone for good |
 | 5 | `boottrace::g_st` released to the scratch arena once the boot report is read | 712 | the remote reads it on demand; needs a "reported" state |
 | 6 | the report-card text buffer `ext()` (a static local) into the scratch arena | 505 | the arena is 3 432 B; check the lease overlap with the card save |
 | 7 | littlefs caches 256 B to 128 B (read, program, file, fl_cache) | 512 | more reads per commit: the CRC and read shares of a save grow; measure the `[FS] write` split first. Not recommended |

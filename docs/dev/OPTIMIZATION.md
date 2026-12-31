@@ -1,8 +1,8 @@
-# Embedded Optimization Playbook & Handoff
+# Optimization playbook
 
-Status: **2026-12-31** — consolidated reference of every ROM (flash), RAM/stack, CPU/zero-wait-state, and protocol-latency optimization technique proven on `open-k2-firmware` (AT32F403A Cortex-M4F @ 240 MHz, 256 KB zero-wait flash window `0x08000000..0x08040000`, 817,152 B app slot `0x08003800..0x080CB000`, 96 KB SRAM, bare-metal C++23, GCC 14 `arm-none-eabi`).
+Status: **2026-12-31** — consolidated reference of every ROM (flash), RAM/stack, CPU/zero-wait-state, and protocol-latency optimization technique proven on `open-k2-firmware` (AT32F403A Cortex-M4F, PLL 240 MHz, core at 120 MHz by default and 240 MHz where a deadline or a page switch wants it, 256 KB zero-wait flash window `0x08000000..0x08040000`, 817,152 B app slot `0x08003800..0x080CB000`, 96 KB SRAM, bare-metal C++23, GCC 14 `arm-none-eabi`).
 
-Intended as a handoff for future agents working on this repo and on other resource-constrained bare-metal Cortex-M / embedded targets. See [the doc index](../README.md), [dev handoff](../dev/HANDOFF.md), [roadmap](../ROADMAP.md), and [charger quirks](../features/CHARGER_QUIRKS.md) for living project docs.
+For work on this repo and on other small bare-metal Cortex-M targets. See [the doc index](../README.md), [how to work](HANDOFF.md), [roadmap](../ROADMAP.md), and [charger quirks](../features/CHARGER_QUIRKS.md) for living project docs.
 
 ---
 
@@ -17,8 +17,8 @@ Intended as a handoff for future agents working on this repo and on other resour
 | Link-time `memset` zero-load join (`319f9396`) | 796,004 B | 794,852 B | **-1,152 B** | `tools/asm_memzero.py`, 567 sites, -48 B hot block (+56 B restored for 30 deadline sites in `87205162`) |
 | Link-time cold-code outliner (`57a4f013`) | 803,164 B | 795,468 B | **-7,696 B** | `tools/asm_outline.py`, 4,644 sites -> 806 pieces, independently proved by `tools/outline_check.py` |
 | `size-1230` / `1230b` micro-passes | 799,620 B | 798,904 B | **-716 B** | `K2_SIZE` (`-Oz` on 7 cold speed-file functions), shared `dec_digits`/`hex4`/`Recorder()`, 4 `noinline` winners |
-| Zero-wait profile refresh (`0137d312`) | 18.6% / 34.8% busy | 14.2% / 29.4% busy | **-4.4% / -5.4%** | Fresh `K2_PCPROF=2` profile; `pd_codec` 32,117 -> 27,856 cycles, `pd_sink` 48,518 -> 45,101 cycles (+28 B image) |
-| Charger-test wall time (`be5e88fe`, 48 V K2) | 15.1 / 64.9 / 95.7 s | 5.9 / 29.3 / 45.0 s | **-53% to -61%** | Light / Medium / Deep (Huawei/Samsung off); On: -50% to -54%. 15/15 runs identical verdicts |
+| Zero-wait profile refresh (`0137d312`) | 18.6% idle / 34.8% Medium charger test busy | 14.2% / 29.4% busy | **-4.4 / -5.4 percentage points** | Fresh `K2_PCPROF=2` profile; `pd_codec` 32,117 -> 27,856 cycles, `pd_sink` 48,518 -> 45,101 cycles (+28 B image) |
+| Charger-test wall time (1.4.3-790 `be5e88fe`, Baseus 140W, 48 V K2; 1.4.3-793 reads 5.8 / 29.3 / 45.3 s) | 15.1 / 64.9 / 95.7 s | 5.9 / 29.3 / 45.0 s | **-53% to -61%** | Light / Medium / Deep (Huawei/Samsung off); On: -50% to -54%. 15/15 runs identical verdicts |
 
 > **Verification honesty note:** Individual commit deltas above are recorded on each commit's own base image; image sizes drift across feature additions, and two builds of identical source can vary by up to 4 B. Techniques marked "hardware-verified" were run on a real K2; host-tested-only items are noted explicitly.
 
@@ -31,7 +31,7 @@ Intended as a handoff for future agents working on this repo and on other resour
   - Zero-malloc 3-tier static memory architecture (`scratch` arena, linker `OVERLAY`, placement-new `StackArena`) and static + runtime stack verification.
   - Cooperative time-paced idle hook inside blocking peripheral waits.
 - **AT32F403A-specific:**
-  - 256 KB zero-wait flash window (`0x08000000..0x08040000`) with a **3.3x instruction fetch penalty** and **1.6x table read penalty** past the boundary, requiring curated two-pass placement (`tools/zw_place.py`) and selftest address-side parity checks (`R7`).
+  - 256 KB zero-wait flash window (`0x08000000..0x08040000`) where code past the boundary costs **3.1x** and table reads **1.3x**, requiring curated two-pass placement (`tools/zw_place.py`) and selftest address-side parity checks (`R7`).
   - Two-tier NVIC preemption layout (`PRIGROUP=0`, tier 0 vs. USB tier 4) and RAM-resident flash programming (`.ramfunc` with PRIMASK set).
   - Bootloader section invariants (`.isr_vector` `0x08003800`, metadata slots, app slot `0x08003800..0x080CB000`).
 
@@ -44,15 +44,16 @@ Intended as a handoff for future agents working on this repo and on other resour
 | Flags | Makefile Variable | Measured Effect | Commit | Notes |
 |---|---|---|---|---|
 | `-Os -ffunction-sections -fdata-sections -Wl,--gc-sections` | `CFLAGS`, `LDFLAGS` | Baseline | — | Required prerequisite for section GC and placement |
-| `-Wl,--sort-section=alignment` | `LDFLAGS` | Reduces alignment padding | — | — |
+| `-Wl,--sort-section=alignment` | `LDFLAGS` | Reduces alignment padding: **-508 B**, `.bss` **-256 B** | `dda1b967` | — |
 | `-flto` / `-flto=auto -Os` | `LTO` | Global cross-TU shrinking | — | `NOLTO_OBJS` keeps `K2_NET` objects non-LTO because the linker `OVERLAY` selects their `.bss` by object filename |
 | `-fmerge-all-constants` | `CFLAGS`, `LDFLAGS` | **-800 B** | — | Safe only when nothing compares the addresses of two distinct `const` tables |
 | `-flto-partition=one` | `LDFLAGS` | **-3,180 B** | `980ef3d3` | Single-threaded link; lets IPA see the whole program |
 | `-fno-schedule-insns2`, `-fno-partial-inlining` | `SIZE_FLAGS` | **-1,432 B**, **-804 B** | `980ef3d3` | Suppresses instruction scheduling and split-function bloat under `-Os` |
 | `-fipa-pta` | `SIZE_FLAGS` | **-656 B** | `d3f7fdf1` | Points-to analysis over the single LTO partition |
-| `-fno-tree-tail-merge` | `SIZE_FLAGS` | **-1,368 B**, `.bss -44 B` | `321f7356` | Stack unchanged. GCC's tree tail-merging creates awkward cross-jumps that disrupt Thumb-2 instruction compression and literal/offset sharing |
+| `-fno-tree-tail-merge` | `SIZE_FLAGS` | **-1,368 B**, `.bss -44 B` | `321f7356` | Stack unchanged. GCC's tree tail-merging creates extra shared-tail trampolines and register spills on Thumb-2 |
 | `-flifetime-dse=1` | `CFLAGS` **and** `LDFLAGS` | Enables **-936 B** | `aa98d6ec` | **Correctness flag, not a size flag.** Keeps `memset` inside `StackArena::push` alive before placement-new (see `R4`) |
-| `-Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen` | `COLD_SIZE_FLAGS` | `-fno-*`: **-6,708 B**; `-Oz`: **-124 B** text / **-14.8 KB** hot block; `-foptimize-strlen`: **-124 B** | `aa804b54` | Applied to every C++ file NOT in `tools/speed_files.txt` and not a speed object |
+| `-Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen` | `COLD_SIZE_FLAGS` | `-fno-*`: **-6,708 B** (`aa804b54`); `-Oz`: **-124 B** text / **-14.8 KB** hot block (`dda1b967`); `-foptimize-strlen`: **-124 B** (`dda19c4a`) | `aa804b54`, `dda1b967`, `dda19c4a` | Applied to every C++ file NOT in `tools/speed_files.txt` and not a speed object |
+| `--param=sra-max-scalarization-size-Osize=64 --param=uninlined-function-insns=0` | `COLD_SIZE_FLAGS` | **-1,080 B**, then **-352 B** with the second at 0 | `9fc430fd`, `e0c9728a` | — |
 | Same cold flags on `littlefs` and `qrcodegen` | `LFS_OBJS`, `QR_OBJS` | **-224 B** | `0df31970` | TinyUSB left at default flags |
 | `--param=large-stack-frame=256 --param=large-stack-frame-growth=100` | `STACK_PARAMS` | +780 B flash, **-500 B worst stack** | — | Deliberate flash-for-stack trade at LTO link |
 | `-Wframe-larger-than=1024 -Wstack-usage=1024` | `LDFLAGS` | Hard frame cap (`FRAME_MAX = 1024`) | — | Frames only exist after LTO, so the diagnostic names the merged function |
@@ -65,7 +66,7 @@ Intended as a handoff for future agents working on this repo and on other resour
 Never optimize an entire MCU binary with one `-O` flag:
 
 1. **`HOT_MATH_O3_OBJS` (`-O3`):** `adc_calc.o`, `power_calc.o`, `fastcharge_classify.o` (+748 B total, measurable DSP/math loop gain).
-2. **`HOT_MATH_O2_OBJS` (`-O2`):** `battery.o`, `dpsniff.o` (note: `-O3` on `dpsniff.o` bloated flash by **+9 KB** for no meaningful win).
+2. **`HOT_MATH_O2_OBJS` (`-O2`):** `battery.o`, `dpsniff.o` (note: `-O3` on `dpsniff.o` bloated flash by **+9 KB** (speed not measured)).
 3. **`tools/speed_files.txt` (`-Os`):** Hot-path files stay at `-Os`. Add any new latency-critical file here; prune cold ones (e.g., dropping `sweep.cpp` saved `-48 B` in `2e16404d`).
 4. **Cold objects (`COLD_SIZE_FLAGS`):** Everything else compiles with `-Oz` + the aggressive `-fno-*` density set.
 
@@ -81,14 +82,14 @@ In `fa3ba46a`, marking individual cold functions inside `-Os` speed files with `
 
 ### Rejected Compiler Flags (Do Not Retry Without a New Reason)
 
-Every candidate below was tested one flag at a time on both `EXTRA_CFLAGS` and `EXTRA_LDFLAGS` (using `BUILD_DIR=build-probe`). Only flags beating **-150 B** and passing `make gate-quick` (stack, hot block, selftest variant) enter `Makefile`:
+The flags below come from several sweeps on different base images: some on the whole image (`EXTRA_CFLAGS` and `EXTRA_LDFLAGS`, `BUILD_DIR=build-probe`), some on the cold objects only (Makefile comment at `COLD_SIZE_FLAGS`, which also lists the last sweep of 35 cold flags, best -104 B). The size-50k sweep took a flag only above **-150 B**. A new flag needs a green full `make gate` (stack, hot block, selftest variant):
 
 | Flag | Measured Delta | Reason Rejected |
 |---|---|---|
 | `-fno-expensive-optimizations` | **+8,884 B** | Major regression |
 | `-fno-thread-jumps` | **+7,168 B** | Major regression |
 | `-fno-store-merging` | **+6,596 B** | Major regression |
-| Section anchors (`-fsection-anchors`) | **+5,600 B** | Breaks density with `--gc-sections` / LTO |
+| Section anchors (`-fsection-anchors`) | **+5,600 B** | Measured only; cause not looked into |
 | `-fno-cse-follow-jumps` | **+4,468 B** | Major regression |
 | `-fno-ipa-ra` | **+3,872 B** | Loses register-save elision across calls |
 | `-fno-ipa-cp` | **+3,000 B** | Loses constant propagation wins |
@@ -119,7 +120,7 @@ Every candidate below was tested one flag at a time on both `EXTRA_CFLAGS` and `
 | `-fno-tree-sra` | Flash overflow | Explodes struct copies |
 | Global inline limits (`max-inline-insns-single/auto`, `inline-unit-growth`, `-finline-limit`) | Regressed | Worse than targeted `noinline` |
 
-**Not yet tried:** `-Oz` on `tools/speed_files.txt`.
+`-Oz` on the cold functions of the speed files was tried function by function: see the pitfall above.
 
 ---
 
@@ -153,7 +154,7 @@ GCC has no Thumb-2 machine outliner (unlike LLVM's `-moutline`). `asm_outline.py
 - **Guards & bisect:** Fails link if fewer than `MIN_SITES = 2500` sites match. `make docker-build K2_OUTLINE=0` disables the pass cleanly for bisecting.
 - **Measured:** **-7,696 B** (`803,164 -> 795,468 B`, 4,644 sites -> 806 pieces of 7,500 B). Build overhead: ~9 s (134 s -> 143 s full build). Verified on hardware (`be5e88fe`: 15/15 charger-test runs identical).
 - **Independent equivalence proof (`tools/outline_check.py`):** Shares **zero code** with `asm_outline.py`. Runs on every link (~7 s), disassembles the linked ELF, inlines every `k2_outlined_*` piece back into all 3,861 functions, compares against the compiler's original assembly, and fails the build on any mismatch.
-- **Debugging a fault inside `k2_outlined_<hash>`:** A piece has no source line. If it ends in `bx lr`, decode the saved `LR` to find the exact call site. If it ends in a jump or return (entered via `b.w`), `LR` points to the caller's caller; search `arm-none-eabi-objdump -d` for `k2_outlined_<hash>` to list the few candidate sites.
+- **Debugging a fault inside `k2_outlined_<hash>`:** A piece has no source line. If it ends in `bx lr`, decode the saved `LR` to find the exact call site. If it ends in a jump or return, it may have been entered by `b.w` and `LR` says nothing about the site; search `arm-none-eabi-objdump -d` for `k2_outlined_<hash>` to list the few candidate sites.
 - **Intentionally un-taken headroom:** `sp`-modifying epilogues (~400 B) and literal loads in pieces (~100 B) are deliberately left out because allowing them would weaken what `outline_check.py` can prove.
 
 ---
@@ -164,8 +165,8 @@ These rules are written to be auditable both by humans and by automated tools (s
 
 ### R1 — Member Ordering by Access Width & Heat
 - **Why (Thumb-2 ISA):** 16-bit load/store encodings reach offsets `< 32` (byte), `< 64` (halfword), and `< 128` (word). Up to `4095` takes a 32-bit instruction; past `4095` forces an extra `add`.
-- **Transform:** Order members `bool`/`uint8_t` first, then `uint16_t`, then `uint32_t`/pointers, then arrays and large sub-objects last. Within each width group, put hottest fields first. Reorder constructor initializer lists to satisfy `-Wreorder`.
-- **Measured:** `UiContext` + sessions **-3,072 B** (`fcd4ed2a`); `Runner` **-2,500 B** (`3eed2785`); `k2::Ui` **-1,380 B** (`bf139f0c`); pages & USB state **-760 B** (`315a5f57`); CT & cards pages **-632 B** (`c506d544`); `Sink`/`Interrogate`/`Analyzer`/`fusb302` **-568 B** (`5c2af0b2`); `Card` & `Input` **-328 B** (`6efb1541`); `Store`/`Replay`/grids **-248 B** (`8103ba23`).
+- **Transform:** Order members `bool`/`uint8_t` first, then `uint16_t`, then `uint32_t`/pointers, then arrays and large sub-objects last. Within each width group, put the most used fields first, by the number of accesses in the linked image. Reorder constructor initializer lists to satisfy `-Wreorder`.
+- **Measured:** `UiContext` + sessions **-3,072 B** (`fcd4ed2a`); `Runner` **-2,500 B** (`3eed2785`); `k2::Ui` **-1,380 B** (`bf139f0c`); pages & USB state **-760 B** (`315a5f57`); CT & cards pages **-632 B** (`c506d544`); `Sink`/`Interrogate`/`Analyzer`/`fusb302` **-568 B** (`5c2af0b2`); `Card` & `Input` **-328 B** (`6efb1541`); `Store`/`Replay`/grids **-248 B** (`8103ba23`). A second pass by access count over structs already ordered by width: **-5,124 B** in six commits (`321875ee`, `6c872c18`, `8d21f4c5`, `81edf645`, `81c08f7b`, `2db366a0`).
 - **Traps:** Never reorder format-locked structs (wire replies, saved records, overlay mirrors). `LcdSnapshot` must match `flash::Stats` field order because `K2_COPY_RUN` checks only byte length, not field order. Keep `Ui::pages_` last (destructor order and arena `static_assert`s).
 - **Verify:** `sizeof` / `offsetof` `static_assert`s unchanged; module host tests.
 
@@ -187,6 +188,8 @@ These rules are written to be auditable both by humans and by automated tools (s
 Defined in `include/k2/core/bss_zero.hpp`. On host they are `= v`, `= {}`, and `Type name`. **On ARM, `K2_BSS_INIT(v)` and `K2_BSS_ZERO` expand to nothing, and `K2_BSS_OBJ(Type, name)` is `union { Type name; }` so no constructor runs.**
 - **Valid storage ONLY:** (a) `.bss` objects constructed once at boot after reset clears `.bss`, or (b) UI pages constructed inside `StackArena::push`, which `memset`s the slot. Bias small enums/IDs by `+1` so `0` means "none" (`requested_rotation_`, `conn_lock_`).
 - **Measured:** `Ui`/sessions/`Runner` **-268 B**, `_sub_I_65535_0.0` `1,908 -> 1,652 B` (`9f646e6c`); page slots zeroed **-936 B** (`aa98d6ec`); 20 pages **-420 B** (`f0dfca1e`); `Store` & `ListView` **-136 B**, `_sub_I_65535_0.0` `1,636 -> 1,500 B` (`f2e7f77b`).
+- **Large structs outside zeroed storage** (built again at run time, or on the stack): `zero_all(this);` first in the constructor body, then the non-zero members: **-816 B** (`8a0a24ea`, `f0ee334e`), checked by `CLEARED(T)` in `tests/test_bss_obj_zero.cpp`.
+- **One non-zero default puts the whole `constinit` object in `.data`**, with its full image in flash: 1,568 B (`fff025f8`), 804 B (`59c81173`).
 - **Critical traps (real bugs caught):**
   1. **Silent non-zero defaults:** `result_family_` (`-1`) shipped as `0` on ARM (`9f646e6c`, fixed `4afba5aa`) while all host tests passed. Write non-zero defaults as plain `= v`. Watch enums whose default enumerator is non-zero (`FooterTone::Info == 1`).
   2. **`-flifetime-dse=1` coupling:** Without `-flifetime-dse=1` in **both** `CFLAGS` and `LDFLAGS`, GCC deletes `StackArena::push`'s `memset` as a dead store before construction, leaving the previous page's garbage bytes in ARM memory while host tests stay green. Guarded by `tests/test_bss_zero.py`.
@@ -195,7 +198,7 @@ Defined in `include/k2/core/bss_zero.hpp`. On host they are `= v`, `= {}`, and `
 - **Verify:** Add `ZERO(Type);` to `tests/test_bss_obj_zero.cpp`, grep non-zero `K2_BSS_INIT`, run `make boot-emu` (executes the linked ARM ELF in a CPU emulator), and check `nm -S` for `_sub_I_65535_0.0`.
 
 ### R5 — Packed `constexpr` Table Rows & Bitfields
-- **Transform:** Order fields by size, pack small values into whole-byte bitfields, provide a `consteval` constructor that preserves semantic argument order and range-checks values, and `static_assert(sizeof(Row) == N)` under `__arm__`. Trade table size for speed when cold (e.g., 16-entry nibble CRC-32 table instead of 256 entries).
+- **Transform:** Order fields by size, pack small values into whole-byte bitfields, provide a `consteval` constructor that preserves semantic argument order and range-checks values, and `static_assert(sizeof(Row) == N)` under `__arm__`. Take a smaller, slower table when the loop is no longer hot (e.g., a 16-entry nibble CRC-32 table with two lookups per byte instead of 256 entries).
 - **Measured:** `CheckDef` (8 B) & `CapsWord` (12 B) **-384 B** (`6f3206c1`); 3 B icon rows **-284 B** (`005e17f4`); nibble CRC-32 **-940 B** flash / **-960 B** hot block (`7515bf57`).
 - **Trap:** Undersized bitfields truncate silently — `weight : 3` turned `10 -> 2` and `20 -> 4` until fixed in `668e702a` (`weight : 5`, caught by `test_pd_spec.py`).
 
@@ -209,17 +212,18 @@ Defined in `include/k2/core/bss_zero.hpp`. On host they are `= v`, `= {}`, and `
 - **Traps:** In bytecode with `OP_END == 0`, no operand may be `0` (`OP_IF_SKIP` uses conditions `1..9`; a `0` truncated strings early). Update tests that scrape old `switch` blocks from source so they don't silently pass checking zero cases (`998b7317`).
 
 ### R7 — Variant Codegen Parity (`[[gnu::noipa]]`)
-- **Problem:** Gate step `K2_SELFTEST=1` requires every function present out-of-line in both `build/` and `build-selftest/` to keep identical size and side of `0x08040000`.
+- **Problem:** The `K2_SELFTEST=1` step (full `make gate` only) requires every function out of line in both `build/` and `build-selftest/` to lie on the same side of `0x08040000`, and every function a check calls directly to have the shipping size.
 - **Transform:** Apply `[[gnu::noipa]]` to the single diverging function (`k2::i2c::read`: 96 B vs. 92 B, `c0e73e6f`). When a caller changes size because shipping keeps a value in a register across a call, annotate the **callee** (`TxOkGate::hold`, not `Sink::tick`). Diagnose by diffing `objdump --disassemble=<name>` of both ELFs.
 
 ### R8 — Packed Strings (`K2_P` / `k2_strpack`) & `K2LOG`
+- **Pick the form that also saves the code around the text:** several pieces are one `StrBuf::fmt<"...">` call (**-1,968 B** `435d6991`, **-848 B** `ca0db8ba`); enum to text is `strpack::names<>` / `texts<>`, no switch and no pointer array (**-2,404 B** `b8ea2add`); a literal argument is `K2_R("...")`, a 16-bit reference (**-1,296 B** `0f54fce1`, **-448 B** `9dc81024`).
 - **Logging:** `K2LOG` emits `msg#<id> args` — format strings **never enter flash** (`include/k2/core/log.hpp`).
-- **UI/Text strings:** `K2_P("...")` / `K2_PSV` encoded by `tools/strpack.py` into a 155-rule 1-byte BPE table + 441/510-slot phrase dictionary behind two escape bytes. On ARM, `.k2_strpack` is `SHF_MERGE|SHF_STRINGS` (align 1), giving free suffix tail-merging.
+- **UI/Text strings:** `K2_P("...")` / `K2_PSV` encoded by `tools/strpack.py` into a 155-rule 1-byte BPE table + 510-entry phrase dictionary (full: two escape bytes x 255 slots). On ARM, `.k2_strpack` is `SHF_MERGE|SHF_STRINGS` (align 1), giving free suffix tail-merging.
 - **Measured:** Phrase dictionary **-2,504 B** (`2fe3c6c6`); tail merge **-1,176 B** (`707b20a5`). At `b6b3abfd`: 2,196 strings (`32,488 B` plain) -> `15,276 B` merged + `2,350 B` tables (**45.7% saved**).
 - **Traps:** Host builds leave the section unmerged so `check_whole` catches pointers into the middle of packed strings. `strpack::Reader` is `static_assert`ed to 16 B on ARM (stack discipline). `tools/check_strings.py` fails unwrapped literals unless marked `// k2-plain: <reason>`.
 
 ### R9 — Code Shape, ABI & Micro-Patterns
-- **Multi-caller `[[gnu::noinline]]`:** Extract one copy for genuinely repeated helpers (`eafee7c7` **-480 B**, `c0d9bbff` **-264 B**). Never mark single-caller helpers `noinline` (regressed **+24 B**).
+- **Multi-caller `[[gnu::noinline]]`:** Extract one copy of a **cold** body inlined into two or more callers (29 bodies **-712 B** `3bced5f4`, `eafee7c7` **-480 B**), never of one that hot code calls (`c0d9bbff` saved 264 B and cost 6 % of two hot paths, see section 6). Never mark single-caller helpers `noinline` (39 of them cost **1,304 B**, `8fe52a02`).
 - **`[[gnu::noinline]]` on constructor *declarations*:** Put the attribute in the header and `T::T() = default;` in one `.cpp`. On the definition alone, GCC ignores it for constructors (**-1,360 B** `120584b9`, **-364 B** `f28fd6ae`, **-232 B** `01842806`).
 - **Pass structs `> 16 B` (4 AAPCS registers) by `const&`:** Even to private helpers (`79cc4913` **-528 B**, `ac5931a5` **-488 B**).
 - **`alignas(4)` on small all-byte structs copied/returned by value:** With 1-byte alignment, GCC reconstructs them byte-by-byte. Label `Strip` **-456 B** (`676feb1a`), `Event`/`Target`/`Ledger` **-344 B** (`7a917244`). Verify `sizeof` doesn't grow arrays/records.
@@ -227,8 +231,9 @@ Defined in `include/k2/core/bss_zero.hpp`. On host they are `= v`, `= {}`, and `
   - Plain insertion sort instead of `std::sort` for small lists (**-400 B**, `c74e1663`: `std::sort` pulled 466 B of clones for one call).
   - `math::min3(a, b, c)` instead of `std::min({a, b, c})` (**-80 B**, `124d11e1`: initializer lists spill args onto the stack).
 - **Fold common paths & plumbing:** Shared `dec_digits`/`hex4` (**-176 B**, `9ea8d31e`); handlers returning `int32_t` into one `finish_reply` + in-place requests (**-936 B**, `cb06a038`); `K2_COPY_RUN` for matching adjacent spans (**-156 B**, `7d2b3f39`); `constexpr bool kForm = false` on ARM + `[[no_unique_address]]` for host-only fields (**-320 B**, `943840e5`).
-- **Single `constinit` state struct per module:** One base register, fewer literal-pool words (`fusb302` prototype **-1,684 B**).
-- **Font compression:** RLE nibble tokens (`18,188 -> 12,459 B`, `41d932d9`) + 6 B glyph entries with direct ASCII indexing (**-1,000 B**, `aad22652`).
+- **Single `constinit` state struct per module:** One base register, fewer literal-pool words (`fusb302` **-1,628 B**, `518dbea8`).
+- **Fixed-address gaps:** constant tables fill the gaps of the boot layout in `link.ld`: **-3,992 B** (`4d75fa8d`), 1,280 B went back in `415120e9`; both gaps are full.
+- **Font compression:** RLE nibble tokens (`18,188 -> 12,459 B`, `41d932d9`) + one 32-bit word per glyph with direct ASCII indexing and shared glyph bytes (**-1,000 B** `aad22652`, **-640 B** `ca84b7b4`).
 - **Trap:** Renaming/changing signatures breaks mangled entries in `tools/zw_hot.txt` (`P` fails gate; `H` drops silently!). Also check `make stack-report` when adding `noinline` (`shell_hw::poll` had to become `noinline` at `+72 B` in `0a7900da` to keep its frame out of every page paint).
 
 ### R10 — Surgical Third-Party Slimming & Feature Gating
@@ -243,7 +248,7 @@ Defined in `include/k2/core/bss_zero.hpp`. On host they are `= v`, `= {}`, and `
 
 ### Memory Map (`link.ld`, 96 KB SRAM)
 
-Low -> high: `.data` (+ `.ramfunc`) -> `.noinit` -> USB-mode `OVERLAY` (`.mode_net`/`.mode_drive`/`.mode_sniff`/`.mode_trans`) -> `.bss` -> 128 B `.stack_guard` (MPU no-access) -> **PSP stack** (thread mode: **everything `.bss` leaves**) -> **MSP stack** (`_msp_size`: 2-tier nested ISRs + fault handler).
+Low -> high: `.data` (+ `.ramfunc`) -> USB-mode `OVERLAY` (`.mode_net`/`.mode_sniff`/`.mode_trans`) -> `.bss` -> `.noinit` (the bootloader zeroes RAM below `0x20000660`) -> 128 B `.stack_guard` (MPU no-access) -> **PSP stack** (thread mode: **everything `.bss` leaves**) -> **MSP stack** (`_msp_size`: 2-tier nested ISRs + fault handler).
 
 Every byte cut from `.bss` adds directly to PSP stack headroom.
 
@@ -254,10 +259,10 @@ Every byte cut from `.bss` adds directly to PSP stack headroom.
    - Saved `ripple` 1,024 B (`237ea98e`), host report 536 B (`9493722d`), `fctrig` reply capture 585 B.
    - **Rule:** Never hold a lease across an LCD/SysTick idle hook that could lease again.
 2. **Exclusive USB-mode buffers -> linker `OVERLAY` (`mode_ram::claim(Tenant)`):**
-   - First claim wins; no initializer; construct after claiming. Note: `arm-none-eabi-size` double-counts overlay sections across all four tenants.
+   - No initializer; construct after claiming; an idle owner gives the region up (`set_yield`), a live one refuses. Note: `arm-none-eabi-size` counts the overlay once per tenant.
 3. **Active UI page + menu chain -> `StackArena` (`include/k2/ui/page_arena.hpp`):**
    - Sized to `kLargestBase + kLongestMenuChain` with worst-chain `static_assert`s. `memset`s slot on push (requires `-flifetime-dse=1`).
-- **Filesystem/journal sizing:** `LFS_NO_MALLOC`, `LFS_NAME_MAX 40` (stack `lfs_info` is 41 B instead of 256 B), three 256 B caches, 16 B lookahead.
+- **Filesystem/journal sizing:** `LFS_NO_MALLOC`, `LFS_NAME_MAX 40` (stack `lfs_info` is 41 B instead of 256 B), 256 B caches, 16 B lookahead.
 
 ### Highest-ROI Stack Remedies (Measured)
 
@@ -274,7 +279,7 @@ Every byte cut from `.bss` adds directly to PSP stack headroom.
 
 ### Stack Verification Tools
 
-- **Static:** `tools/stack_depth.py` parses GCC `-fcallgraph-info=su,da` output plus `RESOLVE` rules for indirect calls (page virtuals, callbacks, hooks) and exact `NVIC_SetPriority` tier lines. Fails if any indirect call on the worst path is unresolved or a priority write is unmapped. *(Known quirk: `--via` prints the chain then hits `KeyError: 'isr_nested'`.)*
+- **Static:** `tools/stack_depth.py` parses GCC `-fcallgraph-info=su,da` output plus `RESOLVE` rules for indirect calls (page virtuals, callbacks, hooks) and exact `NVIC_SetPriority` tier lines. Fails if any indirect call on the worst path is unresolved or a priority write is unmapped.
 - **Runtime:** Both stacks are painted `0xA5A5A5A5` at reset; `[SYS] Heartbeat` reports `stack_free=` / `msp_free=` every 2 s (`< 1,024 B` warns `[STACK] low`).
 - **Peak localization:** `K2_STACKPROBE=1` (+128 B text, +16 B `.bss`) samples PSP/PC/LR in SysTick at 1 kHz; resolve with `addr2line`.
 
@@ -284,14 +289,14 @@ Every byte cut from `.bss` adds directly to PSP stack headroom.
 
 ### Zero-Wait Flash Window (AT32F403A)
 
-Code/rodata below `0x08040000` executes at 0 wait states; past `0x08040000` runs **3.3x slower for code** (`ws_fast` 41,051 vs. `ws_slow` 136,082 cycles) and **1.6x slower for table reads** (`rd_fast` 41,084 vs. `rd_slow` 66,940 cycles). Moving one kernel accidentally across `0x08040000` jumped `check_fpu_sqrt` from `5,474` to `13,308` cycles.
+Code/rodata below `0x08040000` executes at 0 wait states; past `0x08040000` runs **3.1x slower for code** (`ws_fast` 42,173 vs. `ws_slow` 128,936 cycles) and **1.3x slower for table reads** (`rd_fast` 42,252 vs. `rd_slow` 53,718 cycles). Code from SRAM is **2.7x slower** than the window (`ws_ram` 114,864). Moving one kernel accidentally across `0x08040000` jumped `check_fpu_sqrt` from `5,474` to `13,308` cycles.
 
 - **Two-pass placement (`tools/zw_place.py`, `tools/zw_hot.txt`):**
   1. `P` pins (FUSB302 I/O & IRQ, PD codec/timers, fast-charge edges, UFCS keep-alive, littlefs read, QR encoder) + tier-0 interrupt closure + lambdas.
   2. Hot read-only tables (fonts, icons, `K2_HOT_DATA`, ISR-read rodata).
-  3. `H` entries sorted by **profile samples per byte**, filling up to `0x08040000`; coldest spill past the window.
+  3. `H` entries sorted by **profile samples per byte**, filling up to `0x08040000`; the coldest would spill past the window, and an H entry that does fails the gate (cut the list; it stands at 165.5 KB of H lines).
   4. `.cold_probe` canary verified past `0x08040000`.
-- **Keep the profile fresh:** On `0137d312`, an old profile left 9.5% of live samples unplaced. Refreshing via `K2_PCPROF=2` + `tools/zw_workload.py` + `tools/zw_plan.py list --keep-pins` cut main-loop busy time by **4.4–5.4 percentage points** and `pd_codec` by **13.3%** (`32,117 -> 27,856` cycles) for **+28 B** flash.
+- **Keep the profile fresh:** On `0137d312`, an old profile left 9.5% of live samples unplaced. Refreshing via `K2_PCPROF=2` + `tools/zw_workload.py` + `tools/zw_plan.py list --keep-pins`, merged with the old list (a new profile alone was taken back twice), cut main-loop busy time by **4.4–5.4 percentage points** and `pd_codec` by **13.3%** (`32,117 -> 27,856` cycles) for **+28 B** flash.
 - **Deliberately cold:** `systick::delay_us/delay_ms` (nop loops tuned at wait-state speed), boot/init, error/recovery (`K2_COLD`), and whole large fonts.
 
 ### FPU & Fast-vs-Shared Integer Math
@@ -302,8 +307,8 @@ Code/rodata below `0x08040000` executes at 0 wait states; past `0x08040000` runs
 
 ### LCD DMA, Cooperative Service & Paint Economy
 
-- SPI3 at 30 MHz (`APB1 / 4`), DMA2 ch2 with double-buffered `g_ping[2][kPingPx]` batching (3 ms stall timeout abandons DMA cleanly).
-- **`ServicePacer` idle hook:** Blocking pixel writes and DMA waits check elapsed time (`1 ms`) instead of pixel counts and invoke `usb::service()` + `mainloop::idle_hook()` (non-nesting). Cut PD service gaps during screen paints from **46–48 ms -> ~1.2 ms** (`0ffa8c7d`). Everything called from the hook must be fast, lease-free, non-painting, and non-flash-writing.
+- SPI3 at 30 MHz (`APB1 / 4`; 60 MHz on the Ripple page only), DMA2 ch2 fed from a queue (`wire_queue.hpp`, 32 runs, `da604f1d`; 704 px since `5da5bbbe`): stream calls copy and return, so the CPU composes while the wire runs. The build with the queue read 23 to 47 % less page time on every page but one. Black over known black never reaches the wire (`black_map.hpp`).
+- **`ServicePacer` idle hook:** Stream calls and queue waits check elapsed time (`1 ms`) instead of pixel counts and invoke `usb::service()` + `mainloop::idle_hook()` (non-nesting). Cut PD service gaps during screen paints from **46–48 ms -> ~1.2 ms** (`0ffa8c7d`). Everything called from the hook must be fast, lease-free, non-painting, and non-flash-writing.
 - Time-sliced paints (`kPassUs = 8,000 us`), `<= 1.02x` overdraw, opaque pages skip full-screen clear (-57,600 px), partial dirty repaints (e.g., arrow dim/lit repaints 45 px instead of full slot, `d0499d46`).
 
 ### Protocol & State-Machine Wall-Time Optimization
@@ -312,8 +317,10 @@ On `be5e88fe` (48 V K2, Baseus 140W, 15/15 identical verdicts), charger tests dr
 - Overlap timers with existing waits (e.g., HVDCP timer during attach settle; enter UFCS in first wait; pump START journal between UI ticks).
 - Close rows early on conclusive flat/no-response evidence instead of burning full worst-case timeouts.
 - Skip redundant asks when the current contract/identity already proves the answer (e.g., 3 A cable read `a776b2f7`; keep answered EPR list across re-entry `235e0769`).
-- Poll `Runner` faster (`5 ms`, `dc08f852`) while active.
-- Guard every delay/retry change against the conflict table in [CHARGER_QUIRKS.md](../features/CHARGER_QUIRKS.md) (18/18 rows enforced by `tools/check_quirk_guards.py`).
+- Poll `Runner` between the 20 ms UI ticks while active (`dc08f852`); such a poll may end a wait, never judge a fault.
+- Give every early ask a net: refused, silent or reset, it leaves nothing on the row and is asked again after the old wait.
+- The savings hang on what a charger answers: the Anker A120M gained 26 / 23 / 8 % (Light / Medium / Deep, logs of 2026-12-30 and 31) where the Baseus gained 53 to 61 %.
+- Guard every delay/retry change against the conflict table in [CHARGER_QUIRKS.md](../features/CHARGER_QUIRKS.md) (every row names guard tests, enforced by `tools/check_quirk_guards.py`; 23 rows on 2026-12-31).
 
 ---
 
@@ -321,28 +328,28 @@ On `be5e88fe` (48 V K2, Baseus 140W, 15/15 identical verdicts), charger tests dr
 
 Aggressive embedded optimization is only safe because every failure mode has an automated check:
 
-- **`tools/gate.py`** (`make gate-quick` = 13 steps, `make gate` = 15 steps, `make hard-gate` adds perf + variants + static analyzers): builds with `-Werror`, checks bootloader layout, stack budget, forbidden map symbols, hot block, emulator boot, command IDs, plain strings, doc links, quirk guards, host tests, ASan/UBSan, image size deltas, `K2_SELFTEST=1` parity, and `K2_WEBUSB=0`.
+- **`tools/gate.py`** (`make gate-quick` = 13 steps, `make gate` = 16, `make hard-gate` adds perf + variants + static analyzers): builds with `-Werror`, checks bootloader layout, stack budget, forbidden map symbols, hot block, emulator boot, command IDs, plain strings, doc links, quirk guards, host tests, ASan/UBSan, image size deltas, `K2_SELFTEST=1` parity, and `K2_WEBUSB=0`.
 - **`tools/boot_emu.py`** (`make boot-emu`): executes the **actual linked ARM image** in a CPU emulator with blank flash, garbage SRAM, and a random key walk. The only automated test that catches ARM-only `K2_BSS_*` and `#ifdef __arm__` crashes.
 - **`tools/outline_check.py`:** Independent equivalence proof for every outlined binary on every link.
-- **`make perf-check` (`K2_SELFTEST=1`):** DWT `CYCCNT` timing with IRQs masked on hardware against `tools/perf_baseline.json` (fails on `> max(2%, 50 cycles)` regression or `zw` `1 -> 0`). Note: flash layout shifts alone can swing cold-callee checks by ~3–4% (`pd_codec`: 8,386 vs. 8,404 instructions, +4.1% cycles in `be5e88fe`).
+- **`make perf-check` (`K2_SELFTEST=1`):** DWT `CYCCNT` timing with IRQs masked on hardware against `tools/perf_baseline.json` (deadline checks fail past 1 % or 25 cycles and when a named function leaves the window, hot checks past 2 % or 50 cycles). Note: flash layout shifts alone can swing cold-callee checks by ~3–4% (`pd_codec`: 8,386 vs. 8,404 instructions, +4.1% cycles in `be5e88fe`).
 - **`tools/size_report.py` & `tools/size_track.py diff`:** Per-module size leaders, LTO-inlined callee attribution, and snapshot-to-snapshot symbol diffs.
-- **`tools/decision_audit.py`:** Combines ELF telemetry with `gemini-decision-2` rubrics; also runs offline (`--dry-run --perf-log`) to classify perf regressions deterministically as `code`, `placement`, or `both` across two ELFs.
+- **`tools/decision_audit.py`:** Combines ELF telemetry with `gemini-decision-2` rubrics; also runs offline (`--dry-run --perf-log FILE --perf-base OLD_DIR [--perf-cur NEW_DIR]`) to classify perf regressions deterministically as `code`, `placement`, or `both` across two ELFs.
 
 ---
 
 ## 8. Remaining Known Headroom (Backlog)
 
-1. **`k2_strpack` codec upgrade (~2.5–5.6 KB):** On the 2,147-string tail-merged corpus (`32,030 B` plain -> `17,612–17,626 B` current BPE-155 + dict), plain order-0 Huffman is worse (`20,021 B`), but **order-1 entropy = `15,125 B` (-2,487 B)**, **`zlib -9` = `12,665 B` (-4,947 B)**, **`lzma -9` = `12,000 B` (-5,612 B)**. There are also **12 unused byte slots** (`! $ * @ J \ ^ \` { | } \t`). Raising `MAX_DICT_LEN` only saved 3 B.
-2. **Feature-gate diagnostic commands behind `K2_DIAG_CMDS=1` (~-6.4 KB):** `lab` commands (-2,712 B), UFCS tuner + 5 V probe (-1,568 B), SuperVOOC no-load trigger (-1,176 B), QR test command (-920 B). Requires a user decision.
-3. **Micro-levers:** `std::clamp` by value (-376 B); audit remaining `_sub_I_65535_0.0` (1,500 B) globals (respect non-zero defaults); finish mechanical `R1..R9` sweep on largest modules (`charger_test`, `fusb302`, `pdspec`, `report_card`, `twin`, `StrBuf`); wrap remaining `k2-plain` UI strings.
+1. **`k2_strpack` codec upgrade (~2.5–5.6 KB):** Measured 2026-12-22 at `b6b3abfd` (measure again: on 2026-12-31 the corpus is 2,869 strings, `39,353 B` plain -> `21,219 B` with tables): on the 2,147-string tail-merged corpus (`32,030 B` plain -> `17,612–17,626 B` with BPE-155 + dict), plain order-0 Huffman is worse (`20,021 B`), but **order-1 entropy = `15,125 B` (-2,487 B)**, **`zlib -9` = `12,665 B` (-4,947 B)**, **`lzma -9` = `12,000 B` (-5,612 B)**. There are also **12 unused byte slots** (`! $ * @ J \ ^ \` { | } \t`). Raising `MAX_DICT_LEN` only saved 3 B.
+2. **Move four more diagnostic commands behind the existing `K2_DIAG_CMDS` switch (default 0, -2,372 B so far, `518c2989`), ~-6.4 KB:** `lab` commands (-2,712 B), UFCS tuner + 5 V probe (-1,568 B), SuperVOOC no-load trigger (-1,176 B), QR test command (-920 B). Requires a user decision.
+3. **Micro-levers:** `std::clamp` by value (-376 B); audit the globals still built by `_sub_I_65535_0.0` (1,500 B on 2026-12-22; look again) (respect non-zero defaults); finish mechanical `R1..R9` sweep on largest modules (`charger_test`, `fusb302`, `pdspec`, `report_card`, `twin`, `StrBuf`); wrap remaining `k2-plain` UI strings.
 
 ---
 
-## 9. Advice for Future Agents Working on Embedded Devices (With This User)
+## 9. General advice for small embedded targets
 
 1. **Measure all four axes together.** Flash, `.bss`, PSP/MSP stack, and hot-path cycles pull against each other (`noinline` shrinks flash and can either shrink or blow up stack; sharing a helper shrinks flash and can regress hot cycles by 6%; compiler flags swing stack by hundreds of bytes). Record all four on every optimization commit.
 2. **One lever per commit, exact before/after numbers.** Never bundle unrelated flag sweeps, refactors, and behavioral edits. Write `image A -> B B (-N)` in the commit body and keep a clear baseline. When a commit regresses speed or stack, you need to revert one surgical knob, not untangle five.
-3. **Never trust x86 host tests alone for embedded tricks.** Host tests cannot see `#ifdef __arm__` divergences, elided non-zero constructors (`K2_BSS_INIT`), `-flifetime-dse=1` deleting `memset`, bitfield truncation across ABIs, LTO frame sizes, or zero-wait-state placement. Pair every low-level trick with `static_assert`, an emulator boot test, or an independent verifier.
+3. **Never trust x86 host tests alone for embedded tricks.** Host tests cannot see `#ifdef __arm__` divergences, elided non-zero constructors (`K2_BSS_INIT`), the `memset` GCC deletes when `-flifetime-dse=1` is missing, LTO frame sizes, or zero-wait-state placement. Pair every low-level trick with `static_assert`, an emulator boot test, or an independent verifier.
 4. **Know the target ISA and ABI before writing abstractions.**
    - Thumb-2 short-offset windows (`32`/`64`/`128` B) make struct member order one of the single highest-leverage ROM wins.
    - AAPCS passes structs `> 16 B` awkwardly across frames — use `const&`.
@@ -353,9 +360,5 @@ Aggressive embedded optimization is only safe because every failure mode has an 
 6. **Custom post-compiler/linker passes need two non-negotiables:** an **independent verifier** sharing zero code with the transform (`outline_check.py`), and a **one-variable bisect switch** (`K2_OUTLINE=0`). Always keep fault-decoding docs updated when symbols are synthetic.
 7. **Respect hardware quirks and real-world protocol timing.** Never "clean up" retries, delays, or state order without reading the quirk conflict table and keeping its guard tests green. A 20 ms fix for one charger regularly breaks another.
 8. **Record negative results.** Keep rejected compiler flags, dead-end refactors, and failed trials with their exact byte/cycle numbers so future agents don't burn builds re-discovering them.
-9. **Working norms with this user:**
-   - **Strict hardware honesty:** Host tests passing is **not verified on hardware**. Mark hardware-pending items honestly with exact facts (date, setup, numbers, log lines) once observed on real hardware.
-   - **Always ask before touching physical hardware** (flashing, rebooting, running remote/smoke tools) and never skip flash backups (`--no-backup` is only for brick recovery when a full backup already exists).
-   - **Keep public trees clean:** No vendor doc citations, original-firmware mentions, personal details, home paths, or local untracked run-directory paths in tracked files.
-   - **Turn proven wins into mechanical rules & gates:** The user favors documenting optimization techniques as auditable, repeatable rules (`R1..R10`) that can feed linters, automated audits, and focused worker passes.
-   - **Note on agent orchestration:** Do not blindly fan out small optimizations to swarms when context is tight — use targeted searches (`rg -n`) + sectioned reads in the main session, and reserve parallel workers for well-scoped, isolated worktrees with explicit budgets and file ownership.
+9. **Measure what the goal is about.** Seconds when the goal is time: a change that lowered the instruction count of the browser tests took the web step from about 78 to 300 s, because it runs them one after another (`dcc54b05`). Find what bounds the result (wire, CPU, a wait) before cutting; a saving is often swallowed by the next wait (`34c7d05a`).
+10. **Turn proven wins into rules and gates** (`R1..R10`): a rule can be checked by a tool or a reviewer, a memory of one session cannot.

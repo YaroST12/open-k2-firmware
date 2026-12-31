@@ -82,6 +82,7 @@ data folders.
 | [`ROADMAP_CHECKS.md`](ROADMAP_CHECKS.md) | You have a K2 and a charger, cable or phone on the desk: what is built but not yet seen on hardware, by setup |
 | [`ROADMAP_DONE.md`](ROADMAP_DONE.md) | You look for finished work (one line each, with its commit and date) |
 | [`research/`](research/) | You need the background of a decision: studies, each with a status line |
+| [`dev/OPTIMIZATION.md`](dev/OPTIMIZATION.md) | You make the image smaller or the firmware faster: every technique with its measured gain, the rejected flags, traps, what is left |
 | [`handoff/`](handoff/) | You hand work over or keep working notes (dated names allowed here only) |
 
 ## For users and the web

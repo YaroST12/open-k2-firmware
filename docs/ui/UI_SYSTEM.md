@@ -567,7 +567,8 @@ States of a row:
 | data | the text is external (a saved name): fitted with `fit_data`, counted, not failed |
 | yielding tail | a hint tail is dropped when the name would not fit beside it; the name then runs to the scroll lane (24 characters) |
 
-Repaints: a row repaints when its signature changes (marker, state, colours, texts, focus). A focus move
+Repaints: a row that stays in its place keeps its ground; only the mark, tail, second column, text or note that differs is
+wiped and drawn (`RowMemo`), a ticking value only its changed digits. A focus move
 repaints two rows. A change of the open height re-lays the rows below it.
 
 The Tests list: the four presets and `Custom...`. The level is set on the charger test settings page (7.10a), which Review's Depth
@@ -602,7 +603,7 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Idle | `kFocusT` fill, 2 px `kFocus` outline, verb in font 24 `kText` centred. Optional hint under it: 11 px `kCaution` triangle + font 12 `kCaution` text |
 | Idle, not focused | when the cursor stands on a settable KvTable row instead (`draw_idle(..., focused = false)`): `kBg` fill, 2 px `kRule` outline, verb and hint in `kInk2`, so the focus is never on two things at once |
 | Armed | `kCaution` fill, black action word with a question mark (`START?`, `SEND?`, `DELETE?`, `PROVE?`; never a bare `CONFIRM`) in font 24, black font-12 line `closes in 5s`, 4 px black bar along the bottom that drains to the left over 5 s (`Ui::kConfirmWindowMs`) |
-| Repaints | the whole cell on a state or text change; the bar repaints only the columns it leaves |
+| Repaints | the whole cell on a state or text change; each second of the countdown sends its digit (under 72 px); the bar repaints only the columns it leaves |
 | Seen in | `b_ct_review.png` (idle, hint `other port must be empty`), `b_ct_confirm.png` (armed) |
 
 ### 5.7 AlertBand: `kit::draw_alert_band`

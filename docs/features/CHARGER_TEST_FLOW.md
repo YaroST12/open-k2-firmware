@@ -206,7 +206,8 @@ with no voltage, and it does not enter the scan's maximum.
   decides the others. "Detected" passes them. "No answer" (never clocked after both wakes) or "no response" (frames, no
   opener) skips them with that reason. They keep their names and run no session.
   - A charger that never clocked is silent only after both wake shapes (the 80-step burst, then the 13-period train).
-    Each is listened to for 1.6 s with a 2.0 s rest between: 5.2 s plus the wake plays and the 500 ms hold, once for the family.
+    Each is listened to for 0.8 s on still lines, 1.6 s once D+ moved or the VID is OPPO / OnePlus / vivo, with a 2.0 s rest
+    between: 3.6 s or 5.2 s plus the wake plays and the 500 ms hold, once for the family.
   - "No answer" is a skip, not a fail: the grid folds the family into "No reply", and the card tone and the summary count no fail.
   - The device footer reads "No answer to either wake". The card, web and summary read "no answer to either wake, unloaded"
     (a charger that speaks VOOC only with a load behind it looks the same, so the run cannot tell the two apart).
@@ -964,8 +965,9 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   progress per 600 ms; rise rule: more than 150 mV up aborts). The window after the settle time scales with a PPS / AVS
   down-step: 2 s per volt of drop (a 0.5 V/s fall, the ~2 V/s drain of an unloaded source passes), at most 10 s, so a 20 V to
   5 V step holds; fixed targets and small steps keep 3 s (`descent_window_ms`).
-- **A deep sweep records a mean.** Each sweep point (QC3, UFCS, SCP) is the mean of the VBUS samples of the last
-  `kWalkSteadyWindowMs` (`WalkSteady::mean`), not the one sample that closes the wait. A burst-mode swing of tens of mV no
+- **A deep sweep records a mean.** Each sweep point (QC3, UFCS, SCP) is a mean, not the one sample that closes the wait: of
+  the early window ("Early sweep points" below), else of the last `kSweepSettleMs` (100 ms) once steady, else of the last
+  `kWalkSteadyWindowMs` (300 ms). A burst-mode swing of tens of mV no
   longer reads as sweep error.
 - **A capped row ends on its plateau.** A PPS / AVS row whose output stands steady below the band with the contract live
   (ready, not a sweep row, plateau held `kCappedPlateauMs` = 5 s, `capped()` true) ends `Capped` there instead of at the 12 s
@@ -1141,8 +1143,8 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
 
 ## Runner polls between the UI ticks
 
-While a run is active the main loop polls the Runner between the 20 ms UI ticks too (`ChargerTestSession::pass`): every 5 ms
-(INA226, one 16-average conversion is 4.48 ms) or 10 ms (INA228), each with its own VBUS register read, never over a sliced
+While a run is active the main loop polls the Runner between the 20 ms UI ticks too (`ChargerTestSession::pass`): every 6 ms
+(INA226, INA237: no conversion is read twice; 5 ms with `sweep_early` 0) or 10 ms (INA228), each with its own VBUS register read, never over a sliced
 paint. A wait then ends on the first reading that ends it instead of up to 20 ms later. Every millisecond constant is
 unchanged, and the page, the display filter and the meters keep the tick.
 

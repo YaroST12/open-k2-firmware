@@ -99,7 +99,7 @@ A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a
 
 ## Classes
 
-Each check has a class in `tools/perf_baseline.json` (`classes`, set by hand, kept by `make perf-baseline`). The class comes from the zero-wait profile (`tools/zw_hot.txt`, a `K2_PCPROF=2` profile of 2026-12-12; `P` = pinned, `H` = sampled): the functions a check measures (its `touch()` list, plus the production functions it demonstrably runs), their status in the list, and their summed heat as a share of the list's total heat (65151). The share is taken from the call-graph closure of each check minus the harness's own set (the closure of the `ws_ram` canary: the log and USB fail paths) and the LCD stream path the RAM sink never reaches.
+Each check has a class in `tools/perf_baseline.json` (`classes`, set by hand, kept by `make perf-baseline`). The class comes from the zero-wait profile (`tools/zw_hot.txt`, a `K2_PCPROF=2` profile of 2026-12-12; `P` = pinned, `H` = sampled): the functions a check measures (its `touch()` list, plus the production functions it demonstrably runs), their status in the list, and their summed heat as a share of that list's total heat (65151). The heat figures below are that profile's; the current heat of a function is its line in `tools/zw_hot.txt`. The share is taken from the call-graph closure of each check minus the harness's own set (the closure of the `ws_ram` canary: the log and USB fail paths) and the LCD stream path the RAM sink never reaches.
 
 - **deadline**: measures code pinned for its timing (PD message handling, the sink's request path, UFCS framing). Cycles within 1 % or 25 cycles (the larger); `zw` must be `n/n` less the check's accepted gaps (`zw_gaps` in the baseline, [Known gaps](#known-gaps)), and must not drop below the baseline.
 - **hot**: measures sampled code with a real share (at least 0.1 %), or code pinned for speed (QR, pinned in b38f0e30 from the io profile). Cycles within 2 % or 50 cycles; `zw` must not drop below the baseline.
@@ -111,8 +111,8 @@ Every class still fails on a `[FAIL]` row, a `SKIP`, a missing row or an unfinis
 
 | Check | Class | Measured functions (called; `touch()` names in bold) | Profile | Share |
 |---|---|---|---|---|
-| `pd_sink` | deadline | a local `pd::Sink`: `trigger` (cold), **`send_request`**, **`queue`**, **`tick`** P, `detach`; `plan_request` (shipping clone, under `trigger`); **`lookup_held`** (accepted gap) | 3 P | 0.06 % |
-| `pd_codec` | deadline | **`decode_pdo`**, **`decode_rdo`** P; `current_limit_ma`, `parse_emarker`; **`parse_vdm`** (accepted gap) | 2 P | 0.06 % |
+| `pd_sink` | deadline | a local `pd::Sink`: `trigger` (cold), **`send_request`**, **`queue`**, **`tick`** P, `detach`; `plan_request` (shipping clone, under `trigger`); **`lookup_held`** | 3 P | 0.06 % |
+| `pd_codec` | deadline | **`decode_pdo`**, **`decode_rdo`** P; `current_limit_ma`, `parse_emarker`; **`parse_vdm`** | 2 P | 0.06 % |
 | `ufcs_codec` | deadline | **`encode_control`**, **`frame_crc`** P | 2 P | 0.00 % |
 | `systick` | hot | **`systick::ticks`** H 6850, **`systick::micros`** H 231 | 2 H | 10.87 % |
 | `power_calc` | hot | **`power::Average::mean`** H 4310, **`raw_to_mv`** H 132, **`raw_to_ma`** H 42, **`mw`** H 30; `Average::push`, `reset` | 4 H | 6.93 % |
@@ -246,7 +246,7 @@ Moved to real callers because hardware reads are allowed: `adc_poll` (`adc::poll
 ## Known gaps
 
 - Not covered: the Sink's answer paths (`Sink::on_message` ships inlined into the driver; the `Fake`-env tests cover them on the host), the Black Box writes (`pdtrace`: the user's capture; `trace_body` only reads the ring), and the paths of [Coverage gaps](#coverage-gaps).
-- Accepted gaps: none since 2026-12-16 (`zw_gaps` is empty). `pd::parse_vdm` and `pd::lookup_held`, the two accepted on 2026-12-13, are P-pinned (callees of the pinned `pd::Engine::on_message` and the `pd::Sink` paths). The baseline's cycle numbers for pd_codec and pd_sink are from before the pin and are unchanged; pd_sink's `zw` field reads the old `3/4` until its next `make perf-baseline` (pd_codec's `3/3` is current); the rule now needs `n/n` of every deadline check.
+- Accepted gaps: none since 2026-12-16 (`zw_gaps` is empty). Every deadline check needs `n/n`.
 - Placement (since 2026-12-13): `tools/zw_hot.txt` decides what runs zero-wait (pins, then the code a `K2_PCPROF=2` profile sampled, hottest first; docs/dev/HANDOFF.md). A check whose code the profile did not sample may read `zw=0`; that is the list, not a slip. Pin it in the list (`P` line) if it has a deadline. `ws_slow` reads 0 on purpose. `systick::delay_*` is never placed: its timing is calibrated against flash speed.
 - Goldens come from the host. A mismatch on the device is a finding about host versus target, not a flaw of the check.
 - Code the shipping image inlines has no shipping place, so no check calls it ([Entry points](#entry-points)); the gate fails on a check that does. The gate's selftest step still lists functions inlined in shipping that run with wait states in the selftest image (`build-selftest/selftest_ws.json`, `[may read slow]` in `make perf-check`); 2026-12-13 that list holds what the shipping callees themselves inline, not selftest copies.

@@ -26,7 +26,7 @@ status: `docs/ROADMAP.md`.
    that touches PD timing, attach, Hard Reset or storage formats gets its own `gate-quick`. Its 13 steps:
    1. build with `-Werror` on our sources;
    2. section layout and four symbols;
-   3. stack budget (worst call depth against the PSP/MSP, no interrupt priorities);
+   3. stack budget (worst call depth against the PSP, nested interrupts and the fault handler against the MSP);
    4. map (no `malloc` / `operator new` / `__cxa_` / 64-bit divmod);
    5. hot block inside the zero-wait flash window;
    6. the image boots in a CPU emulator (`tools/boot_emu.py`, `make boot-emu`): the host tests never run the ARM image;
@@ -48,7 +48,7 @@ status: `docs/ROADMAP.md`.
    names, bits and formulas where they matter). Trailer: a `Co-Authored-By:` line naming the model that wrote the
    change, when one did. Stage with explicit `git add <paths>`.
 6a. **Text literals are packed.** Every text literal of 5 or more characters in `src/` and `include/k2/` is `K2_P("...")`
-   (`include/k2/core/strpack.hpp`, about 38 % smaller in flash). Sinks decode: `gfx_text` and the fit/width helpers,
+   (`include/k2/core/strpack.hpp`, about 46 % smaller in flash, tables included). Sinks decode: `gfx_text` and the fit/width helpers,
    `StrBuf::put`, `StrBuf::fmt<"...">` (two or more pieces of one text: one call, checked at compile time), `fmt`, `K2_TPUT`, K2LOG `%s` arguments, shell output, remote wire text, `strpack::for_chars` copiers.
    A value's text is `strpack::names<"?", strpack::Of<E::A, "...">, ...>(e)`, an indexed list `strpack::texts<"...", ...>`: no switch of
    returns, no pointer array. `K2_R("...")` passes a literal to a function that takes a `strpack::detail::Ref` (`put`, `scratch::Lease`, a `%s` of

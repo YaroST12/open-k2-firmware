@@ -89,6 +89,9 @@ Rules:
 
 ## Current bugs
 
+- **Sink page: `Ask device` names the charger as the sink** 2026-12-31, 48 V K2, 1.4.3-893, Anker A120M alone on the top plug: after a press the Sink
+  page showed `XIAOMI 2717:0000, standalone`, the charger's own identity. **Left:** find out whether the A120M answers as a dual-role port. If it does not,
+  a charger alone has to be refused there, as the Identify command does.
 - **Link's CONTRACT box shows a refused Request as the contract** 2026-12-31, found by reading the code, not seen on a K2: after a Reject the box keeps
   the volts, amps and watts of the refused Request; only the Sink section says `Rejected`. Home, the Charger page and the offer mark already leave it out
   (`pd::Contract::refused()`). **Left:** show the contract that still stands, or `refused`.
@@ -486,8 +489,6 @@ Rules:
   current: does the phone see and request the 5 A offer?
 - **Firmware size: 3.1 KB back after the Motorola, Richtek and OPPO chains** (k2/size2-1224, fd549367..0d9bb39e;
   verified 2026-12-25, 1.4.3-482-5bf16675, 48 V K2, UGREEN 65W: 625 of 625 mixed tests).
-  **Left:** unmeasured lever: std::clamp<int> is a call with three references at 25 sites; by value it is a few
-  instructions.
   Still to verify: a PD request and a Hard Reset (ask first if inline), a Xiaomi and a Motorola login, a QC trigger, a
   PD Spec run, the cable list, the e-marker page, the charger test's Results; make perf-check.
 - **Flash store timing, bench, interrupts during the wait, zero-wait CRCs** (2026-12-12, k2/io-speed ad9d58a9, a18e2e73,

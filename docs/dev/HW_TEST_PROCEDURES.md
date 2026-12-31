@@ -909,7 +909,7 @@ split. It stops at the first reboot (`--keep-going` overrides).
 
 ```
 python3 tools/ct_soak.py 10                                         # every unit, medium level
-python3 tools/ct_soak.py 5 --level deep --units pd,pd-low,qc2       # PD/PPS/AVS sweeps on a PD charger
+python3 tools/ct_soak.py 5 --level deep --units pd,pd-low,qc2       # PD rows and QC2 on a PD charger (PD sweeps: PD Spec)
 python3 tools/ct_soak.py 30 --units fcp,scp,afc,qc2,qc3,qc3+,ufcs --knobs   # legacy units, random timing knobs
 ```
 

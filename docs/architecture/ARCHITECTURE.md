@@ -91,9 +91,10 @@ checked against the code or hardware.
 
 ### 2.2 Main loop
 
-`main` loops forever and ends each pass with `wfi`; SysTick wakes it every millisecond. The pass body and the
+`main` loops forever. A pass ends with `wfi` (SysTick wakes it every millisecond) unless a sliced paint or the LCD queue
+has work left: then the next pass starts at once. The pass body and the
 LCD idle hook live in `src/core/main_loop.cpp` (`k2::mainloop::Context`, `install_hooks()`, `begin()`, `pass()`):
-`main.cpp` only builds the context in `boot()` and calls `pass()` + `wfi` forever. The host world replay
+`main.cpp` only builds the context in `boot()` and loops over `pass()`, `lcd::advance()` and, with no work left, `wfi`. The host world replay
 (`tests/test_world_replay.cpp`, see "World replay" below) calls the same `pass()`, so it cannot drift from the firmware.
 
 | Period | Work |
@@ -134,7 +135,7 @@ RAM is 96 KB at 0x20000000 (`link.ld`); never touch SRAM above it. Layout, low t
 | `.noinit` | above `.bss` (NOLOAD, **not zeroed at reset**: the zero loop stops at `_ebss`): the SRAM retention probe (`src/core/rd_comeback.cpp`, `bootinfo` `sr=`, 32 words), the battery recorder's checkpoint (`src/battery/battery_hw.cpp`) and the Black Box `pdtrace::Retained` (10.4 KB). Never place it right after `.data`: the bootloader runs on every reset and zeroes its own RAM below 0x20000660, so anything there reads 0 after any reset (link.ld ASSERT and the gate's layout step; found 2026-12-12, when `.noinit` at 0x200003C8 lost the Black Box seal and the probe on a plain software reset). A power cut of 0.5 s loses SRAM (2026-12-12, sr=0 of 32 with .noinit above the bootloader's zeroed range). The 2026-11-11 figure came from a probe inside that range. The Rd marker's stale-record voucher is therefore the backup-register session record (`session::backup_alive`), not SRAM |
 | `.stack_guard` | 128 B no-access MPU region (`_sguard`..`_eguard`, 128-aligned) right above `.noinit` (`end`/`_end` symbols for newlib's `_sbrk`) |
 | PSP stack | `_eguard`..`_psp_top`, the remainder above `.bss` (7744 B on the shipping build at 8090d079: every `.bss` byte comes out of it; `make gate` prints the current figure): thread mode (main loop, UI, drivers), grows down from `_psp_top` |
-| `.msp_stack` | `_psp_top`..`_estack` = 0x20018000, 1664 B: exceptions (nested ISRs) and the `[FAULT]` handler on top of them; MSP starts at `_estack` |
+| `.msp_stack` | `_psp_top`..`_estack` = 0x20018000, 1344 B (`_msp_size`): exceptions (nested ISRs) and the `[FAULT]` handler on top of them; MSP starts at `_estack` |
 
 The numbers come from `arm-none-eabi-objdump -h build/open_k2.elf` on one build and drift with every
 commit. Read them from your own build.
@@ -164,7 +165,7 @@ is 16384) + the 128 B guard + the 1344 B MSP stack. The overlay alone is counted
 
 **Stack layout.** Memory above `.bss` is, from low to high: the MPU guard (`_sguard`..`_eguard`, 128 B), the PSP
 stack (`_eguard`..`_psp_top`, the application) and the MSP stack (`.msp_stack`, `_psp_top`..`_estack`,
-1664 B). `Reset_Handler` (a naked trampoline in `src/drivers/startup.cpp`) sets PSP = `_psp_top`, switches thread mode to it
+1344 B). `Reset_Handler` (a naked trampoline in `src/drivers/startup.cpp`) sets PSP = `_psp_top`, switches thread mode to it
 and calls `k2_reset_main`; ISRs and the `[FAULT]` handler therefore run on the MSP, a stack the overflow cannot have
 damaged. An exception taken from thread mode stacks its 104-byte frame (FP included) on the PSP.
 
@@ -188,11 +189,11 @@ into silent `.bss` corruption. Four layers:
   `.ci` call graphs of the last build (`tools/stack_depth.py`: the main loop root `k2_reset_main` with the deepest page
   path, the ISRs, `k2_fault_main`). It fails when any of these holds:
   - the PSP stack is smaller than depth + 104 B exception frame + 1024 B;
-  - the MSP stack is smaller than max(deepest ISR, `[FAULT]` handler) + 64 B;
+  - the MSP stack is smaller than the deepest handler of each priority tier added up + 104 B + the `[FAULT]` handler + 64 B;
   - the guard is not a valid MPU region;
   - fewer than `MIN_STACK_BYTES` = 8192 B lie between `.bss` and the RAM top;
   - the worst path holds an indirect call the analysis cannot resolve (the depth would be a lower bound);
-  - a source sets an interrupt priority (the analysis assumes no nesting).
+  - a priority write cannot be mapped to a tier, or a vectored handler has no tier.
 
   Fix a failure by shrinking frames on the printed path or `.bss` (`nm --size-sort build/open_k2.elf`), and leave the
   number as it is.
@@ -201,9 +202,9 @@ into silent `.bss` corruption. Four layers:
     a TODO), and `--param=large-stack-frame=256 --param=large-stack-frame-growth=100` so the optimiser keeps big frames
     apart.
   - The analyzer follows page virtuals, `ListView` row callbacks, the remote `handle_request` dispatch, and littlefs /
-    TinyUSB / lwIP callbacks through `RESOLVE` rules, with a per-class nesting limit (`LIMITS`). It follows abstract
-    interfaces through `INTERFACES` (the implementer's methods with the interface's virtual names, read from the header:
-    `charger_test::Env` -> `ChargerTestSession`).
+    TinyUSB / lwIP callbacks through `RESOLVE` rules, with a per-class nesting limit (`LIMITS`). An
+    interface with one firmware implementer is called directly on ARM, so its calls are in the call graph; `INTERFACES` is
+    empty.
   - It follows the LCD stream's idle hook (`run_round` -> `mainloop::idle_hook`) and the systick wait hook too. Every long
     paint carries the PD service, the fast-charge service and the transition capture's sampling on top (the capture's
     write runs from the main loop only, `transcap::sample()` in the hooks).
@@ -518,7 +519,7 @@ Reuse these before writing a new one. Headers under `include/k2/<group>/` unless
 | :--- | :--- |
 | `make docker-build` | Firmware in the `open-k2-builder` image (the host has no ARM toolchain); output `build/open_k2.elf` / `.k2` |
 | `make test` | Host unit tests: C++ (`tests/test_*.cpp`, native g++, run in parallel), Python (`tests/test_*.py`) and node (`tests/test_k2proto.mjs`) |
-| `make gate` | `tools/gate.py`: build with -Werror, bootloader invariants, stack budget, map check, command-id uniqueness, 64-bit guard, all tests, **sanitizers**, size report. The size report shows image free (WARNING under 4096 B, failure under 512 B), deltas against the branch's last passing gate (`runs/size-track/last-gate-<branch>.txt`; text growth over 1024 B is a warning: explain it in the commit body) and HEAD~1's size_track snapshot, with `tools/size_baseline.txt` as the release reference. A passing gate rewrites the last-gate file and snapshots its build. The sanitizer step (`tools/static_check.sh sanitize`) builds and runs every host test in the `open-k2-builder` image under ASan + UBSan, once with g++ (plus float-divide-by-zero, float-cast-overflow) and once with clang (the same plus local-bounds and implicit-integer-sign-change). The unsigned-integer-overflow and truncation checks stay off because the firmware wraps counters on purpose. All checks are fatal: a report from our code or a failed test fails the gate. Builds are incremental in `build/san-gcc` and `build/san-clang`, with logs in `build/static/sanitize-{gcc,clang}.log`; a changed flag set or image starts clean. The web page tests (node and the Python checks of tools/web and the WebHID flasher, the JS id table) always run, as do the net host tests. `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that variant's firmware build (in `build-net/` / `build-specrows/`) |
+| `make gate-quick` / `make gate` / `make hard-gate` | `tools/gate.py`: once per batch / about once per version bump / before a release. Steps and differences: [TESTING.md](../dev/TESTING.md#the-two-gates) and the top of `tools/gate.py`. Image free under 4096 B warns, under 512 B fails; more than 1024 B of text growth since the branch's last passing gate warns: explain it in the commit body |
 | `python3 tools/gate.py --static` | The gate plus `tools/static_check.sh all`: clang-tidy, ARM g++ `-fanalyzer` and cppcheck, counts printed (report only, never a failure) |
 | `make perf-check` / `make perf-baseline` | `tools/gate.py --perf-only` / `--perf-baseline`: the gate's `perf` step alone (device `selftest` x3 against `tools/perf_baseline.json`; it never flashes and is SKIPPED, loudly, with no device, an unseeded baseline or another build on the K2), and the baseline refresh (5 runs, minimum). Details in [MATH_SELFTEST.md](../dev/MATH_SELFTEST.md). `K2_HOT_BLOCK=0` builds the no-placement comparison image (gate skips its `hot` and `perf` steps) |
 | `python3 tools/gate.py --update-baseline` | Rewrite `tools/size_baseline.txt` from the current build (do it deliberately, in its own commit) |
