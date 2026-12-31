@@ -89,6 +89,13 @@ Rules:
 
 ## Current bugs
 
+- **UFCS: a charger that accepts a level and never says it is ready fails the row** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 639 runs (Light): Request 5 V,
+  Accept 6 ms later, our ACK, then no Power_Ready in 600 ms and no other frame; VBUS stood at 5.17 V, then the charger restarted its port. The row reads
+  "voltage not reached at 5.17 V". The K2's frames and their timing match a good run. **Left:** one new handshake and Request before the row fails, and
+  words that fit (no ready answer).
+- **QC3 deep sweep: "overvoltage" at 5.4 V** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 128 Deep runs: one pulse from 5.2 V read 5603 mV, the limit was 5600.
+  This charger sometimes shows one pulse as two steps and settles back. The limit now has one step and 100 mV of room. **Check:** Deep on the A120M,
+  100 or more runs without an overvoltage in the sweep.
 - **The Charger page lists the old offers after a power cut** 2026-12-30, 48 V K2, 1.4.3-834, UGREEN 65W, ThinkPad inline: the charger went from
   20 V 3.25 A to 20 V 2.5 A, the header said `50W, up to 65W` and Used `20V 2.5A`, but the rows kept `20V 3.25A` and `5-21V 3A` (now 2.35 A), and
   `match` still said 3250 mA. `HeldOffers::capture_settled` kept the list with the most power on purpose. **Fixed** (0af630d5), **not verified** (host tests with the
@@ -318,12 +325,12 @@ Rules:
   of its own (a72ea16d), also possible without a question. 18 sessions without questions the same day had no failure. In 4 sessions
   Get_Source_Info or Get_Error_Info got no answer, no harm. Deep: Config_Watchdog accepted, Verify_Request refused "not supported",
   exit acked after 4 ms.
-  The build that asks behind the rows is **not verified** (host tests only; the frames above are replayed in `tests/test_fc_ufcs.cpp`).
+  **The build that asks behind the rows, A120M, 48 V K2, 1.4.3-840, night of 2026-12-30:** 639 runs in 13 hours (256 Light, 255 Medium, 128 Deep), no
+  restart. All 383 Medium and Deep runs kept every UFCS and QC2 row; Source, Device and Error_Information answered in all, Get_Cable_Info refused; Deep:
+  Config_Watchdog accepted, Verify_Request refused. One Light run lost its UFCS row, with no question in it (see Current bugs). The A120M part is verified.
   Not sent: Detect_Cable_Info, Start_Cable_Detect, End_Cable_Detect (the reference does not show that the session and the output stay as
   they are), Sink_Information and its extended form (answers, not questions), Test Request (a test mode).
-  **Check:** A120M, 30 or more UFCS units over Light, Medium and Deep: no UFCS or QC2 row lost; Light shows no question; Medium and Deep end
-  the unit with `exit acked` and VBUS stays at 5 V. A `link reset or lost ... after` line is allowed, a changed row is not. Then Baseus FH22
-  or 140W: the same rows and verdicts as before; Source_Information within 100 mV of the meter. `fc trigger ufcs --volts 5`, then
+  **Check:** Baseus FH22 or 140W: the same rows and verdicts as before; Source_Information within 100 mV of the meter. `fc trigger ufcs --volts 5`, then
   `ufcs info --ask` and `--more`: the session holds.
   The K2 pages and the web Charger page show them (see the entries above). Get_Cable_Info goes to the source's address; the reference names the cable chip.
 - **Cable resistance with the WITRN CT003 load** (`k2/cable-kelvin`). Built, not verified on the page itself. Numbers > Lines
