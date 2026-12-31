@@ -661,10 +661,12 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 - **Home and Link name the offer in use** (user decision 2026-12-31; replaces the charger's best offer on Home of 2026-12-05).
   A OnePlus 15 inline behind a Baseus 140W held PPS from the 5-11 V 5 A offer (9.90 V 5 A) while most screens said 21 V and 105 W. Built
-  (7c60090b), **not verified on hardware** (host tests, renders and ARM build only): Home's V maximum and trend scale, the
-  `PD CHG/SNK` box, a mark on the Link > Charger row, and the Link > Sink line. The Charger headline stays the best offer.
+  (7c60090b, 6d9c8022), **not verified on hardware** (host tests, renders and ARM build only): the V maximum on Home and Trends, the
+  `PD CHG/SNK` box (a long range on two lines), a mark on the Link and Link > Charger rows, the Link > Sink line and its `Pwr` row. The
+  Charger headline stays the best offer.
   **Check:** that phone and charger: Home reads `11V` in the V cell and `5-11V 5A` over `9.90V 5A`; Link > Charger reads 105W with the bar
-  beside `5-11V 5A`; Link > Sink reads `Asks 50W of 55W`. A sink on fixed 9 V: a line under the 9 of its row, and `Asks 27W` when it asks 3 A.
+  beside `5-11V 5A`; Link > Sink reads `Asks 50W of 55W` and `Pwr 50W`; Trends reads `/11V`. A sink on fixed 9 V: a line under the 9 of its row, `Asks 27W` when it asks 3 A, and `/9V` on Trends.
+  A PPS 3.3-21V 3.25A contract: the box reads `3.3-21V` over `3.25A`, then the sink's line. The K2's own contract: a bar on its Link row.
   Unplugged: Home's LAST keeps the box, the Charger page has no mark.
 
 - **A new sink wore the verdict of a deleted one** Fixed on k2/review-1224 (`test_ui_twin`): a save that changed the
