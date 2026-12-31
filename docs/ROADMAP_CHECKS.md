@@ -603,9 +603,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   list hash.
   **Check:** the sid 0 path on a charger with no stable id: re-run it (Light is enough), k2_remote --json cards list
   shows the list with sid 0, export it.
-- **Home PD CHG/SNK box: highest-voltage offer with its own current** (2026-12-05, k2/ct-settings; hm::top_offer). Seen
-  2026-12-23 on an Anker Nano Neo 65W: "20V 3A".
-  **Check:** the ZIMI charger on the top port: the Home box PD reads 20V2A (highest voltage with its own current).
 - **Unified fast rounding API (`k2::round`) & Link 50W vs Charger tab 49W fix** (2026-12-02, k2/integ 006ecd2e; full
   gate passed). All watt/volt/amp rounding goes through include/k2/core/round.hpp (half away from zero).
   **Check:** a 49.5 W charger (e.g. 11 V x 4.5 A PPS with no SCEDB): the Link Overview Charger slice and the Charger tab
@@ -658,6 +655,16 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   sends Refuse, NCK or its own Ping (none seen yet).
 
 ## Phone or inline sink
+
+- **Home and Link name the offer in use** (user decision 2026-12-31; replaces the charger's best offer on Home of 2026-12-05).
+  A OnePlus 15 inline behind a Baseus 140W held PPS from the 5-11 V 5 A offer (9.90 V 5 A) while most screens said 21 V and 105 W. Built
+  (7c60090b, 6d9c8022), **not verified on hardware** (host tests, renders and ARM build only): the V maximum on Home and Trends, the
+  `PD CHG/SNK` box (a long range on two lines), a mark on the Link and Link > Charger rows, the Link > Sink line and its `Pwr` row. The
+  Charger headline stays the best offer.
+  **Check:** that phone and charger: Home reads `11V` in the V cell and `5-11V 5A` over `9.90V 5A`; Link > Charger reads 105W with the bar
+  beside `5-11V 5A`; Link > Sink reads `Asks 50W of 55W` and `Pwr 50W`; Trends reads `/11V`. A sink on fixed 9 V: a line under the 9 of its row, `Asks 27W` when it asks 3 A, and `/9V` on Trends.
+  A PPS 3.3-21V 3.25A contract: the box reads `3.3-21V` over `3.25A`, then the sink's line. The K2's own contract: a bar on its Link row.
+  Unplugged: Home's LAST keeps the box, the Charger page has no mark.
 
 - **A new sink wore the verdict of a deleted one** Fixed on k2/review-1224 (`test_ui_twin`): a save that changed the
   twin, an import and a delete clear that number's verdict. Host tests only. **Check:** prove a sink, Delete twin,

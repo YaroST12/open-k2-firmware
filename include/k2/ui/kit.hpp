@@ -474,6 +474,9 @@ bool id_line_put(StrBufBase &line, std::string_view seg);
 // Focused: the focus ground, the 3 px bar and the drill; warn: the caution ground and bar. A builder streams the rows through
 // SecOut twice (a hash pass, then a paint pass), so no row array sits on the paint path's stack.
 constexpr int16_t kSecHeadH = 15, kSecRowH = 15, kSecGapH = 3;
+// The mark of the offer in use: a 2 px ink bar beside its row, or under its level when a row holds several.
+inline constexpr int16_t kLiveW = 2;
+void live_mark(const Surface &c, int16_t x, int16_t y, int16_t w, int16_t h, bool dim);
 constexpr int16_t kSecLiveX = 4, kSecBadgeX = 8, kSecValX = kSecBadgeX + kBadgeW + 4, kSecRight = 202;
 constexpr int16_t kSecChipEnd = kSecRight - 10;   // a focused heading's chips end before the drill chevron
 constexpr int kSecChips = 5;

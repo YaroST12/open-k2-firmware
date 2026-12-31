@@ -1851,15 +1851,13 @@ def _terms_limit(t):
 
 
 def _power_line(t, cable_assumed):
-    """pdtabs::power_line: "18W of 100W", "60W by cable" ("?" when the cable is only assumed), "100W", "?"."""
+    """pdtabs::power_line: "18W", "60W by cable" ("?" when the cable is only assumed), "100W", "?"."""
     value, who = _terms_limit(t)
     if value < 0:
         return "?"
     s = _fmt_watts(value)
     if who == "cable":
         s += " by cable" + ("?" if cable_assumed else "")
-    elif who == "sink":
-        s += " of " + _fmt_watts(t["source"] if t.get("source", -1) >= 0 else t.get("cable", -1))
     return s
 
 

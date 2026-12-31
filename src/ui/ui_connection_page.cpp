@@ -1135,7 +1135,7 @@ namespace {
 
 // Layout (Option B 208x240): identity block (kit::kIdY..kPlaceListY-1), then a place list of 9 x 21 px rows
 // (12 px dim key at x 4, 16 px value at x 52) with a 4 px scrollbar lane on the right.
-constexpr int16_t kRowPitch = 21, kValX = 52, kKeyX = 4;
+constexpr int16_t kRowPitch = 21, kValX = 52, kKeyX = 4, kUsedX = 1;   // kUsedX: the live mark, left of the badge
 constexpr int kMaxList = 9;
 constexpr int kValCells = (208 - kValX - 4) / 8;   // 19 cells of S16 in the value column
 constexpr int kVisRows = kMaxList;   // row_sig_ capacity in ConnectionPage
@@ -1169,6 +1169,8 @@ static_assert(cable_full_rows_fit(), "the Cable tab's full-read rows fit their c
 struct Rows {
     struct R {
         const char *key = ""; StrBuf<28> v; uint16_t c = kText, ct = kAmp; uint8_t cut = 0;
+        bool used = false;   // the offer in use: the live mark beside the row, and under its level's cells when it shares the row
+        uint8_t use_at = 0, use_n = 0;
     };
     static constexpr int kCap = kMaxList;
     static constexpr int kCountOnly = 1 << 14;
@@ -1370,6 +1372,17 @@ void put_line(void *rows, const offers::Line &l) {
     Rows &R = *static_cast<Rows *>(rows);
     R.add(l.key, l.dim ? kFaint : kVolt).put(l.text);
     if (l.cut) R.cut_at(l.cut, l.tail_watts ? kWatt : kAmp);
+    R.open->used = l.used;
+    R.open->use_at = l.use_at;
+    R.open->use_n = l.use_n;
+}
+
+// The 0-based position of the offer in use: a device's Request, else the K2's own contract (its trigger's or its PDO 1 hold);
+// -1 for none.
+int used_offer(const MatchResult &r) {
+    if (r.request_seen) return r.want_pos - 1;
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    return (sk.state == pd::SinkState::Ready || sk.held) && sk.mv > 0 ? int(sk.pos) - 1 : -1;
 }
 
 // What holds the charger's power down now: "45W, hot", "cable 3A"; no row while nothing does or no reason is known.
@@ -1404,7 +1417,7 @@ void limit_row(Rows &R, const pd::PowerCut &p) {
         const std::span<const uint32_t> epr = held::epr_raw();
         const char *word = conn::sv_word(survey::state().entry(pd::SvField::EprList));
         if (!word[0] && epr.empty()) word = K2_P("not asked");   // answered beside other offers than these (a power cut)
-        offers::rows(caps, static_cast<std::size_t>(r.offered()), epr, offers::epr_capable(caps), word, kValCells, emit);
+        offers::rows(caps, static_cast<std::size_t>(r.offered()), epr, offers::epr_capable(caps), word, kValCells, emit, used_offer(r));
         if (r.request_seen) request_row(R, "Used", r, caps);
     }
     const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
@@ -1587,7 +1600,7 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
 }
 
 // The match summary as two list rows, worded by who holds the number down (pdtabs::power_line / data_line):
-// "Pwr 18W of 100W" (the sink draws part of the offer), "Pwr 60W by cable", "Data 5G of 10G". On a link
+// "Pwr 18W" (what the sink asks), "Pwr 60W by cable", "Data 5G of 10G". On a link
 // without a decoded PD contract the Pwr row is the Type-C default budget instead, labelled as a budget
 // ("Pwr up to 2.5W", pdtabs::budget_line): never a bare wattage that reads as a measurement. The row is
 // amber only when the cable is what limits the link; a sink that draws less than it is offered is the
@@ -2224,6 +2237,7 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
     for (int i = 0; i < n; i++) {
         const Rows::R &row = R.r[i];
         uint32_t h = mix_u32(uint32_t(row.c) | uint32_t(row.cut) << 16 | uint32_t(dim) << 24 | uint32_t(row.ct == kWatt) << 25);
+        h = mix_u32(h, uint32_t(row.used) | uint32_t(row.use_at) << 8 | uint32_t(row.use_n) << 16);
         h = pg::mix_cstr(h, row.key);
         h = mix_u32(h, 0x100u);   // key / value separator
         h = pg::mix_str(h, row.v.view());
@@ -2287,6 +2301,12 @@ bool paint_list(const Surface &c, const Rows &R, bool dim,
         kit::paint_texts(c, body, runs, nr, kBg);
         if (kind != kit::OfferKind::None)
             kit::draw_kind_badge(c, kKeyX, static_cast<int16_t>(y + kKeyDy), kind, dim || row.c == kFaint, kBg);
+        if (row.used) {
+            kit::live_mark(c, kUsedX, static_cast<int16_t>(y + 2), kit::kLiveW, kRowPitch - 4, dim);
+            if (row.use_n)
+                kit::live_mark(c, static_cast<int16_t>(kValX + row.use_at * kSmall.adv), static_cast<int16_t>(y + kRowPitch - 2),
+                               static_cast<int16_t>(row.use_n * kSmall.adv), kit::kLiveW, dim);
+        }
     }
     n_io = static_cast<uint8_t>(n);
     return true;
@@ -2526,7 +2546,12 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const pd::BatteryStatus &bst = iq.battery_status.valid ? iq.battery_status : ext.battery_status;
             add_soc_chip(id, bat, bst, false);
         }
-        id.line.fmt<"Asks %wW of %wW offered">(r.want_mw, r.src_max_mw);
+        // Of the offer in use; once for a fixed level asked whole. A Request whose offer is not known: of the charger's best.
+        const pd::Pdo use = offers::pdo_at(*d.caps, static_cast<std::size_t>(r.offered()), held::epr_raw(), static_cast<std::size_t>(r.want_pos - 1));
+        const uint32_t of = offers::pdo_mw(use);
+        id.line.fmt<"Asks %wW">(r.want_mw);
+        if (!of) id.line.fmt<" of %wW offered">(r.src_max_mw);
+        else if (use.type != pd::PdoType::Fixed || round::mw_to_w(of) != round::mw_to_w(r.want_mw)) id.line.fmt<" of %wW">(of);
         return;
     }
     }
@@ -2766,9 +2791,9 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     std::array<pd::Pdo, pd::kMaxPdos> all{};
     const std::span<const pd::Pdo> p = link_offers(*d.caps, d.r->offered(), all);
     charger_chips(s, d, f, p);
-    // the live contract's PDO; a contract outside the listed offers gets a row of its own
+    // the offer in use; a device's contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
-    const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
+    const int use = used_offer(*d.r), live = use < int(p.size()) ? use : -1;
     offers::StackModel m = offers::build_stack(p, live);
     if (live < 0 && ct.valid && ct.mv > 0) {
         const uint32_t ma = ct.op_ma ? ct.op_ma : ct.max_ma;
@@ -3090,9 +3115,8 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     s.pin = true;
     s.icon = int8_t(Icon::Report);
     const bool reading = d.live_vbus_mv >= 1000 && d.ibus_ma >= 0;
-    // The K2's own contract when it is the sink (no device's request seen): its trigger's or its own PDO 1 hold (QA
-    // 2026-12-15: a held 5V 3A read "no PD").
-    const bool own = !r.request_seen && (sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0;
+    // The K2's own contract when it is the sink (no device's request seen; QA 2026-12-15: a held 5V 3A read "no PD").
+    const bool own = !r.request_seen && used_offer(r) >= 0;
     const bool have = r.request_seen || own || (ct.valid && ct.mv > 0);
     SecRow row;
     uint32_t neg_mw = 0;   // 0: no contract, no alarm

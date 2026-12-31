@@ -304,7 +304,38 @@ static void test_stale_is_dim() {
     }
 }
 
+// The V ceiling is the top of the offer in use, a device's or the K2's own (hm::max_volts, as Home's V cell): what the charger
+// lists above it leaves no trace on the page.
+static void test_volts_ceiling_is_the_offer_in_use() {
+    static uint16_t first[LCD_WIDTH * LCD_HEIGHT];
+    for (const uint8_t pos : {uint8_t(2), uint8_t(6)})
+        for (const bool own : {false, true}) {
+            for (const bool more : {true, false}) {
+                fixture();
+                const uint16_t mv = pos == 2 ? 9000 : 9900;
+                contract(pos, mv, 3000);
+                if (own) {
+                    g_stub.contract = {};
+                    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = pos; g_stub.sink.mv = mv; g_stub.sink.ma = 3000;
+                }
+                if (!more) {   // nothing above the offer in use
+                    g_stub.caps.num_pdos = pos;
+                    if (pos == 6) for (int i = 2; i < 5; i++) g_stub.caps.pdos[i] = g_stub.caps.pdos[1];
+                }
+                Ui &ui = fresh_ui();
+                ui.init(0);
+                uint32_t t = 1000;
+                ui.goto_page(static_cast<uint8_t>(Page::Graphs), t);
+                for (int i = 0; i < 20; i++) { set_pm(mv, 1000); step(ui, t); }
+                settle(ui, t);
+                if (more) std::copy(std::begin(g_panel), std::end(g_panel), first);
+                else CHECK_EQ(std::equal(std::begin(g_panel), std::end(g_panel), first), true);
+            }
+        }
+}
+
 int main() {
+    test_volts_ceiling_is_the_offer_in_use();
     test_diff_equals_full_repaint();
     test_info_row_fc_badge();
     test_stale_is_dim();

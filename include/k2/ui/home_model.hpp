@@ -148,11 +148,13 @@ struct ProtoInfo {
     uint32_t ma = 0;          // current rating (limit); 0 unknown
     uint32_t mw = 0;          // AVS power rating
     uint32_t max_mv = 0;      // the source's highest voltage ("max 20V")
-    uint32_t top_mv = 0;      // the source's best offer (pd::better_offer): its volts and amps; 0 unknown
-    uint32_t top_ma = 0;
+    uint32_t offer_lo_mv = 0; // the offer in use (`offer_used`): its lowest volts (0 = one level), highest volts and amps;
+    uint32_t offer_mv = 0;    // else the source's best one (pd::better_offer), its highest volts and amps. 0 unknown
+    uint32_t offer_ma = 0;
     // `mv` and `shown_ma` are live readings, not announced levels (an inline VOOC session): both print with one decimal
     // ("SVOOC 9.0V3.6A"). `shown_ma` is never a rating, so it drives no limit bar, scale or alarm (that is `ma`).
     bool measured = false;
+    bool offer_used = false;
     uint32_t shown_ma = 0;
     uint32_t used_ma = 0;     // a fixed level's agreed current (the RDO's operating current): printed instead of `ma`; 0 unknown
 };
@@ -162,9 +164,12 @@ struct ProtoText {
     StrBuf<20> value;
 };
 void format_proto(const ProtoInfo &p, ProtoText &out);
-// Home's PD box charger line: the source's most powerful offer with that offer's own current ("20V 3.25A"), the fixed one on
-// a tie (pd::better_offer). Without caps, the contract's own level.
-ProtoInfo top_offer(const ProtoInfo &p);
+// Home's PD box charger line: the offer in use ("5-11V 5A", "9V 3A"); with a Request whose offer is not known, the source's best
+// one; without caps, the contract's own level.
+inline constexpr std::size_t kBoxChars = 11;   // font 12 in the box's 66 px; a longer text puts its amps on a second line
+void offer_text(const ProtoInfo &p, StrBuf<20> &out);
+// The V cell's maximum and scale: the top of the offer in use, else the source's highest voltage.
+constexpr uint32_t max_volts(const ProtoInfo &p) { return p.offer_used ? p.offer_mv : p.max_mv; }
 // The protocol row's value is at most this many characters (it ends before the elapsed time and the PC-link icon after it).
 inline constexpr int kProtoChars = 14;
 // Row 2 when VBUS is dark (Mode::Idle): surfaces the waiting classifier without changing Mode::Stale.
@@ -240,13 +245,6 @@ constexpr Pill pill_of(Mode m, Alarm a, std::uint8_t pin = 0, bool vbus_pulsing 
     if (pin == 1 || pin == 2) return Pill::Pin;
     return m == Mode::Stale ? Pill::Last : m == Mode::Idle && !vbus_pulsing ? Pill::NoVbus : Pill::None;
 }
-// "max 20V" for the VBUS cell and "max 5A" for the IBUS cell, from the contract or protocol maximum,
-// never from the live reading. Returns false (and leaves `out` empty) when the source's maximum is
-// unknown or nothing is live: an unplugged tester never prints a stale "max 1.0V".
-bool max_volts_text(Mode m, const ProtoInfo &p, StrBuf<12> &out);
-bool max_amps_text(Mode m, const ProtoInfo &p, StrBuf<12> &out);
-// The same for any quantity: "max 100W" from a maximum in milli-units.
-bool max_text(Mode m, uint32_t max_milli, char unit, StrBuf<12> &out);
 // Alarm line of a hero cell: "92% OF 5A" / "93% OF 100W" (Near) or "OVER 5A LIMIT" (Over); a ledger row's short form
 // (`brief`): "92%" or "OVER". 20 bytes: the longest line, "OVER 3.25A LIMIT", is 16 characters.
 void alarm_text(Alarm a, uint32_t abs, uint32_t max, StrBuf<20> &out, char unit = 'A', bool brief = false);

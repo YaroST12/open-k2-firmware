@@ -68,6 +68,12 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view. `page 5`, `page 6` open Graph entered on that view. A rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
+- Home names the offer in use (user 2026-12-31, replaces the charger's best of 2026-12-05): the V cell's maximum and trend scale are its top
+  voltage, and the `PD CHG/SNK` box shows it over what the sink asks (`5-11V 5A` over `9.90V 5A`, `9V 3A`, `15-28V 5A`). A line holds 11
+  characters of font 12. A longer text (`3.3-21V 3.25A`, `20.50V 3.25A`) puts its amps on a second line, 10 px down, inside its own half: 3 px
+  between its lines, 8 px or more between the charger's half and the sink's, 2 and 7 px in landscape (user 2026-12-31). Shorter texts keep their size and place. A
+  Request whose offer is not known: the charger's best offer and highest voltage.
+- Trends' V ceiling is the same top voltage (`home::max_volts`, user 2026-12-31): `/9V` on a 9 V contract, `/11V` on PPS 5-11V.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
   - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use with the agreed current and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
@@ -852,7 +858,7 @@ Text rows under a heading (user 2026-12-15: layout B, focus-expand; replaces the
 | part | geometry |
 |---|---|
 | Heading | 15 px: the name font 12 `kDim` at x8; chips (`Ident::Chip` kinds; `Plain` reads as dim text) right-aligned to x202, to `kSecChipEnd` when focused (the drill chevron at x202), in the order added; a chip that does not fit is left out whole with the ones after it. Charger: `LIM`, `CABLE 3A`, `PEAK`, `3A?`, `N offers`, the revision; Cable: `LIMIT`, the maker (`fit_data`, 12 cells) or `no e-mark`; Sink: the request state when rejected, `Dual-role`, the Identify revision, the device's name; contract: `Neg 28W`, `Act 25W` |
-| Rows | 15 px, font 12: badge 22 x 12 at x8, value at x34 in unit colours (`draw_units_text`), watts dim right-aligned at x202; the live row a 2 px `kInk` bar at x4 (`kInk2` stale). A 28-cell row fits (`static_assert`) |
+| Rows | 15 px, font 12: badge 22 x 12 at x8, value at x34 in unit colours (`draw_units_text`), watts dim right-aligned at x202; the live row a 2 px `kInk` bar at x4 (`kInk2` stale), the K2's own contract too. A 28-cell row fits (`static_assert`) |
 | Gap | 3 px: ground, a `kRule` hairline, ground |
 | Pinned box (`Section::pin`) | an info box, never focused: a 1 px `kInk3` outline at x2..w-3 with 1 px of ground inside it, the heading and rows at x3..w-3, no gap rule; `pinned_h(n)` = 19 + 15 n px (34 for one row). `Section::icon` puts a 12 px icon at x8 before the name (name at x24); the caller places the box at a fixed y. The outline is the only cue that it is not a row, so no pill or focus colour is used on it |
 | Focus / warn | focused: `kFocusFill` ground, the 3 px `kFocusBar`, the drill; warn (a limiting cable): `kCautionT` ground and a 3 px `kCaution` bar |
@@ -1087,6 +1093,12 @@ The Source tab (the Charger place) leads with the offers. The logic is pure, in 
   (EPR on an EPR-capable charger whose list was not read shows the survey word).
 - PD and EPR PDOs are grouped by current (`5/9/15V 3A`, one current per row, a row never ends in another group's current). PPS and AVS take a row per APDO.
   An AVS range is rated in watts (`15-28V 140W`, `kWatt`).
+- The offer in use wears the live mark of the Overview (`kit::live_mark`, 5.17): a 2 px `kInk` bar left of its badge. In a row of several levels
+  a 2 px line under its digits says which one (user 2026-12-31). The hero stays the charger's best. No mark without a contract, after a detach,
+  or for a Request whose offer is not listed. The K2's own contract is marked too.
+- The Sink tab's line reads `Asks 50W of 55W`: of the offer in use, not of the charger's best. A fixed level asked whole reads `Asks 27W`.
+  A Request whose offer is not known keeps `Asks 27W of 105W offered`. The `Pwr` row below it is the watts alone (`50W`), or `60W by cable`;
+  without a request the charger's best.
 - The row's tail run is drawn from the head's origin with a native pixel offset (`kit::TextRun::dx`). The landscape map stretches run origins, not glyphs,
   so a tail placed by its own origin drifted right.
 - The old `PD`, `Ext` and `EPR` detail rows are folded in (the Ext row survives only as `PDP nW EPR mW` when an EPR rating exists).

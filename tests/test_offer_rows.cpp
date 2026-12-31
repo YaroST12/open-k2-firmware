@@ -78,6 +78,30 @@ static void test_bank_100w() {
     CHECK_EQ(g.cut[1], 0);
 }
 
+// The offer in use: its row, and its level's cells when the row holds several.
+static void test_the_offer_in_use_is_marked() {
+    const pd::SourceCaps c = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000),
+                                      pps(5000, 11000, 5000), pps(5000, 21000, 5000)});
+    const uint32_t epr[] = {0, 0, 0, 0, 0, 0, 0, fixed(28000, 5000), avs_epr(15000, 28000, 140)};
+    const auto marks = [&](int used) {
+        std::string s;
+        offers::rows(c, c.num_pdos, epr, true, "", 19, {&s, [](void *ctx, const offers::Line &l) {
+            std::string &s = *static_cast<std::string *>(ctx);
+            if (l.used) s += std::string(l.key) + " " + std::string(l.text) + " [" + std::string(l.text.substr(l.use_at, l.use_n)) + "]";
+        }}, used);
+        return s;
+    };
+    CHECK_STR(marks(-1).c_str(), "");                    // no contract
+    CHECK_STR(marks(0).c_str(), "PD 5/9/15V 3A [5]");
+    CHECK_STR(marks(1).c_str(), "PD 5/9/15V 3A [9]");
+    CHECK_STR(marks(2).c_str(), "PD 5/9/15V 3A [15]");
+    CHECK_STR(marks(3).c_str(), "PD 20V 5A []");         // alone in its row: the row's mark says it
+    CHECK_STR(marks(4).c_str(), "PPS 5-11V 5A []");      // one of two ranges
+    CHECK_STR(marks(6).c_str(), "");                     // an empty slot
+    CHECK_STR(marks(7).c_str(), "EPR 28V 5A []");
+    CHECK_STR(marks(8).c_str(), "AVS 15-28V 140W []");
+}
+
 static void test_epr_140w_from_the_epr_list() {
     // SPR offers in the live caps; the EPR list (positions 8 on) read by the survey.
     const pd::SourceCaps c = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000),
@@ -330,6 +354,7 @@ int main() {
     test_real_words_and_empty_raw_slots();
     test_hero_is_the_top_mode();
     test_bank_100w();
+    test_the_offer_in_use_is_marked();
     test_epr_140w_from_the_epr_list();
     test_epr_140w_from_the_live_caps();
     test_spr_avs_and_epr_avs_share_the_avs_rows();

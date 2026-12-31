@@ -184,8 +184,8 @@ The live meter. The K2 boots into it.
   - `Max/Peak` (the contract maximum and the session peak) sits at the top right, with the flow arrow.
   - A **limit bar** shows a tick at 90 % of the contract.
   - On entered Home, PLUS / MINUS make V or A the big number instead.
-- **V and A** below: each with its contract value and live value (`20V/20.04V`, `5A/1.83A`) and a trend.
-- **Three info boxes**: by default PD CHG/SNK (what the charger offers and what the sink took), ENERGY (Wh and Ah) and E-MARKER (the cable rating and USB speed). Settings > Home boxes picks each from PD CHG/SNK, ENERGY, DROP, E-MARKER, CC1/2, D+/D-, BATT and LOAD R. A box whose reading starts to move shows a small cyan dot for 5 s.
+- **V and A** below: each with the maximum of the offer in use and its peak (`20V/20.04V`, `5A/1.83A`) and a trend.
+- **Three info boxes**: by default PD CHG/SNK (the charger's offer in use, `5-11V 5A`, over what the sink asks), ENERGY (Wh and Ah) and E-MARKER (the cable rating and USB speed). Settings > Home boxes picks each from PD CHG/SNK, ENERGY, DROP, E-MARKER, CC1/2, D+/D-, BATT and LOAD R. A box whose reading starts to move shows a small cyan dot for 5 s.
 - **Alarms**: power turns amber from 90 % of the contract ("93% OF 100W") and red above it ("OVER 100W LIMIT"). The
   current does the same against the contract current, except on PPS, where the charger runs at its current limit by design.
   Volts have no alarm.
@@ -258,7 +258,7 @@ Entered, OK opens the settings and a long OK holds the picture.
 
 ![Link](img/ui/link.png)
 
-Three slices, one per party on the two ports: **Charger** (the best offer in W, the PD revision, the offer count and the offers), **Cable** (the e-marker rating, vendor and type) and **Sink** (what the device asked for against what was offered). Chips mark exceptions (`LIMIT`, `3A?`, `WARN`, `NO PD`). After a detach the slices stay readable in grey with a **LAST** pill until the next attach. Entered, PLUS / MINUS step the slices and OK opens that slice's actions:
+Three slices, one per party on the two ports: **Charger** (the best offer in W, the PD revision, the offer count and the offers), **Cable** (the e-marker rating, vendor and type) and **Sink** (what the device asks for, of the offer it uses). Chips mark exceptions (`LIMIT`, `3A?`, `WARN`, `NO PD`). After a detach the slices stay readable in grey with a **LAST** pill until the next attach. Entered, PLUS / MINUS step the slices and OK opens that slice's actions:
 
 ![Charger actions](guide/img/link-actions.png)
 

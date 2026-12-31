@@ -535,16 +535,7 @@ static void test_window_cycle() {
 // The old non-PD row printed "max 1.0V 3A" while unplugged. The maxima come from the contract or
 // protocol and only while live.
 static void test_max_text_never_comes_from_live_vbus() {
-    hm::ProtoInfo p;
-    p.kind = hm::ProtoKind::TypeC; p.mv = 5000; p.ma = 3000; p.max_mv = 5000;
-    StrBuf<12> s;
-    for (hm::Mode m : {hm::Mode::NoMeter, hm::Mode::Idle, hm::Mode::Stale}) {
-        CHECK_EQ(hm::max_volts_text(m, p, s) ? 1 : 0, 0);
-        CHECK_EQ(hm::max_amps_text(m, p, s) ? 1 : 0, 0);
-    }
-    CHECK_EQ(hm::max_volts_text(hm::Mode::Live, p, s) ? 1 : 0, 1);
-    CHECK_STR(s.view().data(), "max 5V");
-    // On the page: a 1.0 V leak with a current reading: no "max" text anywhere in the cells.
+    // A 1.0 V leak with a current reading: no "max" text anywhere in the cells.
     Ui &ui = home_ui();
     g_stub.pm = {};
     g_stub.pm.vbus_mv = 1000 - 1; g_stub.pm.current_ma = 3; g_stub.pm.power_mw = 3;
@@ -1093,7 +1084,79 @@ static void test_limit_suffix_on_the_protocol_row() {
     CHECK_EQ(ink_logical(ui, 52, 199, 114, 18, kCautionT), 0);
 }
 
+// The PD CHG/SNK box in every slot and rotation: a text longer than the box puts its amps on a second line inside its own half,
+// the two halves stay apart, and going between one and two lines leaves the box as a fresh page paints it.
+static void test_pd_box_long_texts() {
+    struct State { uint16_t lo, hi, ma, req_mv, req_ma; int chg, snk; };   // chg, snk: lines expected
+    static constexpr State kStates[] = {
+        {3300, 21000, 3250, 9900, 3250, 2, 1}, {5000, 11000, 5000, 9900, 5000, 1, 1}, {3300, 21000, 3250, 20500, 3250, 2, 2},
+        {5000, 21000, 3250, 9900, 3250, 1, 1}, {5000, 11000, 3250, 10500, 3250, 1, 2}, {3300, 21000, 3250, 9000, 3000, 2, 1}};
+    constexpr int kN = int(std::size(kStates));
+    static uint16_t seen[kN + 1][LCD_WIDTH * LCD_HEIGHT];
+    const auto set = [](const State &s) {
+        live_pd(false, s.req_mv, 1500);
+        g_stub.caps.num_pdos = 4;
+        g_stub.caps.pdos[3] = {pd::PdoType::Pps, s.lo, s.hi, s.ma, 0, 0};
+        g_stub.contract.pos = 4; g_stub.contract.mv = s.req_mv;
+        g_stub.contract.op_ma = g_stub.contract.max_ma = s.req_ma;
+    };
+    for (uint8_t rot = 0; rot < 4; rot++)
+        for (int slot = 0; slot < 4; slot++) {   // 3: pulled in by the Rotating box
+            std::array<hm::BoxKind, 3> boxes = {hm::BoxKind::Energy, hm::BoxKind::Drop, hm::BoxKind::Rotating};
+            if (slot < 3) { boxes = {hm::BoxKind::Energy, hm::BoxKind::Drop, hm::BoxKind::Cable}; boxes[std::size_t(slot)] = hm::BoxKind::Pd; }
+            const int bi = slot < 3 ? slot : 2;
+            const auto show = [&](Ui &ui, const State &s) {
+                set(s);
+                run(ui, 8);
+                for (int i = 0; i < 400 && ui.context().keep.boxes.shown(bi) != hm::BoxKind::Pd; i++) run(ui, 1);
+                CHECK_EQ(int(ui.context().keep.boxes.shown(bi)), int(hm::BoxKind::Pd));
+            };
+            Ui &ui = home_ui(rot);
+            ui.set_home_boxes(boxes);
+            for (int k = 0; k <= kN; k++) {   // back to the first at the end
+                show(ui, kStates[k % kN]);
+                std::copy(std::begin(g_panel), std::end(g_panel), seen[k]);
+            }
+            for (int k = 0; k <= kN; k++) {
+                const State &s = kStates[k % kN];
+                Ui &fresh = home_ui(rot);
+                fresh.set_home_boxes(boxes);
+                show(fresh, s);
+                const Rect r = compute_layout(orientation_for(fresh.rotation()).edge, kSlotCenters, kSlotLens, kPanelThickness).content;
+                const int x0 = r.x + kBoxX[bi] * r.w / 224, x1 = r.x + (kBoxX[bi] + kBoxW) * r.w / 224;
+                const int y0 = r.y + kBoxTop * r.h / 240, y1 = r.y + (kBoxTop + kBoxH) * r.h / 240;
+                int diff = 0, edge = 0, lines[2] = {}, last[2] = {}, inner = 0, first_snk = 0;
+                bool was[2] = {};
+                for (int y = y0; y < y1; y++) {
+                    bool has[2] = {};
+                    for (int x = x0; x < x1; x++) {
+                        const uint16_t p = g_panel[y * LCD_WIDTH + x];
+                        diff += p != seen[k][y * LCD_WIDTH + x];
+                        if (p == kBg || y < y0 + (y1 - y0) / 4) continue;   // the ground, the title
+                        const int c = p >> 11 ? 0 : 1;                      // white has red in every shade, the accent none
+                        has[c] = true;
+                        edge += x < x0 + 3;
+                    }
+                    for (int c = 0; c < 2; c++) {
+                        if (has[c] && !was[c]) {
+                            if (lines[c]++) inner = std::max(inner, y - last[c] - 1);
+                            else if (c) first_snk = y;
+                        }
+                        if (has[c]) last[c] = y;
+                        was[c] = has[c];
+                    }
+                }
+                CHECK_EQ(diff, 0);
+                CHECK_EQ(edge, 0);
+                CHECK_EQ(lines[0], s.chg);
+                CHECK_EQ(lines[1], s.snk);
+                CHECK_TRUE(first_snk - last[0] - 1 >= inner + 2);   // two groups, not equal lines
+            }
+        }
+}
+
 int main() {
+    test_pd_box_long_texts();
     test_limit_suffix_on_the_protocol_row();
     test_contract_text();
     test_cable_and_cc_text();

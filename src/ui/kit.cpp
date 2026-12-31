@@ -598,6 +598,8 @@ int draw_units_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::
 }
 
 // ---- Section ---------------------------------------------------------------------------------------------------------
+void live_mark(const Surface &c, int16_t x, int16_t y, int16_t w, int16_t h, bool dim) { gfx_fill(c, x, y, w, h, dim ? kInk2 : kInk); }
+
 void SecOut::row(const SecRow &r) {
     n_++;
     if (!c_) {   // the hash pass
@@ -622,9 +624,9 @@ void SecOut::row(const SecRow &r) {
     if (r.badge != SecRow::None) holes[nh++] = {kSecBadgeX, static_cast<int16_t>(ty), kBadgeW, kBadgeH};
     if (vw) holes[nh++] = {tx, ty, vw, static_cast<int16_t>(kLabelFont.height)};
     if (ww) holes[nh++] = {static_cast<int16_t>(kSecRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
-    if (r.live) holes[nh++] = {kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4)};
+    if (r.live) holes[nh++] = {kSecLiveX, static_cast<int16_t>(y + 2), kLiveW, static_cast<int16_t>(kSecRowH - 4)};
     if (!moved) fill_except(c, {gx_, y, static_cast<int16_t>(c.w - gx_ - rin_), kSecRowH}, holes, nh, ground_);
-    if (r.live) gfx_fill(c, kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4), dim ? kInk2 : kInk);
+    if (r.live) live_mark(c, kSecLiveX, static_cast<int16_t>(y + 2), kLiveW, static_cast<int16_t>(kSecRowH - 4), dim);
     if (r.badge != SecRow::None && !moved) badge_box(c, kSecBadgeX, ty, r.badge, r.key, dim, ground_);
     static constexpr uint16_t kRowInk[4] = {kInk, kInk, kInk2, kCaution};
     if (vw) {

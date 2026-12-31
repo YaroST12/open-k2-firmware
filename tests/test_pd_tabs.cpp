@@ -87,8 +87,8 @@ static void test_cable_speed() {
 static void test_power_line() {
     struct C { Terms t; bool assumed; const char *text; bool warn; };
     static const C cases[] = {
-        {{100, 100, 18}, false, "18W of 100W", false},          // the phone draws part of the offer: normal, neutral
-        {{100, 60, 18}, false, "18W of 100W", false},           // a thin cable that still carries the draw is no finding
+        {{100, 100, 18}, false, "18W", false},                  // the phone draws part of the offer: normal, neutral
+        {{100, 60, 18}, false, "18W", false},                   // a thin cable that still carries the draw is no finding
         {{100, 60, kUnknown}, false, "60W by cable", true},     // the cable holds a bigger offer down: the one amber case
         {{100, 60, 80}, false, "60W by cable", true},
         {{100, 60, kUnknown}, true, "60W by cable?", false},    // no e-marker read: 3 A assumed, not alarming
@@ -96,10 +96,10 @@ static void test_power_line() {
         {{60, 60, 60}, false, "60W", false},
         {{30, 100, 100}, false, "30W", false},                  // the source is the small one: plain
         {{kUnknown, kUnknown, kUnknown}, false, "?", false},
-        {{kUnknown, 100, 18}, false, "18W of 100W", false},
+        {{kUnknown, 100, 18}, false, "18W", false},
         {{240, 240, 240}, false, "240W", false},
         {{240, 100, kUnknown}, true, "100W by cable?", false},
-        {{240, 240, 100}, false, "100W of 240W", false},
+        {{240, 240, 100}, false, "100W", false},
     };
     for (const C &c : cases) {
         char b[32];

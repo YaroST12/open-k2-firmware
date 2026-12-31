@@ -361,48 +361,101 @@ static void test_shell_label_and_home_row_agree_on_a_live_session() {
     CHECK_EQ(static_cast<int>(derive_proto(none).kind), static_cast<int>(ProtoKind::None));
 }
 
-// Home's PD box names the charger's most powerful offer with that offer's own volts and amps (user 2026-12-23, a laptop
-// on 20V 3.25A under a "21V 3A" PPS line). A tie goes to the fixed offer, then to the higher voltage.
+// Home's PD box names the offer in use (user 2026-12-31, a phone on PPS 5-11V behind a 21V 105W charger). A Request whose offer is
+// not in the list: the charger's most powerful offer with its own volts and amps; a tie goes to the fixed offer, then to the
+// higher voltage.
 static pd::Pdo apdo(pd::PdoType t, uint16_t lo, uint16_t hi, uint16_t ma, uint32_t mw = 0) {
     pd::Pdo p;
     p.type = t; p.raw = 1; p.min_mv = lo; p.max_mv = hi; p.max_ma = ma; p.max_mw = mw;
     return p;
 }
 static std::string top_text(const pd::SourceCaps &c, uint8_t pos, uint16_t mv) {
-    ProtoText t;
-    format_proto(top_offer(derive_proto(pd_source(c, pos, mv))), t);
-    return std::string(t.value.view());
+    StrBuf<20> t;
+    offer_text(derive_proto(pd_source(c, pos, mv)), t);
+    // Whole, or the volts and the amps each on a line of the box.
+    const std::string_view v = t.view();
+    CHECK_EQ(v.size() <= kBoxChars || (v.find(' ') <= kBoxChars && v.size() - v.find(' ') - 1 <= kBoxChars), true);
+    return std::string(t.view());
 }
-static void test_pd_box_names_the_most_powerful_offer() {
+static void test_pd_box_without_the_offer_names_the_most_powerful() {
     pd::SourceCaps z;   // ZIMI: 5/9/12/15V 3A, 20V 2A, PPS 5-11V 3A, PPS 5-20V 2A
     z.valid = true; z.num_pdos = 7;
     z.pdos[0] = fixed(5000, 3000); z.pdos[1] = fixed(9000, 3000); z.pdos[2] = fixed(12000, 3000); z.pdos[3] = fixed(15000, 3000);
     z.pdos[4] = fixed(20000, 2000);
     z.pdos[5] = apdo(pd::PdoType::Pps, 5000, 11000, 3000);
     z.pdos[6] = apdo(pd::PdoType::Pps, 5000, 20000, 2000);
-    CHECK_STR(top_text(z, 1, 5000).c_str(), "15V 3A");    // 45 W beats the 40 W at 20 V, on a 5 V contract
-    CHECK_STR(top_text(z, 6, 9000).c_str(), "15V 3A");    // and on a PPS contract
+    CHECK_STR(top_text(z, 11, 5000).c_str(), "15V 3A");    // 45 W beats the 40 W at 20 V
     pd::SourceCaps l = z;   // a 65 W brick: the 21 V PPS carries 63 W only
     l.pdos[4] = fixed(20000, 3250); l.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 3000);
-    CHECK_STR(top_text(l, 5, 20000).c_str(), "20V 3.25A");
+    CHECK_STR(top_text(l, 11, 20000).c_str(), "20V 3.25A");
     pd::SourceCaps t = z;   // ties at 60 W: the fixed offer, then the higher voltage
     t.num_pdos = 2; t.pdos[0] = fixed(15000, 4000); t.pdos[1] = fixed(20000, 3000);
-    CHECK_STR(top_text(t, 1, 15000).c_str(), "20V 3A");
+    CHECK_STR(top_text(t, 11, 15000).c_str(), "20V 3A");
     t.pdos[0] = fixed(12000, 5000); t.pdos[1] = apdo(pd::PdoType::Pps, 5000, 20000, 3000);
-    CHECK_STR(top_text(t, 1, 12000).c_str(), "12V 5A");
-    CHECK_EQ(derive_proto(pd_source(t, 1, 12000)).max_mv, 20000);   // "max 20V" stays the highest voltage
+    CHECK_STR(top_text(t, 11, 12000).c_str(), "12V 5A");
+    CHECK_EQ(max_volts(derive_proto(pd_source(t, 11, 12000))), 20000);   // the V cell: the charger's highest voltage
     pd::SourceCaps p = z;   // a PPS with the most power: its own max V and max A
     p.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 5000);
-    CHECK_STR(top_text(p, 1, 5000).c_str(), "21V 5A");
+    CHECK_STR(top_text(p, 11, 5000).c_str(), "21V 5A");
     const pd::SourceCaps e = caps_epr();   // EPR fixed 28V 5A ties the AVS 28V: the fixed offer
-    CHECK_STR(top_text(e, 4, 20000).c_str(), "28V 5A");
+    CHECK_STR(top_text(e, 11, 20000).c_str(), "28V 5A");
     pd::SourceCaps a = z;   // an AVS above: 140 W at 28 V is 5 A
     a.num_pdos = 8; a.pdos[7] = apdo(pd::PdoType::Avs, 15000, 28000, 0, 140000);
-    CHECK_STR(top_text(a, 1, 5000).c_str(), "28V 5A");
+    CHECK_STR(top_text(a, 11, 5000).c_str(), "28V 5A");
+}
+
+
+static void test_pd_box_and_v_cell_name_the_offer_in_use() {
+    pd::SourceCaps c;   // Baseus 140W: 5/9/15V 3A, 20V 5A, PPS 5-11V 5A, PPS 5-21V 5A; EPR 28V 5A, AVS 15-28V 140W
+    c.valid = true; c.epr = true; c.num_pdos = 9;
+    c.pdos[0] = fixed(5000, 3000); c.pdos[1] = fixed(9000, 3000); c.pdos[2] = fixed(15000, 3000); c.pdos[3] = fixed(20000, 5000);
+    c.pdos[4] = apdo(pd::PdoType::Pps, 5000, 11000, 5000);
+    c.pdos[5] = apdo(pd::PdoType::Pps, 5000, 21000, 5000);
+    c.pdos[7] = fixed(28000, 5000);
+    c.pdos[8] = apdo(pd::PdoType::Avs, 15000, 28000, 0, 140000);
+    const auto top = [&](uint8_t pos, uint16_t mv) { return max_volts(derive_proto(pd_source(c, pos, mv))); };
+    CHECK_STR(top_text(c, 5, 9900).c_str(), "5-11V 5A");   // the OnePlus 15
+    CHECK_EQ(top(5, 9900), 11000);
+    CHECK_STR(top_text(c, 2, 9000).c_str(), "9V 3A");
+    CHECK_EQ(top(2, 9000), 9000);
+    CHECK_STR(top_text(c, 8, 28000).c_str(), "28V 5A");
+    CHECK_EQ(top(8, 28000), 28000);
+    CHECK_STR(top_text(c, 9, 20000).c_str(), "15-28V 5A");
+    CHECK_EQ(top(9, 20000), 28000);
+    CHECK_EQ(derive_proto(pd_source(c, 5, 9900)).max_mv, 28000);   // what the remote sends: the charger's highest, unchanged
+    CHECK_STR(top_text(c, 7, 9000).c_str(), "28V 5A");             // an empty slot: the offer is not known
+    // The K2's own PPS contract: the range, while the footer keeps the level it holds.
+    const pd::SinkStatus own = own_sink(pd::SinkState::Ready, false, 5, 9900, 5000);
+    ProtoSource s = pd_source(c, 2, 9000);
+    s.sink = &own;
+    const ProtoInfo p = derive_proto(s);
+    StrBuf<20> t;
+    offer_text(p, t);
+    CHECK_STR(t.c_str(), "5-11V 5A");
+    CHECK_EQ(max_volts(p), 11000);
+    CHECK_EQ(p.hi_mv, 9900);
+    // A power cut changes the list: the same position now reads less.
+    c.pdos[4].max_ma = 3250;
+    CHECK_STR(top_text(c, 5, 9900).c_str(), "5-11V 3.25A");
+    // Longer than the box: whole all the same, the box breaks it over two lines.
+    c.pdos[4] = apdo(pd::PdoType::Pps, 5000, 21000, 3250);
+    CHECK_STR(top_text(c, 5, 9900).c_str(), "5-21V 3.25A");
+    c.pdos[4] = apdo(pd::PdoType::Pps, 3300, 21000, 3250);
+    CHECK_STR(top_text(c, 5, 9900).c_str(), "3.3-21V 3.25A");
+    c.pdos[4] = pd::decode_pdo(3u << 30 | 2u << 28 | 325);   // SPR AVS to 20 V
+    CHECK_STR(top_text(c, 5, 12000).c_str(), "9-20V 3.25A");
+    // A PPS keep-alive with no caps, a legacy level: no offer in use, the V cell keeps the source's highest.
+    ProtoSource q; q.fc = Protocol::Qc2_9V; q.vbus_mv = 9000;
+    CHECK_EQ(max_volts(derive_proto(q)), 12000);
+    ProtoSource k = pd_source(c, 5, 9000); k.caps = nullptr;
+    offer_text(derive_proto(k), t);
+    CHECK_STR(t.c_str(), "9V");
+    CHECK_EQ(max_volts(derive_proto(k)), 0);
 }
 
 int main() {
-    test_pd_box_names_the_most_powerful_offer();
+    test_pd_box_without_the_offer_names_the_most_powerful();
+    test_pd_box_and_v_cell_name_the_offer_in_use();
     test_shell_label_and_home_row_agree_on_a_live_session();
     test_inline_vooc_session_shows_measured_level_and_current();
     test_pd_fixed();

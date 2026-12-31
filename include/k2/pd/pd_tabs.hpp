@@ -142,8 +142,8 @@ struct Cat {   // a bounded append into a caller's buffer, NUL-terminated by end
     constexpr std::size_t end() { if (!out.empty()) out[n] = '\0'; return n; }
 };
 
-// "Pwr": "18W of 100W" (the sink draws part of the offer), "60W by cable" (the cable holds it down; "?" after it when
-// the cable is only assumed to be 3 A), "100W" (one party known, or all agree), "?" (nothing known).
+// "Pwr": "18W" (what the sink asks; the line above names the offer it is of), "60W by cable" (the cable holds it down; "?"
+// after it when the cable is only assumed to be 3 A), "100W" (no request: the charger's best), "?" (nothing known).
 constexpr std::size_t power_line(std::span<char> out, const Terms &t, bool cable_assumed, bool &warn) {
     Cat c{out};
     warn = false;
@@ -154,9 +154,6 @@ constexpr std::size_t power_line(std::span<char> out, const Terms &t, bool cable
         c.s(K2_P(" by cable"));
         if (cable_assumed) c.s("?");
         else warn = true;
-    } else if (lim.limit == Who::Sink) {
-        c.s(" of ");
-        c.w(t.source >= 0 ? t.source : t.cable);
     }
     return c.end();
 }

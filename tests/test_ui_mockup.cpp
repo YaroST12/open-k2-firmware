@@ -10,6 +10,7 @@
 #include "fake_lcd.h"
 #include "ui_stubs.h"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/core/held.hpp"
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"
 #include "diag_fixture.h"
@@ -163,8 +164,79 @@ static void ring_frames(Ui& ui, uint32_t& t) {
     }
 }
 
+// The offer in use (Home's V box and PD CHG/SNK box, Link > Charger's mark, Link > Sink's line), a charger with SPR and EPR offers:
+// a phone on a PPS range, a fixed level inside a shared row, an EPR AVS, no contract, and the two longest ranges Home's box meets.
+// Then the K2's own contract. Frames: offer_<case>_{home,charger,sink,trends,link}.
+static void offer_frames() {
+    using pd::PdoType;
+    struct Case { const char* name; int pos; uint16_t mv, ma; bool epr; pd::Pdo pps; bool own = false; };
+    constexpr std::size_t kCases = 8;
+    const pd::Pdo pps11 = {PdoType::Pps, 5000, 11000, 5000, 1, 0};
+    const Case cases[kCases] = {
+        {"phone_pps", 5, 9900, 5000, false, pps11},
+        {"fixed_9v", 2, 9000, 3000, false, pps11},
+        {"epr_avs", 9, 20000, 5000, true, pps11},
+        {"no_contract", 0, 0, 0, false, pps11},
+        {"long_5_21", 5, 9900, 3250, false, {PdoType::Pps, 5000, 21000, 3250, 1, 0}},
+        {"long_3v3_21", 5, 9900, 3250, false, {PdoType::Pps, 3300, 21000, 3250, 1, 0}},
+        {"long_both", 5, 20500, 3250, false, {PdoType::Pps, 3300, 21000, 3250, 1, 0}},
+        {"k2_own_9v", 2, 9000, 3000, false, pps11, true}};
+    static StubState saved;
+    saved = g_stub;
+    static Ui uis[kCases];   // a session each: nothing of the case before is LAST here
+    uint32_t t = 1000;
+    for (std::size_t k = 0; k < kCases; k++) {
+        const Case& c = cases[k];
+        fixture();
+        g_stub.session = 5000 + uint32_t(k);
+        held::reset();
+        pd::SourceCaps& s = g_stub.caps;
+        s.pdos = {};
+        s.pdos[0] = {PdoType::Fixed, 5000, 5000, 3000, 1, 15000};
+        s.pdos[1] = {PdoType::Fixed, 9000, 9000, 3000, 1, 27000};
+        s.pdos[2] = {PdoType::Fixed, 15000, 15000, 3000, 1, 45000};
+        s.pdos[3] = {PdoType::Fixed, 20000, 20000, 5000, 1, 100000};
+        s.pdos[4] = c.pps;
+        s.pdos[5] = {PdoType::Pps, 5000, 21000, 5000, 1, 0};
+        s.num_pdos = 6;
+        if (c.epr) {
+            s.epr = true; s.num_pdos = 9;
+            s.pdos[7] = {PdoType::Fixed, 28000, 28000, 5000, 1, 140000};
+            s.pdos[8] = {PdoType::Avs, 15000, 28000, 5000, 1, 140000};
+        }
+        g_stub.contract = {};
+        g_stub.sink = {};
+        if (c.own) {
+            g_stub.sink.state = pd::SinkState::Ready;
+            g_stub.sink.pos = uint8_t(c.pos); g_stub.sink.mv = c.mv; g_stub.sink.ma = c.ma;
+        } else if (c.pos) {
+            g_stub.contract.valid = g_stub.contract.ready = true;
+            g_stub.contract.pos = uint8_t(c.pos); g_stub.contract.mv = c.mv;
+            g_stub.contract.op_ma = g_stub.contract.max_ma = c.ma;
+        }
+        g_stub.pm.vbus_mv = c.pos ? c.mv - 20 : 5080; g_stub.pm.current_ma = 1830;
+        g_stub.pm.power_mw = g_stub.pm.vbus_mv * 1830 / 1000;
+        Ui& ui = uis[k];
+        ui.init(t);
+        ui.configure_rotation(false, rot_pages());
+        char nm[48];
+        const auto frame = [&](const char* page) {
+            for (int i = 0; i < 40; i++) ui.tick(t += 50);   // past the wake toast and the settling windows
+            std::snprintf(nm, sizeof nm, "offer_%s_%s", c.name, page);
+            render(ui, t, nm);
+        };
+        ui.goto_page(uint8_t(Page::Home), t += 100); frame("home");
+        ui.goto_page(kConnTabAlias, t += 100); frame("charger");
+        ui.goto_page(kConnTabAlias + 2, t += 100); frame("sink");
+        ui.goto_page(uint8_t(Page::Graphs), t += 100); frame("trends");
+        ui.open_place(bench::Place::Charger, t += 100); frame("link");
+    }
+    g_stub = saved;
+}
+
 int main() {
     if (const char* r = std::getenv("K2_ROT")) g_rot = std::atoi(r) & 3;
+    offer_frames();
     fixture();
     Ui ui;
     ui.init(0);
