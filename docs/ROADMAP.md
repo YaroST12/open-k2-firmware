@@ -89,6 +89,9 @@ Rules:
 
 ## Current bugs
 
+- **Link's CONTRACT box shows a refused Request as the contract** 2026-12-31, found by reading the code, not seen on a K2: after a Reject the box keeps
+  the volts, amps and watts of the refused Request; only the Sink section says `Rejected`. Home, the Charger page and the offer mark already leave it out
+  (`pd::Contract::refused()`). **Left:** show the contract that still stands, or `refused`.
 - **UFCS: a charger that accepts a level and never says it is ready fails the row** 2026-12-31, Anker A120M, 1.4.3-840, 1 of 639 runs (Light): Request 5 V,
   Accept 6 ms after its ACK, our ACK, then no Power_Ready in 600 ms and no other frame; VBUS stood at 5.17 V. Good rows had Power_Ready within 88 ms (9597
   Requests). The port restart behind it came from the K2's own bus reset at the end of the wait. The row read "voltage not reached at 5.17 V".
