@@ -4,6 +4,7 @@
 // drawing here.
 #pragma once
 #include <cstdint>
+#include "k2/core/current_warn.hpp"
 #include "k2/fastcharge/fastcharge_classify.hpp"
 #include "k2/pd/cable_kelvin.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -18,6 +19,7 @@ void rp_text(StrBuf<24> &out, bool have_reading, std::uint8_t active_cc, int32_t
 // "32C" (whole degrees, round half away from zero) or "n/a" without a die reading; the page draws the "MCU" label.
 void mcu_text(StrBuf<24> &out, bool valid, int32_t deci_c);
 void mcu_hot_text(StrBufBase &out, int degrees);   // the "K2 is hot" warning's words (k2/core/mcu_heat.hpp)
+void warning_text(StrBufBase &out, curwarn::Warning w);   // those, or "Over 10A: 10.5A"
 
 enum class Tone : uint8_t { Ok, Info, Caution, Dim };
 

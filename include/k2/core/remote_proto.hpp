@@ -37,7 +37,8 @@
 //                                    fc = fastcharge::Protocol verdict; flags bit0 ADC reading
 //                                    valid, bit1 board NTC temperature valid, bit2 NTC calibrated,
 //                                    bit3 MCU temperature valid, bit4 the "K2 is hot" warning is on, bit5 its
-//                                    input is injected (DebugLink op 3); then mcu_temp_deci_c(i16), then the link
+//                                    input is injected (DebugLink op 3), bit6 the "Over 6A" warning is on, bit7
+//                                    "Over 10A"; then mcu_temp_deci_c(i16), then the link
 //                                    block and the reset flags, then inline_cause(1, pd::InlineCause: what latched
 //                                    the inline state, 0 while not inline), then the charger survey: flags(1, bit0
 //                                    running) resolved(1) planned(1) (the "Reading charger n/m" of the Connection
@@ -1330,6 +1331,7 @@ struct StateInfo {
 // In StateInfo::adc_flags, above the reading bits: the "K2 is hot" warning is on; its input is the lab reading of DebugLink op 3
 // (mcu_temp_deci_c stays the sensor's). An older firmware leaves both 0.
 constexpr uint8_t kStateMcuHot = 0x10, kStateMcuInjected = 0x20;
+constexpr uint8_t kStateOver6a = 0x40, kStateOver10a = 0x80;   // the current warnings (k2/core/current_warn.hpp); an older firmware leaves both 0
 constexpr uint8_t kStatePdDetached = 0x80;   // in StateInfo::survey_flags (link_flags is full): detached by `pd detach`
 constexpr uint8_t kStateCableKept3a = 0x04;  // there too: asked as a 5 A cable, the charger kept 3 A on this attach
 constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 << 2,

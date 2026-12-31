@@ -8,7 +8,7 @@
 
 #include <span>
 #include <string_view>
-#include "k2/core/mcu_heat.hpp"
+#include "k2/core/current_warn.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
@@ -1031,11 +1031,11 @@ void HomePage::paint_info(const Frame &f) {
     } else if (row1_val_col == kError || row1_val_col == kCaution) {
         diag_fill = row1_val_col;
     }
-    // The K2's own "hot" warning takes this row, amber, unless it already shows red (a failed link, crossed CC).
-    if (mcuheat::monitor.hot() && diag_fill != kError) {
+    // The K2's own warning (too hot, too much current) takes this row, amber, unless it already shows red (a failed link, crossed CC).
+    if (const curwarn::Warning w = curwarn::warning(); w && diag_fill != kError) {
         row1_tag = {};
         dt.value.clear();
-        mcu_hot_text(dt.value, mcuheat::monitor.degrees());
+        warning_text(dt.value, w);
         row1_val = dt.value.view();
         diag_fill = kCaution;
     }

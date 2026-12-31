@@ -1020,6 +1020,7 @@ std::optional<Metrics> read_display() {   // no filter in the stub: a test sets 
     return g_stub.pm_display_set ? g_stub.pm_display : g_stub.pm;
 }
 std::optional<Metrics> read_raw() { return read(); }
+bool fresh(std::uint32_t) { return g_stub.pm_online && g_stub.pm_fresh; }
 void set_smoothing(smoothing::Preset p) { g_stub.smoothing_applied = p; }
 smoothing::Preset smoothing_preset() { return g_stub.smoothing_applied; }
 std::optional<std::int32_t> vbus_fast_mv() {

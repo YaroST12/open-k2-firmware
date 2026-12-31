@@ -60,6 +60,15 @@ class State(unittest.TestCase):
         self.assertIn("mcu_hot: True", text)
         self.assertIn("mcu_temp_injected: True", text)
 
+    def test_current_warning_bits(self):
+        for flags, want in ((11, (False, False)), (11 | 64, (True, False)), (11 | 128, (False, True))):
+            tail = bytearray(STATE_TAIL)
+            tail[13] = flags
+            s = kr.decode_state(STATE_HEAD + bytes(tail))
+            self.assertEqual((s["over_6a"], s["over_10a"]), want)
+            self.assertFalse(s["mcu_hot"])
+        self.assertIn("over_10a: True", kr.render("state", dict(s)))
+
     def test_old_firmware_without_tail(self):
         s = kr.decode_state(STATE_HEAD)
         self.assertEqual(s["vbus_mv"], 20000)

@@ -21,6 +21,7 @@
 #include "k2/core/eekeep.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
+#include "k2/core/current_warn.hpp"
 #include "k2/core/mcu_heat.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/loop_stats.hpp"
@@ -401,7 +402,8 @@ remote::StateInfo Remote::state() {
         s.mcu_temp_deci_c = static_cast<int16_t>(a->mcu.deci_c);
         s.adc_flags = 1u | (a->temp.valid ? 2u : 0u) | (a->temp.calibrated ? 4u : 0u) | (a->mcu.valid ? 8u : 0u);
     }
-    s.adc_flags |= (mcuheat::monitor.hot() ? remote::kStateMcuHot : 0u) | (mcuheat::monitor.injected() ? remote::kStateMcuInjected : 0u);
+    s.adc_flags |= (mcuheat::monitor.hot() ? remote::kStateMcuHot : 0u) | (mcuheat::monitor.injected() ? remote::kStateMcuInjected : 0u) |
+                   (curwarn::monitor.on(curwarn::kOver6) ? remote::kStateOver6a : 0u) | (curwarn::monitor.on(curwarn::kOver10) ? remote::kStateOver10a : 0u);
     s.fc = static_cast<uint8_t>(fastcharge::label());   // SVOOC while a proven session is live, like Home
     const pd::Link &link = ui_.link();
     const uint32_t now = systick::millis();

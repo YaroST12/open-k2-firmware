@@ -227,6 +227,7 @@ struct StubState {
     std::uint32_t cable_seq = 0;       // fusb302::cable_seq()
     k2::power::Metrics pm{};
     bool pm_online = true;
+    bool pm_fresh = true;         // power::fresh(): false = the chip stopped answering, pm keeps its last values
     int32_t vbus_ceiling_mv = 0;  // > 0: a request moves VBUS to its target, clamped here (a converter that stops short); a release goes back to 5 V
     bool pm_fast_set = false;     // pm_fast_mv overrides power::vbus_fast_mv(); unset it follows pm.vbus_mv
     int32_t pm_fast_mv = 0;       // pm is the 2.5 s average, this the un-averaged latest sample

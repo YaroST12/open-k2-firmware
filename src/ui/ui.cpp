@@ -25,7 +25,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/pill_hold.hpp"
-#include "k2/core/mcu_heat.hpp"
+#include "k2/core/current_warn.hpp"
 #include "k2/pd/diag_live.hpp"
 #include "k2/ui/ui_lines.hpp"
 #include "k2/pd/emk_ra.hpp"
@@ -2417,11 +2417,11 @@ void Ui::refresh(uint32_t now_ms) {
     pump_paint(now_ms);
 }
 
-// Home and Graphs say "K2 is hot" in their own warning row. The shared line says it elsewhere, but not over a charger test or a
-// PD Spec / PD Stress run and its results, a stored card or a twin's Details, a QR code, or a red diagnosis. A page's own
-// status pill goes over it.
-bool Ui::heat_line_wanted() const {
-    if (!mcuheat::monitor.hot() || page_ == Page::ChargerTest || current().hides_strip()) return false;
+// Home and Graphs say "K2 is hot" or "Over 6A" in their own warning row. The shared line says it elsewhere, but not over a
+// charger test or a PD Spec / PD Stress run and its results, a stored card or a twin's Details, a QR code, or a red diagnosis.
+// A page's own status pill goes over it.
+bool Ui::warning_line_wanted() const {
+    if (!curwarn::warning() || page_ == Page::ChargerTest || current().hides_strip()) return false;
     if (!depth_) return page_ != Page::Home && page_ != Page::Graphs;
     const Menu m = menu();
     if (m == Menu::Diagnosis) return DiagnosisPage::stamp_of(pd::diag::live::report()) != kit::Verdict::Fail;
@@ -2436,8 +2436,8 @@ bool Ui::heat_line_wanted() const {
 void Ui::draw_release_notice(bool if_gone) {
     const bool releasing = release_line_up();
     if (!releasing) lcd::pill_hold.drop(false, lcd::Pill::Safety);
-    const bool heat = heat_line_wanted();
-    if (!heat) lcd::pill_hold.drop(false, lcd::Pill::Warning);
+    const bool warn = warning_line_wanted();
+    if (!warn) lcd::pill_hold.drop(false, lcd::Pill::Warning);
     if (releasing) {
         const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Safety);   // a passing toast never hides it
         const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
@@ -2456,12 +2456,12 @@ void Ui::draw_release_notice(bool if_gone) {
         draw_toast(ctx_.content, FooterTone::Info, line);
     }
 #endif
-    else if (heat) {
-        const int deg = mcuheat::monitor.degrees();
-        if (!if_gone || deg != heat_drawn_ || !lcd::pill_hold.held(false, lcd::Pill::Warning)) {
-            heat_drawn_ = static_cast<std::uint8_t>(deg);
+    else if (warn) {
+        const curwarn::Warning w = curwarn::warning();
+        if (!if_gone || w != warn_drawn_ || !lcd::pill_hold.held(false, lcd::Pill::Warning)) {
+            warn_drawn_ = w;
             StrBuf<20> line;
-            mcu_hot_text(line, deg);
+            warning_text(line, w);
             const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Warning);
             draw_toast(ctx_.content, FooterTone::Caution, line.view());
         }
