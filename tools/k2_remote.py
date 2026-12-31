@@ -280,6 +280,7 @@ CONN_TABS = ["source", "cable", "sink"]
 CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "cable": CONN_ALIAS_BASE + 1, "emarker": CONN_ALIAS_BASE + 1,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
+CABLE_LIBRARY = "cables"   # Tools > Cable library: its menu name, emarker, opens Connection's Cable tab since the old numbering
 # Menu pages `page` can open directly: every menu but Share (needs a record), QrTest (needs its params) and the retired Cable R
 # ("cabler", 1.4: the slot stays so later numbers hold), as Ui::goto_page refuses those (tests/test_page_names.py pins them).
 RETIRED_MENUS = {"cabler": "1.4", "blackbox": "1.4.3 (captures: k2_remote blackbox, the web)"}
@@ -6920,7 +6921,8 @@ def cmd_identify_device(link, a, sleep=time.sleep, clock=time.monotonic):
 
 def page_index(text):
     """Page to show, by name or index: a rotation page, `connection`/`diag`, or a Connection tab
-    (`source` `cable` `sink`; the old names `pd` `emarker` `identify` map to the tabs). ValueError otherwise."""
+    (`source` `cable` `sink`; the old names `pd` `emarker` `identify` map to the tabs), `cables` = the Cable library.
+    ValueError otherwise."""
     t = str(text).strip().lower()
     if t.startswith("connection") and len(t) > len("connection"):
         t = t[len("connection"):].strip()   # the long form "connection sink" = the Connection tab "sink"
@@ -6928,13 +6930,15 @@ def page_index(text):
         return PAGES.index(t)
     if t in CONN_ALIASES:
         return CONN_ALIASES[t]
+    if t == CABLE_LIBRARY:
+        return PAGES.index("emarker")
     if t in OPENABLE_MENUS:
         return PAGES.index(t)
     if t.isdigit() and int(t) < ROTATION_PAGES:
         return int(t)
     if t in RETIRED_MENUS:
         raise ValueError(f"{t}: removed in {RETIRED_MENUS[t]}")
-    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + list(CONN_TABS)))
+    names = list(dict.fromkeys(list(PAGES[:ROTATION_PAGES]) + list(OPENABLE_MENUS) + [CABLE_LIBRARY] + list(CONN_TABS)))
     raise ValueError(f"page must be one of {', '.join(names)} (old names: pd emarker identify) or 0..{ROTATION_PAGES - 1}")
 
 
@@ -8410,8 +8414,8 @@ def build_parser():
     sr.add_argument("--sink-cap-ext", choices=SINK_CAP_EXT_MODES, default=None,
                     help="before the run, set how the sink answers Get_Sink_Cap_Extended: skedb (the firmware default, "
                          "Sink_Capabilities_Extended: AVS + PPS capable), not-supported or silent; RAM only, reboot = skedb")
-    sg = sub.add_parser("page", help="switch page: home detail chargertest lines tools settings (or 0..5), connection [source cable sink], diag; "
-                     "old names pd/emarker/identify open Connection's tab; closes any open submenu")
+    sg = sub.add_parser("page", help="switch page: home detail chargertest lines tools settings (or 0..5), connection [source cable sink], diag, "
+                     "cables (the Cable library); old names pd/emarker/identify open Connection's tab; closes any open submenu")
     sg.add_argument("page", type=_page_arg, metavar="PAGE")
     sf = sub.add_parser("fc", help="active fast-charge trigger (puts up to 20 V on the output)")
     sfs = sf.add_subparsers(dest="fc_cmd", required=True)

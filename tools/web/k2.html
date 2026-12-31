@@ -1017,7 +1017,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec" id="cab-acts" aria-label="Cable actions"></section>
     <section class="k-sec k-span" id="c-cable" aria-label="Cable e-marker"><div class="k-shd"><span>E-marker</span><span class="k-shd-r" id="em-age"></span></div><div class="k-pad" id="emarker"></div></section>
     <section class="k-sec k-span" id="c-learn" aria-label="E-marker learn" hidden><div class="k-shd"><span>Learn a cable</span><span></span></div><div class="k-pad" id="learn"></div></section>
-    <section class="k-sec k-span" id="c-saved" aria-label="Saved cables"><div class="k-shd"><span>Saved cables (Tools: Spoof)</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
+    <section class="k-sec k-span" id="c-saved" aria-label="Cable library"><div class="k-shd"><span>Cable library</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
   </div>
 
     <section class="card k-pan k-wide" id="c-cards" data-page="cards" aria-label="Charger library">
@@ -14657,7 +14657,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     cr.hidden = !par; if (par) { cr.href = "#" + par; cr.innerHTML = "&lsaquo;<span class=\"k-ph-hide\"> " + K2Kit.esc(K2Kit.pageTitle(par)) + "</span>"; }
     paintShell(); routeNote(); kitPaint();
     if (r === "history") K2Dash.history();
-    if (r === "cable" && /:saved$/.test(location.hash) && $("c-saved").scrollIntoView) $("c-saved").scrollIntoView({ block: "start" });   // the Cable Library row: its saved cables, as on the K2
+    if (r === "cable" && /:saved$/.test(location.hash) && $("c-saved").scrollIntoView) $("c-saved").scrollIntoView({ block: "start" });   // Tools and Cable actions, Cable library: its saved cables
     if (r === "test") ctEnter();
     drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
   }
@@ -15962,13 +15962,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
     { grp: "PD", k: "spec", label: KK.TEST_NAMES.spec, href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, " + KK.TEST_NAMES.spec, "run, review, results"] },
     { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
+    { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
+    { grp: "Other", k: "cables", label: "Cable library", href: "#cable:saved", note: "Saved cables", info: ["a saved cable", "ratings, spoof state", "Tools, Cable library", "rename, spoof, delete"] },
+    { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
     { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
     { grp: "Other", k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
-    { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
-    { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
     { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] }
   ];
   function dimHtml(t) { return '<span class="k-dim">' + KK.esc(t) + "</span>"; }

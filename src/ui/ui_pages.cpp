@@ -351,34 +351,30 @@ SetupState setup_state(const UiContext &c) {
 }
 
 
-// ---- Saved cables: the list (kit RowList), one cable's table (kit KvTable) and the delete question (kit AlertBand) ----------
+// ---- Cable library: the list (kit RowList), and a cable's page: its facts (kit KvTable) over the Compat and Delete rows ----------
 namespace {
-// Detail table: S12 keys at x28, S16 values at x104 (14 chars, to x216). Row 0 is the name, which spans the width under the
+// The facts: S12 keys at x28, S16 values at x104 (14 chars, to x216). Row 0 is the name, which spans the width under the
 // e-marker icon instead of a key.
 constexpr kit::KvLayout kEmKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 104, 14, Align::Left};
 constexpr kit::KvLayout kEmNameKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, kit::kTextX, 24, Align::Left};
 constexpr auto kEmKey = strpack::texts<"", "VID:PID", "Vendor", "PD", "Rating", "Type", "Speed">;
 static_assert(all_fit_p(kEmKey, kLabelAdv, 104 - kit::kTextX - 4), "a saved-cable key is wider than its column");
-static_assert(kit::kBodyY + kEmDetailRows * kit::kRowH < kFooterY, "the saved-cable table reaches the footer");
-constexpr int16_t kEmConfirmY = kit::kBodyY + kit::kAlertH + 10;   // first line under the delete band
+constexpr int16_t kEmRuleY = kit::kBodyY + kEmDetailRows * kit::kRowH, kEmActY = kEmRuleY + 1;
+static_assert(kEmActY + 2 * kit::kRowH <= kFooterY, "the facts and both rows fit: nothing scrolls (so neither row has a note)");
 }  // namespace
 
 void EmarkerPage::draw_static() {
     title_bar();
-    view_sig_ = ~0u;   // a repaint wipes and redraws the body of the current view
-    body_.invalidate();
-    foot_.invalidate();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.invalidate();
+    invalidate();   // the next update wipes and redraws the body of the current view
 }
 
-// The saved cable's name for list row `i`, from the slot cache (a window is at most 7 rows, so i % 7 never collides).
+// The saved cable's name for list row `i`, from the slot cache (one slot per row of the window).
 std::string_view EmarkerPage::name_of(int i) {
     const int slot = i % kNameSlots;
     if (name_idx_[slot] != i) {
         name_idx_[slot] = static_cast<uint8_t>(i);
         names_[slot][0] = 0;
-        cur_seq_ = 0;   // cur_ is the read buffer: the detail reloads it
+        cur_seq_ = 0;   // cur_ is the read buffer: the cable's page reloads it
         if (i >= 0 && i < n_seqs_ && storage::lib_get(seqs_[i], cur_)) {
             for (std::size_t k = 0; k < sizeof names_[slot]; k++) names_[slot][k] = cur_.name[k];
             names_[slot][sizeof names_[slot] - 1] = 0;
@@ -389,10 +385,15 @@ std::string_view EmarkerPage::name_of(int i) {
 
 void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     auto *self = static_cast<EmarkerPage *>(ctx);
-    if (self->menu_.view == EmView::Actions) {   // the shown cable's actions: Compat drills in, Delete cable asks first
+    if (self->menu_.view == EmView::Cable) {
         const bool compat = i + self->menu_.act_lo == 0;
         out.text = compat ? K2_PSV("Compat") : K2_PSV("Delete cable");
         out.chevron = compat;
+        if (!compat && self->menu_.armed) {   // the kit ActionCell in a row, as the K2 page's Reset boxes
+            out.tail = K2_PSV("DELETE?");
+            out.tail_color = kSpotInk;
+            out.tail_tint = kCaution;
+        }
         return;
     }
     out.marker = kit::Marker::Icon;
@@ -411,66 +412,44 @@ void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
 
 void EmarkerPage::update(uint32_t now_ms) {
     title_badge(false);
-    if (note_until_ && static_cast<int32_t>(now_ms - note_until_) >= 0) { note_until_ = 0; note_.clear(); }
+    end_arm(now_ms);
     const Surface &c = ctx_.content;
-    const int n = n_seqs_;
-    const int idx = menu_.idx;
+    const bool list = menu_.view == EmView::List;
     const uint32_t vsig = static_cast<uint32_t>(menu_.view);
     if (vsig != view_sig_) {   // a view change wipes the body once and forgets every cached piece
         view_sig_ = vsig;
         pg::clear_body(c, kit::kBodyY);
         body_.invalidate();
+        if (list) ctx_.rows.init(c, kit::kBodyY, row_fn, this);
+        else ctx_.rows.init_rows(c, kEmActY, row_fn, this, 2);
+        ctx_.rows.restart();
         ctx_.rows.invalidate();
     }
-    if (menu_.view != EmView::List) load_cur();
-    if (menu_.view == EmView::List || menu_.view == EmView::Actions) {
-        const bool acts = menu_.view == EmView::Actions;
-        ctx_.rows.set_count(acts ? 2 - menu_.act_lo : n > 0 ? n : 1);
-        ctx_.rows.select(acts ? menu_.act - menu_.act_lo : n > 0 ? idx : 0);
-        ctx_.rows.draw(now_ms, ctx_.budget);
+    if (list) {
+        ctx_.rows.set_count(std::max(n_seqs_, 1));
+        ctx_.rows.select(menu_.idx);
     } else {
-        const bool confirm = menu_.view == EmView::Confirm;
-        uint32_t sg = vsig + static_cast<uint32_t>(have_cur_) * 3u;
-        if (have_cur_) sg = pg::mix_str(mix_u32(sg, cur_.seq), cur_.name.data());
-        body_.paint(sg, [&] {
+        load_cur();
+        body_.paint(have_cur_ ? pg::mix_str(cur_.seq, cur_.name.data()) : 0u, [&] {
             if (!have_cur_) return;
-            if (confirm) {
-                kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("DELETE CABLE?"));
-                char buf[kFitBuf];
-                gfx_text(c, kSmall, kit::text_x(false), kEmConfirmY, fit_data(kSmall, cur_.name.data(), 192, buf), kText, kBg);
-                gfx_text(c, kSmall, kit::text_x(false), static_cast<int16_t>(kEmConfirmY + 22), K2_PSV("Erased for good"), kDim, kBg);
-                return;
-            }
             StrBuf<24> v;
             for (int i = 0; i < kEmDetailRows; i++) {
                 v.clear();
                 em_detail_value(i, cur_, v);
                 kit::kv_row(c, i == 0 ? kEmNameKv : kEmKv, kit::kv_row_y(kEmKv, i), kEmKey[i], v.view(), kText);
             }
-            const int16_t rule_y = kit::kv_row_y(kEmKv, kEmDetailRows);
-            gfx_fill(c, 0, rule_y, c.w, 1, kRule);
+            gfx_fill(c, 0, kEmRuleY, c.w, 1, kRule);
             draw_icon(c, kit::kMarkX, static_cast<int16_t>(kit::kBodyY + 7), Icon::Emark, kDim, kBg);
         });
+        ctx_.rows.set_count(2 - menu_.act_lo);
+        ctx_.rows.select(menu_.act - menu_.act_lo);
     }
-    if (ctx_.budget && ctx_.budget->more) return;
-    StrBuf<27> st;
-    FooterTone tone = FooterTone::Info;   // counts and positions are neutral facts
-    if (note_until_) {
-        st.put(note_.view());
-        tone = note_caution_ ? FooterTone::Caution : FooterTone::Info;
-    } else if (n == 0) {
-        st.fmt<"Nothing saved yet">();
-    } else {
-        st.fmt<"Cable %u of %u">(static_cast<uint32_t>(idx + 1), static_cast<uint32_t>(n));
-        if (menu_.view == EmView::Confirm) { st.fmt<". Not deleted">(); tone = FooterTone::Caution; }
-    }
-    if (note_until_ || menu_.view == EmView::Confirm) {
-        draw_footer_cached(c, tone, st.view(), foot_);
-    } else {
-        foot_.paint_budgeted(1, ctx_.budget, static_cast<int>(c.w) * 20, [&] {
-            gfx_fill(c, 0, static_cast<int16_t>(c.h - 20), c.w, 20, kBg);
-        });
-    }
+    ctx_.rows.draw(now_ms, ctx_.budget);
+}
+
+// The confirm window of an armed Delete ran out.
+void EmarkerPage::end_arm(uint32_t now_ms) {
+    if (now_ms - armed_at_ >= Ui::kConfirmWindowMs) menu_.armed = false;
 }
 
 // The shown cable's entry, re-read when the selection or the library changed.
@@ -540,86 +519,53 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
 }
 
 void EmarkerPage::run_cmd(EmCmd cmd) {
-    if (cmd == EmCmd::Compat) {
 #if K2_TWIN
+    if (cmd == EmCmd::Compat) {
         load_cur();
         if (have_cur_) ctx_.ui->open_compat(Ui::CompatSeed::cable(cur_.seq), ctx_.now);
-#endif
         return;
     }
-    if (cmd != EmCmd::Delete) return;
-    const int i = menu_.idx;
-    if (i >= 0 && i < n_seqs_) {
-        const bool ok = storage::lib_remove(seqs_[i]) == emlib::Err::Ok;
-        note_.set<"%s">(ok ? K2_R("Deleted") : K2_R("Flash error"));
-        note_caution_ = !ok;
-        note_until_ = ctx_.now + 2500;
-        if (note_until_ == 0) note_until_ = 1;
-    }
+#endif
+    if (cmd != EmCmd::Delete || menu_.idx >= n_seqs_) return;
+    const bool ok = storage::lib_remove(seqs_[menu_.idx]) == emlib::Err::Ok;
+    ctx_.toast.show(ok ? FooterTone::Ok : FooterTone::Error, ok ? K2_PSV("Cable deleted") : K2_PSV("Flash error"), ctx_.now);
     refresh_lib();
 }
 
-// Pushed from Connection's "Saved cables": the list view, a fresh library read, the first cable selected.
+// Opened from Tools, or from the Cable place's Library row: the list, a fresh library read, the first cable selected.
 void EmarkerPage::enter() {
     menu_ = EmMenu();
-    menu_.act_lo = K2_TWIN ? 0 : 1;   // Compat ships with Device twins
-    note_.clear();
-    note_until_ = 0;
+    menu_.act_lo = K2_TWIN && ctx_.ui->menu_room() ? 0 : 1;   // Compat ships with Device twins and needs a menu level
     refresh_lib();
 }
 
 bool EmarkerPage::on_event(Event e) {
-    // BACK in the list leaves the page (the Ui pops it); deeper views step out one level at a time.
-    if (menu_.view == EmView::Detail && e.button == Button::Ok && e.press == Press::Long) {   // Share: the saved cable as QR
-        share_cur();
-        return true;
-    }
+    end_arm(ctx_.now);
+    const bool was = menu_.armed;
     EmCmd cmd;
-    if (menu_.on_event(e, cmd)) {
-        run_cmd(cmd);
+    if (!menu_.on_event(e, cmd)) {
+        if (menu_.view != EmView::Cable || e.button != Button::Ok || e.press != Press::Long) return false;
+        share_cur();   // long OK: the saved cable as QR
         return true;
     }
-    return false;
+    if (menu_.armed && !was) armed_at_ = ctx_.now;
+    run_cmd(cmd);
+    return true;
 }
 
 Strip EmarkerPage::labels() const {
     Strip l = base_labels();
-    switch (menu_.view) {
-    case EmView::List:
+    if (menu_.view == EmView::List) {
         l = list_strip(l, menu_.idx, menu_.count);
         l[Button::Ok] = n_seqs_ > 0 ? sl::View : sl::None;
-        break;
-    case EmView::Detail:
-        l = list_strip(l, menu_.idx, menu_.count);
-        l[Button::Ok] = sl::ActionsShare;
-        break;
-    case EmView::Actions:
+    } else {
         l = list_strip(l, menu_.act - menu_.act_lo, 2 - menu_.act_lo);
-        l[Button::Ok] = menu_.act == 0 ? sl::Open : sl::Delete;
-        break;
-    case EmView::Confirm:
-        l[Button::Ok] = sl::Delete;
-        l[Button::Minus] = l[Button::Plus] = sl::None;
-        break;
+        l[Button::Ok] = menu_.act == 0 ? sl::OpenShare : menu_.armed ? sl::Confirm : sl::DeleteShare;
     }
     return l;
 }
 
-// BACK or the remote's set-page: the next visit starts on the list again.
-void EmarkerPage::leave() {
-    const int lo = menu_.act_lo;
-    menu_ = EmMenu();
-    menu_.act_lo = lo;
-    note_.clear();
-    note_until_ = 0;
-}
-
-void EmarkerPage::invalidate() {
-    ctx_.rows.invalidate();
-    body_.invalidate();
-    foot_.invalidate();
-    view_sig_ = ~0u;
-}
+void EmarkerPage::invalidate() { view_sig_ = ~0u; }
 
 // The ground under a KvTable's last row; false = the budget refused it.
 bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {

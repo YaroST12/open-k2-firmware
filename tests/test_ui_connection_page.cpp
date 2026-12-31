@@ -4932,7 +4932,7 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Tools));
-    // Enter 7 TOOLS -> Charger section (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress), then Other (Battery, Spoof, ...).
+    // Enter 7 TOOLS -> Charger section (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress), then Other (the libraries, Battery, ...).
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(ui.ring_view(), false);
@@ -4962,7 +4962,12 @@ static void test_tools_ring_position_and_triggers() {
     for (int i = 1; i < ToolsPage::kPdItems; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.menu() == Menu::Battery, true);
+    CHECK_EQ(ui.menu() == Menu::Cards, true);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.menu() == Menu::Tools, true);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.menu() == Menu::Emarker, true);   // the Cable library, one row below the chargers
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     // Short Back from entered 7 TOOLS returns to ring view on Pos::Tools; Plus moves to 8 LOG.

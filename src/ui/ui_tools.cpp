@@ -123,22 +123,23 @@ constexpr Act kTools[] = {
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},
 #endif
-    // Other section
+    // Other section: the libraries first, a few presses from the top
+    {K2_P("Charger library"), K::Tool, 9, nullptr},
+    {K2_P("Cable library"), K::Menu, static_cast<uint8_t>(Menu::Emarker), nullptr},
+#if K2_TWIN
+    {K2_P("Sink library"), K::Tool, 11, nullptr},
+#endif
     {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
     {K2_P("Bench supply"), K::Menu, static_cast<uint8_t>(Menu::Supply), K2_P("volts and amps, PPS or AVS")},
     {K2_P("Fuse"), K::Menu, static_cast<uint8_t>(Menu::Fuse), K2_P("cuts output over a limit")},
     {K2_P("Charge limit"), K::Menu, static_cast<uint8_t>(Menu::ChargeLimit), K2_P("ends at Wh, Ah, time, tail")},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
-    {K2_P("Charger library"), K::Tool, 9, nullptr},   // the libraries side by side
-#if K2_TWIN
-    {K2_P("Sink library"), K::Tool, 11, nullptr},
-#endif
 #if K2_LOOPPROBE
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
 #endif
 };
 static_assert(kTools[0].kind == K::Page && kTools[1].kind == K::Tool && kTools[1].arg == 0, "Scan protocols, then Trigger, head the Charger section");
-static_assert(kTools[kToolsPdBase].kind == K::Menu && kTools[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), "kToolsPdBase ends right before Battery");
+static_assert(kTools[kToolsPdBase].kind == K::Tool && kTools[kToolsPdBase].arg == 9, "kToolsPdBase ends right before the libraries");
 #if K2_LOOPPROBE
 constexpr Act kCable[] = {
     {K2_P("Loop probe"), K::Tool, 12, nullptr},

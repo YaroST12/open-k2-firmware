@@ -54,7 +54,7 @@ Readiness tool_readiness(int tool, const SetupState &st, bool pm_online);
 // ---- the places: each a list of actions ---------------------------------------------------------------------------------
 // The places are the ring's Charger, Cable, Device, Battery, Log and K2 pages (ui_ring.hpp); Meter is Home. Every tool of the
 // old hub is one place's action; a place adds the pages that used to sit in the carousel (Test charger, Settings) and the
-// lists that hid behind a tool (Saved cables). Battery is the efficiency recorder's page (BatteryPage, k2/ui/ui_battery.hpp).
+// lists that hid behind a tool (the Cable library). Battery is the efficiency recorder's page (BatteryPage, k2/ui/ui_battery.hpp).
 // Pure: the tables and the row texts.
 namespace bench {
 

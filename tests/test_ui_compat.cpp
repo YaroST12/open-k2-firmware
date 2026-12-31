@@ -298,13 +298,11 @@ void test_library_entry_points_and_rotations() {
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Cards
 
-    // 2. EmarkerPage Detail -> Actions -> Compat -> OK -> Menu::Compat
+    // 2. The cable's page opens on its Compat row -> OK -> Menu::Compat
     CHECK_EQ(ui.push_menu(Menu::Emarker, g_t += 50), true);
     ui.tick(g_t += 20);
-    press(ui, Button::Ok);  // Detail
-    rotations(ui, "cable_detail");
-    press(ui, Button::Ok);  // Actions, on Compat
-    rotations(ui, "cable_actions");
+    press(ui, Button::Ok);  // the cable's page, on Compat
+    rotations(ui, "cable_page");
     const std::vector<uint16_t> acts = panel();
     press(ui, Button::Ok);  // opens Compat
     CHECK_EQ(ui.menu() == Menu::Compat, true);
@@ -312,9 +310,12 @@ void test_library_entry_points_and_rotations() {
     press(ui, Button::Back);
     CHECK_EQ(ui.menu() == Menu::Emarker, true);
     settle(ui);
-    CHECK_EQ(panel() == acts, true);   // the action list again, not Compat's rows
-    press(ui, Button::Back);  // Actions -> Detail
-    press(ui, Button::Back);  // Detail -> List
+    CHECK_EQ(panel() == acts, true);   // the cable's rows again, not Compat's
+    press(ui, Button::Plus);  // Delete cable
+    press(ui, Button::Ok);    // armed
+    rotations(ui, "cable_page_armed");
+    press(ui, Button::Back);  // disarmed
+    press(ui, Button::Back);  // the list
     press(ui, Button::Back);  // pop Emarker
 
     // 3. TwinPage Detail -> kActCompat -> OK -> Menu::Compat
