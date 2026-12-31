@@ -405,6 +405,7 @@ bool transmit(const pd::TxMsg& m) {
         K2LOG("[FUSB302] TX refused (passive): type %d%s\n", m.header & 0x1F, m.hard_reset ? " (hard reset)" : "");   // k2-plain: hot path
         return false;
     }
+    g_st.far_caps = 0;   // from here a GoodCRC may be the source's to this message, whatever role it claims
     if (m.hard_reset) {
         pdtrace::reset(pdtrace::ResetKind::HardTx);
         wr(kControl3, kRetries3Auto | kSendHardReset);  // self-clearing
@@ -575,7 +576,8 @@ std::uint8_t idle_rd() {
 }
 
 bool inline_now() { return g_st.is_inline; }
-bool downstream_now() { return (g_st.is_inline && !g_st.lh) || far_sink_seen() || g_st.handed_back; }
+bool far_sink_heard() { return far_sink_seen() || g_st.far_ack; }
+bool downstream_now() { return (g_st.is_inline && !g_st.lh) || far_sink_heard() || g_st.handed_back; }
 
 }  // namespace detail
 
@@ -682,6 +684,14 @@ namespace {
 void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire = true) {
     const bool ext = (header >> 15) & 1;
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
+    // pattern far-sink-goodcrc: a sink-role GoodCRC with the MessageID of the source's list just heard is another sink's (the chip never puts
+    // its own in the RX FIFO). It comes ~1 ms after the list, before a Request of ours, so the K2 lets go before the two collide.
+    if (wire && !g_st.lh) {
+        const std::uint8_t id = std::uint8_t(((header >> 9) & 7) + 1);
+        const bool on_sop = sop == pd::Sop::Sop;
+        if (on_sop && (header & 0xF11F) == pd::kCtlGoodCrc && g_st.far_caps == id) g_st.far_ack = true;
+        g_st.far_caps = on_sop && num_do > 0 && (header & 0x811F) == (0x100 | pd::kDataSourceCap) ? id : std::uint8_t(0);
+    }
     g_st.pd_traffic = true;
     g_st.pd_seen_attach = true;
     if (sop != pd::Sop::Sop || (header & 0x100)) g_st.src_seen_attach = true;
@@ -839,7 +849,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         // A run start is a sink while it waits: PDO 1 (5 V) once, so the source gets its GoodCRC and a Request
         // and brings VBUS up (the C135 ramps ~2 V/s and gives up when its caps go unanswered, hardware 2026-11-03).
         if (g_st.rd_start && sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap) {
-            const std::uint8_t why = pd::start_request_blockers(inline_now(), g_st.active_cc, sink().status().state == pd::SinkState::Idle, g_st.start_requested, g_st.legacy_only);
+            const std::uint8_t why = pd::start_request_blockers(downstream_now(), g_st.active_cc, sink().status().state == pd::SinkState::Idle, g_st.start_requested, g_st.legacy_only);
             if (why == 0) {
                 g_st.start_requested = true;
                 const pd::Err e = sink().answer_5v(0, now);
@@ -1071,15 +1081,17 @@ void vconn_sync(std::uint32_t now) {
 // (it never transmits one). The explicit sink_hard_reset() tool is not covered.
 void sync_hard_reset_policy() { sink().set_never_hard_reset(g_st.pin_rd != 0 || g_st.lh); }
 
-// A sink behind the K2 became known (the inline latch, or another sink's Request on the line): whatever the K2 had started as the
-// device stops here. The sink engine drops its contract (no Request, no Soft Reset, no re-request) and the pin's Rd comes off.
+// A sink behind the K2 became known (the inline latch, or another sink's Request or GoodCRC on the line): whatever the K2 had started as
+// the device stops here. The sink engine drops its contract (no Request, no Soft Reset, no re-request), the Rd comes off, and Auto-CRC
+// goes without its linger: our GoodCRC would meet the source's on the far sink's next message.
 static void downstream_edge() {
     const bool down = downstream_now();
     if (down && !g_st.down_prev) {
         if (sink().status().state != pd::SinkState::Idle) sink().detach();
+        g_st.crc.reset();
         apply_rd();
-        K2LOG("[PD] Sink downstream (inline=%d far request=%d): Rd off, no Request, no VDM answers\n", g_st.is_inline ? 1 : 0,
-              far_sink_seen() ? 1 : 0);
+        K2LOG("[PD] Sink downstream (inline=%d far sink=%d): Rd off, no Request, no VDM answers\n", g_st.is_inline ? 1 : 0,   // 1 Request, 2 GoodCRC
+              g_st.far_ack ? 2 : int(far_sink_seen()));
     }
     g_st.down_prev = down;
 }
@@ -1134,7 +1146,7 @@ K2_COLD [[gnu::noinline]] static bool list_coming(std::uint32_t now) {
         d.sink_active = in_flight || (ready && counts);
         // the armed spoof needs our GoodCRC on SOP', no Rd: inline only in the run's window, else only beside an Rd of ours
         d.spoof = pd::spoof_demand(g_st.sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
-        const bool raw_crc = pd::crc_demand(d);
+        const bool raw_crc = pd::crc_demand(d) && (inline_now() || g_st.lh || !downstream_now());   // a far sink heard: nothing of ours is sent
         g_st.crc_wanted = raw_crc;
         const bool sniff_eligible = g_st.active_cc != 0 && !inline_now() && g_st.rd_start && g_st.pin_rd == 0 &&
                                     (!reread_running() || reread().status().attaching);
@@ -1378,7 +1390,8 @@ void poll() {
     }
     // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
     // owners of the line say (none for a run that is over).
-    if (g_st.cc_open && !g_st.cmd_detached && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
+    if (g_st.cmd_detached) cmd_detach_listen();
+    else if (g_st.cc_open && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
         cc_open_close(true);
         apply_rd();
     }

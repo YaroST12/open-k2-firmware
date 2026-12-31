@@ -2958,11 +2958,11 @@ bool pd_seen_attach() { return g_st.active_cc != 0 && g_st.pd_seen_attach; }
 
 pd::TriggerRefusal trigger_refusal() {
     if (g_st.active_cc == 0) return inline_now() ? pd::TriggerRefusal::Inline : pd::TriggerRefusal::None;
-    return pd::can_trigger({inline_now(), g_st.detach.sink_was_seen(), far_sink_seen()});
+    return pd::can_trigger({inline_now(), g_st.detach.sink_was_seen(), far_sink_heard()});
 }
 
 pd::OverLoadFacts over_load_facts() {
-    const bool far_req = far_sink_seen();
+    const bool far_req = far_sink_heard();
     return {inline_now() || g_st.detach.sink_was_seen() || far_req,
             far_req || g_st.engine.sink_ctl_seen || g_st.engine.sink.valid || g_st.engine.sink_vdm.num_svids != 0};
 }
@@ -3231,6 +3231,8 @@ void vconn_trip(pd::VconnFault f) {
 
 void rebase_far_sink() {
     g_st.requests_base = g_st.engine.contract.requests;
+    g_st.far_ack = false;
+    g_st.far_caps = 0;
     g_st.req_seen = g_st.engine.contract.requests;
     g_st.req_last_ms = 0;
     g_st.req_period_ms = 0;
@@ -3663,6 +3665,24 @@ void cc_open_close(bool expired) {
 bool cmd_detach_refuses() {
     if (g_st.cmd_detached) K2LOG("[PD] refused: detached by command, `pd attach` ends it\n");
     return g_st.cmd_detached;
+}
+
+// A far sink's traffic passes the K2 on the connector: the path only joins the chip's two inputs to it. Closing it on a live contract is what
+// every boot of an inline K2 does (docs/hardware/PORTS.md): SWITCHES0 first, so no Rd and no VCONN is behind the switches, PC13 (the Ra) low.
+// The scan then finds the line by measuring alone, and Auto-CRC stays off: `pd detach` left nothing that asks for it.
+void cmd_detach_listen() {
+    const bool far = downstream_now();
+    if (far != g_st.cc_open || g_st.ra || g_st.ra_early || g_st.lh) return;
+    if (far) {
+        wr(kSwitches0, 0);
+        g_st.cc_open = false;
+        cc_switches(false, 3);
+        g_st.scan_pace.kick();
+        K2LOG("[CC] detached, a sink downstream: path closed to listen\n");
+    } else {
+        if (g_st.active_cc != 0) detach_reset(0);
+        cc_open_begin(0);
+    }
 }
 
 void cmd_detach_end() {

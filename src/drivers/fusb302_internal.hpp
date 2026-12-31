@@ -122,6 +122,7 @@ void apply_rd();
 std::uint8_t idle_rd();
 bool inline_now();
 bool downstream_now();
+bool far_sink_heard();   // far_sink_seen(), or another sink's GoodCRC to the source's list (State::far_ack)
 void rebase_far_sink();
 void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move = false);
 unsigned cc_scan_step();
@@ -154,6 +155,8 @@ bool set_rd_for_run(bool on, bool keep_scan);
 [[gnu::noinline]] bool cmd_detach_refuses();
 // The run or `pd attach` that ends `pd detach`: the path back, then the line that shows the source's Rp (else the one held before).
 void cmd_detach_end();
+// poll(), while `pd detach` holds: the path is closed for listening behind a far sink, and open again once it has left.
+[[gnu::noinline]] void cmd_detach_listen();
 bool cc_net_mv(std::uint16_t& cc1, std::uint16_t& cc2);
 void vconn_mark();
 void vconn_force_off(pd::VconnWhy why);
@@ -350,6 +353,8 @@ struct State {
 #endif
     std::uint8_t cmd_line = 0;   // the CC line when `pd detach` came (cmd_detached): where the Rd goes back if no Rp shows
     bool mark_read = false;
+    std::uint8_t far_caps = 0;   // the last SOP frame heard was a source's list: its MessageID + 1 (0 = something else, or a send of ours since)
+    bool far_ack = false;        // that list got a GoodCRC from a sink that is not the K2, on this attach (far_sink_heard)
     pd::IqPhase iq_phase{};
     pd::IqStep iq_step{};
     bool iq_inited = false;

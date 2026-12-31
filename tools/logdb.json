@@ -1199,6 +1199,8 @@
   "1202": "[UFCS] %s: cut, the session ended first\n",
   "1203": "[PD] t=%u Hard reset received, no PD source heard on this attach\n",
   "1204": "[CUR] over %dA for %ds: peak=%dmA\n",
-  "1205": "[CUR] over %dA clear: peak=%dmA meter=%d\n"
+  "1205": "[CUR] over %dA clear: peak=%dmA meter=%d\n",
+  "1206": "[PD] Sink downstream (inline=%d far sink=%d): Rd off, no Request, no VDM answers\n",
+  "1207": "[CC] detached, a sink downstream: path closed to listen\n"
  }
 }

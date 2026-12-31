@@ -643,6 +643,7 @@ bool cc_detach();
 // meanwhile. Nothing is sent. The caller gives what only it knows (runs, inline latch, the K2's supply); the driver adds its own.
 // The attach's auto read is not a reason to refuse: it is aborted (core/survey.cpp then forgets it). A read the user or the host
 // started (pd-reread, a Refresh, Identify, Read cable, listen) is.
+// Behind a far sink (the inline latch) the path closes to listen: no Rd, nothing sent; it opens again when that sink has left.
 // Refused = nothing changed. cmd_detached_ms() is millis() at the moment the path opened.
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts outside);
 bool cmd_detached();

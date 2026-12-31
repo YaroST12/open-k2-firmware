@@ -1,6 +1,6 @@
 # K2 USB-C ports: per-port capability spec
 
-Updated 2026-12-13: prose pass.
+Updated 2026-12-13: prose pass. 2026-12-31: closing the CC switches on a live contract.
 
 What each of the K2's USB-C connections (top plug, bottom receptacle, left PC port) can do electrically and in
 firmware. Written 2026-11-05.
@@ -437,6 +437,10 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
   - `rd_glitch` (`SWITCHES0 = 0`, `PC14`/`PC15` closed) at `30 ms`, `60 ms`, and `150 ms`: VBUS remained `4996..5003 mV` (`0 ms` below 4 V), no detach.
   - `cc_open(50)` (`PC14`/`PC15` open for 50 real ms): `CC2` rose to `3143 mV`, but VBUS remained `4996..5004 mV`, no detach.
   - `cc_open(300)` (`PC14`/`PC15` open for 300 real ms): cleanly dropped VBUS `5000 -> 0 mV` (`63590 -> 63909 ms`), re-attached (`64213 ms`), and decoded `SOP'` (`64336 ms`: `CONVPOWER` `315C:0000` `50 V 5 A 240 W`).
+- **Closing `PC14`/`PC15` on a live contract does not disturb it**, with `SWITCHES0` 0 and `PC13` low: every plain boot of an inline K2 does it.
+  Two reboots of a 48 V K2 with a charger and a device on it (2026-12-22, 20.0 V 2.86 A and 20.07 V 0.75 A): the path opens at the start of the boot and closes at
+  365 ms, the scan then measures. VBUS samples every 50 ms stayed within 20.005 to 20.02 V and 20.065 to 20.07 V, the load did not change, and no Hard Reset
+  and no new offer came in the next 5 s. CC1/CC2 on the connector are the charger's and the device's own; the switches only join the FUSB302 to them.
 - **Self-powered comeback & `+`-key port-side `Rd` constraint**:
   - The `+` button connects a 5.1 kΩ `Rd` pull-down directly on the USB-C port side of `PC14`/`PC15`, so opening `PC14`/`PC15` cannot detach a charger while `+` is held down.
   - The K2 has no unpowered hardware `Rd`. Once Baseus 140W drops VBUS to `0 V` and enters `Unattached.SRC`, the K2 stays off until `+` is pressed. Cold `Mode::Plus` boots consume any saved `IntentKind::EmarkerRead` marker, arm `attach_sniff`, and land on **Connection → Cable** with the decoded cable (`131cff7b`).
