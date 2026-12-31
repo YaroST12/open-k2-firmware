@@ -109,17 +109,6 @@ Rules:
   power is back. A Hard Reset inline: the rows do not flicker.
   Seen on the Baseus 140W 2026-12-31 (1.4.3-842, 5 A identity): after each of 3 Light, 2 Medium and 1 Deep run, which end behind the UFCS unit, the 28 V and
   15-28 V rows are still there, and Link > Charger shows them beside the 3 A list.
-- **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad (17EF:A5B2)
-  on the bottom port, K2 moved from the UGREEN 65W to an Anker A120M with the laptop's cable left in: off the charger the laptop became the source (5 V, 15 W)
-  and the K2 its sink, with a contract and the attach questions. On the A120M the K2 kept its Rd and answered the offers beside the laptop: 7 Hard Resets
-  from the source and 5 Requests of ours without GoodCRC in 8.9 s, VBUS pulsing at 1 s, until a far Request was heard ("Sink downstream"). Then
-  20 V 3.25 A for the laptop as normal. A K2 that is attached before the laptop is plugged in does not fight. Cause: only a far
-  Request counted as a second sink, and the laptop got none through while our Request and GoodCRC met its own. Its GoodCRC to each offer was read 0.5 to 0.7 ms before our Request in 5 of 5 rounds. Fixed in 8dc8bc5a: that GoodCRC
-  (sink role, the offer's MessageID) takes the Rd and Auto-CRC off at once. A Hard Reset behind an unanswered Request is not used: a lone K2 sees it too.
-  Not verified on hardware. **Check:** UGREEN 65W, K2, ThinkPad; move the K2 to the A120M with the laptop's cable left in: `Sink downstream (inline=0 far sink=2)`
-  after the first offer, no Request of ours, no Hard Reset, 20 V for the laptop. Then the K2 alone, `pd attach` and Reset link three times each: Baseus 140W,
-  OnePlus 120W, NOVOO 100W with an e-marked cable, Thunderbolt 3 dock: contract each time, no `Sink downstream`. Seen alone on the Baseus 140W
-  2026-12-31 (1.4.3-854, 48 V K2): 3 attaches and 3 Link resets, a contract each time, no `Sink downstream`; Deep 39 pass, 0 fail, same rows as 1.4.3-842.
 - **PD Diag says "Link degraded" for a whole session after one early soft reset** 2026-12-31, 48 V K2, 1.4.3-854 and 859, Baseus 140W and OnePlus 15 inline, 2 of 2 plugs:
   the charger sends a Data_Reset_Complete nobody asked for about 120 ms after the first PS_RDY, the phone answers with Soft_Reset, and a new contract stands 80 ms later.
   From then on the page's bottom line is an amber "Link degraded, need unknown", while Home reads "Link healthy" (it lets old events go). **Left:** one soft reset right

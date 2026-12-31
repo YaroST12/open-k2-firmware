@@ -786,6 +786,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   (docs/hardware/K2.md). It only warns, nothing changes on the wire.
   2026-12-31, 1.4.3-849, 48 V K2, 7.1 A for 4.5 minutes (10 A at the start): 41 C to 64 C, still rising by about 2 C a minute.
   **Check:** a load at 5 to 6 A for 20 to 30 min to set the final limit. A really hot K2 has not been seen.
+- **A K2 with a dual-role laptop behind it fights the laptop when it is plugged into a charger** (seen 2026-12-30, 48 V K2, 1.4.3-810, ThinkPad 17EF:A5B2 moved from a
+  UGREEN 65W to an Anker A120M: 7 Hard Resets and 5 unanswered Requests of ours in 8.9 s). Fixed in 8dc8bc5a: the laptop's GoodCRC to the charger's offer (sink role,
+  the offer's MessageID) takes the Rd and Auto-CRC off before our Request leaves. The fight itself was not run again: postponed by the user 2026-12-31, it means
+  moving the laptop and its dock. A lone K2 is fine on the Baseus 140W (2026-12-31, 1.4.3-854): 3 attaches and 3 Link resets, a contract each time, no
+  `Sink downstream`; Deep 39 pass, 0 fail, same rows as 1.4.3-842.
+  **Check:** laptop on the bottom port of a K2 on any PD charger, then the K2 moved to the A120M with the laptop's cable left in: `Sink downstream (inline=0 far sink=2)`
+  after the first offer, no Request of ours, no Hard Reset, 20 V for the laptop. The K2 alone, `pd attach` and Reset link three times each, on the OnePlus 120W,
+  the NOVOO 100W with an e-marked cable and a Thunderbolt 3 dock: a contract each time, no `Sink downstream`.
 - **Inline on a USB-A port under SuperVOOC: the last two looks** (48760d01; the rest verified 2026-12-31, see ROADMAP_DONE). **Check:** a PD charger with a phone
   inline: a Hard Reset still reads "from the source" and is a FAIL in Diag. A nearly full phone on an A-to-C cable: one that draws under 50 mA for 0.5 s with CC1
   under 0.8 V may still read as gone.
