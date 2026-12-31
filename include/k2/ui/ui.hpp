@@ -115,7 +115,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
-              arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
+              arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
               arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, GuardPage>()
 #if K2_TWIN
@@ -515,6 +515,7 @@ public:
         uint8_t home_window = 0;         // trend::Window
         uint8_t flags = 0;               // kSession*
         uint8_t pc_link = 0;             // pclink::State: the HID port as the corner icon shows it
+        uint8_t ring_target = 0;         // the ring overlay is up and aims at this ring::Pos + 1; 0 = no overlay
     };
     [[gnu::noinline]] Session session();
     // A Device twin live proof (twin_hw::live_running) and a PD Stress run own the ports like a charger test does.
@@ -689,7 +690,12 @@ private:
     Strip strip_now() const;              // the ring's Prev / Enter / Next while in the ring view, else the page's own
     kit::OppRailSpec opp_spec() const;    // the page's rail, its masthead the ring position while in the ring view
     bool ring_show(ring::Pos pos, uint32_t now_ms);   // build and show a ring page in the ring view; false = refused, nothing changed
-    void ring_walk(ring::Pos to, int dir, uint32_t now_ms);   // ring_show, stepping on past a refused page in the key's direction
+    // The overlay over the page in view: + / - move the page it aims at (aim_), a pause opens it (ring_tick).
+    bool ring_blocked(ring::Pos to) const;            // a run owns the ports and the page is a menu
+    void ring_aim(ring::Pos to, uint32_t now_ms);
+    void ring_drop();                                 // the overlay goes, the page under it comes back
+    void ring_tick(uint32_t now_ms);
+    void draw_ring_aim(const Rect &dest);
     void ring_enter(uint32_t now_ms);
     void ring_leave(uint32_t now_ms);     // back to the ring on the same page (a menu chain is rebuilt at its top unless it already is that page)
     bool ring_page_rests() const;         // the entered menu is the ring position's own page, as the ring view would show it
@@ -779,6 +785,7 @@ private:
     Page page_ K2_BSS_INIT(Page::Home);
     bool ring_view_ K2_BSS_INIT(true);          // the keys walk the ring (boots in it, on Home)
     bool ring_landing_ K2_BSS_INIT(false);      // ring_show builds: the next page lands in the ring view, not entered
+    uint8_t aim_ K2_BSS_INIT(0);                // the ring overlay is up and names this ring::Pos + 1; 0 = no overlay
     uint8_t views_ K2_BSS_INIT(0);              // the kept view of Numbers and Graph (ring::kViewLines / kViewRipple)
     bool paint_pending_ K2_BSS_INIT(false);
     bool ufcs_old_ K2_BSS_INIT(false);          // another charger came after the last UFCS session (ufcs_answers)
@@ -826,6 +833,7 @@ private:
     uint32_t ct_seen_ms_ K2_BSS_INIT(0);        // last tick with a charger test running: its closing re-attach keeps the held offers
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);    // fusb302::cable_seq() last folded into the link state
     uint32_t trig_until_ K2_BSS_INIT(0);
+    uint32_t aim_ms_ K2_BSS_INIT(0);            // the last key while the ring overlay is up
     [[gnu::cold, gnu::noinline]] void follow_request();
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
@@ -857,6 +865,7 @@ private:
     uint8_t conn_lock_ K2_BSS_INIT(0);          // open_connection / open_place -> build_menu: 0 = none, 1..3 = conn::Tab + 1
     bool ct_from_tools_ K2_BSS_INIT(false);     // Scan protocols was opened from Tools: Back returns there, not to Link > Charger
     bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
+    bool aim_blocked_ K2_BSS_INIT(false);       // the overlay says why its page cannot open now
     bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
     bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place
     bool reset_gap_ K2_BSS_INIT(false);

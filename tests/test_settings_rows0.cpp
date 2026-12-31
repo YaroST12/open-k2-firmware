@@ -14,24 +14,25 @@ using namespace k2;
 #error "test_settings_rows0 is the K2_SCREENSHOT=0 object"
 #endif
 
-// 6 settings (Charger test opens its own page), Display (heading + 3), Home boxes (heading + 4), Memory (heading + 9 + Scrub),
-// System (heading + 10), Boot info.
-static_assert(SettingsPage::kRows == 38, "the K2 page rows without Screenshot");
-static_assert(SettingsPage::kCtRow == 4);
+// 6 settings (Scan setup opens its own page), Display (heading + 3), Home boxes (heading + 4), USB (heading + a row per function),
+// QR codes (heading + Boot info, Share log), Memory (heading + 9 + Scrub), System (heading + 10).
+constexpr int kUsb = usbcfg::rows();
+static_assert(SettingsPage::kRows == 41 + kUsb, "the K2 page rows without Screenshot");
+static_assert(SettingsPage::kCtRow == 3);
 static_assert(SettingsPage::kLongBackRow == 5);
 static_assert(SettingsPage::kDisplayRow == 7);
 static_assert(SettingsPage::kHomeBoxesRow == 11);
 static_assert(SettingsPage::kResetBoxesRow == 14);
-static_assert(SettingsPage::kMemoryRow == 16);
-static_assert(SettingsPage::kScrubRow == 25);
-static_assert(SettingsPage::kSystemRow == 27);
-static_assert(SettingsPage::kDiagRow == 32);
-static_assert(SettingsPage::kBootRow == 37);
-static_assert(SettingsPage::kBootRow == SettingsPage::kRows - 1);
+static_assert(SettingsPage::kUsbRow == 16);
+static_assert(SettingsPage::kBootRow == 17 + kUsb);
+static_assert(SettingsPage::kMemoryRow == 20 + kUsb);
+static_assert(SettingsPage::kScrubRow == 29 + kUsb);
+static_assert(SettingsPage::kSystemRow == 31 + kUsb);
+static_assert(SettingsPage::kDiagRow == 36 + kUsb);
 
 int main() {
     // Runtime copies of the compile-time facts, so the run shows what was checked.
     constexpr int rows = SettingsPage::kRows;
-    CHECK_EQ(rows, 38);
+    CHECK_EQ(rows, 41 + kUsb);
     return test_report("test_settings_rows0");
 }

@@ -247,31 +247,17 @@ void test_webusb_toggle() {
     }
 }
 
-// The Settings row's note and the USB Link page read one truth: this boot's mode against the stored next-boot mode.
-void test_link_note() {
+// The K2 page's USB rows say "Replug to apply" while this boot's mode is not the stored next-boot mode.
+void test_same_mode() {
     const S hid_web{.hid = true, .webusb = true};
     const S running = usbcfg::with_shell(hid_web);   // this boot's setting carries the derived shell flag
     CHECK_EQ(usbcfg::same_mode(running, hid_web), true);
-    CHECK_STR(usbcfg::link_note(running, hid_web).c_str(), "HID+WebUSB active");
-    CHECK_STR(usbcfg::link_note(S{}, S{}).c_str(), "USB link off");
     CHECK_EQ(usbcfg::same_mode(running, S{.hid = true}), false);
-    CHECK_STR(usbcfg::link_note(running, S{.hid = true}).c_str(), "HID after a replug");
-    CHECK_STR(usbcfg::link_note(running, S{}).c_str(), "USB off after a replug");
-    CHECK_STR(usbcfg::link_note(S{}, S{.webusb = true}).c_str(), "WebUSB after a replug");
-    int longest = 0;   // every pair of modes fits the focused row's note line (31 characters of font 12)
-    for (unsigned a = 0; a < 16; a++)
-        for (unsigned b = 0; b < 16; b++) {
-            const S x = usbcfg::from_flags(static_cast<std::uint8_t>(a), true, true);
-            const S y = usbcfg::from_flags(static_cast<std::uint8_t>(b), true, true);
-            const int n = int(usbcfg::link_note(x, y).view().size());
-            if (n > longest) longest = n;
-        }
-    CHECK_EQ(longest <= 31, true);
 }
 }  // namespace
 
 int main() {
-    test_link_note();
+    test_same_mode();
     test_webusb_mode();
     test_webusb_toggle();
     test_net_not_built();

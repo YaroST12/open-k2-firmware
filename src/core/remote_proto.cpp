@@ -388,7 +388,7 @@ size_t encode_session(std::span<uint8_t> out, const SessionInfo &s) {
         K2_F(T, max_mv, 2), K2_F(T, typec_ma, 2), K2_F(T, busy, 1), K2_F(T, fc_release, 1),
         K2_F(T, topology, 1), K2_F(T, wait_kind, 1), K2_F(T, pd_none_why, 1), K2_F(T, open_cc_mv, 2),
         K2_F(T, depth, 1), K2_F_ALL(T, stack), K2_F(T, sub, 1), K2_F(T, sel, 1), K2_F(T, count, 1),
-        K2_F(T, home_window, 1), K2_F(T, flags, 1), K2_F(T, pc_link, 1)>.data());
+        K2_F(T, home_window, 1), K2_F(T, flags, 1), K2_F(T, pc_link, 1), K2_F(T, ring_target, 1)>.data());
 }
 
 size_t encode_diag(std::span<uint8_t> out, const DiagInfo &s) {

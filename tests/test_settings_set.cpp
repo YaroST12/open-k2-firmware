@@ -203,7 +203,7 @@ static void test_open_settings_page_takes_the_remote_write() {
     ui.open_place(bench::Place::K2, g_now);
     run(ui, 50);
     CHECK_EQ(ui.page() == Page::Settings, true);
-    for (int i = 0; i < SettingsPage::kCtRow; i++) key(ui, Button::Plus);   // USB Link, Autorotate, Rotate buttons, Smoothing, Charger test
+    for (int i = 0; i < SettingsPage::kCtRow; i++) key(ui, Button::Plus);   // Autorotate, Rotate buttons, Smoothing, Scan setup
     CHECK_EQ(int(ui.context().keep.settings_sel), SettingsPage::kCtRow);
     key(ui, Button::Ok);   // the charger test settings, on Test level
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
@@ -217,14 +217,12 @@ static void test_open_settings_page_takes_the_remote_write() {
     CHECK_EQ(int(g_stub.prefs.ct_level), int(charger_test::Level::Medium));
 }
 
-static void test_open_usb_link_page_takes_the_remote_write() {
+static void test_usb_rows_take_the_remote_write() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     g_stub.usb_stored = {true};
     ui.open_place(bench::Place::K2, g_now);
     run(ui, 50);
-    while (ui.context().keep.settings_sel > 0) key(ui, Button::Minus);
-    key(ui, Button::Ok);   // opens USB Link on its HID row
-    CHECK_EQ(ui.menu() == Menu::UsbLink, true);
+    while (ui.context().keep.settings_sel < SettingsPage::kUsbRow) key(ui, Button::Plus);   // HID
     CHECK_EQ(int(put(ui, Id::UsbLink, 8, true)), int(settings::WriteErr::Ok));   // WebUSB alone, confirmed
     run(ui, 50);
     key(ui, Button::Ok);   // HID on beside the stored WebUSB: HID + WebUSB, not "HID off" from the stale copy
@@ -282,6 +280,6 @@ int main() {
     test_usb_guard_keeps_the_transport_in_use();
     test_flash_refusal_is_reported();
     test_open_settings_page_takes_the_remote_write();
-    test_open_usb_link_page_takes_the_remote_write();
+    test_usb_rows_take_the_remote_write();
     return test_report("test_settings_set");
 }

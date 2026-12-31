@@ -207,6 +207,7 @@ void Ui::repaint(uint32_t now_ms) {
     if (depth_ == 0 ? page_opaque(page_) : menu_opaque(menu())) {
         rotation_notice_drawn_ = false;
         paint_incoming(now_ms, now_us(), false);
+        if (aim_) draw_ring_aim(active_dest());   // the page paints on round it
         return;
     }
     start_full_clear();
@@ -393,6 +394,7 @@ UiAction Ui::tick(uint32_t now_ms) {
         requested_rotation_ = 0;
         set_rotation(target, now_ms);
     }
+    if (aim_) [[unlikely]] ring_tick(now_ms);
     ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
     if (!down_[static_cast<int>(Button::Minus)] && !down_[static_cast<int>(Button::Plus)]) rotation_chord_ = false;
     ctx_.now = now_ms;

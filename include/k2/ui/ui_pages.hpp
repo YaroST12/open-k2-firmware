@@ -1375,7 +1375,7 @@ private:
 class SettingsPage final : public PageBase {
 public:
     // The K2 page (ring position K2): the firmware's identity (version, then uptime and the USB link) over one list: the
-    // settings, then the Display, Home boxes, Memory and System sections (dim heading rows the cursor skips), then Boot info.
+    // settings, then the Display, Home boxes, USB, QR codes, Memory and System sections (dim heading rows the cursor skips).
     // Rows with more than two values are kit value-editor rows (k2/ui/value_edit.hpp); the retired sub-pages and Diag open
     // here on their section (alias_row).
     explicit SettingsPage(UiContext &c) : PageBase(c, Page::Settings, rail::kK2) {}
@@ -1391,18 +1391,19 @@ public:
     int selected() const { return sel_; }
     bool editing() const { return editing_; }
     // ui_pages.cpp static_asserts these against its K2Row enum (no Screenshot row since 2026-12-05: screenshots always allowed).
-    static constexpr int kRows = 38;
-    static constexpr int kCtRow = 4;           // Charger test: opens the charger test settings (CtSettingsPage)
+    static constexpr int kUsbRow = 16;         // HID, the USB section's first row; then WebUSB (and Network where it is built)
+    static constexpr int kBootRow = kUsbRow + usbcfg::rows() + 1;   // Boot info, then Share log
+    static constexpr int kMemoryRow = kBootRow + 3;     // Stack now
+    static constexpr int kScrubRow = kMemoryRow + memstat::kRows;
+    static constexpr int kSystemRow = kScrubRow + 2;    // PC link (the System section's first row)
+    static constexpr int kDiagRow = kSystemRow + 5;     // FUSB302: the row Diag's id (remote "page diag") opens on
+    static constexpr int kRows = kDiagRow + 5;
+    static constexpr int kCtRow = 3;           // Scan setup: opens the charger test settings (CtSettingsPage)
     static constexpr int kLongBackRow = 5;
     static constexpr int kDisplayRow = 7;      // Brightness, the Display section's first row
     static constexpr int kHomeBoxesRow = 11;   // Box 1
     static constexpr int kResetBoxesRow = 14;
-    static constexpr int kMemoryRow = 16;      // Stack now
-    static constexpr int kScrubRow = 25;
-    static constexpr int kSystemRow = 27;      // USB link (the System section's first row)
-    static constexpr int kDiagRow = 32;        // FUSB302: the row Diag's id (remote "page diag") opens on
-    static constexpr int kBootRow = 37;
-    // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
+    // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, USB Link, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
     // The kit identity section (K2, the version, the uptime/USB line) y0..47 and the list under it, while the cursor is on the settings
     // above DISPLAY; further down the header scrolls away and the list has the whole body (two more rows).
@@ -1441,17 +1442,16 @@ private:
     bool laid_headed_ = true;             // the list on screen is bound under the header
     void bind_list();                     // binds the rows at list_y()
     void sync_stored();                   // repaints the rows after a remote write (update and on_event)
-    K2_BSS_OBJ(mutable usbcfg::LinkNote, usb_note_);   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text
     mutable char note_[memstat::kFooterMax + 1];   // and its note (FS free when the store is low)
 };
 
 // Charger test settings (K2 page > Charger test, and the charger test's Tests > Settings; one page, Back returns to the opener):
-// Test level and Sweep step (kit value editors), Huawei/Samsung and Wake port (OK toggles), four one-line rows over the kit help
+// Test level and Sweep step (kit value editors) and Huawei/Samsung (an OK toggle), three one-line rows over the kit help
 // window (kit::paint_help) that explains the focused row's shown value. CT settings lab (user 2026-12-05).
 class CtSettingsPage final : public PageBase {
 public:
-    enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
+    enum class Row : uint8_t { Level, Sweep, Units, Count };
     static constexpr int kRows = static_cast<int>(Row::Count);
     explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup) {}
     void enter() override;
@@ -1482,28 +1482,6 @@ private:
     uint8_t epoch_ K2_BSS_INIT(0);        // settings::remote_epoch when those were read
     uint32_t help_sig_[kit::kHelpSlots] K2_BSS_ZERO; // the help window's slots on screen (0: paint it)
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }
-};
-
-// USB link (opened from Settings): HID+WebUSB by default; HID (logs and remote), [Network] and WebUSB are switched
-// here and remembered in flash (k2/drivers/usbcfg.hpp). [+] picks the row, OK flips it. A change applies at the
-// next boot (the descriptor is built once), so the footer says "Reboot to apply" until they match.
-class UsbLinkPage final : public PageBase {
-public:
-    explicit UsbLinkPage(UiContext &c) : PageBase(c, Page::Count, rail::kUsb) {}
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override;
-    void enter() override;
-    int selected() const { return sel_; }
-private:
-    static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    usbcfg::Setting pending_ K2_BSS_ZERO;
-    int sel_ K2_BSS_INIT(0);
-    uint8_t epoch_ K2_BSS_INIT(0); // settings::remote_epoch when pending_ was read: a remote write re-reads it
-    void sync_stored();            // re-reads it after a remote write (update and on_event)
-    K2_BSS_OBJ(Elem, foot_);       // footer element cache (draw_footer_cached)
 };
 
 // Ring position 7 TOOLS: charger tools (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).

@@ -16,40 +16,62 @@ static Event ev(Button b, Press p) { return Event{b, p}; }
 int main() {
     // The loop: next / prev wrap over all seven, in the user's order.
     static_assert(kCount == 7);
-    CHECK(next(Pos::Home) == Pos::Numbers && next(Pos::Numbers) == Pos::Graph);
-    CHECK(next(Pos::Graph) == Pos::Link && next(Pos::Link) == Pos::Tools);
-    CHECK(next(Pos::Tools) == Pos::Log && next(Pos::Log) == Pos::K2 && next(Pos::K2) == Pos::Home);
-    CHECK(prev(Pos::Home) == Pos::K2);
+    CHECK(next(Pos::Home) == Pos::Link && next(Pos::Link) == Pos::Numbers);
+    CHECK(next(Pos::Numbers) == Pos::Graph && next(Pos::Graph) == Pos::K2);
+    CHECK(next(Pos::K2) == Pos::Log && next(Pos::Log) == Pos::Tools && next(Pos::Tools) == Pos::Home);
+    CHECK(prev(Pos::Home) == Pos::Tools);
+    // The numbers are stored and on the wire: the order table never changes them.
+    static_assert(int(Pos::Home) == 0 && int(Pos::Numbers) == 1 && int(Pos::Graph) == 2 && int(Pos::Link) == 3 && int(Pos::Tools) == 4 && int(Pos::Log) == 5 && int(Pos::K2) == 6);
+    for (int i = 0; i < kCount; ++i) CHECK(place_of(kOrder[i]) == i);
     {
         Pos p = Pos::Home;
         for (int i = 0; i < kCount; ++i) { CHECK(prev(next(p)) == p); p = next(p); }
         CHECK(p == Pos::Home);
     }
 
-    // Ring view keys: + next, - prev, OK enters (when the page has anything to do), Back short = Home, Back long = the target.
+    // Ring view keys: + and - aim at the next and the previous page, OK enters, Back short = Home, Back long = the target.
     {
-        Step s = view_key(Pos::Numbers, ev(Button::Plus, Press::Short), Pos::Home);
-        CHECK(s.what == Do::Show && s.to == Pos::Graph);
-        s = view_key(Pos::Home, ev(Button::Minus, Press::Short), Pos::Home);
-        CHECK(s.what == Do::Show && s.to == Pos::K2);
-        s = view_key(Pos::Graph, ev(Button::Ok, Press::Short), Pos::Home);
+        const auto key = [](Pos cur, Event e, Pos lb = Pos::Home) { return view_key(cur, false, cur, e, lb); };
+        Step s = key(Pos::Numbers, ev(Button::Plus, Press::Short));
+        CHECK(s.what == Do::Aim && s.to == Pos::Graph);
+        s = key(Pos::Home, ev(Button::Minus, Press::Short));
+        CHECK(s.what == Do::Aim && s.to == Pos::Tools);
+        s = key(Pos::Graph, ev(Button::Ok, Press::Short));
         CHECK(s.what == Do::Enter);
-        s = view_key(Pos::Numbers, ev(Button::Ok, Press::Short), Pos::Home);
-        CHECK(s.what == Do::Enter);
-        s = view_key(Pos::Tools, ev(Button::Back, Press::Short), Pos::Home);
+        s = key(Pos::Tools, ev(Button::Back, Press::Short));
         CHECK(s.what == Do::Show && s.to == Pos::Home);
-        s = view_key(Pos::Home, ev(Button::Back, Press::Short), Pos::Home);
+        s = key(Pos::Home, ev(Button::Back, Press::Short));
         CHECK(s.what == Do::None);
-        s = view_key(Pos::Tools, ev(Button::Back, Press::Long), Pos::Link);
+        s = key(Pos::Tools, ev(Button::Back, Press::Long), Pos::Link);
         CHECK(s.what == Do::Show && s.to == Pos::Link);
-        s = view_key(Pos::Link, ev(Button::Back, Press::Long), Pos::Link);   // already there
+        s = key(Pos::Link, ev(Button::Back, Press::Long), Pos::Link);   // already there
         CHECK(s.what == Do::None);
-        // Long OK / long +/- / holds are consumed: no long Plus in the ring, no page action leaks out of the view.
+    }
+    // The overlay up over Numbers: + and - move the aim, not the page; OK opens the aimed page entered, or enters the page that is
+    // open when the aim came back to it; Back drops the aim; long Back still jumps.
+    {
+        const auto key = [](Pos aim, Event e, Pos lb = Pos::Home) { return view_key(Pos::Numbers, true, aim, e, lb); };
+        Step s = key(Pos::Graph, ev(Button::Plus, Press::Short));
+        CHECK(s.what == Do::Aim && s.to == Pos::K2);
+        s = key(Pos::Graph, ev(Button::Minus, Press::Short));
+        CHECK(s.what == Do::Aim && s.to == Pos::Numbers);
+        s = key(Pos::Tools, ev(Button::Ok, Press::Short));
+        CHECK(s.what == Do::Open && s.to == Pos::Tools);
+        s = key(Pos::Numbers, ev(Button::Ok, Press::Short));
+        CHECK(s.what == Do::Enter);
+        for (const Pos aim : {Pos::Graph, Pos::Numbers}) CHECK(key(aim, ev(Button::Back, Press::Short)).what == Do::Drop);
+        s = key(Pos::Graph, ev(Button::Back, Press::Long), Pos::Tools);
+        CHECK(s.what == Do::Show && s.to == Pos::Tools);
+        CHECK(key(Pos::Graph, ev(Button::Back, Press::Long), Pos::Numbers).what == Do::Drop);   // the jump lands where we are
+    }
+    // Long OK / long +/- / holds are consumed: no long Plus in the ring, no page action leaks out of the view.
+    for (const bool up : {false, true}) {
+        const auto key = [up](Event e) { return view_key(Pos::Graph, up, up ? Pos::Log : Pos::Graph, e, Pos::Home); };
         for (Button b : {Button::Minus, Button::Ok, Button::Plus}) {
-            CHECK(view_key(Pos::Graph, ev(b, Press::Long), Pos::Home).what == Do::None);
-            CHECK(view_key(Pos::Graph, ev(b, Press::Hold), Pos::Home).what == Do::None);
+            CHECK(key(ev(b, Press::Long)).what == Do::None);
+            CHECK(key(ev(b, Press::Hold)).what == Do::None);
         }
-        CHECK(view_key(Pos::Graph, ev(Button::Back, Press::Hold), Pos::Home).what == Do::None);
+        CHECK(key(ev(Button::Back, Press::Hold)).what == Do::None);
     }
     // Every page can be entered, Lines and Numbers too.
     for (int i = 0; i < kCount; ++i) {
@@ -154,6 +176,7 @@ int main() {
         CHECK(view_strip(Pos::Home, Pos::Home)[Button::Back] == sl::None);          // nowhere to go
         CHECK(view_strip(Pos::Home, Pos::Link)[Button::Back] == sl::Jump);
         CHECK(view_strip(Pos::Numbers, Pos::Home)[Button::Ok] == sl::Enter);
+        CHECK(view_strip(Pos::Home, Pos::Home, true)[Button::Back] == sl::Cancel && view_strip(Pos::Graph, Pos::Link, true)[Button::Back] == sl::Cancel);
         for (int i = 0; i < kCount; ++i)
             for (int j = 0; j < kCount; ++j) {
                 const PanelLabels pl = resolve(view_strip(static_cast<Pos>(i), static_cast<Pos>(j)));
