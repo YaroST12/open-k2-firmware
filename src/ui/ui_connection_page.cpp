@@ -845,6 +845,10 @@ void conn::sense_passive(Facts &f, const UiContext &ctx, const pd::Link &link, c
     f.cable = fusb302::emarker().valid;
     f.cable_fact = cablefact::classify(f.cable, fusb302::last_cable_read(), fusb302::pull_down());   // a silent chip is not "no e-marker"
     f.inline_sink = link.inline_mode();
+    if (fusb302::identify_current() && !fusb302::identify_sink()) {   // an aborted read said nothing
+        const pd::IdState s = fusb302::identify_status().state;
+        f.ask = s == pd::IdState::Running ? SinkAsk::Asking : s == pd::IdState::Done ? SinkAsk::ChargerOnly : SinkAsk::None;
+    }
     // A decoded Request or Sink_Capabilities was received from a sink (the engine only sees received
     // frames, so the K2's own trigger requests never set these): the sink stays seen after a power-role
     // swap and after the inline latch expires.
@@ -1543,7 +1547,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
 [[gnu::noinline]] void sink_device_rows(Rows &R, bool iq_ok) {
     const pd::IqStatus &iq = fusb302::interrogate_status();
     const pd::ExtInfo &ext = fusb302::ext();
-    const bool id_cur = fusb302::identify_current();
+    const bool id_cur = fusb302::identify_sink();
     const pd::ExtInfo &id_ext = fusb302::identify_ext();
 
     // Manufacturer_Info (MIDB): from inline interrogation, standalone Identify snapshot, or live ext.
@@ -1725,7 +1729,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     const MatchResult &r = *d.r;
     const pd::IqStatus &iq = fusb302::interrogate_status();
     const bool iq_ok = d.iq_ok;
-    const bool id_cur = fusb302::identify_current();
+    const bool id_cur = fusb302::identify_sink();
     const pd::Identity &id = (iq_ok && iq.id.valid) ? iq.id
                            : (id_cur && fusb302::identify_identity().valid) ? fusb302::identify_identity()
                            : fusb302::sink_vdm().identity;
@@ -2235,7 +2239,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         return;
     }
     case conn::Tab::Sink: {
-        if ((!r.request_seen || d.k2_sink) && fusb302::identify_current()) {
+        if ((!r.request_seen || d.k2_sink) && fusb302::identify_sink()) {
             const pd::Identity &pid = fusb302::identify_identity();
             // The name is the headline when it fits the head (15 cells, and the band's width); else the ID line carries it.
             const bool has_vendor = pid.valid && !pid.vendor.empty() && pid.vendor.view().size() < 16 &&
@@ -2418,10 +2422,12 @@ void build_no_pd_rows(Rows &R, const void *p) {
 }
 
 // Nothing on the port: the Sink page's one row (a page never opens blank), and what is left of a read on the Charger page.
+struct EmptyBuildCtx { conn::Tab tab; conn::SinkAsk ask; };
 void build_empty_rows(Rows &R, const void *p) {
-    const conn::Tab tab = *static_cast<const conn::Tab *>(p);
-    if (tab == conn::Tab::Sink) R.row<kDim, "not asked">(K2_R("Caps"));
-    else if (tab == conn::Tab::Source) read_rows(R, false);
+    const EmptyBuildCtx &x = *static_cast<const EmptyBuildCtx *>(p);
+    if (x.tab == conn::Tab::Sink)
+        R.row<kDim, "%s">(K2_R("Caps"), x.ask == conn::SinkAsk::None ? K2_R("not asked") : x.ask == conn::SinkAsk::Asking ? K2_R("asking...") : K2_R("none"));
+    else if (x.tab == conn::Tab::Source) read_rows(R, false);
 }
 
 // ---- The Overview: Charger, Cable, Sink as text rows (kit::Section, UI_SYSTEM 5.17), the contract pinned under them ----------
@@ -2649,7 +2655,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
 [[gnu::noinline]] bool sink_rows(Section &s, SecOut &o, const TabData &d, int slots) {
     const MatchResult &r = *d.r;
     const bool request = r.request_seen && !d.k2_sink;
-    if (!request && (!fusb302::identify_current() || d.sink.empty())) return false;
+    if (!request && (!fusb302::identify_sink() || d.sink.empty())) return false;
     pd::Pdo p[pd::kMaxPdos];
     const std::size_t np = std::min(d.sink.size(), std::size(p));
     for (std::size_t i = 0; i < np; i++) p[i] = pd::decode_pdo(d.sink[i]);
@@ -2801,7 +2807,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
 
 [[gnu::noinline]] void sink_state(Section &s, StateRows &t, const TabData &d, const conn::Facts &f, pd::PdVerdict verdict,
                                   pd::PdNoneWhy none_why) {
-    if (fusb302::identify_current()) {   // read, no PDOs
+    if (fusb302::identify_sink()) {   // read, no PDOs
         const pd::Identity &pid = fusb302::identify_identity();
         add_pd_rev(s, fusb302::identify_status().revision);
         t.head.fmt<"Device read">();
@@ -2836,7 +2842,11 @@ void add_pd_rev(Section &s, uint32_t irev) {
         return;
     }
     s.dim = true;
-    if (f.wait == raguard::WaitKind::DualRolePort || f.drp_source) {
+    if (f.ask != conn::SinkAsk::None) {   // the Sink page's words
+        const conn::Empty e = conn::empty_state(conn::Tab::Sink, f);
+        t.head.put(e.title);
+        t.line.put(e.hint);
+    } else if (f.wait == raguard::WaitKind::DualRolePort || f.drp_source) {
         t.head.fmt<"Dual-role">();
         t.line.put(text::conn::kDualRoleSinkHint);
     } else {
@@ -3055,7 +3065,8 @@ bool ConnectionPage::paint_empty() {
     open_body(Body::Empty);
     if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    return paint_place_list(c, false, {facts_y(), fact_slots(), first_, anchor_, res_n_, thumb_sig_, row_sig_, body_n_, st}, build_empty_rows, &tab_);
+    const EmptyBuildCtx bctx{tab_, facts_.ask};
+    return paint_place_list(c, false, {facts_y(), fact_slots(), first_, anchor_, res_n_, thumb_sig_, row_sig_, body_n_, st}, build_empty_rows, &bctx);
 }
 
 bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink) {
@@ -3311,7 +3322,7 @@ void ConnectionPage::update(uint32_t now_ms) {
 
     // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
     // moved (paint_ident, paint_section, the place list and its thumb, RowList). A steady link writes no pixel.
-    const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_current()));
+    const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_sink()));
     if (view_ == View::Place) {
         if (!paint_actions(now_ms)) return;
         if (empty) { paint_empty(); return; }

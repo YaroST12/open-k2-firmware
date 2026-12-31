@@ -2237,6 +2237,7 @@ var K2Proto = (function () {
     var v = dv(p);
     return { state: name(SINK_STATES, p[0]), result: name(SINK_RESULTS, p[1]), held: !!p[2], epr: !!p[3], pos: p[4],
              mv: v.getUint16(5, true), ma: v.getUint16(7, true), hard_resets: v.getUint32(9, true),
+             pin: p.length > 17 ? p[17] : 0,               // byte 17: the Rd pinned at boot, 0 = the K2 has its own power
              auto_hold: p.length > 20 ? !!p[20] : false,   // byte 20: the hold is the K2's own PDO 1 answer
              // bytes 21..26: the contract the K2 observed inline (flags bit0 valid, pos, mv u16, ma u16)
              observed: p.length > 26 ? !!(p[21] & 1) : false, obs_pos: p.length > 26 ? p[22] : 0,
@@ -3567,6 +3568,15 @@ var K2Proto = (function () {
   K2Remote.prototype.identifyDevice = async function (op) {
     return decodeIdentifyProgress((await this.link.call(CMD.IDENTIFY_DEVICE, [op || 0])).payload);
   };
+  // The status with its second part (full masks, dual-role reasons, SKEDB); an older firmware refuses op 3 and the first part stands alone.
+  K2Remote.prototype.identifyStatus = async function () {
+    var prog = await this.identifyDevice(0);
+    try {
+      var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
+      for (var key in x) prog[key] = x[key];
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
+    return prog;
+  };
   // Starts the sequence, polls until it ends or timeoutMs passes, then reads the source identity.
   K2Remote.prototype.identifyRun = async function (o) {
     o = o || {};
@@ -3575,10 +3585,7 @@ var K2Proto = (function () {
       await sleep(100);
       prog = await this.identifyDevice(0);
     }
-    try {   // the second part; an older firmware refuses op 3 and the first part stands alone
-      var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
-      for (var key in x) prog[key] = x[key];
-    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
+    prog = await this.identifyStatus();
     return { identify: prog, identity: decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload) };
   };
 
@@ -15384,6 +15391,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
           await refreshMatch();
           kitPaint();
           var sp = res.identify && Array.isArray(res.identify.sink_pdos) ? res.identify.sink_pdos : [];
+          if (chargerOnly()) return "Charger only, no sink side.";
           return sp.length ? "Sink re-read with " + sp.length + " PDOs." : "Sink re-read (" + (res.identify ? res.identify.state : "done") + ").";
         }
         var r = await S.k2.linkReset(true);
@@ -15668,7 +15676,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
               { label: "Flags", value: fl.join(", ") || "-" }];
       if (d.login) rows.push({ label: "Vendor login", value: d.login });
     } else rows = [{ label: "Identity", value: "none yet" }];
-    var h = K2Kit.kvTableHtml(rows, { footer: d && d.valid ? "" : "Needs a source that answers Discover Identity.", tone: "info" });
+    var h = K2Kit.kvTableHtml(rows, { footer: d && d.valid ? S.route === "sink" && chargerOnly() ? "This is the charger. It has no sink side." : "" : "Needs a source that answers Discover Identity.", tone: "info" });
     var p = K.identify;
     if (p) {
       var sp = p.sink_pdos, spCount = Array.isArray(sp) ? sp.length : Number(sp) || 0;
@@ -16130,6 +16138,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos.map(KK.sinkPdo) : [], has = function (t) { return sp.some(function (p) { return p.type === t; }); };
     return [["pps", "PPS"], ["avs", "AVS"]].filter(function (x) { return has(x[0]); }).map(function (x) { return { text: x[1], kind: x[0] }; });
   }
+  // The K2's Sink page rule (fusb302::identify_sink): a finished Identify of an attached source with no sign of a sink side read a charger.
+  function chargerOnly() {
+    var p = K.identify;
+    return !!(p && p.state === "done" && p.dual_role === false && Array.isArray(p.sink_pdos) && !p.sink_pdos.length &&
+              S.st && S.st.pd_valid && !linkInline() && !(K.contract && K.contract.pin));
+  }
   function linkInline() { return !!(S.st && S.st.link && S.st.link.inline); }   // GET_STATE link flags: a sink is attached through the K2
   // The EPR group's word when the EPR list was not read (pd::EprInfo: none, pending, got, refused, timeout), for an EPR-capable source only.
   function eprWord(p) { return KK.pdo1Bit(p, 23) ? ["not read", "asking", "", "refused", "no answer"][S.eprState || 0] || "" : ""; }
@@ -16209,8 +16223,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function paintSink() {
     var m = K.match, sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos : [];
     var name = m && m.request_seen ? "requests " + KK.lvl(m.want_mv) + "V " + KK.lvl(m.want_ma) + "A"
-      : sp.length ? sp.length + " sink PDOs" : !m ? "Sink not read" : "No PD request";
-    var sub = m && m.request_seen ? "verdict " + m.verdict : sp.length && K.identify.state ? K.identify.state : m ? "verdict " + m.verdict : "";
+      : sp.length ? sp.length + " sink PDOs" : chargerOnly() ? "No sink" : !m ? "Sink not read" : "No PD request";
+    var sub = m && m.request_seen ? "verdict " + m.verdict : sp.length && K.identify.state ? K.identify.state : chargerOnly() ? "Charger only, no sink side" : m ? "verdict " + m.verdict : "";
     var grid = !m || !m.request_seen ? (sp.length ? K2Kit.twinGridLines(sp) : []) : [];
     setHtml("sink-info", KK.sectionHeadHtml("Info", "PD match") + KK.idBlockHtml(name, sub) +
       (grid.length ? K2Kit.resultGridHtml(grid) : "") + KK.kvHtml([
@@ -16878,9 +16892,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("identity", async function () {
       K.ident = await S.k2.identity();
       await readUsbLink();
-      if (S.route === "sink" && typeof S.k2.identifyDevice === "function") {
+      if (S.route === "sink" && typeof S.k2.identifyStatus === "function") {
         try {
-          var idp = await S.k2.identifyDevice(0);
+          var idp = await S.k2.identifyStatus();
           if (idp && (idp.state !== "idle" || (Array.isArray(idp.sink_pdos) && idp.sink_pdos.length))) K.identify = idp;
         } catch (e) { /* older firmware or fake without op 0 */ }
       }

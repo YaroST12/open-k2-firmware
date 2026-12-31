@@ -446,7 +446,7 @@ void mark_interrogated() {
     const pd::Contract& c = fusb302::contract();
     const pd::SinkCapsSeen& sc = fusb302::sink_caps();
     const bool sniffed = c.valid && c.ready && sc.valid && sc.n > 0 && fusb302::sink_vdm().identity.valid;
-    const bool id_done = fusb302::identify_current() && fusb302::identify_status().state == pd::IdState::Done;
+    const bool id_done = fusb302::identify_sink() && fusb302::identify_status().state == pd::IdState::Done;
     Learned l;
     switch (twin::save_from(id_done, iq_current, sniffed, ctx.inline_link || fusb302::inline_mode())) {
     case twin::SaveFrom::Identify: l = learn_from_identify(std::string_view{}); break;

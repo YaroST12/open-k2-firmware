@@ -1716,7 +1716,7 @@ test("match decodes the verdict, flags and row states", () => {
 
 test("pd trigger status decodes 13 bytes", () => {
   const t = P.decodePdTrigger(u8(5, 1, 1, 0, 4, 0x20, 0x4E, 0xB8, 0x0B, 1, 0, 0, 0));
-  assert.deepEqual(t, { state: "ready", result: "ok", held: true, epr: false, pos: 4, mv: 20000, ma: 3000, hard_resets: 1, auto_hold: false,
+  assert.deepEqual(t, { state: "ready", result: "ok", held: true, epr: false, pos: 4, mv: 20000, ma: 3000, hard_resets: 1, pin: 0, auto_hold: false,
                        observed: false, obs_pos: 0, obs_mv: 0, obs_ma: 0, contract: null, asked_mv: 0, asked_ma: 0, offered_ma: 0 });
   // bytes 27..31 (32-byte frame): the negotiated contract, 9 V 2 A
   const c = P.decodePdTrigger(u8(5, 1, 1, 0, 2, 0x28, 0x23, 0xD0, 0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -1729,6 +1729,13 @@ test("pd trigger status decodes 13 bytes", () => {
   const o = P.decodePdTrigger(u8(0, 6, 0, 0, 0, 0x88, 0x13, 0xB8, 0x0B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 0xE0, 0x2E, 0xB8, 0x0B));
   assert.equal(o.observed, true); assert.equal(o.obs_pos, 3); assert.equal(o.obs_mv, 12000); assert.equal(o.obs_ma, 3000);
   assert.throws(() => P.decodePdTrigger(u8(1, 2)), P.FrameError);
+});
+
+test("pd trigger status names the pinned Rd of a K2 powered from the port", () => {
+  const p = new Uint8Array(18);
+  assert.equal(P.decodePdTrigger(p).pin, 0);
+  p[17] = 2;
+  assert.equal(P.decodePdTrigger(p).pin, 2);
 });
 
 test("identify progress decodes masks and sink PDOs", () => {

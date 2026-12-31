@@ -308,6 +308,16 @@ int main() {
         r.to_sink_cap();
         r.ctl(kCtlNotSupported);
         CHECK_EQ(int(r.id.status().dual_role), 0);
+        CHECK_EQ(id_sink_side(r.id.status()), false);
+    }
+    {   // each sign of a sink side counts alone
+        IdStatus s;
+        CHECK_EQ(id_sink_side(s), false);
+        s.dual_role = kIdDrpToggle;
+        CHECK_EQ(id_sink_side(s), true);
+        s = {};
+        s.num_sink_pdos = 1;
+        CHECK_EQ(id_sink_side(s), true);
     }
     {   // a phone sourcing: bit 29 in its source PDO1; a 0 A sink PDO is not a real one
         Rig r;

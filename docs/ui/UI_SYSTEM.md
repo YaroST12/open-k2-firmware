@@ -103,7 +103,7 @@ Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > 
   - Inline links, including mid-session links, arm a 2-press Hard Reset confirm, refused when bus-powered.
   - Standalone K2-owned contracts send sink Hard Reset when host-powered.
   - Other standalone/detached states run rescan + survey.
-  - Cable has `Read e-marker` and `Save cable`, Sink has `Ask device` and `Save as twin`. A read ends on the same page, with the rows filled in. The tools and the three libraries open from Tools only.
+  - Cable has `Read e-marker` and `Save cable`, Sink has `Ask device` and `Save as twin`. A read ends on the same page, with the rows filled in. `Ask device` on an attached source reads `Asking` until a sign of a sink side shows; without one it ends in `No sink`, `Charger only, no sink side`, never the charger's own identity (`fusb302::identify_sink`). The tools and the three libraries open from Tools only.
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): a full-height `kit::RowList` under two dim non-selectable section headers, with live readiness tags/notes.
   - **Charger**: `Scan protocols` first (the charger test; Back and Long Back from it return to Tools), `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
   - **Other**: the libraries first and side by side, a few presses from the top: `Charger library`, `Cable library` (`Menu::Emarker`), `Sink library`; then `Battery` (`Menu::Battery`), `Bench supply`, `Fuse`, `Charge limit`, `Spoof` and opt-in `Loop probe`.

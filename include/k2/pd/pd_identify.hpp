@@ -72,6 +72,9 @@ constexpr bool id_sink_pdo_real(std::uint32_t pdo) {
     return (pdo >> 30) == 3 ? (pdo & 0x3FFFFFFFu) != 0 : (pdo & 0x3FFu) != 0;
 }
 
+// Whether the answers show a sink side at all. A charger alone answers Identify too, with its own identity (HW 2026-12-31).
+constexpr bool id_sink_side(const IdStatus& s) { return s.dual_role != 0 || s.num_sink_pdos != 0; }
+
 // The asking order: Get_Sink_Cap_Extended right after Get_Sink_Cap; PD 2.0 stops after Get_Sink_Cap.
 constexpr IdStep id_next_step(IdStep s, std::uint8_t rev) {
     switch (s) {

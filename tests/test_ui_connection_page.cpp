@@ -2825,6 +2825,88 @@ static void test_dual_role_device_page_agrees_with_link() {
     }
 }
 
+// "Ask device" with a charger alone on the K2 (HW 2026-12-31, Anker A120M: identity, SVIDs, Status and Revision answered, no
+// sink caps, PDO1 0x0A01912C): no page shows the charger's identity or data as a sink's, during the read or after it. The same
+// answers with a sink side (a power bank attached as the source) show as a device.
+static void test_ask_device_with_a_charger_alone() {
+    static std::string drawn;
+    const auto has = [](const char *s) { return drawn.find(s) != std::string::npos; };
+    enum Case { Charger, Bank, SelfPowered };
+    for (const Case c : {Charger, Bank, SelfPowered}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 20000;
+        attach_charger(ui, t);
+        g_stub.caps_this_attach = true;
+        g_stub.caps.pdos[0].raw = 0x0A01912Cu; g_stub.caps.rx_count++;
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ma = 3000;
+        g_stub.self_powered = c == SelfPowered;
+        g_stub.ident_source = g_stub.ident_current = true;
+        g_stub.ident = {};
+        g_stub.ident.state = pd::IdState::Running;
+        const auto draw = [&](bool link, const char *name) {
+            drawn.clear();
+            for (int r = 0; r < rotations(); r++) {
+                ui.set_rotation(r, t += 100);
+                if (link) ui.open_place(bench::Place::Device, t += 100);
+                else ui.goto_page(kConnTabAlias + 2, t += 100);
+                trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+                    drawn += text;
+                    drawn += '\n';
+                });
+                settle(ui, t);
+                trunc::set_text_hook(nullptr);
+                char dump[64];
+                std::snprintf(dump, sizeof dump, "k2_ask_%s_%s_%s_rot%d", c == Charger ? "charger" : c == Bank ? "bank" : "selfpwr", name,
+                              link ? "link" : "page", r);
+                dump_panel(dump);
+            }
+            ui.set_rotation(0, t += 100);
+        };
+        if (c != SelfPowered)   // still running, nothing told yet: neither a device nor a verdict
+            for (const bool link : {false, true}) {
+                draw(link, "running");
+                CHECK_COND(has("Asking") && has("for a sink side"));
+                CHECK_COND(!has("Device read") && !has("standalone") && !has("no sink side"));
+            }
+        g_stub.ident.state = pd::IdState::Done;
+        g_stub.ident.ok_mask = uint16_t((1u << int(pd::IdStep::Identity)) | (1u << int(pd::IdStep::Svids)) |
+                                        (1u << int(pd::IdStep::Status)) | (1u << int(pd::IdStep::Revision)));
+        g_stub.ident.skipped_mask = uint16_t((1u << int(pd::IdStep::Modes)) | (1u << int(pd::IdStep::SinkCap)));
+        g_stub.ident.revision = 0x31200000u;
+        g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = 0x2717; g_stub.ident_identity.pid = 0;
+        g_stub.ident_identity.vendor = "XIAOMI";
+        g_stub.ident_svids[0] = 0x2717; g_stub.ident_num_svids = 1;
+        g_stub.ident_ext.status.valid = true; g_stub.ident_ext.status.internal_temp_c = 42;
+        g_stub.ext = g_stub.ident_ext;
+        if (c == Bank) {   // no toggle seen and bit 29 clear: the answered Get_Sink_Cap is the only sign
+            g_stub.ident.dual_role = pd::kIdDrpSinkPdo;
+            g_stub.ident.ok_mask |= uint16_t(1u << int(pd::IdStep::SinkCap));
+            g_stub.ident.num_sink_pdos = 1;
+            g_stub.ident.sink_pdos[0] = 0x1A01912Cu;
+        }
+        draw(false, "done");
+        CHECK_COND(has("Charger only, no sink side") == (c == Charger));
+        CHECK_COND(has("XIAOMI") == (c != Charger));
+        CHECK_COND(has("2717:0000") == (c != Charger));
+        CHECK_COND(has("42C") == (c != Charger));
+        CHECK_COND(has("SVIDs") == (c != Charger));
+        if (c == Charger) {
+            CHECK_COND(has("No sink") && !has("standalone") && !has("not asked"));
+            CHECK_EQ(cp(ui).result_rows(), 1);
+        }
+        if (c == Bank) CHECK_COND(has("standalone") && has("Dual-role"));
+        draw(true, "done");
+        CHECK_COND(has("Charger only, no sink side") == (c == Charger));
+        CHECK_COND(!has("Device read") || c == SelfPowered);
+        if (c == Bank) CHECK_COND(has("Dual-role"));
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+        g_stub.self_powered = false; g_stub.ident_source = g_stub.ident_current = false; g_stub.ident_num_svids = 0;
+        g_stub.ident = {}; g_stub.ident_identity = {}; g_stub.ident_ext = {}; g_stub.ext = {}; g_stub.sink = {}; g_stub.caps_this_attach = false;
+    }
+}
+
 // The same inline setup but the sink answered (a GoodCRC / Request this attach): the verdict is Present, the
 // Sink tab keeps its rows and the pop-up's Identify stays offered - the no-PD gate does not touch a PD link.
 static void test_pd_present_keeps_identify_offered() {
@@ -7081,6 +7163,7 @@ int main() {
     test_widest_vendor_identify_all_rotations();
     test_pd_present_keeps_identify_offered();
     test_dual_role_device_page_agrees_with_link();
+    test_ask_device_with_a_charger_alone();
     test_single_tools_lock_one_tab();
     test_tools_rows_open_single_tools();
     test_svooc_trigger_rise_is_not_a_sink();

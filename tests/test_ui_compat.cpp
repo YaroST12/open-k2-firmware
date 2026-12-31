@@ -245,6 +245,20 @@ void test_direct_to_result_when_all_prefilled() {
     rotations(ui, "result_live");
     to_row(ui, 1);             // the saved 5 A EPR cable: its rating is the note
     rotations(ui, "result_live_cable");
+    {   // no sniffed sink: the identity "Ask device" read is the sink's only with a sink side, a charger alone answers it too
+        g_stub.sink_vdm = {};
+        g_stub.ident_identity.valid = true;
+        g_stub.ident_identity.vid = 0x18D1u;
+        g_stub.ident_identity.pid = 0x4EE7u;
+        g_stub.ident.state = pd::IdState::Done;
+        for (const bool sink : {false, true}) {
+            g_stub.ident.dual_role = sink ? pd::kIdDrpToggle : 0;
+            Ui &again = fresh_ui();
+            CHECK_EQ(again.open_compat(Ui::CompatSeed::cable(cab_seq), g_t += 50), true);
+            again.tick(g_t += 20);
+            CHECK_EQ(int(again.compat_page()->sink_seq()), sink ? int(s_seq) : 0);
+        }
+    }
 }
 
 void test_missing_pd_list_fallback() {

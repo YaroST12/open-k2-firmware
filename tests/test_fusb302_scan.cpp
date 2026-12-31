@@ -6859,9 +6859,12 @@ void test_identify_started_log_format_when_not_alone() {
     g_reg[0x40] = 0x20;
     for (int i = 0; i < 60 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
     fusb302::sink_vbus(5000); fusb302::poll();
+    fusb302::set_wait_kind(raguard::WaitKind::ChargerWaiting);   // a steady Rp ends the last test's toggle
     g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
     CHECK_EQ(fusb302::identify_start(true), true);       // attached with VBUS up: not alone
     CHECK_EQ(usb_fmt_has("[ID] Identify started\n"), true);
+    CHECK_EQ(fusb302::identify_current(), true);
+    CHECK_EQ(fusb302::identify_sink(), false);           // an attached source with no sign of a sink side: a charger
     end_alone_case();
 }
 
@@ -6965,6 +6968,7 @@ void test_alone_identify_end_releases_the_line_and_the_result_survives() {
     fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);   // the phone is still on the port, toggling
     settle_ms(1000);
     CHECK_EQ(fusb302::identify_current(), true);         // RED today: the release's new session hides the result
+    CHECK_EQ(fusb302::identify_sink(), true);            // read alone: a device
     fusb302::set_wait_kind(raguard::WaitKind::NoSource);      // unplugged: the toggle stopped
     settle_ms(2100);                                     // > ~2 s
     CHECK_EQ(fusb302::identify_current(), false);        // the result goes with the phone

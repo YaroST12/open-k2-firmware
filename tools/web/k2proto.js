@@ -974,6 +974,7 @@ var K2Proto = (function () {
     var v = dv(p);
     return { state: name(SINK_STATES, p[0]), result: name(SINK_RESULTS, p[1]), held: !!p[2], epr: !!p[3], pos: p[4],
              mv: v.getUint16(5, true), ma: v.getUint16(7, true), hard_resets: v.getUint32(9, true),
+             pin: p.length > 17 ? p[17] : 0,               // byte 17: the Rd pinned at boot, 0 = the K2 has its own power
              auto_hold: p.length > 20 ? !!p[20] : false,   // byte 20: the hold is the K2's own PDO 1 answer
              // bytes 21..26: the contract the K2 observed inline (flags bit0 valid, pos, mv u16, ma u16)
              observed: p.length > 26 ? !!(p[21] & 1) : false, obs_pos: p.length > 26 ? p[22] : 0,
@@ -2304,6 +2305,15 @@ var K2Proto = (function () {
   K2Remote.prototype.identifyDevice = async function (op) {
     return decodeIdentifyProgress((await this.link.call(CMD.IDENTIFY_DEVICE, [op || 0])).payload);
   };
+  // The status with its second part (full masks, dual-role reasons, SKEDB); an older firmware refuses op 3 and the first part stands alone.
+  K2Remote.prototype.identifyStatus = async function () {
+    var prog = await this.identifyDevice(0);
+    try {
+      var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
+      for (var key in x) prog[key] = x[key];
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
+    return prog;
+  };
   // Starts the sequence, polls until it ends or timeoutMs passes, then reads the source identity.
   K2Remote.prototype.identifyRun = async function (o) {
     o = o || {};
@@ -2312,10 +2322,7 @@ var K2Proto = (function () {
       await sleep(100);
       prog = await this.identifyDevice(0);
     }
-    try {   // the second part; an older firmware refuses op 3 and the first part stands alone
-      var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
-      for (var key in x) prog[key] = x[key];
-    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
+    prog = await this.identifyStatus();
     return { identify: prog, identity: decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload) };
   };
 

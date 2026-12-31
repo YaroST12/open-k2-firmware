@@ -187,8 +187,9 @@ void CompatPage::invalidate() { view_sig_ = 0; }   // the next update lays the v
         if (hit != 0) cab_seq_ = hit;
     }
     if (sink_seq_ == 0) {
-        const pd::Identity &sid = fusb302::sink_vdm().identity.valid ? fusb302::sink_vdm().identity : fusb302::identify_identity();
-        if (sid.valid && pd::real_vid(sid.vid)) {
+        const bool sniffed = fusb302::sink_vdm().identity.valid;
+        const pd::Identity &sid = sniffed ? fusb302::sink_vdm().identity : fusb302::identify_identity();
+        if (sid.valid && pd::real_vid(sid.vid) && (sniffed || pd::id_sink_side(fusb302::identify_status()))) {   // else a charger's own
             const uint8_t hit = storage::twin_find(sid.vid, sid.pid);
             if (hit != 0) sink_seq_ = hit;
         }

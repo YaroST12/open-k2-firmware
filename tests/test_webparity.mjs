@@ -178,6 +178,20 @@ test("Sink: Identify shows the sink PDO words as PD levels, a count for older fi
   assert.match(await text("sink-info"), /2 sink PDOs/);
 });
 
+test("Sink: a charger that shows no sink side is no sink", { skip }, async () => {
+  await page.eval("(function () { var R = K2Proto.K2Remote.prototype, st = R.stateBase || (R.stateBase = R.state); R.state = async function () { var s = await st.call(this); s.pd_valid = true; s.link = Object.assign({}, s.link, { inline: false }); return s; }; __fake.matchBase = R.match; R.match = async function () { return Object.assign(await __fake.matchBase.call(this), { request_seen: false }); }; })()");
+  await go("sink");
+  await new Promise((r) => setTimeout(r, 1500));   // one state poll
+  for (const drp of [false, true]) {
+    await page.eval("__fake.idSinkPdos = []; __fake.idDualRole = " + drp);
+    await page.until("!document.querySelector('#id-body [data-act=identify]').disabled", 4000, "idle");
+    await page.eval("document.querySelector('#id-body [data-act=identify]').click()");
+    await page.until("/no sink side/.test(document.getElementById('sink-info').textContent) === " + !drp, 6000, "the verdict");
+    assert.equal(/It has no sink side/.test(await text("id-body")), !drp);
+  }
+  await page.eval("K2Proto.K2Remote.prototype.match = __fake.matchBase; __fake.idSinkPdos = [0x0001912C, 0x0002D12C]; delete __fake.idDualRole");
+});
+
 test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a sink alone again", { skip }, async () => {
   const pressSink = () => page.eval("document.querySelector('#sink-acts .k-act[data-act=resetlink]').click()");
   const inline = (on) => page.eval("(function () { var R = K2Proto.K2Remote.prototype, st = R.stateBase || (R.stateBase = R.state); R.state = async function () { var s = await st.call(this); s.link = Object.assign({}, s.link, { inline: " + on + " }); return s; }; })()");

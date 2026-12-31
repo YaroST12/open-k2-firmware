@@ -267,6 +267,7 @@ struct StubState {
     bool ident_wait = false;      // identify_busy(): an alone-Identify still waiting for its contract
     bool ident_alone_active = false;   // identify_alone_active(): alone-Identify active / holding Rd
     bool ident_current = false;   // identify_current(): the stored Identify answers belong to this attach
+    bool ident_source = false;    // that Identify asked an attached source (false = the device alone on the K2)
     bool drp_seen = false;        // set_wait_kind(DualRolePort) latch
     bool source_is_drp = false;   // source_is_drp() override
     k2::pd::Identity ident_identity{};

@@ -467,6 +467,9 @@ std::uint8_t source_status_rx() { return g_stub.status_rx; }
 std::uint8_t source_gen() { return 0; }
 const pd::IdStatus& identify_status() { return g_stub.ident; }
 bool identify_current() { return g_stub.ident_current; }
+bool identify_sink() {
+    return g_stub.ident_current && (!g_stub.ident_source || g_stub.self_powered || pd::id_sink_side(g_stub.ident));
+}
 const pd::Identity& identify_identity() { return g_stub.ident_identity; }
 const pd::ExtInfo& identify_ext() { return g_stub.ident_ext; }
 std::span<const std::uint16_t> identify_svids() { return {g_stub.ident_svids.data(), g_stub.ident_num_svids}; }

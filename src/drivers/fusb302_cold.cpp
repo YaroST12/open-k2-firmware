@@ -3124,6 +3124,9 @@ bool identify_current() {
     if (g_st.ident_session == 0 || !g_st.ident_result_valid) return false;
     return g_st.ident_session == g_st.session.id() || g_st.ident_alone_hold;
 }
+bool identify_sink() {
+    return identify_current() && (g_st.ident_alone || g_st.ident_alone_hold || self_powered() || pd::id_sink_side(ident().status()));
+}
 const pd::Identity& identify_identity() { return g_st.ident_identity; }
 const pd::ExtInfo& identify_ext() { return g_st.ident_ext; }
 std::span<const std::uint16_t> identify_svids() { return {g_st.ident_svids.data(), g_st.ident_num_svids}; }

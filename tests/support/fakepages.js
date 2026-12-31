@@ -150,7 +150,7 @@
   R.identifyRun = async function (o) {
     F.sent.push({ call: "identifyRun", confirm: !!(o && o.confirm) });
     if (F.needConfirmOnce && !(o && o.confirm)) { F.needConfirmOnce = false; throw new P.RemoteError(P.STATUS.NEED_CONFIRM, 0x40); }
-    return { identify: { state: "done", answered: ["identity"], no_answer: [], retries: 0, sink_pdos: F.idSinkPdos || 3, revision: 3 }, identity: await R.identity() };
+    return { identify: { state: "done", answered: ["identity"], no_answer: [], retries: 0, sink_pdos: F.idSinkPdos || 3, dual_role: F.idDualRole, revision: 3 }, identity: await R.identity() };
   };
   R.blackboxRead = async function () { return { overwritten: false, frozen: false, rebooted: false, next: 0, head: 0, events: [] }; };
   R.pdHandback = async function (c) { F.sent.push({ call: "pdHandback", confirm: !!c }); return { verdict: "ok", text: "handed back", allowed: true }; };

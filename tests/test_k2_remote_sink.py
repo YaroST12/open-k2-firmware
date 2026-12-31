@@ -116,7 +116,7 @@ FIXED_5V3A = (100 << 10) | 300                  # 5 V, 3 A raw fixed PDO
 FIXED_9V3A = (180 << 10) | 300                  # 9 V, 3 A raw fixed PDO
 
 
-def sink_link(pin=0, match=None, pdos=None, usb=None, emarker=None, ident=None, state=None):
+def sink_link(pin=0, match=None, pdos=None, usb=None, emarker=None, ident=None, state=None, ident_ext=None):
     """A fake Link serving the exact call set `sink` is allowed to make."""
     match = match if match is not None else match_payload()
     pdos = pdos if pdos is not None else [pdo_payload(0, 3, 1, max_mv=5000, max_ma=3000, max_mw=15000),
@@ -145,6 +145,10 @@ def sink_link(pin=0, match=None, pdos=None, usb=None, emarker=None, ident=None, 
         def call(self, cmd, payload=b""):
             Link.sent.append((cmd, bytes(payload)))
             key = (cmd, bytes(payload))
+            if key == (kr.CMD_IDENTIFY_DEVICE, bytes([kr.ID_OP_EXT])):
+                if ident_ext is None:
+                    raise kr.RemoteError(2, cmd)
+                return kr.parse_response(rsp(cmd, 1, 0, ident_ext))
             if key not in responses:
                 raise AssertionError(f"unexpected remote call {cmd:#04x} {bytes(payload).hex()}")
             return kr.parse_response(rsp(cmd, 1, 0, responses[key]))
@@ -219,6 +223,23 @@ class SinkCommand(unittest.TestCase):
         r = run_sink(sink_link(ident=identify_payload(state=2, sink_pdos=())))
         self.assertEqual(r["caps"], [])
         self.assertIn("not seen", kr.render("sink", r))
+
+    def test_charger_only_after_identify(self):
+        # HW 2026-12-31, Anker A120M alone: Identify answered, no sink caps, no sign of a sink side
+        ext = bytes([0x33, 0, 0x0C, 0, 0, 0])
+        m = match_payload(request_seen=0, verdict=1)
+        done = identify_payload(sink_pdos=())
+        r = run_sink(sink_link(match=m, ident=done, ident_ext=ext, state=state_payload(link_flags=0)))
+        self.assertTrue(r["charger_only"])
+        self.assertIn("ID: none (charger only, no sink side)", kr.render("sink", r))
+        drp = bytes([0x33, 0, 0x0C, 0, 1, 0])      # its CC toggled: a dual-role port
+        for kw in ({"ident_ext": drp}, {"ident_ext": ext, "pin": 1}, {"ident_ext": ext, "state": state_payload()},
+                   {"ident_ext": ext, "state": state_payload(link_flags=0, pd_valid=False)},
+                   {"ident_ext": ext, "ident": identify_payload(state=1)}, {"ident_ext": ext, "ident": identify_payload(sink_pdos=(FIXED_5V3A,))},
+                   {"ident_ext": None}):           # an older firmware refuses the second part
+            r = run_sink(sink_link(**{"match": m, "ident": done, "state": state_payload(link_flags=0), **kw}))
+            self.assertFalse(r["charger_only"], kw)
+            self.assertNotIn("charger only", kr.render("sink", r))
 
     def test_k2_sink_case(self):
         r = run_sink(sink_link(pin=1))

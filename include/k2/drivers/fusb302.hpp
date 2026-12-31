@@ -484,6 +484,7 @@ bool identify_busy();      // an Identify is in flight: running, or an alone-Ide
 bool identify_alone_active();   // an alone-Identify owns Rd / waits / holds its session caps (never capture into held Charger)
 const pd::IdStatus& identify_status();
 bool identify_current();   // the latest Identify's answers are this partner's (after an alone-Identify's release too, until the port is really gone)
+bool identify_sink();      // identify_current(), and the answers are a device's: read alone, powering the K2, or with a sink side (pd::id_sink_side)
 const pd::Identity& identify_identity();   // the identity the latest Identify collected (kept for the release window)
 const pd::ExtInfo& identify_ext();         // the extended info (battery, mfr, rev) the latest Identify collected (kept for the release window)
 std::span<const std::uint16_t> identify_svids();   // the SVIDs the latest Identify collected

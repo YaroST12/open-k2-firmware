@@ -1967,6 +1967,15 @@ def cmd_sink(link, a):
                         link.call(CMD_GET_EMARKER, bytes([2])).payload)
     idp = decode_identify_progress(link.call(CMD_IDENTIFY_DEVICE, bytes([0])).payload)
 
+    # The Sink page's "Charger only, no sink side" (fusb302::identify_sink): a finished Identify of an attached source without
+    # a sign of a sink side. The second part names the signs; an older firmware refuses it and nothing is claimed.
+    charger_only = False
+    if idp["state"] == "done" and not idp["sink_pdos"] and pd["pin"] == 0 and st["pd_valid"] and not st["inline"]:
+        try:
+            charger_only = not decode_identify_ext(link.call(CMD_IDENTIFY_DEVICE, bytes([ID_OP_EXT])).payload)["dual_role"]
+        except RemoteError:
+            pass
+
     not_exposed = ["sniffed sink identity (ID row)", "contract state line + RDO flags (State row)",
                    "sink SVIDs (Proto row)", "Row C no-PD verdict (wait-kind classifier)"]
     caps = [s for raw in idp["sink_pdos"] for s in [_raw_pdo_summary(raw)] if raw]
@@ -1996,7 +2005,7 @@ def cmd_sink(link, a):
             "link": {k: st.get(k) for k in ("inline", "waiting", "crossed", "flip_hint", "no_pd", "vbus_mv",
                                             "pd_valid", "spec_rev", "num_pdos", "direction")},
             "identify": idp,
-            "id": {"sniffed": None, "asked": idp["state"]},
+            "id": {"sniffed": None, "asked": idp["state"]}, "charger_only": charger_only,
             "request": _request_row(m, pdos) if m["request_seen"] else None,
             "state_line": None, "flags": m["flags"], "verdict": m["verdict"],
             "pwr": pwr, "data": data,
@@ -7715,7 +7724,8 @@ def _render(name, r):
             lines.append("  ID: K2")
             lines.append("  Sink: K2 (sink mode OK)" if r["k2_sink_ok"] else "  Sink: K2 (sink mode PLUS)")
         else:
-            lines.append(f"  ID: {r['id']['sniffed'] or 'unknown'} "
+            lines.append("  ID: none (charger only, no sink side)" if r["charger_only"] else
+                         f"  ID: {r['id']['sniffed'] or 'unknown'} "
                          f"(sniffed identity not exposed remotely; asked: {r['id']['asked']})")
             lines.append("  Request: " + (r["request"]["text"] if r["request"] else "none seen"))
             st = "  State: not exposed remotely"
