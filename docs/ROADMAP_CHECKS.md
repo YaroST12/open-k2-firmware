@@ -380,9 +380,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   **Check:** the Cable row and its toast on the Baseus 140W and NOVOO 100W.
 - **VOOC-family cells name the unit, not 5V** (user 2026-12-08; k2/vooc-label b4dd18c2 and card follow-up). Seen on the K2 2026-12-31, 1.4.3-849, 48 V K2, OnePlus 120W:
   the cells read "detected" and "50W 65W 100W 120W", no "5V". **Check:** the same run on the web page.
-- **Diag: no Pinned on PPS/AVS** Built 2026-11-28 (`k2/diag-pps-pin`, `src/pd/diag.cpp`): pinned time counts only on
-  fixed, variable and battery contracts. **Check:** OnePlus 15 on PPS for 20 s or more; Diag shows no "Pinned at
-  limit".
 - **SysTick stamp race fix, gate-derived IRQ tiers, fault-on-nested MSP accounting** Built 2026-11-27 (`beff440e`,
   `94dda604`, `7adc8778`). Seen 2026-11-27 (Baseus 140W): full charger test 40 pass / 0 fail, no reboot; 2026-12-23:
   IRQ stack low 1112-1196 B of 1344 (msp_size is 1344 since 7664a86b), 11791 trace records with no backward time step.
@@ -725,11 +722,6 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   two twin details seen whole 2026-12-23, 1.4.3-292, 48 V K2.
   **Check:** the Device twins Learn and Prove footers, a charger-test Resume stage, and that a [SCRATCH] refusal line
   still names its owner.
-- **Link menu PPS `Accepted` transition grace window** (2026-12-06, k2/integ; kReqGraceMs = 600). Screenshots after PPS
-  steps showed no "Accepted" or "Requested" (2026-12-23, two chargers), but they cannot be timed inside the transition.
-  **Check:** by eye, a live PPS ramp with a sink (e.g. Baseus 140W + Pixel 11 Pro) on the Link page: no flicker of
-  "Accepted" / "Requested" in the Sink section, info head or State row; a stall of 600 ms or more and a Reject still
-  show.
 - **Web UI `#sink` live Sink PDO loading, standalone `Reset & re-read`, and `Revision` formatting** (2026-12-02,
   k2/integ 815d62ca). The identify command returned 3 Sink PDOs from a Pixel 11 Pro; the page was not tried over live
   WebHID.
