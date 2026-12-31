@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for the shared cable-identity list (include/k2/ui/ui_cable_list.hpp): the row model of the wizard's Cable step and of
+// Host tests for the shared cable-identity list (include/k2/ui/ui_cable_list.hpp): the row model of the charger test's Spoof list and of
 // Tools -> Spoof, the one selection, the one "armed" marker, and the name cache that keeps library reads out of a paint.
 #include "test_util.h"
 #include "ui_stubs.h"
@@ -232,11 +232,11 @@ static void test_armed_marker() {
     emk_spoof::disarm();
 }
 
-// The Cable step's view: while the pick and the identity answering now differ, the pick wears NEXT and the answering
+// The Spoof list's view: while the pick and the identity answering now differ, the pick wears NEXT and the answering
 // row CURR (the Spoof view keeps ARMED only, since its OK arms/disarms at once). Pick == armed keeps ARMED; nothing
 // armed leaves the pick as the plain radio (Use).
 // The Spoof page (2026-12-04): only the armed identity is a filled square; the charger test's pick is hollow with the dim "test"
-// tail (a clone's "saved" gives way to it), built-in or clone. The Cable step keeps the filled pick.
+// tail (a clone's "saved" gives way to it), built-in or clone. The Spoof list keeps the filled pick.
 static void test_spoof_view_pick_is_hollow() {
     g_stub = StubState();
     add_clone(3, "CONVPOWER 240W");
@@ -253,7 +253,7 @@ static void test_spoof_view_pick_is_hollow() {
     CHECK_EQ(spec.data ? 1 : 0, 1);                                 // a clone's name is still library data
     r = l.row(CableIdentityList::kFirstSaved, V::CableStep);
     CableIdentityList::fill_spec(r, spec);
-    CHECK_EQ(int(spec.state), 1);                                   // the Cable step: the filled pick, the clone's "saved"
+    CHECK_EQ(int(spec.state), 1);                                   // the Spoof list: the filled pick, the clone's "saved"
     CHECK_STR(std::string(spec.tail).c_str(), "saved");
     CHECK_EQ(l.select(Choice{Kind::Builtin, 2}) ? 1 : 0, 1);        // a built-in pick: "test" after its rating column
     r = l.row(2);
@@ -285,11 +285,11 @@ static void test_cable_step_marks() {
     using V = CableIdentityList::View;
     ctcable::Facts f;
     char name[emlib::kNameMax + 1] = {};
-    // Nothing armed: the pick is the radio alone (Use) in the Cable step; the Spoof view shows it hollow with the "test" tail (Test).
+    // Nothing armed: the pick is the radio alone (Use) in the Spoof list; the Spoof view shows it hollow with the "test" tail (Test).
     CHECK_EQ(l.select(Choice{Kind::Builtin, 2}) ? 1 : 0, 1);
     CHECK_EQ(int(l.row(2, V::CableStep).mark), int(CableIdentityList::Mark::Use));
     CHECK_EQ(int(l.row(2).mark), int(CableIdentityList::Mark::Test));
-    // Armed Xiaomi 6A (row 2), pick Off: NEXT on Off, CURR on Xiaomi 6A in the Cable step; the Spoof view keeps ARMED.
+    // Armed Xiaomi 6A (row 2), pick Off: NEXT on Off, CURR on Xiaomi 6A in the Spoof list; the Spoof view keeps ARMED.
     CHECK_EQ(int(l.arm(Choice{Kind::Builtin, 2}, f, name)), int(CableIdentityList::ArmErr::Ok));
     // the record the cable-auth answer is gated on (emk_spoof: g_rec == builtin_cable(kXiaomi6aId)) is what the list arms
     emk_quirk::Quirks xq;
@@ -309,7 +309,7 @@ static void test_cable_step_marks() {
     CHECK_EQ(l.select(Choice{Kind::Saved, 3}) ? 1 : 0, 1);
     CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved, V::CableStep).mark), int(CableIdentityList::Mark::Next));
     CHECK_EQ(int(l.row(2, V::CableStep).mark), int(CableIdentityList::Mark::Curr));
-    // Disarmed anywhere: the pick is Use again in the Cable step, the armed row plain.
+    // Disarmed anywhere: the pick is Use again in the Spoof list, the armed row plain.
     emk_spoof::disarm();
     CHECK_EQ(int(l.row(CableIdentityList::kFirstSaved, V::CableStep).mark), int(CableIdentityList::Mark::Use));
     CHECK_EQ(int(l.row(2, V::CableStep).mark), int(CableIdentityList::Mark::None));

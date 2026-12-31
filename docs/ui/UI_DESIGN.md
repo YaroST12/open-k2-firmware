@@ -126,7 +126,7 @@ Grid, bands, type and colour tokens: [UI_SYSTEM.md](UI_SYSTEM.md) sections 2 to 
   specified below. Keep text left aligned and reserve the right edge for the scrollbar.
 - A persistent enabled/selected state uses green text **and a word**, independent of focus.
   - Charger algorithms use `ON` / `OFF` / `PART` and counts.
-  - Cable identities (wizard and Tools -> Spoof, one list) use `USE` for the selected row and the amber `ARMED` for the identity answering now.
+  - Cable identities (charger test and Tools -> Spoof, one list) use `USE` for the selected row and the amber `ARMED` for the identity answering now.
   - Autorotate uses `ACTIVE`.
   - A selected identity is not necessarily armed. An active spoof may use a different identity (the card then reads "external identity").
   - Green indicates state. It does not grant permission to energize, and it is no proof of cable capabilities.
@@ -331,7 +331,7 @@ host-render audit, not a claim that every dynamic state was visually checked on 
 | E-marker (Saved cables) | Kit RowList with the focus rail and fitted names; detail is a KvTable, delete confirmation and the empty state are AlertBands. |
 | PD trigger | Preserved approved offer, edit, confirm and live screens; focused row and held contract remain distinct. Long ranges, currents and edit context use smaller native fonts before they can cross their columns. Live flow is in the measured heading, separate from the full measured value and unit. |
 | Black Box | Page removed 2026-12-12 (web and k2_remote only). |
-| Spoof | Two-row key/value header over the kit RowList (same identities as the wizard's Cable list; the solid square marks the pick, `ARMED` is the tail pill), focus rail and scroll cue. OK arms the row at once, OK on the armed row disarms, OK on Off selects no identity and disarms. |
+| Spoof | Two-row key/value header over the kit RowList (same identities as the charger test's Spoof list; the solid square marks the pick, `ARMED` is the tail pill), focus rail and scroll cue. OK arms the row at once, OK on the armed row disarms, OK on Off selects no identity and disarms. |
 | Report cards | List rows use the focus rail and an amber row for a charger with a failed group. The open card is a dense one-screen table: label column in dim, values in their measurement colour (V yellow, verdicts green/amber/red), light rules between PD fixed, PPS/AVS ranges, Handover and the legacy grid. |
 | Reboot hold overlay | Retained warning frame, progress and release-to-cancel copy. |
 
@@ -383,22 +383,20 @@ The ring of view pages, OK to enter, BACK and long BACK: [UI_SYSTEM.md](UI_SYSTE
 
 Written against the 2026-11 code; the settings page (`CtSettingsPage`, 2026-12-05) is UI_SYSTEM.md 7.10a.
 
-**Charger test wizard.** Three steps: Tests (presets; `Custom...` opens the family checklists), then Spoof cable (the identity), then Review. Run and Results follow.
+**Charger test setup.** The page opens on Review; its Tests, Depth and Spoof rows open their lists and return to it (2026-12-31, was three wizard steps). Run and Results follow.
 
 Run order:
 - Each session of the run reads "Detach charger" while the K2 holds the source dark, then "Initializing..." while it waits for the source (PD-silent for the D+/D- units).
 - The run follows the company families. The vendor modes share one PD-silent session first (Huawei FCP/SCP, Samsung AFC, OPPO/OnePlus/vivo VOOC...). The PD unit follows (its Mi 6A probes read under Xiaomi). Then QC/UFCS run in a second PD-silent session, and the low PPS/AVS rows go last.
 
-Wizard pages (Tests, Custom, Group, Spoof cable, Review):
-- Entering Charger Test always starts at the Tests step (selection retained, confirmation cleared).
-- They are on the kit and share `include/k2/ui/ui_setup_page.hpp` for the side labels Up/Dn/OK and Back (Back on every step since the strip vocabulary, 6.10).
-- The top bar reads the title with the three-step rule (`1/3` ... `3/3`). The footer states a fact, never the keys.
-- Results, Running and the other stages carry no step count.
-- The wizard advances on a pick and has no `Next` row. Every remote `cursor` is a 0-based row.
+Setup pages (Review, Tests, Custom, Group, Spoof):
+- Entering Charger Test always starts on Review, on START (the picks retained, confirmation cleared); a journaled run opens Resume instead.
+- The masthead reads `SCAN` on all of them, with no step count.
+- A pick returns to Review on START. Back without a pick returns to the row that opened the list. Every remote `cursor` is a 0-based row.
 
-Tests step:
-- Rows: four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), `Custom...` and, after a run, `Last results` (six rows).
-- The solid square marks the preset matching the mask, else `Custom...`. OK on a preset selects it and opens Spoof cable.
+Tests list:
+- Rows: four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`) and `Custom...`.
+- The solid square marks the preset matching the mask, else `Custom...`. OK on a preset selects it and returns to Review.
 - Each preset row carries a one-line note.
   - `PD only` reads "PD fixed, PPS, EPR, Xiaomi".
   - `Legacy only` reads "QC, UFCS, vendor modes". The Xiaomi rows belong to the PD set, and every D+/D- family belongs to the legacy set.
@@ -406,18 +404,18 @@ Tests step:
   - `All tests` reads "PD, QC, UFCS, vendor modes".
 - `Custom...` opens the family list. Rows 0..5 are the families in run order: Huawei / Honor, Samsung, OPPO / OnePlus / vivo, Xiaomi / Redmi (mirrors USB PD, not toggleable), USB PD, QC / UFCS (Class B 20 V included).
   - A short OK toggles the family. A long OK opens its Group page, where a short OK toggles a row.
-- Back retreats one level: Group -> Custom -> Tests; Spoof cable -> Tests on the preset in force; Review -> Spoof cable on the identity in force.
+- Back retreats one level: Group -> Custom -> Tests -> Review; Spoof -> Review; Review leaves the page.
 
 **Step labels.** Every place that names a step uses one label from `step_label::label` (`include/k2/chargertest/step_label.hpp`, host golden vectors in `tests/fixtures/step_labels.txt`, mirrored by `tools/step_label.py`).
 - The form is `<protocol> <V> <A>`, e.g. `PD 9V 3A`, `PPS 20V 5A`, `PPS 11→8V` (a ramp row), `EPR 28V 5A`, `AVS 15V`, `Mi 55W` (a Xiaomi mode, named by the watts it asks), `QC3 12V`, `SCP 10V 2.25A`, `VOOC 5V`, `PD3.1 rev`.
 - Amps appear only when the step has a meaningful one, never invented. The PDO position is not in the row text (it stays on the detail page).
 - A Running/Steps row is the label (`data=true` text, shortened to fit), the measured voltage as the tail and the verdict marker.
 
-**Spoof cable step.** The step and Tools -> Spoof are the same list (`CableIdentityList`): one set of rows, one selection, one armed marker.
+**Spoof list.** Review's Spoof row and Tools -> Spoof show the same list (`CableIdentityList`): one set of rows, one selection, one armed marker.
 - The rows: `Off (real cable)` (no rating column; its note says what it means), built-in chips, saved clones.
 - A row is a short name with its rating in a second column.
 - The solid square marks the pick. The amber `ARMED` pill marks the identity answering right now (the only tail pill). A saved clone carries its library name in data colour with a dim `saved` tail.
-- On the Cable step, picking a row selects it and goes to Review. It never arms the spoof. START on Review arms it.
+- In the charger test, picking a row selects it and returns to Review. It never arms the spoof. START on Review arms it.
 
 **Lists.** Results, step list and changes scroll like every other list. [+]/[-] move the highlight one row, and the view scrolls only when the highlight would leave it. OK opens the detail of that row. The long [+]/[-] page switch is global, so scrolling cannot use a long press.
 
@@ -443,7 +441,7 @@ Tests step:
 - All 13 visible entries start selected, including unavailable entries with explicit SKIP reasons.
 
 **Review:**
-- START is the only selectable row, focused on entry. The setup summary sits below it as plain, tightly spaced, non-selectable lines (+/- do nothing).
+- Rows, top to bottom: Tests, Depth, Spoof (OK opens each), Peak and Power (read only, the cursor passes them), START (focused on entry), Last result.
 - START needs two deliberate OK presses within five seconds. BACK/OK stops a live run.
 
 **Resume run?** It opens by itself after a reboot that cut a journaled run (remote stage "resume"). Texts: `include/k2/chargertest/resume_text.hpp`; every one fits its field.
@@ -591,7 +589,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
 
    | slot | list page or menu | value page | rule |
    |---|---|---|---|
-   | BACK | `Back` | `Back` | always `Back` (also wizard step 1); `Stop` only while a run is live |
+   | BACK | `Back` | `Back` | always `Back`; `Stop` only while a run is live |
    | [-] | `Up` (long label `Prev`) | `-` | `Up` / `Dn` move a highlight, `-` / `+` change a value |
    | [+] | `Dn` (long label `Next`) | `+` | never mixed on one page; `Tab-` / `Tab+` and `Mode` are the exceptions |
    | OK | a verb of the focused item | a verb | `Open`, `Send`, `Confirm`, `Zoom`...; never `Yes` / `Again` / `Span` |

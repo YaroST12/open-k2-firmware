@@ -719,9 +719,11 @@ void test_charger_test_asks_the_vendor_question(const CtCase& c) {
         for (int run = 0; run < 2; run++) {
             ui->goto_page(static_cast<std::uint8_t>(k2::Page::ChargerTest), k2::systick::millis());
             run_passes(300);
-            press(k2::Button::Plus);   // PD only
-            press(k2::Button::Ok);     // the Cable step, the cursor on Off
-            press(k2::Button::Ok);     // Review
+            for (int k = 0; k < 6; k++) press(k2::Button::Minus);
+            press(k2::Button::Ok);     // Review's Tests row: the list, on the preset in force
+            for (int k = 0; k < 6; k++) press(k2::Button::Minus);
+            press(k2::Button::Plus);
+            press(k2::Button::Ok);     // PD only: back on START
             press(k2::Button::Ok);     // START
             press(k2::Button::Ok);     // confirmed
             started = started && (ui->charger_test_busy() || ui->charger_test_stage() == 13);

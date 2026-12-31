@@ -360,8 +360,8 @@ TEST_ALGORITHMS = ["pd2-fixed", "pd3x-fixed", "epr", "spr-avs", "pps", "qc2", "q
                    "pd3.0-revision", "pd3.1-revision", "pd3.2-revision", "epr-avs", "qc2b", "qc3b"]
 TEST_ALGORITHM_GROUPS = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 1, 2]
 TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", "results", "steps", "detail", "resume",
-               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests step (presets), "custom" = its
-                                             # per-family sub-list (still step 1/3, the "group" pages hang off it);
+               "changes", "ask", "refuse", "waiting", "custom", "listwarn"]   # "algorithms" = the Tests list (presets), "custom" = its
+                                             # per-family sub-list (the "group" pages hang off it); "cable" = the Spoof list;
                                              # "identity"/"ask" are retired numbers (kept reserved on the wire);
                                              # "refuse" = the Ra guard said no (a cable is on the plug): start anyway, or skip the spoof for this run;
                                              # "waiting" = START presented Rd and waits for the charger (OK or BACK cancels it)
@@ -2422,7 +2422,7 @@ def decode_charger_test(p):
                             "run": [a for i, a in enumerate(TEST_ALGORITHMS) if run_mask & (1 << i)],
                             "configured": [a for i, a in enumerate(TEST_ALGORITHMS) if draft_mask & (1 << i)]}
         out["stage"] = TEST_STAGES[stage]
-        out["cursor"] = p[39] >> 4   # setup list cursor (0-based row; a pick advances, there is no Next row), saturates at 15
+        out["cursor"] = p[39] >> 4   # setup list cursor (0-based row; a pick or BACK returns to Review), saturates at 15
         monitor, cable_mv, cable_ma = struct.unpack_from("<HHH", p, 26)
         out["evidence"] = {
             "origin": "run-start" if run_id else "no-run", "source_session": int.from_bytes(p[33:37], "little"),
@@ -2531,7 +2531,7 @@ CT_TOPOLOGIES = ["unknown", "none", "cable", "direct"]   # raguard::Topology, th
 
 
 def decode_charger_test_view(p):
-    """0x0B req [3]: the charger-test screens as data (the wizard stage, the confirmation and wait clocks, the Review preview,
+    """0x0B req [3]: the charger-test screens as data (the setup stage, the confirmation and wait clocks, the Review preview,
     the resume and guard state, the footer's words). Layout: remote_proto.cpp encode_charger_test_view."""
     if not CT_VIEW_FIXED <= len(p) <= CT_VIEW_FIXED + CT_VIEW_MESSAGE:
         raise FrameError("invalid charger-test view length")

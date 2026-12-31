@@ -297,14 +297,18 @@ static void test_charger_wizard_scenes() {
         CHECK_EQ(wizard.charger_test_stage(), stage);
         test_screen(wizard, name, now); now += 300;
     };
-    shot("ct_tests", kTests);
-    const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };   // rows are 0-based: there is no Next row
+    const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };   // rows are 0-based
+    shot("ct_open", kReview);                                         // the first page: START has the cursor
+    top(); shot("ct_open_tests_row", kReview);
+    press(Button::Ok); shot("ct_tests", kTests);
     const auto long_ok = [&] { wizard.on_button(Button::Ok, ButtonEvent::Long, now); };
     move(4); press(Button::Ok); shot("ct_custom", kCustom);          // "Custom..." opens the per-family list
     move(4); long_ok(); shot("ct_pd_algorithms", kGroup);           // the USB PD family row, long OK: PD fixed + PPS
     move(1); shot("ct_pd_pps", kGroup);
-    press(Button::Back); top(); move(6); press(Button::Ok); shot("ct_cable", kCable);   // Done (row 6) goes on to the cable
-    top(); move(5); shot("ct_cable_identity", kCable);               // the saved clone is the sixth row; a pick selects and advances
+    press(Button::Back); top(); move(6); press(Button::Ok);           // Done (row 6) returns to Review
+    press(Button::Minus); shot("ct_spoof_row", kReview);
+    press(Button::Ok); shot("ct_cable", kCable);
+    top(); move(5); shot("ct_cable_identity", kCable);               // the saved clone is the sixth row; a pick selects and returns
     wizard.set_rotation(1, now); shot("ct_cable_identity_rot90", kCable); wizard.set_rotation(0, now);
     press(Button::Plus); shot("ct_cable_long_name", kCable); press(Button::Minus);   // the 24-cell clone under the cursor, then back
     press(Button::Ok); shot("ct_review", kReview);                    // Review shows the chosen identity; nothing is armed yet
@@ -312,7 +316,7 @@ static void test_charger_wizard_scenes() {
     g_stub.spoof_err = emk_spoof::Err::Inline; wizard.tick(now); press(Button::Ok); press(Button::Ok);   // the second START arms the clone: refused
     shot("ct_spoof_refused", kReview); CHECK_EQ(g_stub.spoof_on, false);
     g_stub.spoof_err = emk_spoof::Err::Ok; wizard.tick(now);
-    press(Button::Back); top(); press(Button::Ok); wizard.tick(now);   // back on the list: pick OFF (the top row), which advances to Review
+    press(Button::Minus); press(Button::Ok); top(); press(Button::Ok); wizard.tick(now);   // the list again: pick OFF (the top row)
     press(Button::Ok); shot("ct_confirmation", kReview);   // OFF: START opens the confirm window on Review (no dialog)
     press(Button::Ok); shot("ct_running", kRunning);
     press(Button::Back);
@@ -327,9 +331,9 @@ static void test_charger_wizard_scenes() {
     g_stub = old;
 }
 
-// The review gallery of the three-step wizard and Tools -> Spoof, on the same shared cable list, at both landscape rotations
+// The review gallery of the charger test's setup and Tools -> Spoof, on the same shared cable list, at both landscape rotations
 // (0 and 3): K2_DUMP=dir host-build/test_ui_capture, then tools/panel2png.py dir out wiz3_*. The Spoof page arms a built-in chip,
-// so the Cable step that follows shows the same ARMED marker (one list, one marker).
+// so the identity list that follows shows the same ARMED marker (one list, one marker).
 // The Connection review gallery: the three tabs filled and empty (the port-aware hints), the action pop-up per tab and Tools,
 // at both landscape rotations. K2_DUMP=dir host-build/test_ui_capture, then the k2_conn_gal_*_direct.ppm files.
 static void test_connection_gallery() {
@@ -428,17 +432,20 @@ static void test_wizard_gallery() {
         const auto move = [&](unsigned n) { for (unsigned i = 0; i < n; ++i) press(Button::Plus); };
         const auto top = [&] { for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus); };
         ui.tick(now += 100);
-        shot("1_tests");
-        move(2); press(Button::Ok);                                   // PD only: the USE pill moves
-        move(3); press(Button::Ok); shot("1_custom");                 // Custom...
-        press(Button::Back); top(); press(Button::Ok); shot("2_cable");
+        shot("0_open");                                               // Review, START focused
+        const auto open_row = [&](unsigned row) { top(); move(row); press(Button::Ok); };   // 0 Tests, 1 Depth, 2 Spoof
+        open_row(0); shot("1_tests");
+        move(1); press(Button::Ok); shot("1_pd_only");                // the pick returns to Review
+        open_row(0); move(3); press(Button::Ok); shot("1_custom");    // Custom...
+        press(Button::Back); top(); press(Button::Ok);                // All tests
+        open_row(2); shot("2_cable");
         move(1); shot("2_cable_cursor");
-        move(5); press(Button::Ok); shot("2_cable_clone");            // the saved clone is picked: USE
-        top(); press(Button::Ok); shot("3_review");
+        top(); move(8); press(Button::Ok); shot("2_cable_clone");     // the saved clone is picked: its name on Review
+        open_row(2); top(); press(Button::Ok); shot("3_review");
         press(Button::Ok); shot("3_review_confirm");                  // the first START OK: the confirm window, nothing touched
         CHECK_EQ(g_stub.spoof_arms, 0);
         press(Button::Back);                                          // closes the window only
-        // Tools -> Spoof: arm the first built-in chip at once, then the wizard's Cable step shows the same marker.
+        // Tools -> Spoof: arm the first built-in chip at once, then the charger test's list shows the same marker.
         ui.goto_page(static_cast<uint8_t>(Page::Lines), now += 100);
         ui.tick(now += 100);
         CHECK_EQ(ui.push_menu(Menu::Spoof, now += 100), true);
@@ -450,7 +457,7 @@ static void test_wizard_gallery() {
         ui.pop_menu(now += 100);
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), now += 100);
         ui.tick(now += 100);
-        top(); press(Button::Ok);                                     // Tests -> Cable (the wizard resumes on the Tests step)
+        open_row(2);
         shot("2_cable_armed");
     }
     g_stub = old;
@@ -484,7 +491,7 @@ static void test_spoof_focus_and_active() {
     ui.on_button(Button::Plus, ButtonEvent::Short, 1420);
     test_screen(ui, "spoof_armed_unfocused", 1500);
     CHECK_EQ(g_panel[(kList + 2 * 26 + 10) * 240 + kOx + 1], kFocus);
-    unsigned amber = 0;                                   // the armed row's name is amber (kCaution), as on the wizard's Cable step
+    unsigned amber = 0;                                   // the armed row's name is amber (kCaution), as on the charger test's Spoof list
     for (int y = kList + 26 + 5; y < kList + 26 + 5 + kSmall.height; ++y)
         for (int x = 28; x < 110; ++x) amber += g_panel[y * 240 + x] == kCaution;
     CHECK_EQ(amber > 0, true);
@@ -741,15 +748,26 @@ void walk_settle(Ui &ui) {
     while (ui.painting()) ui.tick(g_walk_t);
 }
 
+// A clear, then a repaint. The repaint raises a page's status pill again (the charger test's Review): one that was not up goes at once,
+// so the page under it is what is compared.
+void clean_repaint(Ui &ui) {
+    const bool had = ui.context().toast.active(g_walk_t);
+    k2::lcd::fill(kBg);
+    ui.repaint(g_walk_t);
+    while (ui.painting()) ui.tick(g_walk_t);
+    if (had || !ui.context().toast.active(g_walk_t)) return;
+    ui.context().toast.clear();
+    ui.tick(g_walk_t += 120);
+    while (ui.painting()) ui.tick(g_walk_t);
+}
+
 // Goes to destination `b` and returns how many pixels differ from a clean paint of it at the same instant (a clear, then a
 // repaint: the repaint of an opaque page alone paints over what is there).
 int walk_switch_diff(Ui &ui, unsigned b) {
     ui.goto_page(kWalkDests[b].index, g_walk_t += 10);
     while (ui.painting()) ui.tick(g_walk_t);
     const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
-    k2::lcd::fill(kBg);
-    ui.repaint(g_walk_t);
-    while (ui.painting()) ui.tick(g_walk_t);
+    clean_repaint(ui);
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) diff += got[i] != g_panel[i];
     return diff;
@@ -1022,9 +1040,7 @@ bool in_opp_band(unsigned rot, int i) {
 // band_only: the Diag pages print live counters that move between two paints; only the rail band is compared there.
 int link_clean_diff(Ui &ui, unsigned rot, bool band_only) {
     const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
-    k2::lcd::fill(kBg);
-    ui.repaint(g_walk_t);
-    while (ui.painting()) ui.tick(g_walk_t);
+    clean_repaint(ui);
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) {
         const int x = int(i) % 240, y = int(i) / 240;

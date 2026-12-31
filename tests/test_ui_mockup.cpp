@@ -336,10 +336,17 @@ int main() {
     // meter reads an idle 5 V line (the same thing the run's own VBUS-safe check needs).
     g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
     for (uint32_t i = 0; i < k2::pd::kInlineQuietMs / 100 + 20; ++i) { t += 100; ui.tick(t); }   // the inline latch (quiet window) and the readout filters settle
-    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_setup");
+    // OK on a Review row (0 Tests, 1 Depth, 2 Spoof): Review is the first page.
+    const auto ct_row = [&](int row) {
+        for (int i = 0; i < 6; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);
+        for (int i = 0; i < row; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;
+    };
+    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_open");
+    ct_row(0); render(ui, t, "ct_setup");
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();   // Huawei/Samsung hidden: preset counts and the Custom list lose them
     ui.goto_page(uint8_t(Page::Lines), t + 100);   // leave and re-enter so the page re-reads the switch
-    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_setup_hidden");
+    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); ct_row(0); render(ui, t, "ct_setup_hidden");
     for (int i = 0; i < ct::kMaxSteps; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);
     for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // Custom
@@ -347,17 +354,19 @@ int main() {
     ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
     ui.goto_page(uint8_t(Page::Lines), t + 100);
-    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_setup_shown");
+    ui.goto_page(uint8_t(Page::ChargerTest), t + 100); ct_row(0); render(ui, t, "ct_setup_shown");
     static const uint8_t kPdOnly[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::PdLow)};
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
     for (int i = 0; i < ct::kMaxSteps; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);   // to the top
     for (int i = 0; i < 2; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);   // the "PD only" preset row (same units as above)
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // a preset picks and advances -> Cable
-    render(ui, t, "ct_cable");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // Next -> Review
+    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // a preset picks and returns to Review
+    ct_row(2); render(ui, t, "ct_cable");
+    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // the identity in force -> Review
     render(ui, t, "ct_review");
-    ui.on_button(Button::Minus, ButtonEvent::Short, t); t += 100;   // the Level row: its focus look and its footer note
-    render(ui, t, "ct_review_level");
+    for (int i = 0; i < 6; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);
+    render(ui, t, "ct_review_tests");                               // the focus look of a row that opens
+    ui.on_button(Button::Plus, ButtonEvent::Short, t); render(ui, t, "ct_review_level");
+    ui.on_button(Button::Plus, ButtonEvent::Short, t); render(ui, t, "ct_review_spoof");
     ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100;    // back to START
     // Review (no alert band; START's hint is the other-port reminder) in all four rotations, idle, then armed for its single confirm.
     for (uint8_t rot = 0; rot < rotations(); ++rot) {
@@ -367,12 +376,12 @@ int main() {
         ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // START: the confirm window
         std::snprintf(nm, sizeof nm, "ct_confirm_rot%u", unsigned(rot)); render(ui, t, nm);
         ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;   // disarm
-        for (int i = 0; i < 4 && ui.charger_test_cursor() != 1; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
+        for (int i = 0; i < 4 && ui.charger_test_cursor() != 3; ++i) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
     }
     ui.set_rotation(rot_ct(), t); t += 200;
     // Each scene is checked against the stage it is named after, so a change of the START flow cannot silently
     // retitle a scene. The first START press opens the confirm window on Review (no dialog: the cable identity was
-    // chosen on the Cable step).
+    // chosen from Review's Spoof row).
     CHECK_EQ(ui.charger_test_stage(), kStageReview);
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // START: the confirm window
     CHECK_EQ(ui.charger_test_stage(), kStageReview);

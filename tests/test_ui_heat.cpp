@@ -29,7 +29,7 @@ int ink(uint16_t color) {   // the whole panel
     return n;
 }
 // The shared line is the Caution pill (its dark amber fill); Home's row is solid amber.
-int line_px() { return ink(kCautionT); }
+int line_px() { return ink(kCautionT); }   // a status pill of the page's own has the same ground
 
 void settle(Ui &ui) {
     for (int i = 0; i < 80 && ui.painting(); ++i) ui.tick(g_t += 20);
@@ -70,6 +70,14 @@ Ui &fresh(uint8_t rot) {
 }
 
 void open_page(Ui &ui, Page p) { CHECK_EQ(ui.goto_page(static_cast<uint8_t>(p), g_t += 100), true); run_ms(ui, 500); }
+// The charger test's Tests list: Review raises its own status pill for the load.
+void open_tests(Ui &ui) {
+    open_page(ui, Page::ChargerTest);
+    for (int i = 0; i < 6; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, g_t += 20);
+    ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 20);
+    CHECK_EQ(ui.charger_test_stage(), 0);
+    run_ms(ui, 500);
+}
 bool open_menu(Ui &ui, Menu m) {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t += 100);
     const bool ok = ui.push_menu(m, g_t += 100);
@@ -140,7 +148,7 @@ void test_over(uint8_t rot) {
         open_page(ui, Page::Settings);
         dump("over10_settings", rot);
         CHECK_EQ(line_px() > 1000, true);
-        open_page(ui, Page::ChargerTest);
+        open_tests(ui);
         CHECK_EQ(line_px(), 0);
         CHECK_EQ(open_menu(ui, Menu::Tools), true);
         dump("over10_tools", rot);
@@ -270,7 +278,7 @@ void test_kept_off(uint8_t rot) {
         open_page(ui, Page::Settings);
         heat(ui);
         CHECK_EQ(line_px() > 1000, true);
-        open_page(ui, Page::ChargerTest);   // a switch takes the line along
+        open_tests(ui);   // a switch takes the line along
         dump("charger_test", rot);
         CHECK_EQ(line_px(), 0);
         open_page(ui, Page::Settings);

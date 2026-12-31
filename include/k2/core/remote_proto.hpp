@@ -1235,7 +1235,7 @@ static_assert(kChargerTestHeader + kChargerTestRow * kChargerTestPage <= kMaxRsp
 static_assert(kChargerTestHeader2 + kChargerTestRow * kChargerTestPage2 <= kMaxRspPayload);
 size_t charger_test_count(const ChargerTestSnapshot&, uint8_t schema);
 
-// The charger-test view (`0x0B req [3]`): the chrome of the wizard and the run screens that the schema-2 reply has no room for.
+// The charger-test view (`0x0B req [3]`): the chrome of the setup and the run screens that the schema-2 reply has no room for.
 // Plain data the firmware fills from the resident session and, while the page is on screen, from the page itself; the
 // words in `message` are the footer's, character for character. `rows` and `message` are page things: 0 and empty with no page
 // (kCtViewOnScreen clear). Timers saturate at 65535. The reply is kChargerTestViewFixed bytes plus message_len (<= 27).
@@ -1254,7 +1254,7 @@ constexpr uint16_t kCtViewOnScreen = 1u << 0,       // the page is on screen (ro
                    kCtViewResumeRd = 1u << 9,       // the resume presented the Rd and waits for the charger
                    kCtViewWaitPaused = 1u << 10,    // Waiting: the Rd is off between the two attempts
                    kCtViewWaitRetry = 1u << 11,     // Waiting: the second attempt is running
-                   kCtViewArmedIsPick = 1u << 12,   // the identity the Spoof tool armed is the one the Cable step has picked
+                   kCtViewArmedIsPick = 1u << 12,   // the identity the Spoof tool armed is the one the Spoof list has picked
                    kCtViewRmdoValid = 1u << 13,     // `rmdo` holds the live source's Revision message
                    kCtViewCableArmed = 1u << 14,    // some identity is armed (the ARMED / CURR pills exist)
                    kCtViewLegacyShown = 1u << 15;   // Settings > Huawei/Samsung is on: FCP, SCP, AFC are in the tests (clear = hidden, the default)

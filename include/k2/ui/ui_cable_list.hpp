@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The one cable-identity list: what the charger wizard's Cable step and Tools -> Spoof both show and both change.
+// The one cable-identity list: what the charger test's Spoof list and Tools -> Spoof both show and both change.
 //
 // One index space, shared by both screens: 0 Off, 1..kBuiltins the built-in chips (their emrec ids), then every saved
 // clone of the e-marker library in library order. One row model: the same entries, the same short names, ratings and
 // notes (the kit's radio / name / dim rating column / note under the focused row), the same pills. The pill depends on
 // the View the row is built for: Tools -> Spoof arms and disarms on OK, so there the answering row alone wears ARMED;
-// the wizard's Cable step applies the pick only at START, so there the pick wears NEXT and the answering row CURR while
+// the charger test's Spoof list applies the pick only at START, so there the pick wears NEXT and the answering row CURR while
 // they differ (the shared row keeps ARMED). One selection: the identity the next charger-test START presents. One armed
 // marker: "what this list armed is still what the spoof is answering with" (the arm's generation is still emk_spoof's),
 // so a disarm or a re-arm anywhere else (a run ending, the remote, Tools) clears it with nobody resetting a flag.
 //
 // Persistence: the selection is remembered across a power cycle (k2/chargertest/cablepref.hpp, /cable.cfg, written only when it changes,
 // read back by load() at Ui init), so a self-powered boot can arm it before the charger's first attach. The armed note is RAM
-// only (an arm never outlives the boot). Arming stays explicit: Tools -> Spoof arms on OK, the wizard arms at START; picking
+// only (an arm never outlives the boot). Arming stays explicit: Tools -> Spoof arms on OK, the charger test arms at START; picking
 // only selects.
 //
 // The default: with no record (a new volume, or a record gone or damaged) the selection is ctcable::kDefaultChoice, the EPR
@@ -46,7 +46,7 @@ public:
     static constexpr int kBuiltins = static_cast<int>(ctcable::kDialogBuiltins);
     static constexpr int kFirstBuiltin = 1;
     static constexpr int kFirstSaved = kFirstBuiltin + kBuiltins;
-    static constexpr int kNameSlots = 8;   // more than any page shows at once (the wizard's 7 rows)
+    static constexpr int kNameSlots = 8;   // more than any page shows at once (the Spoof list's 7 rows)
 
     // Once at Ui init, before anything reads selected(): the remembered selection comes back. No record (or a damaged one)
     // is the default (the EPR spoof, not chosen); an explicit Off record is Off; a record naming a clone that is gone falls back to
@@ -63,7 +63,7 @@ public:
     // The two screens of the one list; a row is built for one of them (the default is the Spoof screen).
     enum class View : uint8_t { Spoof, CableStep };
     // Armed wins when one row is both the pick and the armed one. Test: the pick on the Spoof screen (hollow, the dim "test" tail:
-    // only the armed identity is a filled square there, 2026-12-04); Use: the pick on the Cable step (the filled radio).
+    // only the armed identity is a filled square there, 2026-12-04); Use: the pick on the Spoof list (the filled radio).
     enum class Mark : uint8_t { None, Use, Armed, Next, Curr, Test };
     struct Row {
         StrBuf<emlib::kNameMax + 1> text;   // the short name: "OFF", "EPR", "Xiaomi", "OnePlus", "Lenovo", or a clone's name (24 cells at most)
@@ -74,7 +74,7 @@ public:
         bool clone = false;       // the name is library data
     };
     // The kit row both screens show for the row `r` (radio, name, rating column, the dim "saved" / "test" tail or the mark's
-    // pill: ARMED / NEXT / CURR). The Cable step's pick alone is the radio: no word. The note (focused row only) is left to the
+    // pill: ARMED / NEXT / CURR). The Spoof list's pick alone is the radio: no word. The note (focused row only) is left to the
     // caller. `out` points into `r` (the name), so `r` must outlive the paint of the row.
     static void fill_spec(const Row& r, kit::RowSpec& out);
     Row row(int index, View v = View::Spoof) const;   // cached names only: an unread clone says "Clone #n"
@@ -115,7 +115,7 @@ public:
     bool armed() const;
     ctcable::Choice armed_choice() const { return armed() ? armed_ : ctcable::Choice{}; }
     const char* armed_name() const { return armed() ? armed_name_ : ""; }
-    // Note an arm made elsewhere with the same record and the generation it produced (the wizard's resume path), so the
+    // Note an arm made elsewhere with the same record and the generation it produced (the charger test's resume path), so the
     // marker shows it.
     void note_armed(ctcable::Choice, const char* name);
 

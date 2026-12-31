@@ -293,13 +293,13 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ### Charger test
 
-![Charger test, Tests step](img/ui/ct-tests.png)
+![Charger test: Review](img/ui/ct-review.png)
 
 Start it from **Tools > Scan protocols** or **Link > Charger > Scan protocols**. It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
-Steps of the wizard:
+The page opens on **Review**, on START, with your last picks filled in: two OK presses run the same test again. To change a pick, move up to **Tests**, **Depth** or **Spoof** and press OK. A pick brings you back to START; BACK without a pick brings you back to the row. BACK on Review leaves the page.
 
-1. **Tests** (first of three step dots on the rail): the **Depth** row, then the presets. OK picks a preset and moves to Spoof cable.
+1. **Tests**: the presets. OK picks one. The pick lasts until the K2 restarts, which goes back to All tests.
 
    | Preset | What |
    | :--- | :--- |
@@ -308,9 +308,8 @@ Steps of the wizard:
    | Legacy only | D+/D- protocols: vendor modes, QC, UFCS |
    | Vendor modes | OPPO, vivo; with Settings > Huawei/Samsung ON also Huawei, Samsung |
    | Custom... | Pick families and individual tests |
-   | Last results | Appears once a run exists; opens the last Results |
 
-   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep; OK on the Depth row cycles it), so PD only grows from Light to Medium (for a typical charger 1 at Light, 17 at Medium). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
+   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep), so PD only grows from Light to Medium (for a typical charger 1 at Light, 17 at Medium). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
 
 **FCP, SCP and AFC are hidden by default** (Settings > Huawei/Samsung, OFF on a fresh K2). They take a long time to run.
 - Hidden means they are not in any preset, in Custom or in the plan. The step counts leave them out, and Results has no rows for them.
@@ -320,17 +319,17 @@ Steps of the wizard:
 
    **Custom**: six families (Huawei/Honor, Samsung, OPPO/OnePlus/vivo, Xiaomi/Redmi, USB PD, QC/UFCS; four with the switch OFF, without Huawei/Honor and Samsung) with counts as ON, OFF or PART. Short OK toggles a family, long OK opens its group (inside, short OK sets one test, long OK toggles the whole group). The Xiaomi family cannot be toggled on its own because it rides on PD. The last row is Done.
 
-2. **Spoof cable**: the cable identity the K2 presents to the charger (it answers the charger's cable query).
+2. **Spoof**: the cable identity the K2 presents to the charger (it answers the charger's cable query).
    - The list is the shared one: **Off (real cable)** (no identity), built-ins (for example EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W) and your saved cables.
    - **Xiaomi 6A** is a Xiaomi-branded 20 V 5 A cable without EPR. The K2 still tries EPR entry with it. An EPR charger that checks the cable is expected to refuse, so its EPR levels usually end skipped. It also answers the charger's Xiaomi cable check, which some Xiaomi-family chargers ask before they offer their 6 A mode.
-   - The dialog opens on **EPR 50 V 5 A** (the default). With nothing picked yet, the K2 presents that cable. A charger that advertises EPR then gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable.
-   - OK picks the row under the cursor and goes to Review. The choice is remembered, **Off (real cable)** included (an explicit Off stays Off).
-   - The default itself is never written to flash, and a boot that has nothing remembered arms nothing.
+   - The default is **EPR 50 V 5 A**: with nothing picked yet, Review shows that cable and the K2 presents it. A charger that advertises EPR then gets its EPR levels and EPR AVS tested instead of being skipped for an unread cable.
+   - OK picks the row under the cursor and goes back to Review. The choice is remembered, **Off (real cable)** included (an explicit Off stays Off).
+   - The default is remembered from the first START you confirm on the K2. A boot that has nothing remembered arms nothing.
    - The spoof applies to the PD units only.
 
-3. **Review**: a short summary (Tests, Depth, Spoof, Peak, Power) and START. START is the only control; the depth is picked on the Tests step (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
-   - The level of each new run starts at Settings > Test level.
-   - The first OK on START arms it: an orange CONFIRM cell with a bar that drains over 5 s, and the toast "Press again to start".
+3. **Review**: Tests, Depth and Spoof (OK opens each), Peak and Power for information, START and **Last result**. Depth opens Scan setup, where Test level is (see [Test levels](#test-levels)). START has the focus and reads "other port must be empty": its own arm and CONFIRM are the acknowledgement, so make sure the other port is empty before the first press.
+   - The first OK on START arms it: the cell turns orange and reads `START?`, with a bar that drains over 5 s, and the toast "Press again to start".
+   - **Last result** opens the results of the last run. Its tail says which: "In memory" is the run the K2 still holds for this charger, "Saved" is the card in Charger library. Move to the row to see the name of the card.
    - The second OK starts the test. BACK, a changed setting, or 5 s with no OK closes the window.
 - If a real cable is between the charger and the K2 (an Ra guard check), the screen says "Cable connected: the spoof won't reach the charger." It offers **Start anyway** or **Start, skip spoof**. Skip spoof runs without the identity, and the remembered pick stays. BACK also returns to Review. On a USB-A port that pulses VBUS with no sink, the same screen reads "USB-A port": its A-to-C cable has no e-marker, so the spoof won't apply. Home shows "Port pulses" and "No sink" while the pulses last.
 
@@ -656,7 +655,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
   - ON lets an idle K2 hold its own Rd on one line at a time (2 s each) when that line reads like a sleeping source (about 3.0 to 3.3 V open, for example a splitter port with nothing plugged in). The source can then wake and the PD list appears without any pin.
   - With it ON, every waiting charger also sees the K2 as a sink for a moment. Turn it off again when you do not need it.
   - It never acts during a charger test or a cable/source tool. Turning it off lets go of the line at once.
-- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
+- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK opens the row, - and + change it. Remembered. The Depth row of the charger test's Review opens this page too. See [Test levels](#test-levels).
 - **Sweep step**: the step of the Deep UFCS and SCP sweeps: **100mV** (default), **200mV** (fewest points) or **20mV** (20 mV on SCP, 100 mV on UFCS; most points). Remembered. A K2 that already had saved preferences when 100mV became the default stays on 200mV until you change this row. The Phone step was removed on 2026-12-19, and a K2 that stored it uses 100mV.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.

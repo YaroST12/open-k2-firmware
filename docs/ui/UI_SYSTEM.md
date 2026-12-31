@@ -254,9 +254,9 @@ Design standard pages in 208 x 240. Home keeps 224 x 240. Check all four rotatio
 | 0..1 | 2 | content margin | `kBodyY` = 2 |
 | 2..239 | 238 | full-height page body | `kFooterY` = 240 |
 | floating near bottom | 16 | transient action/error toast, 4 px from the edge | `draw_toast` |
-| floating at the top, 4..21 | 18 | the same over a page's fixed head or first row (Review, Results, Steps, a card); it covers a font 16 row's words whole | `draw_toast_at` |
+| floating at the top, 4..21 | 18 | the same over a page's fixed head (Results, Steps, a card), and over Review's first row while its last one has the cursor; it covers a font 16 row's words whole | `draw_toast_at` |
 
-There is no permanent horizontal TopBar or Footer. Page names, wizard dots and live telemetry live on `OppRail`.
+There is no permanent horizontal TopBar or Footer. Page names, step dots and live telemetry live on `OppRail`.
 
 A floating pill (a toast, a notice, a page's status pill) owns its panel rectangle while it is up
 (`k2/drivers/pill_hold.hpp`, in front of the black map): what the page draws under it stays off the panel. When the pill
@@ -264,6 +264,8 @@ goes, the page is painted once more with only that rectangle open (`Ui::restore_
 nothing outside it: fills, text and icons skip the other rows (`ContentViewport::band`, `lcd::clip_to_band`). No page erases a pill; a page that owns one reports its going with `pill_hold.drop`. The FC release
 line is a safety line: no toast or notice is drawn over it. A grid under a status that stays ends above it
 (`ResultGrid::set_bottom(kPillTop)`), so the focused row is never covered; a `RowList` ends above it by its geometry.
+The charger test's Review reaches the foot with its last row, so its status pill floats at the bottom and changes to the top while
+"Last result" has the cursor: it never lies over the focused row.
 
 **Standing warnings** (`Ui::draw_release_notice`, one bottom line, the first that holds): the FC release (safety, red once
 unsafe), the HID-cable loop 5 V lock (amber), a PD Stress or PD Spec run's line (`kBar`), then the K2's own warning (amber), one at
@@ -456,10 +458,9 @@ One implementation each, in `k2::kit`. Painters are stateless. Caches are small 
 | Geometry | section 2.5 |
 | States | plain (hairline); wizard step 1..3 (progress rule); stale (`LAST` pill) |
 | Repaints | the left band when the title or step changes; the readout area x140..223 on its own signature |
-| Seen in | `b_ct_algorithms.png` (1/3), `b_ct_cable.png` (2/3), `b_ct_review.png` (3/3), `b_ct_running.png` (plain) |
+| Seen in | `b_ct_running.png` (plain) |
 
-Charger-test titles: `1/3 Tests`, `1/3 Custom`, `1/3 Entries`, `2/3 Spoof cable`, `3/3 Review`, `Charger test`
-(warning, waiting, running), `Results`, `<unit> steps`, `Step detail`, `Changes`.
+The charger test's masthead is `SCAN` on every stage, with no step dots: its setup is Review and the lists Review opens (2026-12-31).
 
 ### 5.2 Footer: `draw_footer_cached`
 
@@ -547,18 +548,17 @@ States of a row:
 Repaints: a row repaints when its signature changes (marker, state, colours, texts, focus). A focus move
 repaints two rows. A change of the open height re-lays the rows below it.
 
-The Tests step: the four presets, `Custom...`, `Last results` once a run exists, then `Settings` (chevron): the charger
-test settings page (7.10a), pushed over the charger test so BACK returns to that row. Settings > Test
-level is the one place that sets the level (it moves the idle draft too); Review's Depth row shows it.
+The Tests list: the four presets and `Custom...`. The level is set on the charger test settings page (7.10a), which Review's Depth
+row opens over the charger test, so BACK returns to that row.
 
-The Tests step's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks).
+The Tests list's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks).
 That count is the real plan with caps, or `ct::nominal_caps()` without caps. It is cached by input key. The Charger and Cable tabs keep their last read over sleep
 and detach (same charger, same cable). When empty, they say `No offers read` (no second line; the test caption went 2026-12-19) and `Not read` / `Actions: Read e-marker`.
 
 Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.png` (second column),
 `b_ct_steps.png` (verdict marker, volt tail, thumb), `ra_guard_refuse.png` (choices, no marker).
 
-### 5.5 KvTable: `kit::kv_static`, `kv_cells`, `kv_row`, `kv_row_sel`
+### 5.5 KvTable: `kit::kv_static`, `kv_cells`, `kv_row`, `kv_row_open`
 
 | | |
 |---|---|
@@ -567,22 +567,9 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Key | font 16, `kDim`, x6 |
 | Value | font 16, left edge at a page-fixed column: x72 (18 characters) or x92 (16 characters) |
 | Value colour | `kText`; the unit colour for a measured value; `kCaution` for the abnormal row; `kDim` or `kFaint` for `--` |
-| Settable row | `kv_row_sel`: a row the cursor can stand on. Focused, it takes the RowList focus look (`kFocusFill` ground, the 3 px `kFocusBar` when the theme has one, else the on-focus inks); OK changes its value in place, the strip says `Change` and the footer explains the value. A choice of a few words is a SegmentedControl instead (below) |
-| Repaints | one row (224 x 25) when its key, value, colour or focus changes |
-| Seen in | `b_ct_review.png` (x72: Tests, Spoof; the Level choice under them is a SegmentedControl since 2026-11-16), `b_ct_detail.png` (x76: Target, Measured, Window, Reason, Header or Mode, Scope; 16 cells of font 16, a Reason past them in font 12, 21 cells, `ct::reason_words` short forms, 2026-11-28) |
-
-**SegmentedControl: `kit::draw_segmented`** (user decision 2026-11-16: the Review step's Level must obviously be a control).
-
-| | |
-|---|---|
-| Purpose | A pick of 2 to 4 short words that is plainly a control (the charger test's Level: Light, Medium, Deep) |
-| Block | `kit::kSegH` = 34 px, full width: a label row (`kSegLabelH` 14 px, font 12, `kInk2`, x6) and a segment bar (`kSegBarH` 20 px) |
-| Segments | equal width across x6..w-6, 2 px apart (`kit::seg_span`); the word centred in font 16 |
-| Picked | solid `kFocus`, dark `kSpotInk` word |
-| Others | 2 px frame (`kRule`; `kFocus` when the control holds the cursor), normal ink; the frame is painted after the word so a landscape mapping that loses rows never opens it |
-| Focused | the whole block takes the RowList focus look (`kFocusFill` ground, the 3 px `kFocusBar`); OK steps to the next segment and wraps, the footer says what the pick does |
-| Repaints | the block (224 x 34) when the pick or the focus changes; the page caches it by signature |
-| Seen in | the charger test's Review; Settings > Test level is still a list row |
+| Row that opens | `kv_row_open`: a row the cursor can stand on and OK opens. The value starts 8 px earlier (the charger test: x64), a dim tail (a count, a rating) ends before the drill-in chevron at `kTailX`. Focused, it wears a list row's look (`kFocusFill` ground, the 3 px `kFocusBar`, `kOnFocusDim` key and tail); the strip says `Open` |
+| Repaints | one row (its pitch x the width) when its key, value, colour, tail or focus changes |
+| Seen in | the charger test's Review (`mock_ct_review*`, `wizard_0_open*`), `b_ct_detail.png` (x76: Target, Measured, Window, Reason, Header or Mode, Scope; 16 cells of font 16, a Reason past them in font 12, 21 cells, `ct::reason_words` short forms, 2026-11-28) |
 
 ### 5.6 ActionCell: `kit::ActionCell`
 
@@ -755,14 +742,16 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 
 ### 5.16 Patterns
 
-**Wizard.** `b_ct_algorithms.png`, `b_ct_cable.png`, `b_ct_review.png`
-- Title `n/3 Name` and the progress rule. Three steps at most (two is supported).
-- BACK goes one step back. On step 1 it leaves.
-- No "Next" row. The step's own action advances.
+**Review first.** The charger test (2026-12-31, was a three-step wizard), `wizard_0_open*`
+- The page opens on its Review with the cursor on START and the last picks filled in: two OK presses start it, as they do on PD Spec.
+- Each pick is a Review row that opens its list (`kv_row_open`). A pick returns to Review on START; BACK without a pick returns to the row.
+- BACK on Review leaves the page. No step dots, no "Next" row.
+- With nothing picked since the boot the rows show the defaults in the same words as a pick: `All tests`, the stored level, the stored cable
+  or `EPR 50V 5A`.
 
-**Pick and advance.** `b_ct_algorithms.png`, `b_ct_cable.png`
-- A RowList with `Radio` markers. The solid one is the stored pick.
-- OK on a row picks it and goes to the next step. Strip: `Pick`.
+**Pick and return.** `b_ct_algorithms.png`, `b_ct_cable.png`
+- A RowList with `Radio` markers. The solid one is the stored pick, and the cursor opens on it.
+- OK on a row picks it and returns. Strip: `Pick`.
 - The focused row shows what the choice means in its note. The tail shows a count or a rating.
 - A row that opens a sub-list carries the chevron. Strip: `Open`.
 - Footer: `Picked: <name>`.
@@ -772,15 +761,15 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 - First OK arms: amber cell, the action with a question mark, 5 s bar. Footer turns Caution and says what the second press does
   (`Press again to start`). Strip: `Confirm`.
 - Second OK inside the window starts. Any other key, or the window running out, disarms.
-- PLUS and MINUS have no short action on a review page, so their short labels are blank. The exception is a settable
-  control (a `kv_row_sel` row, or the charger test's Level SegmentedControl): PLUS and MINUS move between it and
-  the ActionCell, which keeps the focus by default. OK on the control changes the value in place.
+- PLUS and MINUS move between the rows that open (`kv_row_open`), the ActionCell, which has the focus by default, and the "Last result"
+  row. They are blank on a review page where only the ActionCell takes the cursor.
 - A hazard that does not block rides in the cell as the hint line.
-- **Review reminder (charger test, 2026-11-21, the user's decision).** Review step 3/3 has no alert band. The ActionCell hint `other port must be empty`
+- **Review reminder (charger test, 2026-11-21, the user's decision).** Review has no alert band. The ActionCell hint `other port must be empty`
   under START is the only reminder: the K2 cannot see a device there, and START's arm + `START?` is the acknowledgement. The five kv rows
-  (Tests, Depth, Spoof, Peak, Power) lay up under the rule at y132 above the 48 px START ticket; under START, a "Last result" RowList row as PD Spec's
-  (2026-12-15: Report icon, tail the card's name; Up / Dn move between START and it, OK reads Open and opens the card's charger test results, BACK
-  returns; absent when no card keeps results). PD Spec's Review has the same row under an `Unlocks` toggle row (Check marker, tail On green / Off dim, OK reads Toggle); a START of several runs ends on its Lists page (RowList, Verdict markers, offers text, red `nF` tail, note with the cable / fails / score; `test_ui_pdspec_tool` dumps both in four rotations). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
+  (Tests, Depth, Spoof, Peak, Power) lay up under the rule at y132 above the 48 px START ticket. Tests (tail: how many run), Depth and Spoof (tail: the
+  rating) open their lists; the cursor passes Peak and Power. Under START, a "Last result" RowList row (2026-12-31): the tail says which it opens, `In memory` (the
+  run in RAM, when it belongs to this charger or no card is stored) or `Saved` (the card), and the focused row's note names the card or says
+  `Not saved to a card`. Absent when there is neither. PD Spec's Review has the same row under an `Unlocks` toggle row (Check marker, tail On green / Off dim, OK reads Toggle); a START of several runs ends on its Lists page (RowList, Verdict markers, offers text, red `nF` tail, note with the cable / fails / score; `test_ui_pdspec_tool` dumps both in four rotations). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
   2026-12-15). `test_ui_no_truncation` covers it in four rotations; renders `mock_ct_review*`, `mock_ct_confirm*`.
 
 **Alert with choices.** `ra_guard_refuse.png`
@@ -1234,8 +1223,8 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 
 ### 7.10a Charger test settings (`CtSettingsPage`, masthead `SETUP`; the charger test's own masthead is `SCAN`, user 2026-12-19)
 
-Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan setup` row and the charger
-test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
+Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan setup` row and the Depth
+row of the charger test's Review. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
 the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan setup row.
 
 - One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (100mV / 200mV /
@@ -1309,8 +1298,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
 | Progress rule | y20..21 | the lab drew it at y21..22 |
 | Row hairline | top line of the row | the lab drew it on the bottom line |
 | Strip | 16 px thick | the skill said 20 px |
-| Review keys | Tests, **Spoof**, then the **Level** SegmentedControl (2026-11-15: Level took Header's place; Peak and Power dropped for the other-port warning; 2026-11-16: a segment bar) | the skill said Cable |
-| Step 2 title | `2/3 Spoof cable` | the skill said Cable |
+| Review keys | Tests, Depth, **Spoof** (these open their lists), Peak, Power | the skill said Cable |
 | Cable warning | band `Cable connected`; choices `Start anyway`, `Start, skip spoof`; BACK cancels. A pulsing USB-A port (pattern `usb-a-sink-probe-pulse`) with a spoof chosen: band `USB-A port`, lines `USB-A has no e-marker.` / `The spoof won't apply.`, footer `Skip spoof on USB-A`, same choices, the cursor opens on `Start, skip spoof` (2026-12-18, rendered in 4 rotations) | the skill said `Cable on plug` and a `Cancel` row |
 | List warning | stage `ListWarn` (Charger test and PD Spec, same layout as Cable warning): band `List changed`, two font-12 lines (power now against the card's last run; the changed PDO with the most power, `20V 3A -> 20V 2.25A`, plus `+N`), choices `Start anyway`, `Cancel` (a remote START confirms it too); toast `Other port in use?`; BACK cancels and gives Rd back; reached after the caps arrive, when the charger has a card (its id decoded, or a stored list of the same voltage shape: no id needed) (2026-11-29, `k2/card-lists`; worst text rendered in 4 rotations) | new |
 | Card NOTES rows | only Xiaomi (a card without steps), Firmware and Cable (user, 2026-12-10: the Handover, QC, OPPO, SCP and Lists rows are gone; a handover fault, reboot or dark charger is the head's kError line); the list row, auto-name and T/S icons show the lead list | new |

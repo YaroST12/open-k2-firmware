@@ -6,13 +6,14 @@ expected (stage, cursor) read back from `charger-test status`, so scripted navig
 
     python3 tools/ui_walk.py [--rounds 8]
 
-Walks Tests -> Custom -> Group -> back -> back -> Spoof cable -> Review (and back) and reports each press
+Walks Review -> Tests -> Custom -> Group -> back -> back -> a preset -> Review -> Spoof -> Review and reports each press
 as ok / DROPPED (screen state unchanged) / WRONG (changed, but not as expected). It never presses OK
 on the Review START row, and it never starts a test. Restores the "All tests" preset first.
 
-The wizard advances on a pick: OK on a preset row (Tests) goes to Spoof cable, OK on an identity row (Spoof cable)
-goes to Review. There is no Next row and every cursor is a 0-based row. Back from Spoof cable lands on the preset in force,
-back from Review on the identity in force: those cursors are "whatever the device had" (None below).
+The setup opens on Review, on START. Its rows Tests, Depth and Spoof each open a picker, and a pick or BACK returns to Review: a pick of
+tests to START, the others to their row. Every cursor is a 0-based row; None below accepts any row (the device picks it).
+Older firmware opens on Tests and goes on to Spoof cable and Review by itself, with START as Review's row 0: the row count of the
+list on screen tells the two apart (Walk.review_first), and both are walked.
 """
 import argparse
 import sys
@@ -28,11 +29,12 @@ import k2_select
 DEFAULT_MASK = 0x38FFFF     # charger_test::kDefaultAlgorithms: every algorithm selected except the three revision rows (Class B included)
 HUAWEI_BITS = 0x700         # afc, fcp, scp: out of every preset while Settings > Huawei/Samsung is off (the default)
 DEFAULT_MASKS = (DEFAULT_MASK, DEFAULT_MASK & ~HUAWEI_BITS)
-# Setup lists, 0-based. The Tests step ("algorithms"): rows 0 All tests, 1 PD only, 2 Legacy, 3 Vendor, 4 Custom..., 5 Last results
-# (once a run exists), then Settings; a preset pick advances to Cable (and enters on All tests). The Custom list: rows 0..5 are the families, 6 Done.
-# A list's top row (Custom, a family group): NEXT_ROW is kept as its name. Review has one row, 0 START (kStartRow in src/ui/ui_charger_test.cpp).
-NEXT_ROW = 0
-START_ROW = 0
+# Setup lists, 0-based. Review: 0 Tests, 1 Depth, 2 Spoof, 3 START, 4 Last result (once there is one); the k*Row names in
+# src/ui/ui_charger_test.cpp. The Tests list ("algorithms"): 0 All tests, 1 PD only, 2 Legacy, 3 Vendor, 4 Custom... The Custom list: the
+# families, then Done; a long OK opens a family's entries.
+TESTS_ROW, SPOOF_ROW, START_ROW = 0, 2, 3
+OLD_START_ROW = 0           # firmware that opens on Tests: Review has START and maybe Last result
+TOP_ROW = 0
 ALG_ALL_ROW, ALG_CUSTOM_ROW, ALG_FAMILY_ROW = 0, 4, 0   # Tests: All tests, Custom...; Custom: the first family (Huawei)
 SETTLE_S = 0.8
 
@@ -84,45 +86,51 @@ class Walk:
             if not self.press("plus" if nxt > cur else "minus", (stage, nxt)):
                 return False
 
+    def review_first(self):
+        """True on firmware whose setup opens on Review. Read on Review (4 or 5 rows; older 1 or 2) or on Tests (5 rows; older
+        firmware has Settings under them, so 6 or 7). Never guessed: OK on row 0 of an older Review is START."""
+        view = kr.decode_charger_test_view(self.link.call(kr.CMD_CHARGER_TEST, bytes([3])).payload)
+        return view["rows"] >= 4 if view["stage"] == "review" else view["rows"] <= 5
+
     def to_algorithms(self):
-        for _ in range(4):
-            stage, cur, _ = self.where()
+        """To the Tests list from any setup screen."""
+        for _ in range(6):
+            stage = self.where()[0]
             if stage == "algorithms":
                 return True
+            if stage == "review" and self.review_first():
+                return self.move_to(TESTS_ROW) and self.press("ok", ("algorithms", None))   # on the preset in force
             if stage not in ("custom", "group", "cable", "identity", "review", "ask", "refuse", "waiting", "listwarn"):
                 return False
-            back = {"custom": ("algorithms", ALG_CUSTOM_ROW), "group": ("custom", None),
-                    "cable": ("algorithms", None),         # the cursor is on the preset in force
-                    "identity": ("cable", None), "review": ("cable", None),   # on the identity in force
-                    "ask": ("review", START_ROW),   # retired stage: never entered
-                    "refuse": ("review", START_ROW),   # the Ra guard's refusal ("Cable connected"): BACK returns to Review
-                    "listwarn": ("review", START_ROW),   # the list-changed warning: BACK cancels it, Rd released
-                    "waiting": ("review", START_ROW)}[stage]   # START's wait for the charger: BACK cancels it, Rd released
-            if back[1] is None:
-                kr.cmd_press(self.link, Namespace(button="back", ms=0, long=False))
-                self.presses += 1
-                time.sleep(0.4)
-            elif not self.press("back", back):
-                return False
+            # one BACK, wherever it lands: refuse (the Ra guard), listwarn and waiting return to Review with Rd released
+            kr.cmd_press(self.link, Namespace(button="back", ms=0, long=False))
+            self.presses += 1
+            time.sleep(0.4)
         return self.where()[0] == "algorithms"
 
     def pick_all(self):
-        """On the Tests step: pick "All tests" (OK advances to Cable) and verify the default mask is in force."""
+        """On the Tests list: pick "All tests", verify the default mask is in force, and end on Review's START."""
+        first = self.review_first()
         if not self.move_to(ALG_ALL_ROW):
             return False
-        return self.press("ok", ("cable", None)) and self.where()[2] in DEFAULT_MASKS
+        ok = self.press("ok", ("review", START_ROW) if first else ("cable", None)) and self.where()[2] in DEFAULT_MASKS
+        return ok and (first or self.press("ok", ("review", OLD_START_ROW)))   # older firmware: the identity in force, then Review
+
+    def to_start(self):
+        """All tests picked, the cursor on Review's START, nothing started."""
+        return self.to_algorithms() and self.pick_all()
 
     def round(self):
-        ok = self.to_algorithms() and self.pick_all()
-        ok = ok and self.press("back", ("algorithms", ALG_ALL_ROW))     # Cable: BACK keeps the preset row
-        ok = ok and self.move_to(ALG_CUSTOM_ROW) and self.press("ok", ("custom", NEXT_ROW))
-        ok = ok and self.move_to(ALG_FAMILY_ROW) and self.press("ok", ("group", NEXT_ROW))
+        ok = self.to_algorithms() and self.move_to(ALG_CUSTOM_ROW) and self.press("ok", ("custom", TOP_ROW))
+        ok = ok and self.move_to(ALG_FAMILY_ROW) and self.press("ok", ("group", TOP_ROW), long=True)
         ok = ok and self.press("back", ("custom", ALG_FAMILY_ROW))      # a family: BACK keeps the row
-        ok = ok and self.press("back", ("algorithms", ALG_CUSTOM_ROW))  # Custom: BACK is the Tests step
-        ok = ok and self.pick_all()                                      # a preset pick advances to Cable
-        ok = ok and self.press("ok", ("review", START_ROW))              # a pick on Cable advances to Review, on START
-        ok = ok and self.press("back", ("cable", None))                  # never OK on START
-        return ok
+        ok = ok and self.press("back", ("algorithms", ALG_CUSTOM_ROW))  # Custom: BACK is the Tests list
+        ok = ok and self.pick_all()
+        if ok and self.review_first():
+            ok = self.move_to(SPOOF_ROW) and self.press("ok", ("cable", None)) and self.press("back", ("review", SPOOF_ROW))
+        elif ok:
+            ok = self.press("back", ("cable", None))
+        return ok                                                       # never OK on START
 
 
 def main(argv=None):
@@ -148,7 +156,7 @@ def main(argv=None):
             print(f"round {i + 1}: {'ok' if r else 'FAILED'}")
         if a.verbose or good != a.rounds:
             print("\n".join(w.log))
-        print(f"{good}/{a.rounds} rounds reached Review and back; {w.presses} presses, "
+        print(f"{good}/{a.rounds} rounds walked the setup; {w.presses} presses, "
               f"{w.dropped} dropped, {w.wrong} wrong")
         link.call(kr.CMD_SET_PAGE, bytes([0]))
         return 0 if good == a.rounds and not w.dropped and not w.wrong else 1

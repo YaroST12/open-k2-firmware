@@ -568,6 +568,14 @@ void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key
 void kv_row_tail(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
                  bool ours, std::string_view units, std::string_view was = {} K2_TRUNC_DECL);
 
+// A table row OK opens: the key, the value at value_x, a dim `tail` and the drill-in chevron at kTailX; `lit` (the cursor is on it)
+// wears a list row's focus: the fill and the bar. It paints its whole pitch. `ours` as in kv_row. The value ends kTailGap before the
+// tail (kv_open_chars cells of font 16 when there is none).
+constexpr int16_t kOpenChevronX = kTailX - 6 - 8;   // left edge of the gap before the chevron
+constexpr int kv_open_chars(const KvLayout &l) { return (kOpenChevronX - l.value_x) / 8; }
+void kv_row_open(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
+                 std::string_view tail, bool lit, bool ours);
+
 // ---- AlertBand -----------------------------------------------------------------------------------------------------------
 // Full-width band, kCaution or kError fill: a 20 px black triangle and the word in S24 (black ink). Short lines below it
 // are the page's (S16 on kBg), choices below those are a RowList.

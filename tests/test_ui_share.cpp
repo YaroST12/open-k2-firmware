@@ -535,9 +535,10 @@ static void test_charger_results_opener() {
     ui.goto_page(uint8_t(Page::ChargerTest), 1100);
     auto press = [&](Button b, std::uint32_t t) { ui.on_button(b, ButtonEvent::Short, t); };
     for (unsigned i = 0; i < charger_test::kMaxSteps; ++i) press(Button::Minus, 1200);
-    press(Button::Plus, 1200);                     // row 1: All tests (row 0 is Depth)
-    press(Button::Ok, 1200);                       // Algorithms -> Cable
-    press(Button::Ok, 1200);                       // Cable -> Review
+    press(Button::Ok, 1200);                       // Review's Tests row: the list
+    for (unsigned i = 0; i < 6; ++i) press(Button::Minus, 1200);
+    press(Button::Plus, 1200);
+    press(Button::Ok, 1200);                       // PD only -> Review, on START
     CHECK_EQ(ui.charger_test_stage(), 4);
     // Before a run there is nothing to share.
     ui.on_button(Button::Ok, ButtonEvent::Long, 1250);

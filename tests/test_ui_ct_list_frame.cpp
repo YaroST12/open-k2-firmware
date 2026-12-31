@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Render test for the ROADMAP row "Charger-test spoof list loses selection borders on scroll":
-// the Cable step's identity list is scrolled one row at a time to the end and back, in portrait
+// the Spoof list's identity list is scrolled one row at a time to the end and back, in portrait
 // and in the landscape rotations, and after every step each visible row's selection square
 // (the 12x12 radio marker at kit::kMarkX) must have all four border edges in the panel pixels.
 //
@@ -126,12 +126,12 @@ int main() {
         ui.set_rotation(static_cast<uint8_t>(rot), now); now += 20;
         ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), now); now += 20;
         ui.tick(now); now += 20; settle(ui, now);
-        for (unsigned i = 0; i < 40; ++i) press(ui, Button::Minus, now);   // the Tests step to the top
-        press(ui, Button::Ok, now);                                        // a preset pick advances to the Cable step
+        for (unsigned i = 0; i < 40; ++i) press(ui, Button::Minus, now);   // the Tests list to the top
+        press(ui, Button::Ok, now);                                        // a preset pick advances to the Spoof list
         ui.tick(now); now += 20; settle(ui, now);
         if (ui.charger_test_stage() != 2) { std::printf("rot%d: stage %d != 2\n", rot, ui.charger_test_stage()); continue; }
         const int count = ui.list_state().count;
-        std::printf("rot%d: Cable step, count=%d visible=%d\n", rot, count, ui.list_state().visible);
+        std::printf("rot%d: Spoof list, count=%d visible=%d\n", rot, count, ui.list_state().visible);
         if (rot == 0) {
             // pick a saved clone (row 8) so the picked row's solid square is scrolled too:
             // OK advances to Review, BACK returns with the cursor on the pick
@@ -141,7 +141,7 @@ int main() {
             std::printf("  picked row 8: stage=%d cursor=%d\n", ui.charger_test_stage(), ui.charger_test_cursor());
         }
         scroll_end_and_back(ui, now, rot, bad, true);
-        // back to the Tests step for the next rotation
+        // back to the Tests list for the next rotation
         press(ui, Button::Back, now); ui.tick(now); now += 20; settle(ui, now);
     }
     std::printf("total bad=%d\n", bad);

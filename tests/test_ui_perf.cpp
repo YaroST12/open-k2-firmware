@@ -129,13 +129,13 @@ static void test_page_switch_budgets() {
     ui.tick(1100);
     // One full screen (content 224x240 + panel 240x16) is 57600 px. A switch into an opaque page (Detail, Diag, Lines,
     // Settings, Graphs: Ui::page_opaque) paints once with no erase pass, so it costs about one screen; a page that is not opaque
-    // (Charger, Connection) still pays the erase replay of the page it replaces, Home's included (its two measurement cells,
+    // (Connection) still pays the erase replay of the page it replaces, Home's included (its two measurement cells,
     // band and info block make that replay dear). Connection (entered here on the Source tab) wipes and repaints its whole
     // body: up to eight rows of text over a full-body fill. tests/test_ui_overdraw.cpp prices every pair. Connection also sets
     // its OK verb once its first update has built the rows (a key-rail slot repaint inside the switch). Settings (the K2
     // place) adds its identity block's text over its own ground and the dashed line, ~100 px of glyph cells.
     struct { uint8_t page; unsigned budget; const char *name; } cases[] = {
-        {1, 59500, "Detail"}, {2, 60500, "Charger"}, {kPdPage, 142600, "Connection"}, {kDiagPage, 58800, "Diag"},
+        {1, 59500, "Detail"}, {2, 64000, "Charger"}, {kPdPage, 142600, "Connection"}, {kDiagPage, 58800, "Diag"},
         {3, 77000, "Lines"}, {4, 62500, "Settings"}, {5, 62500, "Graphs"}, {6, 108000, "Ripple"},
     };
     for (auto &c : cases) {
@@ -348,6 +348,10 @@ struct ChargerRig {
     void press(Button b) { ui.on_button(b, ButtonEvent::Short, now); now += 10; }
     void move(unsigned n) { for (unsigned i = 0; i < n; ++i) press(Button::Plus); }
     void long_ok() { ui.on_button(Button::Ok, ButtonEvent::Long, now); now += 10; }
+    void open_row(unsigned row) {   // OK on a Review row: 0 Tests, 1 Depth, 2 Spoof
+        for (int i = 0; i < 6; ++i) press(Button::Minus);
+        move(row); press(Button::Ok); tick(2); settle();
+    }
 };
 
 static unsigned force_full_redraw(Ui &ui, uint32_t now);
@@ -358,6 +362,8 @@ static void test_charger_page_flicker() {
     r.start();
     // 1. A settled list repaints nothing, whatever the volatile inputs do. pd_traffic and the VBUS
     // level sit in the page's proposal (they matter to Review) but no Algorithms row shows them.
+    r.open_row(0);
+    CHECK_EQ(r.ui.charger_test_stage(), 0);
     unsigned worst_idle = 0;
     for (int i = 0; i < 10; ++i) {
         g_stub.pd_traffic = i & 1;
@@ -409,9 +415,7 @@ static void test_charger_page_flicker() {
     // (a toggled algorithm), never for PD traffic or a VBUS wobble, and the result matches a forced redraw.
     for (int i = 0; i < 6; ++i) r.press(Button::Minus);   // back to row 0 (Back left the cursor on the PD family row)
     r.move(6);                          // Done
-    r.press(Button::Ok);                // Done: Cable (from the Custom list)
-    r.tick(2); r.settle();
-    r.press(Button::Ok);                // OFF (row 0) is picked: it advances to Review
+    r.press(Button::Ok);                // Done: Review
     r.tick(2); r.settle();
     CHECK_EQ(r.ui.charger_test_stage(), 4);
     unsigned review_idle = 0;
@@ -439,7 +443,7 @@ static void test_charger_page_flicker() {
     g_stub = old;
 }
 
-// The wizard's screens (Tests, Custom, Cable, Review) and Tools -> Spoof, which share one cable-identity list: the first paint of
+// The setup screens (Review, Tests, Custom, the identity list) and Tools -> Spoof, which share one cable-identity list: the first paint of
 // each step, one cursor move, a selection change and an arm are bounded, an idle tick writes nothing, and the incremental frame
 // equals a forced repaint. Budgets are the measured values plus about 10 %.
 static void test_wizard_budgets() {
@@ -459,7 +463,13 @@ static void test_wizard_budgets() {
     unsigned diff;
     // A stage change wipes the body once (22..222, about 45 k px) and paints the new list, whose rows are filled and then drawn,
     // so a stage entry writes about two to three body areas. The budgets below are the measured values plus about 10 %.
-    // Tests step: one cursor move (rows are 0-based; a pick advances, there is no Next row).
+    // Review -> Tests: the first paint of the list, then one cursor move.
+    for (int i = 0; i < 6; ++i) r.press(Button::Minus);
+    r.tick(2); r.settle();
+    r.measured([](ChargerRig &x) { x.press(Button::Ok); x.settle(); });
+    std::printf("wizard review -> tests: %u px (budget %u)\n", r.last_px, 100000u);
+    CHECK_EQ(r.ui.charger_test_stage(), 0);
+    CHECK_EQ(r.last_px <= 100000u, true);
     r.move(1); r.settle();              // off row 0: its focus repaint is not part of a mid-list move
     r.measured([](ChargerRig &x) { x.move(1); x.settle(); });
     std::printf("wizard tests move: %u px (budget %u)\n", r.last_px, 23000u);
@@ -482,11 +492,18 @@ static void test_wizard_budgets() {
     r.press(Button::Back);
     r.tick(2); r.settle();
     CHECK_EQ(r.ui.charger_test_stage(), 0);
-    // Tests -> Cable: a preset pick advances. First paint of the stage, a move, a scroll, an idle tick.
+    // Tests -> Review: a preset pick. Then Review's Spoof row: the first paint of the list, a move, a scroll, an idle tick.
     for (int i = 0; i < 6; ++i) r.press(Button::Minus);   // back on row 0 (All tests)
     r.settle();
     r.measured([](ChargerRig &x) { x.press(Button::Ok); x.settle(); });
-    std::printf("wizard tests -> cable: %u px (budget %u)\n", r.last_px, 163000u);
+    std::printf("wizard tests -> review: %u px (budget %u)\n", r.last_px, 163000u);
+    CHECK_EQ(r.ui.charger_test_stage(), 4);
+    CHECK_EQ(r.last_px <= 163000u, true);
+    r.measured([](ChargerRig &x) { x.press(Button::Minus); x.settle(); });
+    std::printf("wizard review move: %u px (budget %u)\n", r.last_px, 26000u);
+    CHECK_EQ(r.last_px <= 26000u, true);
+    r.measured([](ChargerRig &x) { x.open_row(2); });
+    std::printf("wizard review -> cable: %u px (budget %u)\n", r.last_px, 163000u);
     CHECK_EQ(r.ui.charger_test_stage(), 2);
     CHECK_EQ(r.last_px <= 163000u, true);
     r.tick(2); r.settle();
@@ -507,7 +524,7 @@ static void test_wizard_budgets() {
     }
     std::printf("wizard cable scroll: worst %u px (budget %u)\n", worst, 30000u);
     CHECK_EQ(worst <= 30000u, true);
-    // Review: a pick advances; first paint, then idle.
+    // Back to Review with a pick: first paint, then idle.
     r.measured([](ChargerRig &x) { x.press(Button::Ok); x.settle(); });
     std::printf("wizard cable -> review: %u px (budget %u)\n", r.last_px, 173000u);
     CHECK_EQ(r.ui.charger_test_stage(), 4);
@@ -553,9 +570,10 @@ static void test_results_grid_budgets() {
     g_stub.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);
     r.ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);   // re-enter with the richer source
     r.settle();
-    for (unsigned i = 0; i < 12; ++i) r.press(Button::Minus);   // row 0 (All tests)
-    r.press(Button::Ok); r.tick(2); r.settle();     // the first preset: advances to Cable
-    r.press(Button::Ok); r.tick(2); r.settle();     // the first cable (Off): advances to Review
+    for (unsigned i = 0; i < 12; ++i) r.press(Button::Minus);   // row 0 (Tests)
+    r.press(Button::Ok); r.tick(2); r.settle();     // Review's Tests row: the list, on the preset in force
+    for (unsigned i = 0; i < 12; ++i) r.press(Button::Minus);
+    r.press(Button::Ok); r.tick(2); r.settle();     // the first preset: back to Review
     CHECK_EQ(r.ui.charger_test_stage(), 4);
     r.press(Button::Ok); r.tick(2);     // START: the confirm window opens on Review
     for (int i = 0; i < 4000 && r.ui.charger_test_stage() == 13; ++i) { fusb302::service(); r.tick(); }
@@ -947,9 +965,10 @@ static void test_tick_cost() {
     ui.set_rotation(0, 1000);
     ui.tick(1000 + kPageTickMs);
     // Budgets are measured values plus ~10 %. Home and Detail animate (flow arrow, gauges), so
-    // their "idle" (3 ticks, inputs unchanged) is not zero; every other page must stay at 0.
+    // their "idle" (3 ticks, inputs unchanged) is not zero; every other page must stay at 0. Charger opens on Review, whose
+    // status pill names the VBUS that blocks START: a new tenth of a volt draws the pill again.
     struct { uint8_t page; unsigned idle3_px, worst_px; const char *name; } cases[] = {
-        {0, 29500, 29500, "Home"}, {1, 450, 3400, "Detail"}, {2, 0, 3200, "Charger"}, {kPdPage, 0, 3200, "Connect"},
+        {0, 29500, 29500, "Home"}, {1, 450, 3400, "Detail"}, {2, 0, 7500, "Charger"}, {kPdPage, 0, 3200, "Connect"},
         {kDiagPage, 0, 3400, "Diag"}, {3, 0, 3200, "Lines"},
         {4, 0, 4800, "Settings"},   // the identity block and the OppRail cells
         {static_cast<uint8_t>(Page::Ripple), 0, 3200, "Ripple"},

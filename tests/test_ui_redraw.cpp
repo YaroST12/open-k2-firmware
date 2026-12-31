@@ -443,7 +443,7 @@ void pdspec_results(Sim &s) {
     browse(s, 6, 0);
 }
 
-// The charger test: the Tests list, Review armed, a Deep PD-only run (phase by phase) and its results.
+// The charger test: Review as it opens, the Tests list, Review armed, a Deep legacy-only run (phase by phase) and its results.
 void ct_to_review(Sim &s) {
     g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
     g_stub.vbus_ceiling_mv = 36000;
@@ -453,14 +453,20 @@ void ct_to_review(Sim &s) {
     s.idle(k2::pd::kInlineQuietMs + 2000);   // the meter was loaded at init: the inline latch lets go
     s.page(Page::ChargerTest);
     CHECK_EQ(s.ui->charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    for (unsigned i = 0; i < ct::kMaxSteps; ++i) s.press(Button::Minus);
-    s.press(Button::Plus); s.press(Button::Plus);
-    s.press(Button::Ok);
-    s.press(Button::Ok);
+    const auto top = [&] { for (int i = 0; i < 8; ++i) s.press(Button::Minus); };
+    top(); s.press(Button::Ok);                      // Review's Tests row
+    top(); s.press(Button::Plus); s.press(Button::Plus); s.press(Button::Ok);   // Legacy only: back on START
     CHECK_EQ(s.ui->charger_test_stage(), 4);
     s.idle(500);
 }
-void ct_setup(Sim &s) { s.page(Page::ChargerTest); s.idle(1000); live(s, 3000, 5000, 0); browse(s, 6, 0); }
+void ct_open(Sim &s) { s.page(Page::ChargerTest); s.idle(1000); live(s, 3000, 5000, 0); browse(s, 6, 0); }   // the VBUS status pill comes up in the browse
+void ct_setup(Sim &s) {
+    s.page(Page::ChargerTest);
+    for (int i = 0; i < 6; ++i) s.press(Button::Minus);
+    s.press(Button::Ok);
+    CHECK_EQ(s.ui->charger_test_stage(), 0);
+    s.idle(1000); live(s, 3000, 5000, 0); browse(s, 6, 0);
+}
 bool cell_armed() { return std::count(std::begin(g_panel), std::end(g_panel), kCaution) > 8000; }   // the amber ActionCell is up
 void ct_review(Sim &s) {
     ct_to_review(s);
@@ -643,6 +649,7 @@ const Scene kScenes[] = {
     {"pdstress", pdstress_run, 1500, 1000, 0},
     {"pdspec.run", pdspec_run, 14500, 10500, 500},
     {"pdspec.results", pdspec_results, 18500, 10500, 100},
+    {"ct.open", ct_open, 18000, 6000, 350},
     {"ct.setup", ct_setup, 34500, 8500, 100},
     {"ct.review", ct_review, 4000, 1500, 300},
     {"ct.waiting", ct_waiting, 6000, 2500, 700},
