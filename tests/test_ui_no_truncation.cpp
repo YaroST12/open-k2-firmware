@@ -338,7 +338,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             ui.goto_page(static_cast<uint8_t>(Page::Settings), g_t);
             for (int i = 0; i < SettingsPage::kRows; i++) {
                 draw_for_a_while(ui, pass == 0 ? "k2-row" : c.what, rot, sc.name);
-                if (pass == 0 && ui.context().keep.settings_sel == 1) {   // Autorotate cycles on OK: each of its 5 values
+                if (pass == 0 && ui.context().keep.settings_sel == SettingsPage::kAutorotateRow) {   // Autorotate cycles on OK: each of its 5 values
                     for (int k = 0; k < 5; k++) { ui.on_button(Button::Ok, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-autorotate", rot, sc.name); }
                     ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t);
                 }
@@ -702,7 +702,7 @@ void walk_limit(Ui &ui, int rot, const Scenario &sc) {
     press(Button::Back);   // Tools
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     press(Button::Back);   // Home -> the ring view; Plus walks to LINK, OK enters it
-    for (int i = 0; i < static_cast<int>(ring::Pos::Link); ++i) press(Button::Plus);
+    g_t = ring_to(ui, ring::Pos::Link, g_t);
     press(Button::Ok);
     draw_for_a_while(ui, "limit-link", rot, sc.name);
     g_stub.lim = {};
@@ -715,13 +715,14 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
     enter("ring", rot, sc.name);
     ui.goto_page(static_cast<uint8_t>(Page::Home), g_t);
     key(Button::Back, ButtonEvent::Short);   // entered Home -> the ring view on Home
-    for (int i = 0; i < ring::kCount; ++i) {
+    for (const ring::Pos pos : ring::kOrder) {
+        const int i = int(pos);
         char nm[32];
         std::snprintf(nm, sizeof nm, "ring-%d-browse", i);
         draw_for_a_while(ui, nm, rot, sc.name);
         CHECK_EQ(ui.ring_view(), true);
-        CHECK_EQ(int(ui.ring_position()), i);   // a refused page would be skipped unwalked
-        if (ring::can_enter(static_cast<ring::Pos>(i))) {
+        CHECK_EQ(int(ui.ring_position()), i);   // a refused page would stay unwalked
+        if (ring::can_enter(pos)) {
             std::snprintf(nm, sizeof nm, "ring-%d-entered", i);
             enter(nm, rot, sc.name);
             key(Button::Ok, ButtonEvent::Short);
@@ -729,7 +730,9 @@ void walk_ring(Ui &ui, int rot, const Scenario &sc) {
             key(Button::Back, ButtonEvent::Long);   // out to the ring on the same page
         }
         enter("ring-step", rot, sc.name);
-        key(Button::Plus, ButtonEvent::Short);
+        key(Button::Plus, ButtonEvent::Short);   // the overlay, with the names on both sides
+        draw_for_a_while(ui, "ring-overlay", rot, sc.name);
+        ui.tick(g_t += ring::kPauseMs);
     }
 }
 

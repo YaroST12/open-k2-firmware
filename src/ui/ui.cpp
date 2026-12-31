@@ -112,7 +112,6 @@ PageIf *Ui::build_base(Page p) {
     case Menu::Spoof: return pages_.push<SpoofPage>(ctx_);
     case Menu::Cards: return pages_.push<CardsPage>(ctx_);
     case Menu::Share: return pages_.push<SharePage>(ctx_, share_rec_);
-    case Menu::UsbLink: return pages_.push<UsbLinkPage>(ctx_);
     case Menu::CtSettings: return pages_.push<CtSettingsPage>(ctx_);
     case Menu::QrTest: return pages_.push<QrTestPage>(ctx_);
 #if K2_TWIN
@@ -402,16 +401,16 @@ bool Ui::page_opaque(Page p, bool entering) const {
 bool Ui::menu_opaque(Menu m) {
     switch (m) {
     case Menu::Connection: case Menu::Trigger: case Menu::PdTrigger:
-    case Menu::Tools: case Menu::UsbLink: case Menu::Battery: return true;
+    case Menu::Tools: case Menu::Battery: return true;
     default: return false;   // Spoof and Cards leave parts of their bar to the clear, CtSettings and Diagnosis paint 1.1 to 1.4x
     }
 }
 
-// The one part these three lists do not paint is the band under their last row: cleared alone, 16 rows.
+// The one part these two lists do not paint is the band under their last row: cleared alone, 16 rows.
 void Ui::clear_menu_gap() {
     if (depth_ == 0) return;
     const Menu m = menu();
-    if (m != Menu::Tools && m != Menu::UsbLink && m != Menu::Battery) return;
+    if (m != Menu::Tools && m != Menu::Battery) return;
     clear_pending_ = true;
     clear_full_lcd_ = false;
     clear_y_ = kit::list_end(kit::kBodyY);
@@ -698,7 +697,7 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
+        case Menu::Spoof: case Menu::Tools: case Menu::CtSettings: case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
             rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
@@ -722,6 +721,7 @@ Ui::Session Ui::session() {
                                    (ctx_.em_quiet ? kSessionEmQuiet : 0) | (ctx_.id_no_device ? kSessionIdNoDevice : 0) |
                                    (ring_view_ ? kSessionRingView : 0));
     s.pc_link = static_cast<uint8_t>(pc_state_);
+    s.ring_target = aim_;
     return s;
 }
 
@@ -766,6 +766,7 @@ void Ui::erase_outgoing(uint32_t now_ms, PageIf &outgoing) {
     if (hold_shown_) gfx_fill(ctx_.content, static_cast<int16_t>((ctx_.content.w - 200) / 2), 70, 200, 84, kBg);
     draw_rotation_notice(now_ms);
     draw_toast_overlay(now_ms);
+    if (aim_) draw_ring_aim(out_dest);
     lcd::set_erase(false);
     lcd::pill_hold.forget();   // the pills above were drawn in black: nothing is theirs any more
 }
@@ -805,6 +806,7 @@ void Ui::start_full_clear() {
     clear_full_lcd_ = true;
     clear_y_ = 0;
     clear_y1_ = static_cast<int16_t>(lcd::kHeight);
+    if (aim_ && !paint_off_) draw_ring_aim(active_dest());   // a turn of the screen keeps the ring overlay: the clear goes round it
 }
 
 // Clears what the incoming page must not find under it; false = nothing was cleared and the page paints over live ink.
@@ -841,6 +843,7 @@ bool Ui::clear_for_incoming(uint32_t now_ms, PageIf &outgoing, bool incoming_opa
     if (detach_rows) ctx_.rows.detach();
     // Whatever the card and the notice drew is gone now (wiped, or painted over by the opaque page): redraw them on demand.
     rotation_notice_drawn_ = false;
+    aim_ = 0;
     hold_shown_ = false;
     hold_px_ = hold_left_ = -1;
     return !incoming_opaque;
@@ -910,7 +913,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
     }
     if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
     if (m == Menu::BlackBox) return false;   // the page went 2026-12-12 (captures on the web and k2_remote); the id stays reserved
-    // Autorotate, Display, Home boxes, Memory and Diag are K2 page rows since 1.4: their ids (remote page names, tool slot 10)
+    // Autorotate, Display, Home boxes, USB Link, Memory and Diag are K2 page rows: their ids (remote page names, tool slot 10)
     // open the K2 page on their section (Diag on its FUSB302 row).
     if (const int row = SettingsPage::alias_row(m); row >= 0) {
         ctx_.keep.settings_sel = row;
@@ -1224,6 +1227,7 @@ void Ui::feed_chord(uint32_t now_ms) {
     chord_.keys(held(ok), held(back), now_ms);
     if (!chord_.active()) return;
     suppress_chord_[ok] = suppress_chord_[back] = true;   // neither key's own Short / Long / Hold, until pressed afresh
+    ring_drop();   // the reboot card takes the middle of the screen
     ctx_.keep.trigger.invalidate_confirmation();
     charger_test_.invalidate_confirmation();
 }
@@ -1406,7 +1410,9 @@ ring::Pos Ui::ring_position() const {
 
 Strip Ui::strip_now() const {
     if (!ring_view_) return current().labels();
-    return ring::view_strip(ring_position(), ring::sanitize_target(ctx_.keep.long_back));
+    Strip l = ring::view_strip(ring_position(), ring::sanitize_target(ctx_.keep.long_back), aim_ != 0);
+    l[Button::Ok] = sl::dim_if(l[Button::Ok], aim_ && aim_blocked_);
+    return l;
 }
 
 kit::OppRailSpec Ui::opp_spec() const {
@@ -1431,7 +1437,7 @@ void Ui::view_switch(Page to, uint32_t now_ms) {
 
 bool Ui::ring_show(ring::Pos pos, uint32_t now_ms) {
     const ring::Target t = ring::target(pos, views_);
-    if (t.menu != Menu::Count && ports_busy()) return false;   // a menu would be refused: change nothing
+    if (ring_blocked(pos)) return false;   // a menu would be refused: change nothing
     BudgetScope scope(*this);
     ring_landing_ = true;
     set_page(t.page, now_ms);
@@ -1450,14 +1456,75 @@ bool Ui::ring_show(ring::Pos pos, uint32_t now_ms) {
     return ok;
 }
 
-// +/- skip a page that is refused (a menu while a run owns the ports) and go on in their direction.
-void Ui::ring_walk(ring::Pos to, int dir, uint32_t now_ms) {
-    const ring::Pos cur = ring_position();
-    for (int i = 0; i < ring::kCount && to != cur; i++) {
-        if (ring_show(to, now_ms)) return;
-        if (dir == 0) return;
-        to = dir > 0 ? ring::next(to) : ring::prev(to);
+bool Ui::ring_blocked(ring::Pos to) const { return ring::target(to, views_).menu != Menu::Count && ports_busy(); }
+
+void Ui::ring_aim(ring::Pos to, uint32_t now_ms) {
+    aim_ = static_cast<uint8_t>(static_cast<uint8_t>(to) + 1);
+    aim_ms_ = now_ms;
+    aim_blocked_ = to != ring_position() && ring_blocked(to);
+    draw_ring_aim(active_dest());
+    sync_panel();   // Back reads Cancel
+}
+
+void Ui::ring_drop() {
+    if (!aim_) return;
+    aim_ = 0;
+    lcd::pill_hold.drop(lcd::PillHold::kMid, lcd::Pill::Toast);
+    paint_pending_ = true;   // the next tick puts the page back in that rectangle (restore_pills)
+    sync_panel();
+}
+
+// The overlay is up: with no key for ring::kPauseMs its page opens in the ring view. The page already in view only loses the
+// overlay, and so does one a run keeps out, after the time its reason takes to read.
+void Ui::ring_tick(uint32_t now_ms) {
+    const ring::Pos to = static_cast<ring::Pos>(aim_ - 1);
+    for (int k = 0; k < 4; k++)
+        if (held(k)) aim_ms_ = now_ms;
+    const bool here = to == ring_position(), blocked = !here && ring_blocked(to);
+    if (blocked != aim_blocked_) return ring_aim(to, now_ms);   // a run started or ended meanwhile
+    if (now_ms - aim_ms_ < (blocked ? kToastDefaultMs : ring::kPauseMs)) return;
+    ctx_.now = now_ms;
+    if (here || !ring_show(to, now_ms)) ring_drop();
+}
+
+// The ring overlay: the page before, the aimed page and the page after, over the place in the ring or what keeps the page out.
+// At its native size in every rotation, in the middle of the content: clear of the pills' bands.
+void Ui::draw_ring_aim(const Rect &dest) {
+    constexpr int16_t kW = 208, kH = 44, kSideW = 53, kMidW = kW - 2 - 2 * kSideW, kNameH = 28, kDot = 6, kDotStep = 12;
+    static_assert(7 * 12 <= kMidW && 7 * 6 <= kSideW, "a ring page name (7 characters) in font 24 and 12");
+    K2_OVERLAP_OK;
+    ContentViewport::Pause native;
+    const Surface s{static_cast<int16_t>(dest.x + (dest.w - kW) / 2), static_cast<int16_t>(dest.y + (dest.h - kH) / 2), kW, kH};
+    const lcd::PillHold::As as(lcd::pill_hold, lcd::Pill::Toast);
+    lcd::pill_hold.pill_begin();
+    draw_frame(s, 0, 0, kW, kH, 1, kFocus);
+    // One line of text centred in a box of kBar, every pixel once; the baseline is `base` under the box's top.
+    const auto line = [&s](int16_t x, int16_t y, int16_t w, int16_t h, int16_t base, const Font &f, const char *text, uint16_t ink) {
+        const int16_t tw = static_cast<int16_t>(text_width(f, text)), tx = static_cast<int16_t>(x + (w - tw) / 2);
+        const int16_t ty = static_cast<int16_t>(y + base - f.ascent), end = static_cast<int16_t>(ty + f.height);
+        gfx_fill(s, x, y, w, static_cast<int16_t>(ty - y), kBar);
+        gfx_fill(s, x, ty, static_cast<int16_t>(tx - x), f.height, kBar);
+        gfx_text(s, f, tx, ty, text, ink, kBar);
+        gfx_fill(s, static_cast<int16_t>(tx + tw), ty, static_cast<int16_t>(x + w - tx - tw), f.height, kBar);
+        gfx_fill(s, x, end, w, static_cast<int16_t>(y + h - end), kBar);
+    };
+    const ring::Pos to = static_cast<ring::Pos>(aim_ - 1), here = ring_position();
+    const auto name = [&](ring::Pos p, int16_t x, int16_t w, const Font &f, uint16_t ink) {
+        line(x, 1, w, kNameH, 22, f, ring::name(p), p != here && ring_blocked(p) ? kFaint : ink);
+    };
+    name(ring::prev(to), 1, kSideW, kLabelFont, kDim);
+    name(to, 1 + kSideW, kMidW, kMid, kInk);
+    name(ring::next(to), 1 + kSideW + kMidW, kSideW, kLabelFont, kDim);
+    constexpr int16_t kLowY = 1 + kNameH, kLowH = kH - 2 - kNameH;
+    if (const char *why = aim_blocked_ ? busy_reason() : nullptr) {
+        line(1, kLowY, kW - 2, kLowH, 9, kLabelFont, why, kInk);
+    } else {
+        gfx_fill(s, 1, kLowY, kW - 2, kLowH, kBar);
+        for (int i = 0; i < ring::kCount; i++)
+            gfx_fill(s, static_cast<int16_t>((kW - (ring::kCount - 1) * kDotStep - kDot) / 2 + i * kDotStep), kLowY + 3, kDot, kDot,
+                     i == ring::place_of(to) ? kFocus : kFaint);
     }
+    lcd::pill_hold.pill_end(lcd::PillHold::kMid);
 }
 
 void Ui::ring_enter(uint32_t now_ms) {
@@ -1508,9 +1575,18 @@ void Ui::ring_leave(uint32_t now_ms) {
 }
 
 void Ui::ring_key(Event e, uint32_t now_ms) {
-    const ring::Step s = ring::view_key(ring_position(), e, ring::sanitize_target(ctx_.keep.long_back));
-    if (s.what == ring::Do::Show) ring_walk(s.to, e.button == Button::Plus ? 1 : e.button == Button::Minus ? -1 : 0, now_ms);
-    else if (s.what == ring::Do::Enter) ring_enter(now_ms);
+    const ring::Pos cur = ring_position();
+    const ring::Step s = ring::view_key(cur, aim_ != 0, aim_ ? static_cast<ring::Pos>(aim_ - 1) : cur, e, ring::sanitize_target(ctx_.keep.long_back));
+    switch (s.what) {
+    case ring::Do::Aim: ring_aim(s.to, now_ms); break;
+    case ring::Do::Show: case ring::Do::Open:
+        if (!ring_show(s.to, now_ms)) ring_aim(s.to, now_ms);   // a run keeps it out: the overlay says so
+        else if (s.what == ring::Do::Open) ring_enter(now_ms);
+        break;
+    case ring::Do::Enter: ring_drop(); ring_enter(now_ms); break;
+    case ring::Do::Drop: ring_drop(); break;
+    case ring::Do::None: case ring::Do::Leave: break;
+    }
 }
 
 void Ui::open_place(bench::Place p, uint32_t now_ms) {
@@ -1999,6 +2075,7 @@ bool Ui::rescan_source() {
 bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (menu() == Menu::Connection && !spoof && connection_page().spec_mode() && connection_page().tab() == tab) {   // already on this place
+        ring_drop();
         ContentViewport viewport = content_viewport();
         pump_paint(now_ms);
         return true;
@@ -2330,7 +2407,10 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
         if (m == Menu::Share || m == Menu::QrTest) return false;   // Share needs a record, QrTest its params: only their openers make them
         if (m == Menu::CableR) return false;   // retired in 1.4 (the passive cable resistance meter); the slot stays reserved
         if (m == Menu::BlackBox) return false;   // retired 2026-12-12 (the Black Box page; captures on the web and k2_remote)
-        if (m == Menu::Connection && menu() == Menu::Connection) return true;   // already there
+        if (m == Menu::Connection && menu() == Menu::Connection) {   // already there
+            ring_drop();
+            return true;
+        }
         if ((m == Menu::Trigger || m == Menu::PdTrigger) && menu() == Menu::Trigger) return true;   // one Trigger (PdTrigger: its alias)
         if (m == Menu::CtSettings && menu() == Menu::CtSettings) return true;
         if (m == Menu::CtSettings && page_ != Page::ChargerTest) {   // by name: over the K2 page, so Back lands on its Charger test row
@@ -2389,6 +2469,7 @@ void Ui::render_for_capture(uint32_t now_ms) {
         draw_rotation_notice(now_ms);
         ctx_.toast.erase_pending = false;
         if (toast_was_visible || (!capture_state_ && !paint_critical)) draw_toast_overlay(now_ms);
+        if (aim_) draw_ring_aim(active_dest());
     }
     for (int i = 0; i < 4; i++) { slot_sig_[i] = saved_slot[i]; opp_sig_[i] = saved_opp[i]; }
     ctx_.toast = saved_toast;

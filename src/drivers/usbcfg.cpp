@@ -36,7 +36,7 @@ static void note_webusb_dropped(fs::Fs& f) {
 }
 #endif
 
-// A record of older firmware with the retired drive flag: store the mode decode() turned it into, so the USB Link page and
+// A record of older firmware with the retired drive flag: store the mode decode() turned it into, so the K2 page and
 // the remote read a mode this firmware can set.
 static void migrate_drive(fs::Fs& f) {
     std::array<std::uint8_t, 8> r{};

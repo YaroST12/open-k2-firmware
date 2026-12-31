@@ -70,7 +70,6 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(charger_journal::RunMeta);
     ZERO(ctcable::Choice);
     ZERO(emlib::Entry);
-    ZERO(usbcfg::LinkNote);
     ZERO(home::DigitField);
     ZERO(result_layout::CompactRow);
     ZERO(report_card::DeltaLine);

@@ -1714,7 +1714,7 @@ static void test_wake_any_not_while_the_ring_passes() {
     uint32_t t = 20000;
     ui.open_place(bench::Place::Meter, t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+    t = ring_to(ui, ring::Pos::Link, t, 20);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     run_ticks(ui, t, 50);
     CHECK_EQ(wake_asks(), 0);
@@ -2993,7 +2993,7 @@ static void test_tools_rows_open_single_tools() {
     ui.open_place(bench::Place::Meter, 20000);
     ui.on_button(Button::Back, ButtonEvent::Short, 20010);             // Home entered -> the ring on Home
     CHECK_EQ(ui.ring_view(), true);
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20100 + i * 10);
+    (void)ring_to(ui, ring::Pos::Link, 20100, 10);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     CHECK_EQ(cp(ui).overview_mode(), true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 20500);               // enter Link Overview
@@ -4413,7 +4413,7 @@ static void test_overview_3slice_focus_and_navigation() {
     ui.open_place(bench::Place::Meter, t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
     CHECK_EQ(ui.ring_view(), true);
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+    t = ring_to(ui, ring::Pos::Link, t, 20);
     settle(ui, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     CHECK_EQ(cp(ui).overview_mode(), true);
@@ -4929,9 +4929,9 @@ static void test_tools_ring_position_and_triggers() {
     uint32_t t = 90000;
     ui.goto_page(uint8_t(Page::Home), t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // ring view on 1 HOME
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    t = ring_to(ui, ring::Pos::Link, t, 50);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    t = ring_to(ui, ring::Pos::Tools, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
@@ -4974,11 +4974,12 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Emarker, true);   // the Cable library, one row below the chargers
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
-    // Short Back from entered 7 TOOLS returns to ring view on Pos::Tools; Plus moves to 8 LOG.
+    // Short Back from the entered Tools returns to the ring view on it; Log is the page before.
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
+    ui.tick(t += ring::kPauseMs);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
@@ -5161,7 +5162,7 @@ static void test_back_goes_home_from_every_ring_page() {
     for (int p = 1; p < ring::kCount; p++) {
         ui.goto_page(uint8_t(Page::Home), t += 50);
         ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
-        for (int i = 0; i < p; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+        t = ring_to(ui, static_cast<ring::Pos>(p), t);
         CHECK_EQ(int(ui.ring_position()), p);
         CHECK_EQ(ui.ring_view(), true);
         ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
@@ -5173,7 +5174,7 @@ static void test_back_goes_home_from_every_ring_page() {
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Home));
     ui.goto_page(uint8_t(Page::Home), t += 50);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
-    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    t = ring_to(ui, ring::Pos::Link, t, 50);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);     // entered Link
     CHECK_EQ(ui.ring_view(), false);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // out to the ring on Link
@@ -6402,7 +6403,7 @@ static void pin_view(Ui &ui, int view, uint32_t &t) {   // 0: the ring (no focus
     if (view == 0) {
         ui.open_place(bench::Place::Meter, t += 100);
         ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
-        for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+        t = ring_to(ui, ring::Pos::Link, t, 20);
         CHECK_EQ(ui.ring_view(), true);
     } else {
         ui.open_place(view == 1 ? bench::Place::Charger : view == 2 ? bench::Place::Cable : bench::Place::Device, t += 100);

@@ -225,7 +225,8 @@ void link_sink(Sim &s) { s.page(static_cast<uint8_t>(kConnTabAlias + 2)); s.idle
 void link_overview(Sim &s) {
     s.page(Page::Home);
     s.press(Button::Back);                       // the ring view
-    s.key(Button::Plus, static_cast<int>(ring::Pos::Link));
+    s.key(Button::Plus);                         // the overlay on Link, the ring's second page; the pause opens it
+    s.idle(ring::kPauseMs);
     s.idle(2000);
     live(s, 10000);
 }
@@ -254,7 +255,7 @@ void battery_live(Sim &s) {
     s.idle(2000);
     live(s, 10000);
 }
-void usblink_live(Sim &s) { s.menu(Menu::UsbLink); s.idle(1000); live(s, 5000); }
+void usblink_live(Sim &s) { s.menu(Menu::UsbLink); s.idle(1000); live(s, 5000); }   // the K2 page's USB rows
 void ctsettings_browse(Sim &s) { s.menu(Menu::CtSettings); browse(s, 4); }
 void spoof_live(Sim &s) { s.menu(Menu::Spoof); s.idle(1000); live(s, 4000); browse(s, 4); }
 void emarker_lib(Sim &s) { s.menu(Menu::Emarker); s.idle(1000); live(s, 4000); }
@@ -613,7 +614,9 @@ const Scene kScenes[] = {
     {"lines.live", lines_live, 5500, 1500, 0},
     {"graphs.live", graphs_live, 7500, 3000, 0},
     {"ripple.live", ripple_live, 6000, 1500, 0},
-    {"link.overview", link_overview, 11500, 7000, 0},
+    // Opened from Home, the ring's neighbour since 2026-12-31: 10.7 to 12.3 kB/s by the phase of the readings. From Graph, as before,
+    // the contract box repaints a few digits less (10.3 to 10.8 kB/s).
+    {"link.overview", link_overview, 12500, 8000, 0},
     {"link.source", link_source, 3500, 1000, 0},
     {"link.cable", link_cable, 3500, 1000, 0},
     {"link.sink", link_sink, 3500, 1000, 0},

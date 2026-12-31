@@ -741,11 +741,9 @@ void walk_settle(Ui &ui) {
     while (ui.painting()) ui.tick(g_walk_t);
 }
 
-// Goes to destination `b` and returns how many pixels differ from a clean paint of it at the same instant (a clear, then a
-// repaint: the repaint of an opaque page alone paints over what is there).
-int walk_switch_diff(Ui &ui, unsigned b) {
-    ui.goto_page(kWalkDests[b].index, g_walk_t += 10);
-    while (ui.painting()) ui.tick(g_walk_t);
+// How many pixels of the panel differ from a clean paint at the same instant (a clear, then a repaint: the repaint of an opaque
+// page alone paints over what is there).
+int clean_diff(Ui &ui) {
     const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
     k2::lcd::fill(kBg);
     ui.repaint(g_walk_t);
@@ -753,6 +751,13 @@ int walk_switch_diff(Ui &ui, unsigned b) {
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) diff += got[i] != g_panel[i];
     return diff;
+}
+
+// Goes to destination `b`, then clean_diff.
+int walk_switch_diff(Ui &ui, unsigned b) {
+    ui.goto_page(kWalkDests[b].index, g_walk_t += 10);
+    while (ui.painting()) ui.tick(g_walk_t);
+    return clean_diff(ui);
 }
 
 void walk_open(Ui &ui, unsigned a) {
@@ -831,13 +836,13 @@ void test_switch_exact() {
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 20030; g_stub.pm.current_ma = 1520; g_stub.pm.power_mw = 30456;
     g_stub.pm.flow = k2::power::Flow::Forward;
     int bad_overlay = 0;
-    const unsigned from[] = {0, 1, 2, 4, 12};   // Home, Detail, Charger, Tools, Spoof
+    const unsigned from[] = {0, 1, 2, 4, 11};   // Home, Detail, Charger, Settings, Spoof
     for (uint8_t r = 0; r < 4; r += 3) {
         ui.set_rotation(r, g_walk_t += 10);
         for (unsigned a : from)
             for (unsigned b = 0; b < kWalkN; ++b) {
                 if (a == b || (!wide_run() && (a + b) % 2 != r % 2)) continue;   // quick: each pair in one of the two rotations
-                for (int overlay = 0; overlay < 3; ++overlay) {
+                for (int overlay = 0; overlay < 4; ++overlay) {
                     if (overlay == 2 && kWalkDests[b].index >= 6) continue;   // a menu refuses to open while the release runs
                     walk_open(ui, a);
                     const char *what = "hold card";
@@ -855,6 +860,13 @@ void test_switch_exact() {
                         ui.set_pressed(Button::Minus, false, g_walk_t += 10);
                         ui.set_pressed(Button::Plus, false, g_walk_t += 10);
                         g_walk_t += 5000;
+                    } else if (overlay == 3) {                             // the ring overlay over a page in the ring view
+                        what = "ring overlay";
+                        if (kWalkDests[a].index == 2 || kWalkDests[a].index >= kMenuPageBase) continue;
+                        if (!ui.ring_view()) ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+                        while (ui.painting()) ui.tick(g_walk_t += 2);
+                        ui.on_button(Button::Plus, ButtonEvent::Short, g_walk_t += 10);
+                        if (!ui.session().ring_target) { std::printf("  no ring overlay on %s\n", kWalkDests[a].name); ++bad_overlay; }
                     } else {                                               // the 5 V release monitor
                         what = "release notice";
                         ui.stop_fc(g_walk_t += 10);
@@ -877,6 +889,57 @@ void test_switch_exact() {
             }
     }
     CHECK_EQ(bad_overlay, 0);
+    ui.set_rotation(0, g_walk_t += 10);
+    g_stub = old;
+}
+
+// The ring overlay (Ui::draw_ring_aim): over every ring page, in every rotation, the panel is what a screenshot of
+// the same state draws, a press sends the overlay and the changed key labels alone, and cancelling it brings the page back whole for
+// little more than the overlay's own rectangle.
+void test_ring_overlay_exact() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    constexpr unsigned kBox = 208 * 44, kStrip = 16 * 240;
+    unsigned most_press = 0, most_restore = 0;
+    for (uint8_t r = 0; r < rotations(); ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        ui.goto_page(static_cast<uint8_t>(Page::Home), g_walk_t += 10);
+        ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+        for (const ring::Pos pos : ring::kOrder) {
+            g_walk_t = ring_to(ui, pos, g_walk_t);
+            while (ui.painting()) ui.tick(g_walk_t += 2);
+            char page[16];
+            const std::string name = "ringaim_" + std::string(strpack::unpack_rt(ring::name(pos), page, sizeof page)) + "_r" + std::to_string(r);
+            for (const Button b : {Button::Plus, Button::Plus, Button::Minus}) {   // the overlay comes, moves on, moves back
+                const unsigned px = g_lcd_pixels;
+                ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+                most_press = std::max(most_press, g_lcd_pixels - px);
+            }
+            CHECK_EQ(int(ui.session().ring_target), int(ring::next(pos)) + 1);
+            CHECK_EQ(int(ui.ring_position()), int(pos));
+            ui.tick(g_walk_t += 1);   // the page underneath stays live
+            while (ui.painting()) ui.tick(g_walk_t += 1);
+            if (pos == ring::Pos::Graph) clean_diff(ui);   // a repaint adds the newest sample to the traces: once, before the comparison
+            const int d = clean_diff(ui);   // a repaint of the page under it (the display wakes, a run ends) keeps it
+            if (d) std::printf("%s: %d px differ from a clean paint\n", name.c_str(), d);
+            CHECK_EQ(d, 0);
+            test_screen(ui, name.c_str(), g_walk_t);   // the panel against a screenshot, which paints from nothing
+            const unsigned px = g_lcd_pixels;
+            ui.on_button(Button::Back, ButtonEvent::Short, g_walk_t += 10);
+            CHECK_EQ(int(ui.session().ring_target), 0);
+            ui.tick(g_walk_t += 1);
+            while (ui.painting()) ui.tick(g_walk_t += 1);
+            most_restore = std::max(most_restore, g_lcd_pixels - px);
+            const int left = clean_diff(ui);
+            if (left) std::printf("%s: %d px of the overlay stay\n", name.c_str(), left);
+            CHECK_EQ(left, 0);
+        }
+    }
+    std::printf("ring overlay: at most %u px a press, %u px to take it away\n", most_press, most_restore);
+    CHECK_EQ(most_press <= kBox + kStrip / 2, true);   // the labels that change: Back and OK
+    CHECK_EQ(most_restore <= 2 * kBox + kStrip, true);
     ui.set_rotation(0, g_walk_t += 10);
     g_stub = old;
 }
@@ -916,6 +979,39 @@ void test_ct_settings_moves() {
         if (r == 0) test_screen(ui, "ctsettings", g_walk_t += 10);
     }
     uiprefs::legacy_units_shown = units0;
+    g_stub = old;
+}
+
+// Quick keys on the K2 page: each press comes before the last one's budgeted paint is done, over rows with and without a note
+// (the list's end moves with the note). Once the keys stop, the panel equals a clean paint of the page, in every rotation.
+void test_quick_list_moves() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    for (uint8_t r = 0; r < rotations(); ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        for (int presses = 1; presses <= SettingsPage::kDisplayRow; ++presses) {
+            for (int ticks = 0; ticks < 3; ++ticks) {   // painting passes between two presses
+                ui.goto_page(static_cast<uint8_t>(Page::Lines), g_walk_t += 100);
+                ui.context().keep.settings_sel = 0;
+                ui.goto_page(static_cast<uint8_t>(Page::Settings), g_walk_t += 100);
+                walk_settle(ui);
+                for (const Button b : {Button::Plus, Button::Minus}) {
+                    for (int k = 0; k < presses; ++k) {
+                        ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+                        for (int i = 0; i < ticks; ++i) ui.tick(g_walk_t += 1);
+                    }
+                    walk_settle(ui);
+                    const int d = clean_diff(ui);
+                    if (d) std::printf("k2 page: %d px differ from a clean paint (rotation %u, %d quick %s, %d ticks between)\n", d,
+                                       unsigned(r), presses, b == Button::Plus ? "+" : "-", ticks);
+                    CHECK_EQ(d, 0);
+                }
+            }
+        }
+    }
+    ui.set_rotation(0, g_walk_t += 10);
     g_stub = old;
 }
 
@@ -1694,13 +1790,11 @@ int main() {
     // USB link submenu: everything off, then HID switched on (reboot pending).
     g_stub.usb_stored = {};
     k2::usbcfg::current = {};
-    ui.goto_page(static_cast<uint8_t>(k2::Page::Settings), 5400);
-    ui.push_menu(k2::Menu::UsbLink, 5401);
+    ui.goto_page(k2::kMenuPageBase + static_cast<uint8_t>(k2::Menu::UsbLink), 5400);   // the K2 page's USB rows
     test_screen(ui, "usblink_off", 5410);
     ui.on_button(k2::Button::Ok, k2::ButtonEvent::Short, 5420);
     test_screen(ui, "usblink_hid_pending", 5430);
     CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.pop_menu(5440);
     k2::usbcfg::current = {.hid = true};
     g_stub.usb_stored = {};
     g_stub.pm_online = true;
@@ -1859,8 +1953,10 @@ int main() {
     ui.goto_page(0, 9900);
     CHECK_EQ(k2::g_missing_glyphs, 0u);
     test_switch_exact();
+    test_ring_overlay_exact();
     test_ct_settings_moves();
     test_list_moves();
+    test_quick_list_moves();
     test_repaint_opaque();
     test_pc_link_icon();
     test_rail_reading_order();

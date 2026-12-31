@@ -13,7 +13,7 @@ class Ui;
 
 namespace k2::settings {
 
-// Bumped by every remote write: an open Settings or USB Link page re-reads the copies it took at enter().
+// Bumped by every remote write: an open Settings page re-reads the copies it took at enter().
 inline std::uint8_t remote_epoch = 0;
 
 enum class WriteErr : std::uint8_t { Ok, BadArg, NeedConfirm, Busy, Flash };

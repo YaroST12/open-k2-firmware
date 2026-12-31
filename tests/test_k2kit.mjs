@@ -138,7 +138,7 @@ test("strip: values from a state reply, magnitudes and the firmware's flow arrow
 test("rail: the K2 ring, the places under Link only inside it, Settings, then the web-only Terminal", () => {
   const h = K.railHtml({ cur: "home" });
   const names = [...h.matchAll(/class="k-nm">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(names, ["Home", "Numbers", "Graph", "Link", "Tools", "Log", "K2", "Settings", "Terminal"]);
+  assert.deepEqual(names, ["Home", "Link", "Numbers", "Graph", "K2", "Log", "Tools", "Settings", "Terminal"]);
   assert.doesNotMatch(h, /href="#lines"|href="#ripple"/, "the views show only while their stop is the section");
   const lv = K.railHtml({ cur: "lines" });
   assert.match(lv, /class="k-rw k-ind k-cur" href="#lines" aria-current="page"/);
@@ -568,7 +568,7 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "tools"); assert.equal(K.sectionOf("twins"), "tools");
   for (const r of K.RING) assert.ok(K.ROUTES.includes(r), r);
   // The seven-stop ring (2026-12-05): Lines and Ripple are views under Numbers and Graph; their addresses still open.
-  assert.deepEqual(K.RING, ["home", "numbers", "graph", "link", "tools", "log", "k2"]);
+  assert.deepEqual(K.RING, ["home", "link", "numbers", "graph", "k2", "log", "tools"]);
   assert.equal(K.routeFor("#lines"), "lines"); assert.equal(K.routeFor("#ripple"), "ripple");
   assert.equal(K.sectionOf("lines"), "numbers"); assert.equal(K.sectionOf("ripple"), "graph");
   assert.equal(K.parentOf("lines"), "numbers"); assert.equal(K.parentOf("ripple"), "graph");

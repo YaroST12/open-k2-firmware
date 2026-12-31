@@ -2736,6 +2736,38 @@ class Scripts(unittest.TestCase):
         self.assertEqual(len(t.sent), 3)
         self.assertEqual(len(naps), 2)
 
+    def ring_press(self, targets, **kw):
+        """A press with these ring_target bytes in the state replies after it: (result, commands sent)."""
+        t = self.Scripted([])
+        link = kr.RemoteLink(t, timeout_s=0.2)
+        parts = iter(targets)
+        link_call = link.call
+
+        def call(cmd, payload=b"", **k):
+            r = link_call(cmd, payload, **k)
+            if cmd == kr.CMD_GET_STATE:
+                p = bytearray(kr.SESSION_RING_LEN)
+                p[32] = next(parts, 0)
+                r = kr.Response(cmd, r.seq, 0, bytes(p))
+            return r
+        link.call = call
+        out = kr.cmd_press(link, self.Args(long=False, **kw), sleep=lambda s: None)
+        return out, [f[2] for f in t.sent]
+
+    def test_press_waits_until_the_ring_overlay_has_opened_its_page(self):
+        out, sent = self.ring_press([4, 4, 0], no_wait=False)
+        self.assertEqual(sent, [kr.CMD_BUTTON] + [kr.CMD_GET_STATE] * 3)
+        self.assertNotIn("ring_target", out)
+        out, sent = self.ring_press([4] * 1000, no_wait=False)       # it stays (a key held down): say so and end
+        self.assertEqual(out["ring_target"], "link")
+
+    def test_press_leaves_the_overlay_alone_when_told_or_called_from_a_tool(self):
+        for kw in ({"no_wait": True}, {}, {"no_wait": False, "button": "ok"}):
+            self.assertEqual(self.ring_press([4], **kw)[1], [kr.CMD_BUTTON])
+        a = kr.build_parser().parse_args(["press", "plus"])
+        self.assertFalse(a.no_wait)
+        self.assertTrue(kr.build_parser().parse_args(["press", "plus", "--no-wait"]).no_wait)
+
     def test_press_gives_up_after_the_press_time_plus_margin(self):
         t = self.Scripted([kr.STATUS_BUSY] * 1000)
         link = kr.RemoteLink(t, timeout_s=0.2)

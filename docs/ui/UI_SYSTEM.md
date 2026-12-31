@@ -40,19 +40,32 @@ white on `kError` with a `kErrD` bar track. Near the limit is the orange chip wi
 renders the charge, ramp, idle, LAST and unplugged scenes. It asserts the line and tint pixels (and their absence after LAST
 and unplugged) and the digit/tint contrast (WCAG 2.x). `K2_DUMP=dir` writes the Flow scenes for `tools/panel2png.py`.
 
-### 0.2 Navigation (ring, 2026-11-22; 9-stop update 2026-12-02; 7 stops with views 2026-12-05)
+### 0.2 Navigation (ring, 2026-11-22; 7 stops with views 2026-12-05; new order and the overlay 2026-12-31)
 
-One carousel of seven stops (Home through K2). Numbers and Graph carry two views each (2026-12-05). The unified 3-slice `6 LINK` page and the dedicated `7 TOOLS` menu are stops. Battery moved under `Tools > Other` on 2026-12-02 and keeps its `Menu::Battery` wire ID. `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
+One carousel of seven stops. The order is a table (`ring::kOrder`); the `Pos` numbers are stored (`Long Back`) and sent to the remote, so they never move. Numbers and Graph carry two views each (2026-12-05). The unified 3-slice `6 LINK` page and the dedicated `7 TOOLS` menu are stops. Battery moved under `Tools > Other` on 2026-12-02 and keeps its `Menu::Battery` wire ID. `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
 
 ```
-Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log > K2 > (Home)
+Home > Link > Numbers (Readings | Lines) > Graph (Trends | Ripple) > K2 > Log > Tools > (Home)
 ```
 
 | state | PLUS / MINUS | OK | short Back | long Back |
 |---|---|---|---|---|
-| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Numbers too) | Home | the page chosen in Settings > Long Back |
+| Ring view (the page is shown, the masthead carries its name) | the overlay names the previous / next page, wrapping | enter the page (Numbers too) | Home | the page chosen in Settings > Long Back |
+| Overlay up | move its aim one page further | open the named page, entered | cancel: the page stays | as in the ring view |
 | Entered (the page's own rows and actions) | scroll the rows (or step Charger / Cable / Sink slice on Link) | the focused slice / row's action | up one level; at the top level back to the ring view | the ring view on the same page |
 
+- **Ring overlay** (user 2026-12-31; `Ui::ring_aim`, `draw_ring_aim`, `ring_tick`). PLUS and MINUS do not draw the next page: they move an aim, and a box
+  in the middle of the page names it (208 x 44, `kBar` with a `kFocus` border; the name in font 24 between the names before and after it in dim font 12; seven squares
+  show the place in the ring). The page underneath stays and stays live.
+  - `ring::kPauseMs` (700 ms) after the last key the page opens in the ring view. A key that is held down puts the pause off. When the aim is back on the page in view the box
+    only goes.
+  - A page that a run keeps out (`ports_busy()` refuses a menu) is not skipped: its name is dim, `busy_reason()` stands in place of the squares and OK is dim. The box goes after
+    `kToastDefaultMs`, or opens the page when the run ends first. Long Back to such a page shows the same box.
+  - The box is a pill with a slot of its own (`lcd::PillHold::kMid`, 5.x pills): a press sends its rectangle and the changed key labels (at most 10524 px), taking it away repaints
+    that rectangle of the page (at most 21728 px with the page's own ticks). A page switch sends 57600 px and more. Toasts and warnings stand beside it.
+  - A turn of the screen keeps it. Any page or menu change drops it (the remote `page`, a started run), and so does the OK + Back chord.
+  - Remote: `page` stays the page on screen; GET_STATE part 1 names the aim (`ring_target`, null without the box). `k2_remote.py press plus|minus` waits until the page is open;
+    `--no-wait` returns with the box up.
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
   charger test land entered, because the caller asked for the page by name.
 - Two-view stops (user 2026-12-05, merge lab Q4-Q6): Numbers = Readings (`DetailPage`) | Lines (`LinesPage`); Graph = Trends (`GraphsPage`) | Ripple (`RipplePage`). Each view stays its own page and `Page` id.
@@ -114,8 +127,8 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 - Battery (`Tools > Other > Battery`) is `BatteryPage`, Log is `DiagnosisPage::as_place`, K2 is `SettingsPage`. Battery, Log, K2 and the Meter
   faces have no actions, so they only scroll when entered.
 - A tool page opened from a place or `7 TOOLS` pops back to that page. Back from a tool over Lines exits to the
-  owner's ring page (`Menu::Trigger`, `Menu::PdTrigger` and `Menu::Battery` belong to `Pos::Tools`). A ring walk skips a target while `ports_busy()`
-  refuses a menu target (charger test, release guard, twin, PD stress, PD spec, loop probe).
+  owner's ring page (`Menu::Trigger`, `Menu::PdTrigger` and `Menu::Battery` belong to `Pos::Tools`). While `ports_busy()`
+  refuses menus (charger test, release guard, twin, PD stress, PD spec, loop probe) the ring overlay says why instead of opening one.
 - ChargerTest: Back goes up to the Charger slice's Actions; long Back stops the run and shows the Link ring page.
 - Long Back target: an optional 9th byte of `/prefs.cfg`, written only when non-zero (older firmware reads a 9-byte
   file as defaults). It keeps the nine-page numbering (`uiprefs::kNineOf`), so older firmware reads the same page; a stored
@@ -175,10 +188,9 @@ on the place page.
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the identity section (0.3): `K2` and the hash chip (amber on a dirty build) in the heading, the version with
   `serial 4ED13138` dim at the right of its row (`kit::Ident::side`: this K2's USB serial), then
-  `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`); the settings list from y48. The USB Link row's note is `usbcfg::link_note` (`HID+WebUSB
-  active`, `USB link off` or `HID after a replug`), the same truth the USB Link page's footer states.
+  `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`); the settings list from y48.
   The identity section shows while the focus is on the rows down to Long Back; below that it scrolls away and the list takes the whole body (8 rows). The Display, Home boxes,
-  Memory and System sections (7.10) and `Boot info` (this boot's K2B1 record shared as QR codes) follow.
+  USB, QR codes, Memory and System sections (7.10) follow.
 - A RowList that starts below an identity section or a stamp ends above y220. The page fills that gap once
   (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
 
@@ -1216,15 +1228,21 @@ walk-by screen with its own grid.
 `ui_home.cpp`). If value + suffix would pass 16, the value is cut after its voltage (`3.3-21V lim100W`, `5-11V lim27W`), so the
 suffix always fits and the limit is always visible. Other protocols, idle and stale rows carry no suffix. Render: `mock_pdlimit_home.png`.
 
-### 7.10 K2 page (Settings, Display, Home boxes, Memory, System), USB Link
+### 7.10 K2 page (Settings, Display, Home boxes, USB, QR codes, Memory, System)
 
-Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 38 rows under the identity section,
-with dim section headings (`section_before`): settings, `Display`, `Home boxes`, `Memory`, `System`, then `Boot info`.
-The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
+The K2 place is one list of 43 rows (44 with `K2_NET`) under the identity section,
+with dim section headings (`section_before`): settings, `Display`, `Home boxes`, `USB`, `QR codes`, `Memory`, `System`.
+The Memory, Display, Autorotate, Home boxes, Diag and (2026-12-31) USB Link sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-- **Scan setup** (chevron, note `Level, sweep, AFC/FCP, wake`): opens the charger test settings (7.10a). Test level,
-  Sweep resolution, Huawei/Samsung and Wake port left the K2 list for it (`k2/ct-settings`).
+- **Scan setup** (chevron, note `Level, sweep, AFC/FCP`) opens the charger test settings (7.10a). It is the first row because OK on the ring overlay enters
+  the page at once, so a second OK must change no setting. (The page keeps its cursor until a reboot: after a visit OK acts on the row last used.)
+  The USB toggles sit lower, because switching HID off ends the remote.
+- **Wake port** (OK toggle; back from Scan setup 2026-12-31, it is about the port at idle, not about the test): the note is `Wakes a sleeping charger` when on,
+  `Only Refresh wakes a charger` when off.
+- **USB**: `HID` (`Logs and remote`), `Network` (only with `K2_NET`), `WebUSB` (`Web and remote`), `On` / `Off` as the tail. OK flips the row and stores it; Network turns HID on and
+  WebUSB off, WebUSB turns Network off, HID off turns Network off. While the stored choice differs from this boot's the note is `Replug to apply`. A refused flash write shows the toast `Flash error`.
+- **QR codes**: `Boot info` (this boot's K2B1 record) and `Share log` (the newest log), OK `Share`. Nothing to share, or a run that owns the screen, answers with a toast.
 - **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Smoothing,
   Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame, `kTicket` fill,
   arrows). `-` / `+` step and apply live, clamped at the list ends (the dead key dims). OK or BACK leaves and
@@ -1236,11 +1254,12 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
   window disarms. `Scrub storage` is an action row with a result toast (`Storage clean`, `Scrubbed N block(s)`, `Scrub failed`).
 - Memory rows show compact values (`memstat::row_short`, at most 13 chars) in the level colour; FS free opens the store
   note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
-  `chip hot` in red, RX, poll gap, meter, model) are read-only; long OK on any of them shares the newest log as QR.
+  `chip hot` in red, RX, poll gap, meter, model) are read-only.
 
 Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `settings_longback`,
 `k2_display`, `k2_brightness_edit`, `k2_screenoff_edit`, `k2_homeboxes`, `k2_box1_edit`, `k2_reset_armed`, `k2_memory_low`,
-`k2_scrub`, `diag`, `diag_vconn_ocp`, `diag_chip_hot`, `k2_system_end`, `settings_end`, `usblink`.
+`k2_scrub`, `diag`, `diag_vconn_ocp`, `diag_chip_hot`, `k2_system_end`, `usblink`, `usblink_replug`, `k2_wake_{off,on}`, `k2_bootinfo`, `k2_sharelog`.
+The ring overlay: `ringaimNN_<page>`, `ringaim_blocked`.
 
 | diverges | proposal |
 |---|---|
@@ -1253,7 +1272,7 @@ test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctse
 the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan setup row.
 
 - One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (100mV / 200mV /
-  20mV, default 100mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
+  20mV, default 100mV) are value editors (7.10); `Huawei/Samsung` is an OK toggle (`On` green).
 - `Then PD Spec` is gone (user decision 2026-12-19): the two tests run alone. Sweep step now sets the Deep UFCS and SCP sweeps.
   The Phone step is gone too (user decision 2026-12-19; its 20mV windows were PPS only): a stored Phone reads as 100mV, and the
   remote refuses it.
@@ -1262,7 +1281,7 @@ the opener, so BACK returns to the row that opened it. By name (remote) it opens
 - Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.
 
 Renders (`test_ui_mockup`): `settings_ct`, `ctset_level`, `ctset_level_{light,medium,deep}_edit`, `ctset_sweep`,
-`ctset_sweep_{100,200,20}_edit`, `ctset_spec_{deeponly,deeponly_toast,off,on}`, `ctset_units_{off,on}`, `ctset_wake_{off,on}`, `ct_setup` (the Tests list).
+`ctset_sweep_{100,200,20}_edit`, `ctset_spec_{deeponly,deeponly_toast,off,on}`, `ctset_units_{off,on}`, `ct_setup` (the Tests list).
 
 ### 7.11 Diag and PD diagnosis
 
