@@ -2,7 +2,8 @@
 
 The design language of the K2 screen, measured from the charger test.
 
-Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
+Updated 2026-12-31: the Cable library in Tools, a cable's rows, Compat on one page, one last stop on a charger card (0.2)
+Updated 2026-12-15: Link, the place, Battery and K2 identities on section text rows (5.17)
 Updated 2026-12-22: PD Spec results two to a row (5.10), Lines volts two to a row, Log facts, the K2 header scrolls, one contract form, Scan protocols in Tools
 Updated 2026-12-22: Ripple plot, Envelope row (0.2)
 Updated 2026-12-19: test names Scan protocols / Validate PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
@@ -92,12 +93,16 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - The slice's own interrogation & tool entries follow, including `Spec & offers` / `Sink details`, which open the full scrollable `View::Spec` sheet. On Cable, `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held.
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): a full-height `kit::RowList` under two dim non-selectable section headers, with live readiness tags/notes.
   - **Charger**: `Scan protocols` first (the charger test; Back and Long Back from it return to Tools, `Ui::ct_from_tools_`), `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
-  - **Other**: `Battery` (`Menu::Battery`), `Spoof`, `Charger library`, `Sink library`, and opt-in `Loop probe`.
-- The Link Charger, Cable and Sink saved lists are named `Library` (they open Charger library, Saved cables and Sink library).
-  - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from the Charger card, Saved cable Detail and Sink twin Detail. It starts on a 3-section `kit::Section` Setup (`SOURCE` / `CABLE` / `SINK`, 5.17). There is no CHECK button: it evaluates into Result once all 3 slots are filled.
-  - Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts; `Limit`, coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict).
-  - A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`). The Source and Sink slices show the name only, with no count row (user, 2026-12-04).
-  - Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (omitted when the card is already the third menu, PD Spec > Last result); the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`); the twin's `Compat` action.
+  - **Other**: the libraries first and side by side, a few presses from the top: `Charger library`, `Cable library` (`Menu::Emarker`), `Sink library`; then `Battery` (`Menu::Battery`), `Bench supply`, `Fuse`, `Charge limit`, `Spoof` and opt-in `Loop probe`.
+- The Link Charger, Cable and Sink saved lists are named `Library` (they open the Charger, Cable and Sink library, the same pages as from Tools).
+- Cable library (`EmarkerPage`, flow `EmMenu` in `ui_emmenu.hpp`, rail `CBL LIB`): the list, then a cable's page (2026-12-31): seven facts and under them the rows `Compat` and `Delete cable`, nothing scrolls. +/- move between the two rows, long OK shares. Delete arms in its row (amber `DELETE?`, OK reads `Confirm`, any other key only disarms); the second OK deletes, shows the list and the toast `Cable deleted`. `Compat` is left out where no menu level is free. The remote opens the list as `page cables`; `page emarker` keeps opening Link's Cable tab.
+- `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from a charger card, a saved cable and a sink twin, all by a drill-in row. One page since 2026-12-31, one Back leaves it:
+  - The kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts; `Limit`, coloured only when the cable or the charger holds the sink back), then one RowList from y74: the Source, Cable and Sink rows (icon, name, watts; a saved cable's rating as its note), a 2 px rule and the offers with verdict markers.
+  - OK on an item row opens its picker; Back in the picker changes nothing. OK does nothing on an offer.
+  - The cursor starts on the picked offer. After a pick that completes the set it goes there too; after a swap it stays on the row, for the next try.
+  - While an item is missing the band says what to do (`PICK A CHARGER`, `PICK A SINK`), `Pick` and `Limit` read `n/a`, and the cursor is on the row to fill (`Pick charger`, `Pick sink`).
+  - A charger without a saved PD list: its row reads `No saved PD list` in caution ink with the charger's name as the note, the band `SCAN CHARGER FIRST`.
+- A charger card ends in one stop past its last row (2026-12-31): the card's head, the `Compat` row (focused first) and the 64 px Delete cell under it, + goes to the cell. Without a free menu level (PD Spec > Last result) only the cell stands there.
 - Offer stability (`pd::HeldOffers::capture_settled`): Link shows the list the charger offers now, of more power or less, once it has
   stood for 800 ms. A Hard Reset, a gap without caps, or a list replaced sooner (a multi-port rebalance, a short 15 W fallback) changes
   nothing on the page. The most the charger gave on this attach is only in the Charger header (`50W, up to 65W`, `pd::PowerCut`); while
@@ -850,7 +855,7 @@ text and the bar's model are one shared painter (`include/k2/ui/run_body.hpp`).
 - Each level's title names what it shows. BACK goes one level up.
 - A detail page has no cursor: the PLUS and MINUS labels are blank.
 
-### 5.17 Section rows (Link Overview, Compat Setup): `kit::Section`, `kit::paint_section`
+### 5.17 Section rows (Link Overview): `kit::Section`, `kit::paint_section`
 
 Text rows under a heading (user 2026-12-15: layout B, focus-expand; replaces the Stack slices and their live-row compat mark of
 2026-12-01). Constants `kSec*` in `kit.hpp`.
@@ -877,9 +882,6 @@ current share a row, `5/9/12/15V 3A`); Cable = the rating
 `ACT Active, re-timer`; a direct plug `Direct plug` dim; Sink = its sink PDOs (Get_Sink_Cap or Identify) with the requested
 one live. A state section: its word (`No charger`, `Not read`, `PD missed`, `Type-C 5.02V 3A 15W` ...), then up to two dim
 lines.
-
-Compat Setup: `SOURCE`, `CABLE`, `SINK`, every row shown: the saved name with its watts (the name whole, up to 27 cells), the cable's rating, `Pick charger` /
-`Pick sink` dim when empty, `No saved PD list` in caution ink.
 
 ### 5.18 Kind badge: `kit::draw_kind_badge`
 
@@ -909,7 +911,7 @@ Proto row, the Spoof page. Also text (2026-12-03): the PD revision, notes, toast
 `Bat` rows, the sheet's `Used` row value, Review lines, the collapsed `Skipped` cells. Cable badges and the `EPR: yes/no`
 row are not offer kinds.
 
-Compat Result rows (2026-12-03): marker + value in font 16, no tail word. The marker is the verdict (check = pick, white bar =
+Compat offer rows (2026-12-03): marker + value in font 16, no tail word. The marker is the verdict (check = pick, white bar =
 usable, amber = the cable caps or blocks it, dim dash = unused, dim text). No note under the focused row (user, 2026-12-04,
 overrides the 2026-12-03 note): the marker carries the verdict. The Pick line never repeats the watts the band shows.
 
@@ -1274,7 +1276,7 @@ Renders: `mock_diag.png`, `mock_diagnosis_case1.png`, `mock_diagnosis_case1_r3.p
 | PD diagnosis | one row uses an icon among verdict markers (`Data lanes`) | Give it a verdict too, or the dash |
 | PD diagnosis | everything else | It is the Steps list. No change |
 
-### 7.12 Black Box (page removed 2026-12-12), Report cards, Saved cables
+### 7.12 Black Box (page removed 2026-12-12), Report cards, Cable library
 
 No current render. From the 2026-11-08 renders.
 
@@ -1283,9 +1285,9 @@ No current render. From the 2026-11-08 renders.
 | Black Box | the footer in the old render is cut (`3 captures. Idle, not sa...`) | Check it against the gate; reword to 27 characters |
 | Black Box timeline | a colour-coded message log in upper case and many colours | Done (dense, 2026-12-04): two font-12 head lines (trigger, #id, span and messages; the group key), a 24 px VBUS strip, 14 px dense rows: the time since the previous event right-aligned in 8 cells, the event at x60 (`RX SrcCap` white, `TX Request` `kFocus`, events red); +/- walk a focus |
 | Black Box list | | Dense (2026-12-04): group headings (key and vendor, `xN`), one line per capture (Verdict marker, trigger, `#id span`, age `<1m`/`46m`/`2h`/`3d` or `REC`), the empty state as a heading row, `Live link` last. Link: dense key/value rows |
-| Report cards | `Back/Del` on BACK | Done (2026-11-29): BACK reads `Back`; Delete is an ActionCell page past the open card's last row (OK arms, OK confirms, any other key disarms) |
+| Report cards | `Back/Del` on BACK | Done (2026-11-29): BACK reads `Back`; Delete is an ActionCell on the stop past the open card's last row, under the Compat row (OK arms, OK confirms, any other key disarms) |
 | Report cards, open card | was a list of protocol rows | Done: the Results grid (section 5.10, "Report card") |
-| Saved cables | RowList with chevrons, then a table | Fine |
+| Cable library | RowList with chevrons, then a table over the Compat and Delete rows | Done (2026-12-31), 0.2 |
 
 ### 7.13 Decisions (user, 2026-11-12)
 

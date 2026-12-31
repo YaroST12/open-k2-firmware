@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host UI tests for CompatPage: 3-slice Stack Setup (no CHECK button), Picker, auto-transition to Result
-// when all 3 slots are filled, direct-to-Result on live-port pre-fill, BACK flow, missing-PD-list fallback,
-// Library Detail entry points (Cards / Emarker / Twin), and portrait + landscape rendering with zero truncation.
+// Host UI tests for CompatPage: the one page (item rows over the offers) and its picker, the live-port pre-fill, one BACK to
+// leave, a charger without a saved PD list, Library entry points (Cards / Emarker / Twin), and portrait + landscape rendering with zero truncation.
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -131,7 +130,14 @@ uint16_t save_5a_cable(const char *name) {
     return r.seq;
 }
 
-void test_setup_picker_and_auto_result() {
+using Need = CompatPage::Need;
+void to_row(Ui &ui, int row) {
+    CompatPage *cp = ui.compat_page();
+    for (int i = 0; i < 40 && cp->row() != row; i++) press(ui, cp->row() < row ? Button::Plus : Button::Minus);
+    CHECK_EQ(cp->row(), row);
+}
+
+void test_items_picker_and_verdict() {
     g_stub = StubState();
     stub_cards_reset();
     stub_twin_reset();
@@ -142,63 +148,62 @@ void test_setup_picker_and_auto_result() {
                                             {0x0A01912Cu, 0x0002D12Cu, 0x0004B12Cu, 0x000641F4u});
     const uint8_t s_seq = save_sink_twin("Laptop 100W", 0x17EFu, 0x608Du, {0x3601912Cu, 0x000641F4u});
 
-    // Open seeded with Source only (no live sink) -> lands on Setup focused on Sink (slot 2)
+    // Open seeded with Source only (no live sink): the band asks for a sink, the cursor is on its row
     CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
     ui.tick(g_t += 20);
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     auto *cp = ui.compat_page();
     CHECK_EQ(cp != nullptr, true);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(int(cp->need()), int(Need::Sink));
     CHECK_EQ(int(cp->source_no()), int(c_no));
     CHECK_EQ(int(cp->sink_seq()), 0);
-    CHECK_EQ(int(cp->slot()), 2);
-    rotations(ui, "setup_no_sink");
+    CHECK_EQ(cp->row(), 2);
+    CHECK_EQ(int(cp->result().n_rows), 0);
+    rotations(ui, "no_sink");
 
-    // Move focus across the 3 slices (clamped 0..2)
+    // The three item rows; no offers yet, so the cursor stops at Sink
+    to_row(ui, 0);
     press(ui, Button::Minus);
-    CHECK_EQ(int(cp->slot()), 1);
-    press(ui, Button::Minus);
-    CHECK_EQ(int(cp->slot()), 0);
-    press(ui, Button::Minus);
-    CHECK_EQ(int(cp->slot()), 0);
+    CHECK_EQ(cp->row(), 0);
+    to_row(ui, 2);
     press(ui, Button::Plus);
-    press(ui, Button::Plus);
-    CHECK_EQ(int(cp->slot()), 2);
-    press(ui, Button::Plus);
-    CHECK_EQ(int(cp->slot()), 2);
+    CHECK_EQ(cp->row(), 2);
 
-    // OK on Sink opens Picker -> OK picks the 100W sink -> auto-evaluates into Result (capped to 60W by Plain 3A cable!)
+    // OK on Sink opens the picker, OK picks the 100 W sink: the verdict (60 W by the plain 3 A cable), the cursor on the picked offer
     press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Pick));
     press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(int(cp->need()), int(Need::None));
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
     CHECK_EQ(cp->result().outcome.mv, 20000u);
     CHECK_EQ(cp->result().outcome.ma, 3000u);
     CHECK_EQ(int(cp->result().outcome.limiter), int(twin::Limiter::Cable));
+    CHECK_EQ(cp->row(), CompatPage::kItems + 3);
+    press(ui, Button::Ok);     // an offer: OK does nothing
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
 
-    // BACK from Result returns to Setup (does NOT exit Compat)
-    press(ui, Button::Back);
-    CHECK_EQ(ui.menu() == Menu::Compat, true);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
-
-    // Switch Cable to built-in 5A 20V (index 1) -> auto-evaluates into Result at full 100W!
-    press(ui, Button::Minus);  // slot 2 -> 1 (Cable)
-    CHECK_EQ(int(cp->slot()), 1);
-    press(ui, Button::Ok);     // open Cable picker
+    // Another cable (the 5 A 20 V built-in): full 100 W at once, the cursor stays on the Cable row for the next try
+    to_row(ui, 1);
+    press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Pick));
+    press(ui, Button::Back);   // Back in the picker changes nothing and returns to the row
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(cp->row(), 1);
+    CHECK_EQ(cp->result().outcome.ma, 3000u);
+    press(ui, Button::Ok);
     press(ui, Button::Plus);   // Plain 3A -> 5A 20V
-    press(ui, Button::Ok);     // select -> auto-evaluate into Result
+    press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
     CHECK_EQ(int(cp->cable_builtin()), 1);
+    CHECK_EQ(cp->row(), 1);
     CHECK_EQ(cp->result().outcome.mv, 20000u);
     CHECK_EQ(cp->result().outcome.ma, 5000u);
     CHECK_EQ(int(cp->result().outcome.limiter), int(twin::Limiter::None));
+    rotations(ui, "swapped_cable");
 
-    // BACK -> Setup -> BACK -> exits Compat
-    press(ui, Button::Back);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
-    press(ui, Button::Back);
+    press(ui, Button::Back);   // one Back leaves
     CHECK_EQ(ui.menu_depth(), 0u);
 }
 
@@ -238,8 +243,8 @@ void test_direct_to_result_when_all_prefilled() {
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
     CHECK_EQ(cp->result().outcome.mv, 20000u);
     rotations(ui, "result_live");
-    press(ui, Button::Back);   // Setup: the live source, the saved 5 A EPR cable, the live sink
-    rotations(ui, "setup_live");
+    to_row(ui, 1);             // the saved 5 A EPR cable: its rating is the note
+    rotations(ui, "result_live_cable");
 }
 
 void test_missing_pd_list_fallback() {
@@ -255,15 +260,29 @@ void test_missing_pd_list_fallback() {
     CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
     ui.tick(g_t += 20);
     auto *cp = ui.compat_page();
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
-    rotations(ui, "setup_no_pd");
-    // Pick the sink -> tries to evaluate -> no PD list: stays on Setup, focus on SOURCE (its slice says NO PD)
+    // No offer list saved for the charger: its row says so, the band says what to do, the cursor is on it, sink or no sink
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(int(cp->need()), int(Need::List));
+    CHECK_EQ(cp->row(), 0);
+    rotations(ui, "no_list");
+    to_row(ui, 2);
     press(ui, Button::Ok);
     press(ui, Button::Ok);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
-    CHECK_EQ(int(cp->slot()), 0);
-    rotations(ui, "nocaps");
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
+    CHECK_EQ(int(cp->need()), int(Need::List));
+    CHECK_EQ(cp->row(), 0);
+    CHECK_EQ(int(cp->result().n_rows), 0);
+    rotations(ui, "no_list_sink");
+    // A charger with a list answers at once
+    save_charger_card("Anker 65W", 0x291Au, 0x3365u, 65, {0x0A01912Cu, 0x0002D12Cu, 0x00064145u});
+    for (int row = 0; row < 2 && cp->need() == Need::List; row++) {   // two cards: the one without a list is one of the rows
+        press(ui, Button::Ok);
+        press(ui, row == 0 ? Button::Minus : Button::Plus);
+        press(ui, Button::Ok);
+    }
+    CHECK_EQ(int(cp->need()), int(Need::None));
+    CHECK_COND(cp->source_no() != c_no);
+    CHECK_COND(cp->row() >= CompatPage::kItems);
 }
 
 void test_library_entry_points_and_rotations() {
@@ -298,13 +317,11 @@ void test_library_entry_points_and_rotations() {
     press(ui, Button::Back);  // Detail -> List
     press(ui, Button::Back);  // pop Cards
 
-    // 2. EmarkerPage Detail -> Actions -> Compat -> OK -> Menu::Compat
+    // 2. The cable's page opens on its Compat row -> OK -> Menu::Compat
     CHECK_EQ(ui.push_menu(Menu::Emarker, g_t += 50), true);
     ui.tick(g_t += 20);
-    press(ui, Button::Ok);  // Detail
-    rotations(ui, "cable_detail");
-    press(ui, Button::Ok);  // Actions, on Compat
-    rotations(ui, "cable_actions");
+    press(ui, Button::Ok);  // the cable's page, on Compat
+    rotations(ui, "cable_page");
     const std::vector<uint16_t> acts = panel();
     press(ui, Button::Ok);  // opens Compat
     CHECK_EQ(ui.menu() == Menu::Compat, true);
@@ -312,9 +329,12 @@ void test_library_entry_points_and_rotations() {
     press(ui, Button::Back);
     CHECK_EQ(ui.menu() == Menu::Emarker, true);
     settle(ui);
-    CHECK_EQ(panel() == acts, true);   // the action list again, not Compat's rows
-    press(ui, Button::Back);  // Actions -> Detail
-    press(ui, Button::Back);  // Detail -> List
+    CHECK_EQ(panel() == acts, true);   // the cable's rows again, not Compat's
+    press(ui, Button::Plus);  // Delete cable
+    press(ui, Button::Ok);    // armed
+    rotations(ui, "cable_page_armed");
+    press(ui, Button::Back);  // disarmed
+    press(ui, Button::Back);  // the list
     press(ui, Button::Back);  // pop Emarker
 
     // 3. TwinPage Detail -> kActCompat -> OK -> Menu::Compat
@@ -327,16 +347,15 @@ void test_library_entry_points_and_rotations() {
     CHECK_EQ(ui.menu() == Menu::Compat, true);
     CHECK_EQ(int(ui.compat_page()->sink_seq()), int(s_seq));
 
-    // 4. Portrait + Landscape rendering (all 4 rotations) across Setup, Pick, Result (truncation checked by test_report)
-    rotations(ui, "setup");
-    // Pick Source -> auto-transition to Result -> render in all 4 rotations
+    // 4. All rotations across the empty source, the pickers and the verdict (truncation checked by test_report)
+    CHECK_EQ(ui.compat_page()->row(), 0);
+    rotations(ui, "no_source");
     press(ui, Button::Ok);  // Source picker
     rotations(ui, "pick");
-    press(ui, Button::Ok);  // picks charger -> Result
-    CHECK_EQ(int(ui.compat_page()->view()), int(CompatPage::View::Result));
+    press(ui, Button::Ok);  // picks charger -> the verdict
+    CHECK_EQ(int(ui.compat_page()->need()), int(Need::None));
     rotations(ui, "result");
-    press(ui, Button::Back);  // Setup
-    while (ui.compat_page()->slot() != 1) press(ui, ui.compat_page()->slot() < 1 ? Button::Plus : Button::Minus);
+    to_row(ui, 1);
     press(ui, Button::Ok);    // Cable picker: the three built-ins, then the saved cable
     rotations(ui, "pick_cable");
     press(ui, Button::Back);
@@ -354,20 +373,19 @@ int result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what, int cable 
     settle(ui);
     auto *cp = ui.compat_page();
     if (cable) {                                   // a built-in cable other than Plain 3A
-        while (cp->slot() != 1) press(ui, cp->slot() < 1 ? Button::Plus : Button::Minus);
+        to_row(ui, 1);
         press(ui, Button::Ok);
         for (int i = 0; i < cable; i++) press(ui, Button::Plus);
         press(ui, Button::Ok);
         CHECK_EQ(int(cp->cable_builtin()), cable);
     }
-    if (cp->view() == CompatPage::View::Setup) {   // pick the sink
-        while (cp->slot() < 2) press(ui, Button::Plus);
+    if (cp->need() == Need::Sink) {   // pick the sink
+        to_row(ui, 2);
         press(ui, Button::Ok);
         for (int i = 0; i < 8 && cp->sink_seq() != s_seq; i++) {
             press(ui, Button::Ok);
             if (cp->sink_seq() == s_seq) break;
-            press(ui, Button::Back);
-            while (cp->slot() < 2) press(ui, Button::Plus);
+            to_row(ui, 2);
             press(ui, Button::Ok);
             for (int k = 0; k <= i; k++) press(ui, Button::Plus);
         }
@@ -376,8 +394,8 @@ int result_of(Ui &ui, uint16_t c_no, uint8_t s_seq, const char *what, int cable 
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
     rotations(ui, what);
     for (int k = 0; k < 4; k++) g_walk_px[k] = 0;
-    for (int i = 0; i < cp->result().n_rows; i++) press(ui, Button::Minus);   // to the top (the focus opens on the pick)
-    for (int i = 0; i < cp->result().n_rows; i++) {   // every row's note opens in turn
+    to_row(ui, 0);   // the focus opened on the pick
+    for (int i = 0; i < CompatPage::kItems + cp->result().n_rows; i++) {   // every row in turn
         if (i) press(ui, Button::Plus);
         settle(ui);
         char name[48];
@@ -433,8 +451,7 @@ unsigned picker_reads() { return k2_stub_card_gets + k2_stub_lib_gets + k2_stub_
 
 void picker_bounded(Ui &ui, uint8_t slot, int n_rows) {
     CompatPage *cp = ui.compat_page();
-    if (cp->view() != CompatPage::View::Setup) press(ui, Button::Back);
-    while (cp->slot() != slot) press(ui, cp->slot() < slot ? Button::Plus : Button::Minus);
+    to_row(ui, slot);
     press(ui, Button::Ok);
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Pick));
     for (int i = 0; i < n_rows; i++) press(ui, Button::Minus);   // the top row
@@ -491,8 +508,8 @@ void test_picker_reads_bounded() {
     picker_bounded(ui, 2, 11);
 }
 
-// Render scenes the other tests do not reach: both slots empty, and a sink twin made from a sniffed Request alone (its Setup slice
-// and its Result rows).
+// Render scenes the other tests do not reach: both slots empty, and a sink twin made from a sniffed Request alone (its
+// row and the offers' verdicts).
 void test_empty_and_request_only_scenes() {
     g_stub = StubState();
     stub_cards_reset();
@@ -512,21 +529,22 @@ void test_empty_and_request_only_scenes() {
     CHECK_EQ(ui.open_compat(Ui::CompatSeed{}, g_t += 50), true);
     settle(ui);
     auto *cp = ui.compat_page();
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
-    rotations(ui, "setup_empty");
+    CHECK_EQ(int(cp->need()), int(Need::Charger));
+    CHECK_EQ(cp->row(), 0);
+    rotations(ui, "empty");
     while (ui.menu_depth() > 0) press(ui, Button::Back);
 
     CHECK_EQ(ui.open_compat(Ui::CompatSeed::sink(r.seq), g_t += 50), true);
     settle(ui);
     cp = ui.compat_page();
-    rotations(ui, "setup_req_sink");
+    rotations(ui, "req_sink");
     press(ui, Button::Ok);   // Source picker
     press(ui, Button::Ok);   // picks the charger -> Result
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Result));
+    CHECK_EQ(int(cp->need()), int(Need::None));
     CHECK_EQ(int(cp->source_no()), int(c_no));
     rotations(ui, "result_req");
-    for (int i = 0; i < cp->result().n_rows; i++) press(ui, Button::Minus);
-    for (int i = 0; i < cp->result().n_rows; i++) {
+    to_row(ui, 0);
+    for (int i = 0; i < CompatPage::kItems + cp->result().n_rows; i++) {
         if (i) press(ui, Button::Plus);
         settle(ui);
         char name[32];
@@ -538,8 +556,8 @@ void test_empty_and_request_only_scenes() {
 
 }  // namespace
 
-// The longest names the stores hold print whole beside their watts on Setup. In the picker (font 16) a long name takes the room of the
-// watts, and one past the row (23 and 24 characters) shows whole in the focused row's note.
+// The longest names the stores hold: in a row (the page's items and the picker, font 16) a long name takes the room of the watts, and one
+// past the row (23 and 24 characters) shows whole in the focused row's note.
 void test_long_names_fit() {
     g_stub = StubState();
     stub_cards_reset();
@@ -550,8 +568,8 @@ void test_long_names_fit() {
     const int cut = trunc::data_hits();
     CHECK_EQ(ui.open_compat(Ui::CompatSeed::source(c_no), g_t += 50), true);
     ui.tick(g_t += 20);
-    rotations(ui, "setup_long_name");
-    CHECK_EQ(trunc::data_hits(), cut);
+    rotations(ui, "long_name");
+    CHECK_COND(trunc::data_hits() > cut);   // the row's own text is cut; the note below holds the whole name
     const auto note_ink = [&ui] {   // the focused first row's note line
         int n = 0;
         for (int y = kit::kBodyY + kit::kRowH; y < kit::kBodyY + kit::kRowH + kit::kFocusExtra; ++y)
@@ -573,7 +591,7 @@ void test_long_names_fit() {
 
 int main() {
     std::printf("sizeof(CompatPage) = %zu B\n", sizeof(CompatPage));
-    test_setup_picker_and_auto_result();
+    test_items_picker_and_verdict();
     test_direct_to_result_when_all_prefilled();
     test_missing_pd_list_fallback();
     test_library_entry_points_and_rotations();

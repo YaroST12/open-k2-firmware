@@ -381,7 +381,7 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   - Each paint encodes its part in the shared scratch arena and gives it back. No heap and no page member serve the encoder.
   - Per paint the arena holds either a link (code and temp, 2 x 1280 B; the link text built at the front of temp and the pixel line over temp after the encode) or a K2 data frame (its text, code and temp, about 1.6 KB). It is a union of the two, 2560 B of the 2816 B arena, so bss is unchanged.
 - A link of more than 644 characters (version 18 and up) first wipes the panel and says `Preparing code...` in the middle. It then encodes with the generator's poll hook set to `lcd::pump` (USB and the idle hook are served once per mask candidate, eight times), wipes and draws the code.
-- **Long OK = Share** (`docs/ui/UI_DESIGN.md`) on: a saved cable (Who's attached, Actions, Saved cables), the Who's attached Source tab, a report
+- **Long OK = Share** (`docs/ui/UI_DESIGN.md`) on: a saved cable (Tools, Cable library), the Who's attached Source tab, a report
   card (Tools, Report cards, detail), the charger test Results page (the card of that run), the Diag page (the log) and the
   Loop probe page (Tools, Loop probe: the last result; a finished run opens the share view by itself).
   A record that LZ4 shrinks by 25 % or more goes out packed (the flag above); the share view packs in place in the scratch arena.

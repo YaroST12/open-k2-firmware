@@ -1216,9 +1216,9 @@ private:
 
 class EmarkerPage final : public PageBase {
 public:
-    // The saved-cables browser opened from Connection's Cable tab: it starts in the list view and BACK leaves it from there.
-    // The list is the kit RowList (names read from flash on demand), one cable's table is a kit KvTable and the delete
-    // question a kit AlertBand. The remote's e-marker state reads the driver, not this page.
+    // The Cable library (Tools, and the Cable place's Library row): the list (kit RowList, names read from flash on demand), then
+    // a cable's page: its facts (kit KvTable) and the Compat and Delete rows. The remote's e-marker state reads the driver, not
+    // this page.
     explicit EmarkerPage(UiContext &c) : PageBase(c, Page::Count, rail::kEmarker) {}
     void enter() override;
     void draw_static() override;
@@ -1226,32 +1226,29 @@ public:
     bool on_event(Event e) override;
     Strip labels() const override;
     void invalidate() override;
-    void leave() override;
-    ListState list_state() const { return (menu_.view == EmView::List || menu_.view == EmView::Actions) && n_seqs_ > 0 ? ctx_.rows.state() : ListState{}; }
+    ListState list_state() const { return n_seqs_ > 0 ? ctx_.rows.state() : ListState{}; }
 private:
-    static constexpr int kNameSlots = 7;   // names cached for the visible window (7 rows at most): index % 7
+    static constexpr int kNameSlots = kit::kWindowRows;   // names cached for the visible window: index % kNameSlots
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     std::string_view name_of(int index);
     void run_cmd(EmCmd cmd);
+    void end_arm(uint32_t now_ms);
     void refresh_lib();
     void load_cur();
     void share_cur();
 
     // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     bool have_cur_ K2_BSS_INIT(false);
-    bool note_caution_ K2_BSS_INIT(false);
     uint16_t cur_seq_ K2_BSS_INIT(0);        // seq of cur_, 0 = none loaded
     int n_seqs_ K2_BSS_INIT(0);
-    uint32_t note_until_ K2_BSS_INIT(0);     // 0 = none
+    uint32_t armed_at_ K2_BSS_INIT(0);       // when Delete was armed (menu_.armed)
     EmMenu menu_;
     uint32_t view_sig_ = ~0u;                // the view painted: a change wipes the body once
-    std::array<uint8_t, kNameSlots> name_idx_{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    StrBuf<12> note_;                        // what a delete answered, shown in the footer until note_until_
-    K2_BSS_OBJ(Elem, body_);
-    K2_BSS_OBJ(Elem, foot_);                 // Detail / Confirm body and footer caches
+    std::array<uint8_t, kNameSlots> name_idx_;   // filled by refresh_lib(); 0xFF = empty
+    K2_BSS_OBJ(Elem, body_);                 // the facts
     std::array<std::uint16_t, emlib::kCapacity> seqs_ K2_BSS_ZERO; // saved cable numbers, ascending
     std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_ K2_BSS_ZERO;
-    K2_BSS_OBJ(emlib::Entry, cur_);          // the cable shown in Detail / Confirm (also the flash read buffer)
+    K2_BSS_OBJ(emlib::Entry, cur_);          // the cable shown (also the flash read buffer)
 };
 
 // Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU

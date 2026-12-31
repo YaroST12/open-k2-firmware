@@ -93,11 +93,15 @@ class PageNames(unittest.TestCase):
         self.assertEqual(set(kr.OPENABLE_MENUS), set(self.menus) - refused)
         for name in kr.OPENABLE_MENUS:
             if name == "emarker":
-                continue   # the old name of the Connection Cable tab wins (CONN_ALIASES)
+                continue   # the old name of the Connection Cable tab wins (CONN_ALIASES); `cables` opens the menu
             self.assertEqual(kr.page_index(name), kr.ROTATION_PAGES + self.menus.index(name))
         for name in refused:
             with self.assertRaises(ValueError):
                 kr.page_index(name)
+
+    def test_cable_library_has_its_own_name(self):
+        self.assertEqual(kr.page_index("cables"), kr.ROTATION_PAGES + self.menus.index("emarker"))
+        self.assertEqual(kr.page_index("emarker"), kr.page_index("cable"))   # the old name keeps its place
 
     def test_page_index_past_the_last_alias_is_numeric(self):
         n = kr.CONN_ALIAS_BASE + 3

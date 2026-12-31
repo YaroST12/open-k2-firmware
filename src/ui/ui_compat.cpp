@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Offline compatibility checker UI (Charger x Cable x Sink): 3-section kit::Section Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
+// Offline compatibility checker UI (Charger x Cable x Sink) on one page: the verdict band and its Pick / Limit lines, then one list,
+// the Source, Cable and Sink rows (OK opens a picker) over the charger's offers. While an item is missing the band says what to do.
 #include "k2/ui/ui_compat.hpp"
 
 #include <algorithm>
@@ -26,9 +26,7 @@ namespace {
 
 namespace rc = report_card;
 
-// Setup: three sections on the Link Overview's text rows (kit::Section).
-
-// Result view geometry: 28 px verdict band (kit::draw_verdict) + 1 px rule + 2-row KvTable (29..73) + 1 px rule + PDO RowList (74..240).
+// Result geometry: 28 px verdict band (kit::draw_verdict) + 1 px rule + 2-row KvTable (29..73) + 1 px rule + RowList (74..240).
 constexpr int16_t kBandH = 28;
 constexpr int16_t kKvY = kBandH + 1;
 constexpr int16_t kKvPitch = 22;
@@ -37,11 +35,13 @@ constexpr kit::KvLayout kResKv{kKvY, kKvPitch, 6, nullptr, nullptr, 54, 16, Alig
 static_assert(kResKv.value_x + kResKv.value_chars * int(kSmallAdvPx) <= 208 - 6, "Result value box stays on the body");
 constexpr int16_t kResRuleY = kKvY + 2 * kKvPitch;
 constexpr int16_t kResListY = kResRuleY + 1;
-static_assert(kResListY == 74, "Result PDO RowList starts at y=74 with 166 px height");
+static_assert(kResListY == 74, "the Result RowList starts at y=74 with 166 px height: 5 rows and the open one's note");
 
 // Width-checked static copy tables.
-constexpr const char *kSlotTags[3] = {K2_P("SOURCE"), K2_P("CABLE"), "SINK"};
 constexpr const char *kEmptyHints[2] = {K2_P("Pick charger"), K2_P("Pick sink")};
+constexpr auto kNeedWords = strpack::texts<"PICK A CHARGER", "SCAN CHARGER FIRST", "PICK A SINK">;   // by CompatPage::Need, from Charger
+constexpr Icon kItemIcons[CompatPage::kItems] = {Icon::Brick, Icon::Cable, Icon::Phone};
+constexpr std::string_view kNoList = K2_PSV("No saved PD list");
 constexpr auto kVerdictWords = strpack::texts<"FULL", "LIMITED", "5V ONLY", "MISMATCH", "NO MATCH">;
 constexpr auto kLimitWords = strpack::texts<"Full", "Sink", "Charger", "Cable">;   // by twin::Limiter
 static_assert(int(twin::Limiter::None) == 0 && int(twin::Limiter::Device) == 1 && int(twin::Limiter::Charger) == 2 &&
@@ -50,10 +50,11 @@ constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
 
-static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kSecChipEnd - kit::kSecBadgeX - 60), "Setup section name fits beside its chips");
-static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kSecRight - kit::kSecBadgeX), "Setup empty hint fits");
+constexpr int kRowPx = 208 - ListView::kBarW - kit::kTextX;   // a row's text without a tail
+static_assert(all_fit_p(kEmptyHints, kSmallAdvPx, kRowPx - 16) && fits_px_p(kSmallAdvPx, kNoList, kRowPx), "an item row's own words fit it");
+static_assert(all_fit_p(kNeedWords, kSmallAdvPx, 208 - 8), "what the verdict waits for fits the band");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
-static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
+static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, kRowPx), "Picker empty row fits");
 
 void copy_str(char *dst, std::size_t cap, std::string_view src) {
     if (cap == 0) return;
@@ -90,10 +91,19 @@ void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
     return 2;
 }
 
-void put_watts(char *dst, std::size_t cap, uint32_t w) {
-    StrBuf<8> b;
-    b.fmt<"%uW">(w);
-    copy_str(dst, cap, b.view());
+// A saved item or a built-in cable as a row: its name, its watts as the tail (0 = unknown, none). The name is what the user goes by:
+// a long one takes the room of the watts, a longer one shows whole in the focused row's note.
+void named_row(kit::RowSpec &out, const char *name, uint32_t w, char (&tail)[8]) {
+    out.text = name;
+    out.data = true;
+    if (w > 0) {
+        StrBuf<8> b;
+        b.fmt<"%uW">(w);
+        copy_str(tail, sizeof tail, b.view());
+        out.tail = tail;
+        out.tail_yields = true;
+    }
+    if (!fits_px(kSmallAdvPx, out.text, kRowPx)) out.note = out.text;
 }
 
 uint16_t cable_watts(uint16_t mv, uint16_t ma) {
@@ -145,36 +155,19 @@ struct ItemMeta {
 
 }  // namespace
 
-void CompatPage::enter() {
-    view_ = View::Setup;
-    slot_ = 0;
-    pick_slot_ = 0;
-    pick_sel_ = 0;
-    pick_n_ = 0;
-    res_sel_ = 0;
-    src_no_ = 0;
-    cab_seq_ = 0;
-    cab_builtin_ = 0;
-    sink_seq_ = 0;
-    invalidate();
+void CompatPage::enter() {   // a fresh page: every member is zero
     prefill();
     load_source_meta();
     load_cable_meta();
     load_sink_meta();
-    show_filled();
+    show_result(false);
 }
 
 void CompatPage::leave() {
     invalidate();
 }
 
-void CompatPage::invalidate() {
-    for (uint32_t &s : slice_sig_) s = 0;
-    end_sig_ = 0;
-    head_elem_.invalidate();
-    view_sig_ = 0;
-    ctx_.rows.invalidate();
-}
+void CompatPage::invalidate() { view_sig_ = 0; }   // the next update lays the view anew
 
 [[gnu::noinline]] void CompatPage::prefill() {
     if (seed_.kind == CompatSeed::Kind::Source) src_no_ = seed_.id;
@@ -321,60 +314,45 @@ void CompatPage::invalidate() {
             if (pick_slot_ == 0) src_no_ = ids[si];
             else if (pick_slot_ == 1) cab_seq_ = ids[si];
             else sink_seq_ = static_cast<uint8_t>(ids[si]);
-        } else if (pick_slot_ != 1) {   // the saved list shrank under the picker
-            view_ = View::Setup;
-            return;
-        }
+        }   // else the saved list shrank under the picker: what was picked stays
     }
     if (pick_slot_ == 0) load_source_meta();
     else if (pick_slot_ == 1) load_cable_meta();
     else load_sink_meta();
-    show_filled();
+    show_result(need_ == Need::None);   // one item of a whole set swapped: the cursor stays for the next swap
 }
 
-// The Result when both lists are in, else Setup on the first empty slot.
-void CompatPage::show_filled() {
-    if (all_filled()) {
-        evaluate_and_show();
-    } else {
-        view_ = View::Setup;
-        slot_ = first_empty_slot();
-    }
-}
-
-[[gnu::noinline]] void CompatPage::evaluate_and_show() {
-    pd::SourceCaps caps{};
-    uint16_t pdp_w = 0;
-    const int got = source_caps(src_no_, caps, pdp_w);
-    if (got == 2) pdp_w = src_w_;
-    if (got == 0) {   // no saved PD list: Setup on SOURCE, whose slice says so (NO PD, "No saved PD list")
-        view_ = View::Setup;
-        slot_ = 0;
-        return;
-    }
-
-    twin::Twin sink{};
-    if (!storage::twin_get(sink_seq_, sink)) {
-        sink_seq_ = 0;
-        load_sink_meta();
-        view_ = View::Setup;
-        slot_ = 2;
-        return;
-    }
-
+// The page over what is picked now: the verdict, or what it waits for. The cursor goes to the item that needs a pick, else to the
+// picked offer (the first one without a pick).
+[[gnu::noinline]] void CompatPage::show_result(bool stay) {
     ResData &rd = *new (&u_.res) ResData;   // the Result view's half of the union, built in place
-    compat::evaluate_into(rd.res, sink, caps, pdp_w, cab_mv_, cab_ma_);
-    res_sel_ = 0;
-    // Focus the picked PDO by default if one was chosen.
-    for (uint8_t i = 0; i < u_.res.res.n_rows; ++i) {
-        if (u_.res.res.rows[i].verdict == compat::PdoVerdict::Pick) {
-            res_sel_ = i;
-            break;
+    view_ = View::Result;
+    view_sig_ = 0;
+    need_ = src_no_ == 0 ? Need::Charger : !src_has_caps_ ? Need::List : sink_seq_ == 0 ? Need::Sink : Need::None;
+    if (need_ == Need::None) {
+        pd::SourceCaps caps{};
+        uint16_t pdp_w = 0;
+        twin::Twin sink{};
+        const int got = source_caps(src_no_, caps, pdp_w);
+        if (got == 2) pdp_w = src_w_;
+        if (got == 0) {
+            need_ = Need::List;
+        } else if (!storage::twin_get(sink_seq_, sink)) {
+            sink_seq_ = 0;
+            need_ = Need::Sink;
+        } else {
+            compat::evaluate_into(rd.res, sink, caps, pdp_w, cab_mv_, cab_ma_);
         }
     }
-    view_ = View::Result;
-    head_elem_.invalidate();
-    ctx_.rows.invalidate();
+    if (stay) {
+        sel_ = pick_slot_;
+        return;
+    }
+    sel_ = need_ == Need::Sink ? 2 : 0;
+    if (need_ != Need::None || rd.res.n_rows == 0) return;
+    sel_ = kItems;
+    for (uint8_t i = 0; i < rd.res.n_rows; ++i)
+        if (rd.res.rows[i].verdict == compat::PdoVerdict::Pick) sel_ = static_cast<uint8_t>(kItems + i);
 }
 
 namespace {
@@ -386,203 +364,59 @@ namespace {
 
 bool CompatPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
-    switch (view_) {
-    case View::Setup:
-        if (e.button == Button::Minus || e.button == Button::Plus) {
-            step(slot_, e.button, 3);
-            return true;
+    const bool pick = view_ == View::Pick;
+    switch (e.button) {
+    case Button::Back:
+        if (!pick) return false;   // BACK pops Menu::Compat
+        show_result(true);
+        break;
+    case Button::Minus: case Button::Plus:
+        step(pick ? pick_sel_ : sel_, e.button, rows());
+        break;
+    case Button::Ok:
+        if (!pick) {
+            if (sel_ < kItems) open_picker(sel_);
+        } else if (pick_n_ > 0) {
+            select_picked(pick_sel_);
         }
-        if (e.button == Button::Ok) {
-            open_picker(slot_);
-            return true;
-        }
-        return false;  // BACK pops Menu::Compat
-    case View::Pick: {
-        if (e.button == Button::Back) {
-            view_ = View::Setup;
-            return true;
-        }
-        const int n = pick_n_;
-        if (e.button == Button::Minus || e.button == Button::Plus) {
-            step(pick_sel_, e.button, n);
-            return true;
-        }
-        if (e.button == Button::Ok) {
-            if (n > 0) select_picked(pick_sel_);
-            else view_ = View::Setup;
-            return true;
-        }
-        return false;
+        break;
     }
-    case View::Result:
-        if (e.button == Button::Back) {
-            view_ = View::Setup;
-            return true;
-        }
-        if (e.button == Button::Minus || e.button == Button::Plus) {
-            step(res_sel_, e.button, u_.res.res.n_rows);
-            return true;
-        }
-        return true;
-    }
-    return false;
+    return true;
 }
 
 Strip CompatPage::labels() const {
-    Strip l = base_labels();
-    switch (view_) {
-    case View::Setup:
-        l = list_strip(l, slot_, 3);
-        l[Button::Ok] = sl::Pick;
-        break;
-    case View::Pick:
-        l = list_strip(l, pick_sel_, pick_n_);
-        l[Button::Ok] = pick_n_ > 0 ? sl::Pick : sl::None;
-        break;
-    case View::Result:
-        l = list_strip(l, res_sel_, u_.res.res.n_rows);
-        l[Button::Ok] = sl::None;
-        break;
-    }
+    const bool pick = view_ == View::Pick;
+    Strip l = list_strip(base_labels(), pick ? pick_sel_ : sel_, rows());
+    l[Button::Ok] = (pick ? pick_n_ > 0 : sel_ < kItems) ? sl::Pick : sl::None;
     return l;
 }
 
-ListState CompatPage::list_state() const {
-    if (view_ == View::Pick && pick_n_ > 0) return ctx_.rows.state();
-    if (view_ == View::Result && u_.res.res.n_rows > 0) return ctx_.rows.state();
-    return {};
-}
+ListState CompatPage::list_state() const { return rows() > 0 ? ctx_.rows.state() : ListState{}; }
 
-void CompatPage::draw_static() {
-    view_sig_ = 0;
-    for (uint32_t &s : slice_sig_) s = 0;
-    end_sig_ = 0;
-    head_elem_.invalidate();
-    if (view_ == View::Pick) {
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &CompatPage::pick_row_fn, this);
-    } else if (view_ == View::Result) {
-        ctx_.rows.init(ctx_.content, kResListY, &CompatPage::res_row_fn, this);
-    }
-}
+void CompatPage::draw_static() { invalidate(); }
 
 void CompatPage::update(std::uint32_t now_ms) {
     title_badge(false);
-    const Surface &c = ctx_.content;
+    const bool pick = view_ == View::Pick;
     const uint32_t vsig = static_cast<uint32_t>(view_) + 1u;
     const bool switched = vsig != view_sig_;
     if (switched) {
-        if (view_ != View::Setup) pg::clear_body(c, 0);
-        draw_static();   // the caches and the view's RowList
+        pg::clear_body(ctx_.content, 0);
+        ctx_.rows.init(ctx_.content, pick ? kit::kBodyY : kResListY, pick ? &CompatPage::pick_row_fn : &CompatPage::res_row_fn, this);
+        ctx_.rows.restart();
+        ctx_.rows.invalidate();
         view_sig_ = vsig;
     }
-
-    switch (view_) {
-    case View::Setup:
-        paint_setup(switched);
-        break;
-    case View::Pick:
-    case View::Result: {
-        const bool pick = view_ == View::Pick;
-        if (!pick) {
-            paint_result_head(switched);
-            if (ctx_.budget && ctx_.budget->more) return;
-        }
-        const int n = pick ? pick_n_ : u_.res.res.n_rows;   // an empty list shows its one placeholder row
-        const uint8_t sel = pick ? pick_sel_ : res_sel_;
-        ctx_.rows.set_count(n > 0 ? n : 1);
-        ctx_.rows.select(n > 0 ? sel : 0);
-        if (pick && n > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, sel, kPickSlots, n));
-        ctx_.rows.draw(now_ms, ctx_.budget);
-        break;
+    if (!pick) {
+        paint_result_head(switched);
+        if (ctx_.budget && ctx_.budget->more) return;
     }
-    }
-}
-
-namespace {
-
-// The name's box: the whole row up to its watts. The longest stored names fit it: a sink or cable name, a card's auto name with its number.
-constexpr int kNamePx = kit::kSecRight - kit::kSecBadgeX - (4 + 1) * kLabelAdv;
-static_assert(fits_px(kLabelAdv, "123456789012345678901234", kNamePx) && twin::kNameMax == 24 && emlib::kNameMax == 24);
-static_assert(fits_px(kLabelAdv, "12345678901234567890 N65535", kNamePx) && rc::kNameMax == 20);
-
-// A Setup row of text: a saved item's name (fitted: external data) with its watts, or a state line.
-void name_row(kit::SecOut &o, const char *name, uint16_t w) {
-    kit::SecRow row;
-    char fb[kFitBuf];
-    row.v.put(fit_data(kLabelFont, name, kNamePx, fb));
-    row.ink = kit::SecRow::Ink;
-    if (w > 0) row.w.fmt<"%uW">(w);
-    o.row(row);
-}
-void state_row(kit::SecOut &o, const char *text, kit::SecRow::Tone ink) {
-    kit::SecRow row;
-    row.v.put(text);
-    row.ink = ink;
-    o.row(row);
-}
-
-struct SlotRef {
-    const CompatPage *page;
-    int i;
-};
-
-}  // namespace
-
-void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) {
-    const SlotRef &ref = *static_cast<const SlotRef *>(ctx);
-    const CompatPage &p = *ref.page;
-    const int i = ref.i;
-    s.name = kSlotTags[i];
-    if (i == 1) {   // CABLE: always filled (a built-in by default)
-        if (p.cab_seq_ != 0) s.add(K2_P("SAVED"), kit::Ident::Plain);
-        kit::SecRow r;
-        r.badge = p.cab_ma_ >= 5000 ? kit::SecRow::Amber : kit::SecRow::Grey;
-        r.key = p.cab_ma_ >= 5000 ? "5A" : "3A";
-        r.v.put(p.cab_mv_ > 20000 ? K2_R("50V EPR") : K2_R("20V"));
-        r.w.fmt<"%uW">(cable_watts(p.cab_mv_, p.cab_ma_));
-        o.row(r);
-        name_row(o, p.cab_name_, 0);
-        return;
-    }
-    const bool src = i == 0;
-    if ((src ? p.src_no_ : p.sink_seq_) == 0) {   // an empty slot
-        state_row(o, kEmptyHints[i / 2], kit::SecRow::Dim);
-        return;
-    }
-    if (!src) {   // SINK
-        s.add(K2_P("saved"), kit::Ident::Plain);
-        name_row(o, p.sink_name_, p.sink_w_);
-        return;
-    }
-    StrBuf<8> no;
-    no.fmt<"N%u">(p.src_no_);
-    s.add(no.view(), kit::Ident::Plain);
-    if (!p.src_has_caps_) {
-        s.add(K2_P("NO PD"), kit::Ident::Warn);
-        kit::SecRow row;
-        row.v.fmt<"No saved PD list">();
-        row.ink = kit::SecRow::Warn;
-        if (p.src_w_ > 0) row.w.fmt<"%uW">(p.src_w_);
-        o.row(row);
-        return;
-    }
-    name_row(o, p.src_name_, p.src_w_);
-}
-
-[[gnu::noinline]] void CompatPage::paint_setup(bool full) {
-    int16_t y = kit::kBodyY;
-    for (int i = 0; i < 3; ++i) {
-        const SlotRef ref{this, i};
-        int16_t h = 0;
-        if (!kit::paint_section(ctx_.content, &CompatPage::fill_section, &ref, y, slot_ == i, false, h, slice_sig_[i], ctx_.budget, full))
-            return;
-        y = static_cast<int16_t>(y + h);
-    }
-    if (full || end_sig_ != uint32_t(y) + 1u) {   // the ground above the first section and under the last
-        end_sig_ = uint32_t(y) + 1u;
-        gfx_fill(ctx_.content, 0, 0, ctx_.content.w, kit::kBodyY, kBg);
-        gfx_fill(ctx_.content, 0, y, ctx_.content.w, static_cast<int16_t>(kFooterY - y), kBg);
-    }
+    const int n = rows();   // an empty picker shows its one placeholder row
+    const uint8_t sel = pick ? pick_sel_ : sel_;
+    ctx_.rows.set_count(n > 0 ? n : 1);
+    ctx_.rows.select(n > 0 ? sel : 0);
+    if (pick && n > 0) fill_pick(CableIdentityList::window_first(ctx_.rows.state().offset, sel, kPickSlots, n));
+    ctx_.rows.draw(now_ms, ctx_.budget);
 }
 
 [[gnu::noinline]] void CompatPage::paint_result_head(bool full) {
@@ -590,9 +424,18 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
     const compat::Result &res = u_.res.res;
     const twin::Outcome &o = res.outcome;
     const uint32_t sg = mix_u32(mix_u32(mix_u32(static_cast<uint32_t>(o.kind), o.mw), o.want_mw),
-                                (static_cast<uint32_t>(o.limiter) << 8) | (o.mismatch ? 1u : 0u) | (static_cast<uint32_t>(res.src_max_w) << 16)) | 1u;
+                                (static_cast<uint32_t>(o.limiter) << 8) | static_cast<uint32_t>(need_) << 4 | (o.mismatch ? 2u : 0u) |
+                                    (static_cast<uint32_t>(res.src_max_w) << 16)) | 1u;
     if (full) head_elem_.invalidate();
     head_elem_.paint_budgeted(sg, ctx_.budget, static_cast<int>(c.w) * kResListY, [&] {
+        if (need_ != Need::None) {   // no verdict yet: what to do for one, in the band's plain look
+            kit::draw_verdict(c, 0, 0, c.w, kBandH, kit::Verdict::None, kNeedWords[static_cast<int>(need_) - 1], kBg);
+            gfx_fill(c, 0, kBandH, c.w, 1, kRule);
+            kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", "n/a", kDim);
+            kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), "n/a", kDim, true);
+            gfx_fill(c, 0, kResRuleY, c.w, 1, kRule);
+            return;
+        }
         // 1. Verdict band: FULL pass, LIMITED partial, the rest fail; the word, then the watts the sink gets
         const twin::Grade g = twin::grade(o, o.want_mw);
         const uint32_t got_w = round::mw_to_w(o.mw);
@@ -637,48 +480,60 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
 
 void CompatPage::pick_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
     auto &self = *static_cast<CompatPage *>(self_ptr);
-    auto &pk = self.u_.pick;
-    pk.tail[0] = '\0';
     const uint8_t slot = self.pick_slot_;
     if (slot != 1 && self.pick_n_ == 0) {
         out.text = kPickEmpty[slot / 2];
         out.text_color = kDim;
         return;
     }
-    uint32_t w = 0;   // the tail: the row's watts, none when unknown
-    bool on = false;
-    out.data = true;
+    out.marker = kit::Marker::Radio;
     if (slot == 1 && index < 3) {   // a built-in cable: no flash read
         const compat::CableSpec sp = compat::builtin_cable(static_cast<compat::BuiltinCable>(index));
-        out.text = sp.label;
-        w = cable_watts(sp.max_mv, sp.max_ma);
-        on = self.cab_seq_ == 0 && self.cab_builtin_ == index;
-        out.data = false;
-    } else if (const PickRow &pr = pk.rows[index % kPickSlots]; pr.row == index) {   // filled by update(); else blank
-        out.text = pr.name;
-        w = pr.w;
-        on = pr.on;
+        named_row(out, sp.label, cable_watts(sp.max_mv, sp.max_ma), self.tail_);
+        out.state = self.cab_seq_ == 0 && self.cab_builtin_ == index;
+    } else if (const PickRow &pr = self.u_.pick.rows[index % kPickSlots]; pr.row == index) {   // filled by update(); else blank
+        named_row(out, pr.name, pr.w, self.tail_);
+        out.state = pr.on;
     }
-    if (w > 0) put_watts(pk.tail, sizeof(pk.tail), w);
-    out.marker = kit::Marker::Radio;
-    out.state = on ? 1 : 0;
-    out.tail = pk.tail;
-    out.tail_yields = true;   // the name is what the user picks by: a long one takes the room of the watts, a longer one goes to the note
-    if (!fits_px(kSmallAdvPx, out.text, 208 - ListView::kBarW - kit::kTextX)) out.note = out.text;
 }
 
-// No note: the marker carries the verdict (user, 2026-12-04).
-void CompatPage::res_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
-    auto &rd = static_cast<CompatPage *>(self_ptr)->u_.res;
-    rd.text.clear();
-
-    if (rd.res.n_rows == 0 || index < 0 || index >= rd.res.n_rows) {
-        out.text = K2_PSV("No PD offers");
-        out.text_color = kDim;
+// The Source, Cable or Sink row: the item's name and watts, or its own words for what is missing. Notes are data: a saved cable's
+// rating, the name of a charger without a list.
+void CompatPage::item_row(int i, kit::RowSpec &out) {
+    out.marker = kit::Marker::Icon;
+    out.icon = kItemIcons[i];
+    if (i == 1) {
+        named_row(out, cab_name_, cable_watts(cab_mv_, cab_ma_), tail_);
+        if (cab_seq_ != 0 && out.note.empty()) {
+            auto &t = u_.res.text;
+            t.fmt<"%s%s">(cab_ma_ >= 5000 ? K2_R("5A ") : K2_R("3A "), cab_mv_ > 20000 ? K2_R("50V EPR") : K2_R("20V"));
+            out.note = t.view();
+        }
         return;
     }
+    if ((i == 0 ? src_no_ : sink_seq_) == 0) {
+        out.text = kEmptyHints[i / 2];
+        out.chevron = true;
+        return;
+    }
+    named_row(out, i == 0 ? src_name_ : sink_name_, i == 0 ? src_w_ : sink_w_, tail_);
+    if (i == 0 && need_ == Need::List) {
+        out.note = src_name_;
+        out.text = kNoList;
+        out.text_color = kCaution;
+        out.tail = {};
+    }
+}
 
-    const compat::PdoRow &row = rd.res.rows[index];
+// An item row, else an offer. No note on an offer: the marker carries the verdict (user, 2026-12-04).
+void CompatPage::res_row_fn(void *self_ptr, int index, bool, kit::RowSpec &out) {
+    auto &self = *static_cast<CompatPage *>(self_ptr);
+    auto &rd = self.u_.res;
+    rd.text.clear();
+    if (index < kItems) return self.item_row(index, out);
+    if (index >= self.rows()) return;
+    out.section_before = index == kItems;
+    const compat::PdoRow &row = rd.res.rows[index - kItems];
     format_pdo_text(pd::decode_pdo(row.raw), rd.text);
 
     // The marker by compat::PdoVerdict (Unused, Pick, Ok, CableCaps); an unused offer reads dim.

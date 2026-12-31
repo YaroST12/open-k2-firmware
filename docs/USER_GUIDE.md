@@ -113,7 +113,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**. When the read ends, the chip details open. The record stays through sleep and unplug until the K2 reads a different cable identity. With a device inline the K2 never transmits. The cable read only listens and uses no VCONN.
    - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
    - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
-3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
+3. **Save cable** keeps it. Saved cables are listed in **Tools > Cable library** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage
 
@@ -144,7 +144,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 - [Controls in detail](#controls-in-detail)
 - [The ring pages](#the-ring-pages): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines), [Ripple](#ripple), [Link](#link), [Tools](#tools), [Charger test](#charger-test), [Settings](#settings)
-- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box) (web and tools only), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
+- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Cable library](#cable-library), [Black Box](#black-box) (web and tools only), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
@@ -487,15 +487,15 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 - **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port or on a charger, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
 - A blocked action says why when chosen: "No caps yet", "No cable read", "Live sink. Unplug load", "No device seen".
 
-### Saved cables
+### Cable library
 
-![Saved cables](guide/img/saved-cables.png)
+![Cable library](guide/img/saved-cables.png)
 
-Reached from **Link > Cable > Saved cables**. A list of your library, which holds up to 140 cables. Labels: Back, Up, **View**, Dn. OK opens the detail:
+Open it from **Tools > Cable library**, or from **Link > Cable > Actions > Library**. It lists your saved cables, up to 140. Labels: Back, Up, **View**, Dn. OK opens a cable:
 
 ![Saved cable detail](guide/img/saved-cable-detail.png)
 
-The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](features/EMARKER_JSON.md). Saving and deleting write flash.
+The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. Two rows follow: **Compat** checks the cable with a charger and a sink, **Delete cable** asks with `DELETE?` and deletes on a second OK. Any other key keeps the cable. Long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](features/EMARKER_JSON.md). Saving and deleting write flash.
 
 ### Black Box
 
@@ -556,9 +556,10 @@ Shell: `twin list | predict | run n confirm | status | cancel | learn | rename |
 
 ### Compat
 
-Opens from a saved **Charger card** (Compat before Delete), **Saved cable** Detail (`Compat`), or **Sink twin** Detail (`Compat`).
-- A 3-slice setup picks a **Source**, a **Cable** (default `Plain 3A`) and a **Sink**. It pre-fills the caller's slot and any live-port Library matches.
-- As soon as all three slots are filled, it evaluates into the **Result** view. The view shows the verdict band, predicted contract, bottleneck, and per-PDO breakdown (`Pick`, `Ok`, `CableCaps`, `Unused`).
+Opens from a saved **charger card** (past its last row), a **saved cable** or a **sink twin**, each with a `Compat` row.
+- One page: the verdict, the predicted contract (`Pick`) and what limits it (`Limit`), then the **Source**, **Cable** (default `Plain 3A`) and **Sink** rows and the charger's offers. The item it was opened from is filled in, and so is anything attached that the libraries know.
+- OK on one of the three rows picks another item, and the verdict follows at once.
+- While something is missing, the top line says what to do: `PICK A CHARGER`, `PICK A SINK`, or `SCAN CHARGER FIRST` when the saved charger has no PD list.
 - Nothing is sent on CC.
 
 ### PD Stress

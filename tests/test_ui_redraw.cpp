@@ -630,7 +630,7 @@ const Scene kScenes[] = {
     {"emarker.lib", emarker_lib, 4000, 1500, 0},
     {"compat", compat_live, 4000, 1500, 0},
     {"memory", memory_live, 4000, 1500, 0},
-    {"cards", cards_view, 35500, 18500, 2400},
+    {"cards", cards_view, 38000, 22500, 2750},   // the last stop holds Compat and the Delete cell
     {"share", share_view, 0, 0, 0},
     {"trigger.list", trigger_list, 37500, 10000, 800},
     {"trigger.pd", trigger_live_pd, 4500, 1500, 0},

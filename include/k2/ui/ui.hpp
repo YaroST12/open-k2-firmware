@@ -116,11 +116,11 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<DiagnosisPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
               arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
-              arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
+              arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, EmarkerPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
               arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, GuardPage>()
 #if K2_TWIN
               , arena_bytes<ToolsPage, TwinPage>(),
-              arena_bytes<ToolsPage, CardsPage, CompatPage>(),
+              arena_bytes<ToolsPage, CardsPage, CompatPage>(), arena_bytes<ToolsPage, EmarkerPage, CompatPage>(),
               arena_bytes<ToolsPage, TwinPage, CompatPage>()
 #endif
 #if K2_LOOPPROBE

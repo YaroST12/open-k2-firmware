@@ -704,11 +704,7 @@ static void test_cable_tab_save_and_list() {
     CHECK_STR(label(ui, Button::Ok), "View");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);   // one cable: nothing to move to
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // detail card: +/- step the cables (one here), OK its actions
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
-    CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24320);    // the action list opens on Compat
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24300);    // the cable's page opens on Compat
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, false);
@@ -716,27 +712,35 @@ static void test_cable_tab_save_and_list() {
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, false);
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24400);    // ask
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24400);    // arms the row
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // any other key only disarms: Delete still focused
+    CHECK_STR(label(ui, Button::Ok), "Delete");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 24600);    // armed, and the window runs out
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    ui.tick(24600 + Ui::kConfirmWindowMs);
+    ui.tick(24620 + Ui::kConfirmWindowMs);
+    CHECK_STR(label(ui, Button::Ok), "Delete");
+    ui.on_button(Button::Ok, ButtonEvent::Short, 29700);    // so this OK arms again
     CHECK_EQ(g_stub.lib_removes, 0);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24500);  // keep: back on the action list, Delete still focused
-    CHECK_EQ(g_stub.lib_removes, 0);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24600);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 24700);    // confirm
+    ui.tick(29720);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 29800);    // the second OK deletes and shows the list
     CHECK_EQ(g_stub.lib_removes, 1);
     CHECK_EQ(int(g_stub.lib.size()), 0);
-    ui.tick(24750);
-    ui.on_button(Button::Back, ButtonEvent::Short, 24800);  // list -> back to Connection
-    ui.tick(24850);
+    CHECK_STR(ui.context().toast.text, "Cable deleted");
+    ui.tick(29850);
+    ui.on_button(Button::Back, ButtonEvent::Short, 29900);  // list -> back to Connection
+    ui.tick(29950);
     CHECK_EQ(ui.menu() == Menu::Connection, 1);
     // Library full and flash failures reach the user as a toast, not a state change.
-    ui.on_button(Button::Minus, ButtonEvent::Short, 25000); // back to Save cable
+    ui.on_button(Button::Minus, ButtonEvent::Short, 30000); // back to Save cable
     g_stub.lib_err = emlib::Err::Full;
-    ui.on_button(Button::Ok, ButtonEvent::Short, 25100);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 30100);
     CHECK_EQ(int(g_stub.lib.size()), 0);
     g_stub = StubState();
 }
 
-// Two saved cables: the list and the detail stop at their ends, Up dim on the first cable, Dn on the last.
+// Two saved cables: the list and a cable's two rows stop at their ends, Up dim on the first, Dn on the last.
 static void test_saved_cables_stop_at_ends() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
@@ -758,17 +762,7 @@ static void test_saved_cables_stop_at_ends() {
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     key(Button::Plus);                                      // no wrap to the first
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Ok);                                        // the last cable's detail
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Plus);
-    CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
-    key(Button::Minus);                                     // the first cable, still in the detail
-    CHECK_STR(label(ui, Button::Ok), "Actions");
-    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
-    key(Button::Minus);
-    CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
-    key(Button::Ok);                                        // its actions: Compat, Delete cable
+    key(Button::Ok);                                        // the last cable: Compat, Delete cable
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
     key(Button::Plus);
@@ -1226,7 +1220,7 @@ static void test_every_label_fits_its_slot() {
     auto check_all = [&](const char *what) {
         // The strip vocabulary (Up/Dn on lists, -/+ on values, OK a verb, BACK always Back).
         const char *bad = label_violation(ui.labels());
-        if (bad) printf("strip vocabulary: %s: %s\n", what, bad);
+        if (bad) printf("strip vocabulary: %s %d: %s \"%s\"\n", what, int(ui.menu()), bad, ui.labels().b[int(Button::Ok)].shrt);
         CHECK_EQ(bad == nullptr, 1);
         for (int b = 0; b < 4; b++) {
             const SlotLabel &l = ui.labels().b[b];
@@ -4360,7 +4354,7 @@ static void test_rx_row_renders() {
     }
 }
 
-// K2_DUMP=dir: Saved cables and Ripple settings at their ends (k2/cablewrap), every rotation.
+// K2_DUMP=dir: the Cable library and Ripple settings at their ends (k2/cablewrap), every rotation.
 static void test_list_end_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < rotations(); rot++) {
@@ -4385,9 +4379,14 @@ static void test_list_end_renders() {
         key(Button::Plus); key(Button::Plus);
         shot("saved_cables_last");
         key(Button::Ok);
-        shot("saved_cable_detail_last");
-        key(Button::Minus); key(Button::Minus);
-        shot("saved_cable_detail_first");
+        shot("saved_cable_page");
+        key(Button::Plus); key(Button::Ok);
+        shot("saved_cable_delete_armed");
+        key(Button::Ok);
+        shot("saved_cable_deleted");
+        ui.context().keep.tools_sel = ToolsPage::kPdItems + 1;   // the Cable library's row
+        ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), t += 100);
+        shot("tools_libraries");
         ui.goto_page(static_cast<uint8_t>(Page::Ripple), t += 100);
         key(Button::Ok);                                     // the settings rows
         shot("ripple_settings_first");
