@@ -556,21 +556,23 @@ void test_button_capture_during_repaint(const world::Scenario& sc) {
         k2::lcd::fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, 0);
         k2::lcd::flush();
         const double after_fill_ms = world::fw_ms();
-        const unsigned p_during_fill = ui->page_index();
+        // Home stays under the ring overlay; its aim (a ring::Pos + 1) moves with the key once the pass takes it.
+        const auto aim = [&] { return unsigned(ui->session().ring_target); };
+        const unsigned p_during_fill = aim();
         const bool stayed_inside_fill = after_fill_ms >= t0 + 54.0 && p_during_fill == 0;
         k2::mainloop::pass();
-        const unsigned p1 = ui->page_index();
-        const bool moved_to_1 = stayed_inside_fill && p1 == static_cast<unsigned>(k2::Page::Detail);   // ring: Home -> Numbers
+        const unsigned p1 = aim();
+        const bool moved_to_1 = stayed_inside_fill && p1 == 1u + static_cast<unsigned>(k2::ring::Pos::Link);   // ring: Home -> Link
         // Second 30 ms press completely inside systick::delay_ms(60) (wait_hook path).
         const double t1 = world::fw_ms();
         world::schedule_plus_pulse(t1 + 3.0, t1 + 33.0);
         k2::systick::delay_ms(60);
         const double after_wait_ms = world::fw_ms();
-        const unsigned p_during_wait = ui->page_index();
+        const unsigned p_during_wait = aim();
         const bool stayed_inside_wait = p_during_wait == p1;
         k2::mainloop::pass();
-        const unsigned p2 = ui->page_index();
-        const bool moved_to_2 = stayed_inside_wait && p2 == static_cast<unsigned>(k2::Page::Graphs);   // ring: Numbers -> Graph
+        const unsigned p2 = aim();
+        const bool moved_to_2 = stayed_inside_wait && p2 == 1u + static_cast<unsigned>(k2::ring::Pos::Numbers);   // ring: Link -> Numbers
         if (!(moved_to_1 && moved_to_2)) {
             std::fprintf(stderr, "E3 debug: t0=%.1f dfill=%.1f pfill=%u p1=%u dt1=%.1f dwait=%.1f pwait=%u p2=%u\n",
                          t0, after_fill_ms - t0, p_during_fill, p1, t1 - after_fill_ms, after_wait_ms - t1, p_during_wait, p2);
