@@ -117,21 +117,26 @@ bool steady_snapshot(int32_t prev_mv, int32_t cur_mv, const ProtoInfo &prev, con
     const int64_t d = a > b ? a - b : b - a, hi = a > b ? a : b;
     if (d * 10 > hi) return false;
     return prev.kind == cur.kind && prev.ma == cur.ma && prev.lo_mv == cur.lo_mv && prev.hi_mv == cur.hi_mv &&
-           prev.mw == cur.mw && prev.max_mv == cur.max_mv && prev.top_mv == cur.top_mv &&
-           prev.top_ma == cur.top_ma && prev.measured == cur.measured &&
+           prev.mw == cur.mw && prev.max_mv == cur.max_mv && prev.offer_lo_mv == cur.offer_lo_mv &&
+           prev.offer_mv == cur.offer_mv && prev.offer_ma == cur.offer_ma && prev.measured == cur.measured &&
            (cur.measured || prev.mv == cur.mv);
 }
 
-ProtoInfo top_offer(const ProtoInfo &p) {
-    if (p.top_mv && p.top_ma) return {.kind = ProtoKind::PdFixed, .mv = p.top_mv, .ma = p.top_ma, .max_mv = p.max_mv};
-    ProtoInfo top = p;
-    if (p.kind == ProtoKind::PdFixed || p.kind == ProtoKind::PdEpr) {
-        top.mv = p.max_mv ? p.max_mv : p.mv;
-        top.measured = false;
-    } else if (!p.lo_mv || !p.hi_mv) {
-        top.lo_mv = top.hi_mv = p.hi_mv ? p.hi_mv : p.mv;
+void offer_text(const ProtoInfo &p, StrBuf<20> &out) {
+    ProtoInfo o;
+    if (p.offer_ma) {
+        o.hi_mv = p.offer_mv; o.lo_mv = p.offer_lo_mv; o.ma = p.offer_ma;
+    } else {
+        o.hi_mv = p.hi_mv ? p.hi_mv : p.max_mv ? p.max_mv : p.mv; o.lo_mv = p.lo_mv; o.ma = p.used_ma ? p.used_ma : p.ma;
     }
-    return top;
+    if (!o.lo_mv) o.lo_mv = o.hi_mv;
+    out.clear();
+    range(out, o);
+    if (out.size() > kBoxChars && o.lo_mv != o.hi_mv) {
+        o.lo_mv = o.hi_mv;
+        out.clear();
+        range(out, o);
+    }
 }
 
 void format_proto(const ProtoInfo &p, ProtoText &out) {
@@ -240,16 +245,6 @@ std::uint16_t DiagDwell::update(const pd::diag::Report &r, uint32_t now_ms) {
     n_ = nn;
     return hide;
 }
-
-bool max_text(Mode m, uint32_t milli, char unit, StrBuf<12> &out) {
-    out.clear();
-    if (m != Mode::Live || milli == 0) return false;
-    out.fmt<"max %l%c">(milli, unit);
-    return true;
-}
-
-bool max_volts_text(Mode m, const ProtoInfo &p, StrBuf<12> &out) { return max_text(m, p.max_mv, 'V', out); }
-bool max_amps_text(Mode m, const ProtoInfo &p, StrBuf<12> &out) { return max_text(m, p.ma, 'A', out); }
 
 void alarm_text(Alarm a, uint32_t abs, uint32_t max, StrBuf<20> &out, char unit, bool brief) {
     out.clear();

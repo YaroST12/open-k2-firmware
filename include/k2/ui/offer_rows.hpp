@@ -80,6 +80,8 @@ struct Line {
     uint8_t cut;
     bool tail_watts;
     bool dim;
+    bool used = false;                // the offer in use is in this row
+    uint8_t use_at = 0, use_n = 0;    // its level's cells when the row holds several ("9" of "5/9/15V 3A"); 0 = the whole row is it
 };
 
 // Takes each Line as it closes (a plain function: one copy of the builders below for every caller).
@@ -94,13 +96,14 @@ struct Emit {
 class FixedRun {
 public:
     explicit FixedRun(const char *key) : key_(key) {}
-    void add(const pd::Pdo &p, std::size_t cells, Emit emit) {
+    void add(const pd::Pdo &p, std::size_t cells, Emit emit, bool used = false) {
         StrBuf<12> vs, as;
         vs.put_exact(p.max_mv);
         put_a(as, p.max_ma);
         const std::size_t joined = head_.view().size() + (head_.view().empty() ? 0 : 1) + vs.view().size();
         if (!head_.view().empty() && (p.max_ma != cur_ma_ || joined + 2 + as.view().size() > cells)) flush(emit);
-        if (!head_.view().empty()) head_.put_char('/');
+        if (!head_.view().empty()) { head_.put_char('/'); many_ = true; }
+        if (used) { used_ = true; use_at_ = static_cast<uint8_t>(head_.size()); use_n_ = static_cast<uint8_t>(vs.size()); }
         head_.put(vs.view());
         cur_ma_ = p.max_ma;
     }
@@ -110,9 +113,11 @@ public:
         v.fmt<"%sV">(head_.c_str());
         const uint8_t cut = static_cast<uint8_t>(v.view().size());
         v.fmt<" %mA">(cur_ma_);
-        emit(Line{key_, v.view(), cut, false, false});
+        emit(Line{key_, v.view(), cut, false, false, used_, use_at_, many_ ? use_n_ : uint8_t(0)});
         head_.clear();
         any_ = true;
+        used_ = many_ = false;
+        use_at_ = use_n_ = 0;
     }
     bool any() const { return any_; }
 
@@ -120,52 +125,55 @@ private:
     const char *key_;
     StrBuf<28> head_;   // the voltages of the open row
     uint16_t cur_ma_ = 0;
-    bool any_ = false;
+    uint8_t use_at_ = 0, use_n_ = 0;
+    bool any_ = false, used_ = false, many_ = false;
 };
 
 // "3.3-21V 5A", or with `watts` "15-28V 140W" (an AVS range is rated in watts).
-inline void range_line(const char *key, const pd::Pdo &p, bool watts, Emit emit) {
+inline void range_line(const char *key, const pd::Pdo &p, bool watts, Emit emit, bool used = false) {
     StrBuf<28> v;
     if (p.min_mv != p.max_mv) v.fmt<"%m-">(p.min_mv);
     v.fmt<"%mV">(p.max_mv);
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
     if (watts) v.fmt<" %wW">(p.max_mw);
     else v.fmt<" %mA">(p.max_ma);
-    emit(Line{key, v.view(), cut, watts, false});
+    emit(Line{key, v.view(), cut, watts, false, used});
 }
 
 inline bool fixed_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr,
-                std::size_t cells, Emit emit) {
+                std::size_t cells, Emit emit, int used) {
     FixedRun run(key);
     for (std::size_t i = 0; i < pd::kMaxPdos; i++) {
         const pd::Pdo p = pdo_at(c, rows, epr, i);
-        if (kind_of(p, i) == want) run.add(p, cells, emit);
+        if (kind_of(p, i) == want) run.add(p, cells, emit, int(i) == used);
     }
     run.flush(emit);
     return run.any();
 }
 
 // One row per PPS or AVS APDO.
-inline bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr, Emit emit) {
+inline bool range_rows(Kind want, const char *key, const pd::SourceCaps &c, std::size_t rows, std::span<const uint32_t> epr, Emit emit,
+                       int used) {
     bool any = false;
     for (std::size_t i = 0; i < pd::kMaxPdos; i++) {
         const pd::Pdo p = pdo_at(c, rows, epr, i);
         if (kind_of(p, i) != want) continue;
-        range_line(key, p, want == Kind::Avs, emit);
+        range_line(key, p, want == Kind::Avs, emit, int(i) == used);
         any = true;
     }
     return any;
 }
 
 // The four groups, in order: PD (SPR fixed), EPR, PPS, AVS. A group with no offer is a dim "none"; an EPR-capable source whose EPR
-// list was not read says why in `epr_word` (the survey's word, "" when it has none).
+// list was not read says why in `epr_word` (the survey's word, "" when it has none). `used`: the 0-based position of the offer in
+// use, -1 for none.
 inline void rows(const pd::SourceCaps &c, std::size_t nrows, std::span<const uint32_t> epr, bool epr_is_capable, const char *epr_word,
-          std::size_t cells, Emit emit) {
+          std::size_t cells, Emit emit, int used = -1) {
     auto none = [&](const char *key, const char *text) { emit(Line{key, text, 0, false, true}); };
-    if (!fixed_rows(Kind::Spr, "PD", c, nrows, epr, cells, emit)) none("PD", "none");   // the keys are the kit's kind words (badges)
-    if (!fixed_rows(Kind::Epr, "EPR", c, nrows, epr, cells, emit)) none("EPR", epr_is_capable && epr_word[0] ? epr_word : "none");
-    if (!range_rows(Kind::Pps, "PPS", c, nrows, epr, emit)) none("PPS", "none");
-    if (!range_rows(Kind::Avs, "AVS", c, nrows, epr, emit)) none("AVS", "none");
+    if (!fixed_rows(Kind::Spr, "PD", c, nrows, epr, cells, emit, used)) none("PD", "none");   // the keys are the kit's kind words (badges)
+    if (!fixed_rows(Kind::Epr, "EPR", c, nrows, epr, cells, emit, used)) none("EPR", epr_is_capable && epr_word[0] ? epr_word : "none");
+    if (!range_rows(Kind::Pps, "PPS", c, nrows, epr, emit, used)) none("PPS", "none");
+    if (!range_rows(Kind::Avs, "AVS", c, nrows, epr, emit, used)) none("AVS", "none");
 }
 
 // ---- The Link Overview's Stack rows (UI_SYSTEM 5.17) --------------------------------------------------------------------

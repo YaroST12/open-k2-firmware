@@ -535,16 +535,7 @@ static void test_window_cycle() {
 // The old non-PD row printed "max 1.0V 3A" while unplugged. The maxima come from the contract or
 // protocol and only while live.
 static void test_max_text_never_comes_from_live_vbus() {
-    hm::ProtoInfo p;
-    p.kind = hm::ProtoKind::TypeC; p.mv = 5000; p.ma = 3000; p.max_mv = 5000;
-    StrBuf<12> s;
-    for (hm::Mode m : {hm::Mode::NoMeter, hm::Mode::Idle, hm::Mode::Stale}) {
-        CHECK_EQ(hm::max_volts_text(m, p, s) ? 1 : 0, 0);
-        CHECK_EQ(hm::max_amps_text(m, p, s) ? 1 : 0, 0);
-    }
-    CHECK_EQ(hm::max_volts_text(hm::Mode::Live, p, s) ? 1 : 0, 1);
-    CHECK_STR(s.view().data(), "max 5V");
-    // On the page: a 1.0 V leak with a current reading: no "max" text anywhere in the cells.
+    // A 1.0 V leak with a current reading: no "max" text anywhere in the cells.
     Ui &ui = home_ui();
     g_stub.pm = {};
     g_stub.pm.vbus_mv = 1000 - 1; g_stub.pm.current_ma = 3; g_stub.pm.power_mw = 3;

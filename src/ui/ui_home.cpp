@@ -243,7 +243,7 @@ void HomePage::sample_values(Frame &f, uint32_t now_ms) {
     }
     const uint32_t cmw = hm::contract_mw(f.proto);
     f.max[static_cast<int>(hm::Qty::W)] = cmw;
-    f.max[static_cast<int>(hm::Qty::V)] = f.proto.max_mv;
+    f.max[static_cast<int>(hm::Qty::V)] = hm::max_volts(f.proto);
     f.max[static_cast<int>(hm::Qty::A)] = f.proto.ma;
     if (live) {
         f.alarm[static_cast<int>(hm::Qty::W)] = hm::alarm_of(static_cast<uint32_t>(w_mw_), cmw);
@@ -749,16 +749,13 @@ void HomePage::box_row1(hm::BoxKind box, BoxPen &pen, const Frame &f) {
         const bool is_pd = p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr ||
                            p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs;
         if (shown && is_pd) {
-            // the charger's top level in the protocol row's own format ("20V5A", "3.3-21V 5A")
-            hm::ProtoText pt;
-            hm::format_proto(hm::top_offer(p), pt);
-            pen.sb[0].put(pt.value.view());
+            hm::offer_text(p, pen.sb[0]);
             pen.fit_right(0, pen.sb[0].view(), ink);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             hm::ProtoText pt;
             hm::format_proto(p, pt);
             pen.sb[0].put(pt.tag.view());
-            if (!pt.value.view().empty() && pen.sb[0].view().size() + 1 + pt.value.view().size() <= 11)
+            if (!pt.value.view().empty() && pen.sb[0].view().size() + 1 + pt.value.view().size() <= hm::kBoxChars)
                 pen.sb[0].fmt<" %s">(pt.value.c_str());
             pen.fit_right(0, pen.sb[0].view(), kDim);
         } else {

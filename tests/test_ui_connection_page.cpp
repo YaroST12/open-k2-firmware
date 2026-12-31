@@ -6884,7 +6884,76 @@ static void test_dps_beside_the_contract() {
     g_stub.asked = {}; g_stub.caps = {}; g_stub.contract = {}; g_stub.pd_seen_attach = false;
 }
 
+// Link > Charger marks the offer in use (a bar beside its row, a line under its level in a shared row) and Link > Sink sets what
+// the sink asks against that offer (user 2026-12-31). A Request with no offer to it keeps the charger's best.
+static void test_the_offer_in_use_on_the_charger_and_sink_pages() {
+    using pd::PdoType;
+    struct Case { uint8_t pos; uint16_t mv, ma; int row, at, n; const char *line; bool own; };
+    const Case cases[] = {
+        {5, 9900, 5000, 3, 0, 0, "Asks 50W of 55W", false},
+        {2, 9000, 3000, 0, 2, 1, "Asks 27W", false},                    // a fixed level asked whole
+        {2, 9000, 2000, 0, 2, 1, "Asks 18W of 27W", false},
+        {4, 20000, 5000, 1, 0, 0, "Asks 100W", false},
+        {8, 28000, 5000, 2, 0, 0, "Asks 140W", false},                  // EPR fixed
+        {9, 28000, 5000, 4, 0, 0, "Asks 140W of 140W", false},          // EPR AVS: a range keeps both numbers
+        {10, 9000, 3000, -1, 0, 0, "Asks 27W of 140W offered", false},  // a Request with no such offer
+        {5, 9900, 5000, 3, 0, 0, nullptr, true}};                       // the K2's own contract
+    static std::string drawn;
+    for (const Case &c : cases) {
+        Ui &ui = blank_ui();
+        uint32_t t = 20000;
+        if (c.own) attach_charger(ui, t); else make_inline(ui, t);
+        g_stub.pm_online = true;
+        pd::SourceCaps &s = g_stub.caps;
+        s.valid = true; s.epr = true; s.spec_rev = 2; s.active_cc = 1; s.num_pdos = 9; s.raw_header = 0x1181; s.rx_count++;
+        s.pdos[0] = {PdoType::Fixed, 5000, 5000, 3000, 1, 15000};
+        s.pdos[1] = {PdoType::Fixed, 9000, 9000, 3000, 1, 27000};
+        s.pdos[2] = {PdoType::Fixed, 15000, 15000, 3000, 1, 45000};
+        s.pdos[3] = {PdoType::Fixed, 20000, 20000, 5000, 1, 100000};
+        s.pdos[4] = {PdoType::Pps, 5000, 11000, 5000, 1, 0};
+        s.pdos[7] = {PdoType::Fixed, 28000, 28000, 5000, 1, 140000};
+        s.pdos[8] = {PdoType::Avs, 15000, 28000, 5000, 1, 140000};
+        g_stub.pd_seen_attach = true;
+        g_stub.contract = {};
+        g_stub.sink = {};
+        if (c.own) {
+            g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = c.pos; g_stub.sink.mv = c.mv; g_stub.sink.ma = c.ma;
+        } else {
+            g_stub.contract.valid = g_stub.contract.ready = true; g_stub.contract.pos = c.pos; g_stub.contract.mv = c.mv;
+            g_stub.contract.op_ma = g_stub.contract.max_ma = c.ma;
+        }
+        t = 40000;
+        settle(ui, t);
+        show(ui, 0, t);
+        settle(ui, t);
+        int bars = 0;
+        for (int i = 0; i < 9; i++) {
+            const int y = kit::kPlaceListY + i * 21;
+            const bool bar = g_panel[(y + 10) * LCD_WIDTH + kOppRailThickness + 1] == kInk;
+            bars += bar;
+            CHECK_EQ(int(bar), int(i == c.row));
+            // the line under the level: as wide as its digits
+            CHECK_EQ(count_px(y + 19, y + 21, kOppRailThickness + 52, kOppRailThickness + 200, kInk), i == c.row ? c.n * kSmall.adv * 2 : 0);
+            if (c.n && i == c.row) CHECK_EQ(g_panel[(y + 19) * LCD_WIDTH + kOppRailThickness + 52 + c.at * kSmall.adv], kInk);
+        }
+        CHECK_EQ(bars, c.row >= 0 ? 1 : 0);
+        if (!c.line) continue;
+        drawn.clear();
+        trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+            drawn += text;
+            drawn += '\n';
+        });
+        show(ui, 2, t);
+        settle(ui, t);
+        trunc::set_text_hook(nullptr);
+        if (drawn.find(std::string(c.line) + "\n") == std::string::npos) std::printf("pos %d: no \"%s\" in\n%s", c.pos, c.line, drawn.c_str());
+        CHECK(drawn.find(std::string(c.line) + "\n") != std::string::npos);
+    }
+    g_stub.contract = {}; g_stub.caps = {}; g_stub.sink = {};
+}
+
 int main() {
+    test_the_offer_in_use_on_the_charger_and_sink_pages();
     test_link_contract_is_pinned_to_the_bottom();
     test_link_pinned_contract_is_never_focused();
     test_auto_wake_waits_for_the_drivers_reread();

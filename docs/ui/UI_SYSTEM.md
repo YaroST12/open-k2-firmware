@@ -68,6 +68,10 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view. `page 5`, `page 6` open Graph entered on that view. A rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
+- Home names the offer in use (user 2026-12-31, replaces the charger's best of 2026-12-05): the V cell's maximum and trend scale are its top
+  voltage, and the `PD CHG/SNK` box shows it over what the sink asks (`5-11V 5A` over `9.90V 5A`, `9V 3A`, `15-28V 5A`). The box holds 11
+  characters of font 12, so a longer range drops its lower end: `3.3-21V 3.25A` reads `21V 3.25A`. A Request whose offer is not known: the
+  charger's best offer and highest voltage.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
   - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use with the agreed current and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
@@ -1087,6 +1091,11 @@ The Source tab (the Charger place) leads with the offers. The logic is pure, in 
   (EPR on an EPR-capable charger whose list was not read shows the survey word).
 - PD and EPR PDOs are grouped by current (`5/9/15V 3A`, one current per row, a row never ends in another group's current). PPS and AVS take a row per APDO.
   An AVS range is rated in watts (`15-28V 140W`, `kWatt`).
+- The offer in use wears the live mark of the Overview (`kit::live_mark`, 5.17): a 2 px `kInk` bar left of its badge. In a row of several levels
+  a 2 px line under its digits says which one (user 2026-12-31). The hero stays the charger's best. No mark without a contract, after a detach,
+  or for a Request whose offer is not listed. The K2's own contract is marked too.
+- The Sink tab's line reads `Asks 50W of 55W`: of the offer in use, not of the charger's best. A fixed level asked whole reads `Asks 27W`.
+  A Request whose offer is not known keeps `Asks 27W of 105W offered`.
 - The row's tail run is drawn from the head's origin with a native pixel offset (`kit::TextRun::dx`). The landscape map stretches run origins, not glyphs,
   so a tail placed by its own origin drifted right.
 - The old `PD`, `Ext` and `EPR` detail rows are folded in (the Ext row survives only as `PDP nW EPR mW` when an EPR rating exists).

@@ -246,32 +246,6 @@ static void test_exception_badge() {
     CHECK_EQ(static_cast<int>(pill_of(Mode::Live, Alarm::None, 0)), static_cast<int>(Pill::None));
 }
 
-// Regression: unplugged, the old info row printed "max 1.0V 3A" from the live VBUS reading.
-static void test_max_text_never_comes_from_live_vbus() {
-    StrBuf<12> s;
-    ProtoInfo pd{.kind = ProtoKind::PdFixed, .mv = 20000, .ma = 5000, .max_mv = 20000};
-    CHECK_EQ(max_volts_text(Mode::Live, pd, s), 1);
-    CHECK_STR(s.c_str(), "max 20V");
-    StrBuf<12> a;
-    CHECK_EQ(max_amps_text(Mode::Live, pd, a), 1);
-    CHECK_STR(a.c_str(), "max 5A");
-    StrBuf<12> idle;
-    CHECK_EQ(max_volts_text(Mode::Idle, ProtoInfo{}, idle), 0);        // idle: no contract, nothing to print
-    CHECK_STR(idle.c_str(), "");
-    StrBuf<12> stale;
-    CHECK_EQ(max_volts_text(Mode::Stale, pd, stale), 0);               // unplugged: the LAST pill owns the corner
-    CHECK_STR(stale.c_str(), "");
-    StrBuf<12> unk;
-    ProtoInfo qc{.kind = ProtoKind::Qc2, .mv = 9000, .max_mv = 0};
-    CHECK_EQ(max_volts_text(Mode::Live, qc, unk), 0);                  // unknown maximum: print nothing, never a guess
-    StrBuf<12> amps_unk;
-    CHECK_EQ(max_amps_text(Mode::Live, qc, amps_unk), 0);
-    StrBuf<12> frac;
-    ProtoInfo svooc{.kind = ProtoKind::Svooc, .mv = 10000, .ma = 6500, .max_mv = 10000};
-    max_amps_text(Mode::Live, svooc, frac);
-    CHECK_STR(frac.c_str(), "max 6.5A");
-}
-
 static void test_alarm_text() {
     StrBuf<20> s;
     alarm_text(Alarm::Near, 4620, 5000, s);
@@ -294,10 +268,6 @@ static void test_alarm_text() {
     CHECK_STR(s.c_str(), "93%");
     alarm_text(Alarm::Over, 5340, 5000, o, 'A', true);
     CHECK_STR(o.c_str(), "OVER");
-    StrBuf<12> m;
-    CHECK_EQ(max_text(Mode::Live, 100000, 'W', m), 1);
-    CHECK_STR(m.c_str(), "max 100W");
-    CHECK_EQ(max_text(Mode::Stale, 100000, 'W', m), 0);
 }
 
 // Row 1 of the info block: the Black Box diagnosis word under "Diag" while a PD session is live or stale, toned by the
@@ -549,7 +519,6 @@ int main() {
     test_idle_wait();
     test_steady_snapshot();
     test_exception_badge();
-    test_max_text_never_comes_from_live_vbus();
     test_alarm_text();
     test_diag_row();
     test_diag_event_classes();

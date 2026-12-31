@@ -21,7 +21,7 @@ ProtoInfo from_pd(const ProtoSource &s) {
     const pd::SourceCaps *c = s.caps;
     const bool have_caps = c && c->valid && c->num_pdos > 0;
     uint32_t high = 0;                   // the highest voltage ("max 20V")
-    const pd::Pdo *best = nullptr;       // the offer Home's PD box names (pd::better_offer)
+    const pd::Pdo *best = nullptr;       // the offer Home's PD box names while the one in use is not known (pd::better_offer)
     if (have_caps)
         for (int i = 0; i < c->num_pdos && i < static_cast<int>(pd::kMaxPdos); i++) {
             const pd::Pdo &o = c->pdos[i];
@@ -29,7 +29,7 @@ ProtoInfo from_pd(const ProtoSource &s) {
             high = o.max_mv > high ? o.max_mv : high;
             if (!best || pd::better_offer(o, *best)) best = &o;
         }
-    if (best) { p.max_mv = high; p.top_mv = best->max_mv; p.top_ma = pd::rated_ma(*best); }
+    if (best) { p.max_mv = high; p.offer_mv = best->max_mv; p.offer_ma = pd::rated_ma(*best); }
     // No PDO at the Request's position (caps missed at boot, sniffed later, or the position beyond
     // the list): the RDO layout is a guess - a PPS voltage would read as a max current ("PD
     // 0V5.82A"). Show the measured level and no current, never a guessed value. A Request repeated
@@ -50,6 +50,12 @@ ProtoInfo from_pd(const ProtoSource &s) {
     p.ma = s.ctr.max_ma;
     if (!p.max_mv) p.max_mv = s.ctr.mv;
     const pd::Pdo &o = c->pdos[s.ctr.pos - 1];
+    if (const uint32_t ma = pd::rated_ma(o); ma && o.type != pd::PdoType::Battery) {   // a battery offer has no one current
+        p.offer_lo_mv = o.min_mv < o.max_mv ? o.min_mv : 0;
+        p.offer_mv = o.max_mv;
+        p.offer_ma = ma;
+        p.offer_used = true;
+    }
     switch (o.type) {
     case pd::PdoType::Pps:
         p.kind = ProtoKind::Pps;
