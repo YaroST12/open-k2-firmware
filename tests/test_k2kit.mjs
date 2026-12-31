@@ -153,7 +153,8 @@ test("rail: the K2 ring, the places under Link only inside it, Settings, then th
   assert.match(c, /class="k-rw k-ind k-cur" href="#cable" aria-current="page"/);
   assert.equal([...c.matchAll(/aria-current/g)].length, 1);
   const t = K.railHtml({ cur: "test" });
-  assert.match(t, /href="#charger"/, "the charger test sits under Link > Charger");
+  assert.doesNotMatch(t, /href="#charger"/, "the charger test sits under Tools");
+  assert.match(t, /href="#tools"><span class="k-lead"><i class="k-sq k-solid">/);
   assert.equal([...K.railHtml({ cur: "menu", full: true }).matchAll(/class="k-rw k-ind/g)].length, 5, "the phone menu lists every place and the two second views (Lines, Ripple)");
   assert.doesNotMatch(c + h, /data-id/, "navigation rows are not kit radio rows");
 });
@@ -562,10 +563,10 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.deepEqual(K.TEST_NAMES, { chg: "Scan protocols", spec: "Validate PD Spec" });
   assert.equal(K.pageTitle("pdreq"), "PD Trigger");
   assert.equal(K.pageTitle("k2"), "K2");
-  assert.equal(K.parentOf("test"), "charger"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");
+  assert.equal(K.parentOf("test"), "tools"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");
   assert.equal(K.parentOf("home"), ""); assert.equal(K.parentOf("battery"), "tools"); assert.equal(K.parentOf("nw", "PD Stress"), "tools");
   assert.equal(K.parentOf("twins"), "tools"); assert.equal(K.parentOf("pdlimit"), "tools");
-  assert.equal(K.sectionOf("test"), "link"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "tools"); assert.equal(K.sectionOf("twins"), "tools");
+  assert.equal(K.sectionOf("test"), "tools"); assert.equal(K.sectionOf("cards"), "tools"); assert.equal(K.sectionOf("battery"), "tools"); assert.equal(K.sectionOf("twins"), "tools");
   for (const r of K.RING) assert.ok(K.ROUTES.includes(r), r);
   // The seven-stop ring (2026-12-05): Lines and Ripple are views under Numbers and Graph; their addresses still open.
   assert.deepEqual(K.RING, ["home", "link", "numbers", "graph", "k2", "log", "tools"]);
