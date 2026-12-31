@@ -38,10 +38,10 @@ Other ways: pick a `.k2` file with the page's file picker, or use the Python fla
 
 ## USB link
 
-USB Link is **HID+WebUSB** on a fresh K2, so the remote control and the browser tools work after the first flash. You can turn it off, or pick another mode, in Settings > USB Link:
+USB Link is **HID+WebUSB** on a fresh K2, so the remote control and the browser tools work after the first flash. You can turn it off, or pick another mode, on the K2 page:
 
-1. On the K2 press MINUS once from Home. This opens the **K2** page, the last page of the ring. Press OK to enter it.
-2. Open **USB Link**, select **HID** or **WebUSB**, press OK to toggle.
+1. On the K2 press PLUS until the box in the middle says **K2** (4 times from Home), then OK. This opens the K2 page.
+2. Go down to **USB**, select **HID** or **WebUSB**, press OK to toggle.
 3. Unplug and replug the K2 (the left port, C-to-A or C-to-C).
 
 ## The four buttons
@@ -63,25 +63,25 @@ The strip along the button edge **always shows what each button does right now**
 
 ## Navigation map
 
-Nine pages in one ring. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
+Seven pages in one ring; Numbers and Graph hold two views each. PLUS / MINUS walk it (wrapping round), OK enters a page, BACK leaves it.
+
+A press on PLUS or MINUS does not switch the page at once. A small box names the page you are about to open, with its neighbours. Press again to go on, press OK to open and enter it, press BACK to stay. With no press for 0.7 s the page opens. When a running test keeps a page closed, the box says why.
 
 ```
-Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
+Home > Link > Numbers > Graph > K2 > Log > Tools > (Home)
 
  Home ......... W, V, A, three info boxes; entered: hero W/V/A, trend window, reset energy
- Lines ........ D+, D-, CC1, CC2 levels, Rp, PD revision
- Numbers ...... every reading in a grid
- Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
- Ripple ....... VBUS ripple scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
    Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
+ Numbers ...... every reading in a grid; entered, PLUS shows Lines: D+, D-, CC1, CC2 levels, Rp, PD revision
+ Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom, and PLUS shows Ripple, the VBUS ripple scope
+ K2 ........... version, serial, uptime, USB mode and the settings
+ Log .......... the PD diagnosis
  Tools ........ Charger (Scan protocols, Trigger, [PD Limit], Validate PD Spec, [PD Stress])
                 Other (Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
- Log .......... the PD diagnosis
- K2 ........... version, serial, uptime, USB mode and the settings
 ```
 
 ![Home](img/ui/home.png) ![Link](img/ui/link.png) ![Tools](img/ui/tools.png)
@@ -124,8 +124,8 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 ### Check the system
 
-1. Enter the **K2** page, then **System state** (Diag): the link, PD chip, power meter, uptime and model, with the detected hardware revision (for example `HW Q6.03`).
-2. Long OK shares the log as a QR code. The **Log** page holds the PD diagnosis.
+1. Enter the **K2** page and go down to **System**: the link, PD chip, power meter, uptime and model, with the detected hardware revision (for example `HW Q6.03`).
+2. **Share log**, under QR codes on the same page, shows the log as a QR code. The **Log** page holds the PD diagnosis.
 
 ## Safety in one place
 
@@ -381,25 +381,25 @@ Notes:
 
 ![Settings](img/ui/settings.png)
 
-The **K2** page, the last of the ring. The top shows the firmware version, this K2's serial, uptime and the USB mode; it scrolls away as you go down the rows:
+The **K2** page. The top shows the firmware version, this K2's serial, uptime and the USB mode; it scrolls away as you go down the rows:
 
 | Row | Value | Kept |
 | :--- | :--- | :--- |
-| USB Link | opens a submenu | across boots |
 | Autorotate | Auto / Locked, opens a submenu | across boots |
 | Rotate buttons | On / Off | across boots |
 | Smoothing | Off / Low / Medium / High | across boots |
-| Scan setup | opens the next four rows | |
-| Wake port | On / Off (default Off) | across boots |
+| Scan setup | opens the next three rows | |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
 | Sweep step | the Deep UFCS and SCP sweep step: 100mV (default), 200mV, 20mV | across boots |
+| Wake port | On / Off (default Off) | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
-| Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
-| System state | opens [Diag](#diag) | |
-| Memory | opens the memory page | |
-| Boot info | opens the boot record as a QR code to share | |
+| Home boxes | the three info boxes on Home | across boots |
+| USB | HID, WebUSB: On / Off ([USB Link](#usb-link)) | across boots |
+| QR codes | Boot info, Share log: OK shows the QR code | |
+| Memory | RAM, stack and file system use; Scrub storage | |
+| System | the [Diag](#diag) rows | |
 
 Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK button says which). BACK returns to the ring.
 
@@ -594,9 +594,9 @@ From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `
 
 ![Diag](guide/img/diag.png)
 
-Opens from **K2 > System state**.
+The **System** rows at the end of the K2 page.
 
-Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. Each healthy row carries a green tick. Long OK shares the recent log as a QR code. The page has no cursor: MINUS and PLUS do nothing.
+Nine rows: Link (USB), RST/ISR, TX/drop, FUSB302 (PD chip, its ID), RX (which CC line), Poll gap, Meter (power monitor chip), Uptime, Model. Each healthy row carries a green tick. **Share log**, higher on the page, shares the recent log as a QR code.
 
 ### Battery recorder
 
@@ -634,11 +634,7 @@ Captions say what the code contains: "Scan: full results" (card), "Scan: cable d
 
 ![USB Link](img/ui/usblink.png)
 
-Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, WebUSB, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row's note says:
-
-- "Replug to apply" (amber): the stored choice differs from what is running,
-- "Active this boot" (green): matches,
-- "USB link off": both off (you turned it off).
+The **USB** rows of the K2 page. Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, WebUSB, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row says "Replug to apply" while the stored choice differs from what is running. The top of the page names the mode of this boot.
 
 A network row exists only in `K2_NET=1` builds, which are not released. Stored in flash; a fresh K2 starts as HID + WebUSB. If the flash write is refused the row keeps showing the stored value.
 
@@ -674,7 +670,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
 | WebUSB, HID + WebUSB | the remote over a vendor interface: the browser dashboard (desktop and Android Chrome) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network | only in `K2_NET=1` builds; HID plus a network link serving a dashboard at `http://192.168.7.1/` |
 
-HID and WebUSB are toggles in Settings > USB Link. The read-only USB drive was removed in 1.4: a stored Drive setting runs as HID (WebUSB when that was on too). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
+HID and WebUSB are toggles under USB on the K2 page. The read-only USB drive was removed in 1.4: a stored Drive setting runs as HID (WebUSB when that was on too). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
 
 ## Remote control and dashboards
 
@@ -777,7 +773,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 
 | Problem | Do |
 | :--- | :--- |
-| The K2 does not appear on the computer | USB Link may be off: K2 > USB Link, enable HID (or WebUSB), replug. Use the left port. |
+| The K2 does not appear on the computer | USB Link may be off: K2 > USB, enable HID (or WebUSB), replug. Use the left port. |
 | `k2_remote.py` finds no device | Enable HID and replug. Close other tools (one at a time). On Linux check the udev rule. |
 | Web flasher does not list the K2 | Use Chrome or Edge, press **Connect**, pick the K2. After a flash or DFU entry press **Connect** again once the K2 re-enumerates. |
 | WRONG APP, or the K2 does not boot | Hold **MINUS** while plugging in, then reflash a good `.k2`. |

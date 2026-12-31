@@ -833,11 +833,11 @@ Unsigned timing works across tick wrap. Read errors discard stale data and retry
 without probing unrelated addresses or touching PD or power-monitor configuration.
 `Ui::feed_gravity` rotates only when unlocked. A physical +/- long chord locks, steps through
 four postures, then returns to AUTO; it consumes only that chord and preserves individual events.
-The seventh main page, Settings, owns USB Link and Autorotate. Autorotate offers Auto and
+The K2 page owns the USB rows and Autorotate. Autorotate offers Auto and
 Manual 0/90/180/270 deg; choices are session-only and share the chord's lock state. Applying
 a setting queues the requested angle until event rendering releases the old viewport, then
 redraws once with the new layout. Auto catches up to the latest gravity posture tracked during
-Manual. Home has no rotation-help footer; USB Link retains its existing stored/reboot behavior.
+Manual. Home has no rotation-help footer; the USB rows retain their stored/reboot behavior.
 
 `ContentViewport` installs a scoped `lcd::Sink` around every page render/update and chains any
 existing screenshot sink via `lcd::get_sink()`. It maps the fixed logical 224x240 grid into the

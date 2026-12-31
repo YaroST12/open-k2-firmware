@@ -1264,6 +1264,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
 
 ## Any K2, no special setup
 
+- **Ring overlay, new ring order, USB rows on the K2 page** Built 2026-12-31 (f39591da, d55fc563; host tests, renders and the ARM build), not verified on hardware.
+  PLUS / MINUS in the ring name the next page in a box, the page opens after 0.7 s or with OK. Order: Home, Link, Numbers, Graph, K2, Log, Tools.
+  The USB Link page is gone (`page usblink` opens the first USB row), Wake port is back from Scan setup, Share log is a row.
+  **Check:** quick presses from Home to Tools: the box follows each press, the page underneath stays live, one page paint at the end; 0.7 s feels neither slow nor
+  rushed. OK enters the named page, BACK cancels with no rest of the box on the panel, in all four rotations. During a fast-charge release to 5 V the box on Link says
+  why and goes after 2 s. A toast beside the box stays readable. The display off, then PLUS: only the wake, no box. `press plus` returns with the page open,
+  `press plus --no-wait` then `--json state` gives `ring_target`. K2 page: HID and WebUSB off and on with a replug, Wake port on wakes a sleeping charger, Boot info and
+  Share log show a QR code a phone reads. `stack_free` in the heartbeat after a walk of the ring.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** Fixed in 7d1e9ec0: the Cards list
   thumb stopped one move behind the cursor (host test `test_ui_capture`). **Check:** Charger library with more cards
   than fit, walk to the end and back: the thumb ends at the bottom and at the top without a further key.

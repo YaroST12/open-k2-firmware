@@ -84,9 +84,10 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
 
 ## 1. Setup
 
-1. **USB link: HID on.** A fresh K2 has HID+WebUSB on; check Settings > `USB Link` shows HID on. If it was turned off: OK, then
-   toggle the **HID** row with OK (footer `Replug to apply`), then replug. Tools and keys: see section 2 of
+1. **USB link: HID on.** A fresh K2 has HID+WebUSB on; check that the K2 page's `USB` rows show HID on. If it was turned off,
+   toggle the **HID** row with OK (note `Replug to apply`), then replug. Tools and keys: see section 2 of
    each test for the exact presses; a `press` takes `back`, `minus`, `ok`, `plus`.
+   In the ring, `plus` and `minus` move the overlay; the command returns when its page is open (`--no-wait`: with the overlay up).
 2. **Cable:** the left port needs a **USB C-to-A cable** to the PC. A C-to-C cable does not enumerate there.
 3. **Check the link:**
    ```bash
@@ -116,7 +117,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    Stop the background `live` (`kill %1`). `T decode FILE` re-reads a `--raw` dump later.
 7. **Page and menu names.** Rotation pages: `R page home|detail|chargertest|pd|diag|lines|tools|settings` (or 0..7). Menus open from
    Tools: select with short `minus`/`plus` (Up/Down), `ok` opens, short `back` returns. Menu order:
-   FC trigger, E-marker, Identify, PD trigger, Spoof (USB Link and Autorotate are under Settings).
+   FC trigger, E-marker, Identify, PD trigger, Spoof (the USB rows and Autorotate are on the K2 page).
 8. **Remote vs on-device.** Each test lists both. The remote variants never replace looking at the screen once
    per release: take the screenshot.
 9. **Equipment, minimum set:** one known USB-C PD charger with a PPS APDO; a Type-C-only 5 V source (plain
@@ -679,9 +680,9 @@ The cable resistance test went with the meter in 1.4. The number stays so T17 an
 - **Risk:** low (USB packet memory budget only). **Status:** HID and Network **verified** (2026-11-01). The
   drive (`K2 DRIVE`) was removed in 1.4: a stored Drive setting must come up as HID (WebUSB when that was on too).
 - **There is no remote command to change the mode**: it is a setting, kept in flash, applied on replug.
-- **Steps, on-device:** Settings, `USB Link`: rows HID, [Network], WebUSB with ON/OFF pills; OK toggles the
+- **Steps, on-device:** the K2 page's `USB` rows (`R page usblink`): HID, [Network], WebUSB with On/Off; OK toggles the
   selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off);
-  `plus`/`minus` pick the row; footer `Replug to apply`. Replug the PC cable after each change.
+  `plus`/`minus` pick the row; note `Replug to apply`. Replug the PC cable after each change.
 - **Checks:**
   ```bash
   # HID: R ping works. No mode shows a disk (no mass-storage interface since 1.4)

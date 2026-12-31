@@ -253,7 +253,7 @@ exception in section 5).
 | I11 | A comeback marker is bounded: judged at 500 / 1500 ms, released when no caps | C1, C2, C5 | C4, H6 (a marker that survives a host-powered boot) |
 | I12 | A dumb Rd-only top plug gets no SOP' from a charger; only the spoof's Ra on CC1 draws a cable look | H4, H3 | `hardware/PORTS.md` "Present Ra: no firmware path" (disproven, section 5) |
 
-The one documented exception to I1 and H2 is the opt-in setting Settings > Wake sleeping port (default off, remembered in `/prefs.cfg`).
+The one documented exception to I1 and H2 is the opt-in setting K2 > Wake port (default off, remembered in `/prefs.cfg`).
 - With it on, a plain idle K2 holds its Rd, one line at a time, on a line that reads the standby signature open (`pd::IdleWake`).
 - With it on, a passive attach that stays dark (VBUS below 3 V, no PD message) for 3 s is released so the hold can run (`IdleWake::dark_attach`).
 - With it off, I1 / H2 hold as written.
@@ -286,7 +286,7 @@ Related older claims and where they stand:
 ## 6. Test plan
 
 Each `unverified` row as a concrete procedure. Common: one device tool at a time (`/tmp/k2-device.lock`), never
-`k2_remote fault`, no load, no active PD with the laptop inline, HID on by default (if USB Link was turned off, enable it in Settings -> USB Link,
+`k2_remote fault`, no load, no active PD with the laptop inline, HID on by default (if USB Link was turned off, enable it in K2 > USB,
 replug; C-to-C or C-to-A on the left port). Save captures under `runs/<date>-connection/<id>/`.
 
 | Row | Hardware | Ports and power | Commands | Witness lines that confirm |
