@@ -316,6 +316,7 @@ void test_toast_over_line() {
 
 // A steady warning costs nothing on the wire; only a new figure draws.
 void test_no_repaint() {
+    g_t = (g_t / 60000 + 1) * 60000 + 1000;   // the K2 page shows the uptime in minutes: none turns while the frames are counted
     Ui &ui = fresh(0);
     open_page(ui, Page::Settings);
     run_ms(ui, 1000);
