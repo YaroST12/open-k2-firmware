@@ -881,6 +881,30 @@ void test_inline_drops_rd_and_detects_the_sink_leaving() {
     fusb302::set_inline(false);
 }
 
+// OnePlus 15 on SuperVOOC through the K2, an A-to-C cable whose Rp hangs on VBUS (hardware 2026-12-31): CC1 at 799 and 788 mV under 9.4 and
+// 7.1 A read as "the sink left". While the load flows it did not; once it stops, an open line is a detach after 500 ms as before.
+void test_inline_load_holds_the_attach_and_an_unplug_ends_it() {
+    attach_on_cc1();
+    const auto ticks = [](int n, int vbus, int cc1, bool load) {
+        for (int i = 0; i < n; i++) { g_ms += 20; fusb302::set_inline(true, load); fusb302::sink_vbus(vbus); fusb302::sink_cc(cc1, 80); fusb302::poll(); }
+    };
+    ticks(5, 8727, 815, true);
+    g_log.clear();
+    ticks(200, 8695, 799, true);
+    ticks(500, 8666, 788, true);
+    CHECK_EQ(usb_has("Detach"), false);
+    CHECK_EQ(int(fusb302::active_cc()), 1);
+    for (const auto& s : g_log) {
+        CHECK_COND(s != "W 06=01");                      // nothing sent
+        if (s.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoul(s.substr(5), nullptr, 16) & 0x33ul, 0ul);   // no Rd, no VCONN
+    }
+    ticks(24, 5280, 3085, false);                        // the phone is pulled: 480 ms
+    CHECK_EQ(usb_has("the sink left"), false);
+    ticks(3, 5280, 3085, false);
+    CHECK_EQ(usb_has("the sink left"), true);
+    fusb302::set_inline(false);
+}
+
 // The inline listen hunt (pd::RxHunt): the scan latched CC2 by its levels, the BMC runs on CC1. VBUS is up (a PPS contract) and
 // nothing decodes on CC2: the receiver moves to CC1 (MEAS only: no Rd, no VCONN, nothing sent) and stays once frames decode.
 // Inline, the far end plugs in after the attach: the scan took the cable's Ra net (CC1) while CC2 read open Rp. The sink's Rd
@@ -6517,6 +6541,34 @@ void test_a_far_sinks_control_message_is_a_far_pd_message_for_the_over_load_gate
     clean_up_rd_tests();
 }
 
+// A Hard Reset with a sink inline: the source is named only after a message of a source was heard on this attach (the same capture: a USB-A
+// port, no PD message at all).
+void test_inline_hard_reset_names_the_source_only_when_heard() {
+    enum Heard { None, Sink, Source, NotInline };
+    for (const Heard h : {None, Sink, Source, NotInline}) {
+        passive_attach();
+        settle_ms(100);
+        fusb302::set_inline(h != NotInline, h != NotInline);
+        if (h == Sink) push_frame(0xE0, hdr(7, 0, false), {});     // the device's Get_Source_Cap
+        if (h == Source) push_frame(0xE0, hdr(3, 0, true), {});    // the source's Accept
+        service_ms(10);
+        g_log.clear();
+        g_reg[0x3E] = 0x01;                                        // I_HARDRST
+        g_ms += 1; fusb302::service();
+        g_reg[0x3E] = 0x00;
+        service_ms(20);
+        CHECK_EQ(usb_has("Hard reset received from the source"), h == Source || h == NotInline);
+        CHECK_EQ(usb_has("Hard reset received, no PD source heard on this attach"), h == None || h == Sink);
+        if (h != NotInline)
+            for (const auto& s : g_log) {
+                CHECK_COND(s != "W 06=01");
+                if (s.rfind("W 02=", 0) == 0) CHECK_EQ(std::stoul(s.substr(5), nullptr, 16) & 0x33ul, 0ul);
+            }
+        fusb302::set_inline(false);
+        clean_up_rd_tests();
+    }
+}
+
 // ---- The lab Rd pin (pd-reread --pin) and the far end's detach ----
 // The pin is a lab option and does what it says; the gap is that nothing showed it was still set, and it
 // outlived the far end. When the inline sink (the far end) detaches, the LAB pin clears with it, pin mark
@@ -10770,6 +10822,8 @@ int main() {
     test_detach_on_low_vbus_after_1s();
     test_vbus_zero_throughout_is_no_detach();
     test_inline_drops_rd_and_detects_the_sink_leaving();
+    test_inline_load_holds_the_attach_and_an_unplug_ends_it();
+    test_inline_hard_reset_names_the_source_only_when_heard();
     test_inline_never_seeing_a_sink_is_not_a_detach();
     test_typec_only_source_after_one_second_without_caps();
     test_no_typec_only_with_pd_traffic_or_inline();

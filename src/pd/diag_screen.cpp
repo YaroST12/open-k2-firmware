@@ -89,7 +89,7 @@ void times(Out& o, const Finding& f) { o.fmt<"%ux">(un(f.a)); }
 enum StrId : std::uint8_t {
     S_mm, S_took, S_pshort, S_at, S_for, S_pct_of, S_on, S_offer, S_sink_up,
     S_nocontract, S_reattach, S_noacc, S_wait, S_many, S_caps_unans, S_cuts0, S_of, S_cuts1,
-    S_nogc, S_retries, S_txfail, S_rxbad, S_eusb, S_cablecap, S_cablesil, S_gap,
+    S_nogc, S_retries, S_txfail, S_rxbad, S_eusb, S_cablecap, S_cablesil, S_gap, S_nosrc,
     S_count
 };
 static constexpr auto kNoteStrs = strpack::texts<
@@ -99,13 +99,14 @@ static constexpr auto kNoteStrs = strpack::texts<
     "by device, w/o PPS/AVS", "no GoodCRC from sink", "0mA in ", " of ",
     " windows", "not acknowledged on SOP", "message resent on SOP",
     "no GoodCRC to K2 on SOP", "could not be decoded", "Enter_USB not accepted",
-    "e-marker 3A, needs ", "SOP' Discover_Identity ", "K2 missed. Link is fine"
+    "e-marker 3A, needs ", "SOP' Discover_Identity ", "K2 missed. Link is fine",
+    "no PD source heard"
 >;
 static_assert(std::size(kNoteStrs) == S_count && S_count < 0xE0);
 
 constexpr std::uint8_t NS(StrId id) { return std::uint8_t(1 + id); }
 enum NOp : std::uint8_t {
-    N_END = 0, N_TIMES = 0xE0, N_VOLTS_A, N_VOLTS_B, N_AMPS_A, N_AMPS_B, N_U_A, N_U_B, N_DUR_C, N_X,
+    N_END = 0, N_TIMES = 0xE0, N_VOLTS_A, N_VOLTS_B, N_AMPS_A, N_AMPS_B, N_U_A, N_U_B, N_DUR_C, N_X, N_IF_B,   // N_IF_B: the rest only with b set
 };
 struct NEntry { Code code; std::uint8_t ops[8]; };
 struct NTable {
@@ -120,7 +121,7 @@ consteval NTable build_note_tbl() {
         {Code::Pinned, {NS(S_at), N_AMPS_A, NS(S_for), N_U_B, NS(S_pct_of), N_DUR_C, 0}},
         {Code::FiveVoltOnly, {NS(S_offer), N_VOLTS_A, NS(S_sink_up), N_VOLTS_B, 0}},
         {Code::NoContract, {NS(S_nocontract), N_VOLTS_A, 0}},
-        {Code::HardReset, {N_TIMES, 0}},
+        {Code::HardReset, {N_TIMES, N_IF_B, NS(S_nosrc), 0}},
         {Code::Rejected, {N_TIMES, 0}},
         {Code::NoPsRdy, {N_TIMES, 0}},
         {Code::Reattach, {N_TIMES, NS(S_reattach), 0}},
@@ -172,6 +173,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
             case N_U_B: o.u(un(f.b)); break;
             case N_DUR_C: o.dur(un(f.c)); break;
             case N_X: o.c('x'); break;
+            case N_IF_B: if (!f.b) return; break;
             default: break;
             }
         }

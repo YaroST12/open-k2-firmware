@@ -376,7 +376,7 @@ bool Ui::alert_active() const {
         if (link_.cable_scanned()) link_.emarker_scanned(now_ms, false);   // the read still shown is an older one
         K2LOG("[UI] e-marker listen window over: nothing heard, replug the charger end\n");
     }
-    fusb302::set_inline(link_.inline_mode());
+    fusb302::set_inline(link_.inline_mode(), link_.inline_load());   // the spike-filtered raw current: the 2.5 s average outlives an unplug
     fusb302::set_wait_kind(link_.wait_kind());   // the alone-Identify decision reads this (pd::identify_alone)
     if (ctx_.analog) fusb302::sink_cc(ctx_.analog->cc1_mv, ctx_.analog->cc2_mv);
     link::set_inline_mode(link_.inline_mode(), link_.inline_cause());

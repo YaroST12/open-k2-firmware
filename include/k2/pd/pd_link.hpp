@@ -138,6 +138,8 @@ public:
     // Latched by a load or a foreign Request (never by a level: see the header); held across a short detach (kInlineHoldMs) and left only on proof
     // (kInlineQuietMs of quiet while attached, paused through a VBUS cut or a short detach, or a detach that outlasts the hold).
     bool inline_mode() const { return inline_; }
+    // A load beyond the K2's own supply flows now (the same current that latches): the far sink is there.
+    bool inline_load() const { return inline_ && loaded_; }
     InlineCause inline_cause() const { return inline_ ? cause_ : InlineCause::None; }
     // The inline sink went quiet or its CC line opened while the charger stayed: the far Request the driver still holds is a past
     // one. Cleared when a sink latches again and at every attach.
@@ -173,6 +175,7 @@ private:
     bool new_source_ K2_BSS_INIT(false);
     bool inline_ K2_BSS_INIT(false);
     bool sink_left_ K2_BSS_INIT(false);
+    bool loaded_ K2_BSS_INIT(false);
     InlineCause cause_ K2_BSS_INIT(InlineCause::None);
     std::uint32_t paused_at_ K2_BSS_INIT(0);   // the last tick the quiet window was paused (a cut or a detach, see vbus_cut())
     bool paused_seen_ K2_BSS_INIT(false);     // paused_at_ holds a real pause this inline session

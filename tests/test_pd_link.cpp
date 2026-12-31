@@ -4,6 +4,7 @@
 // triggers (VBUS below vSafe0V, CC lost), attach, the "waiting for source" window and the
 // cable (e-marker) staleness that follows CC edges only.
 #include "k2/pd/pd_link.hpp"
+#include "k2/pd/pd_passive.hpp"
 #include <cstring>
 #include "test_util.h"
 
@@ -1047,7 +1048,61 @@ static void test_transient_raw_current_spikes_never_latch_inline() {
     CHECK_EQ(f.push(0), 0);
 }
 
+// The tick as Ui and the driver run it: the raw current through the spike filter into the Link, its load and the CC level into the detach rule.
+struct InlineTick {
+    CurrentSpikeFilter f;
+    Link l;
+    DetachTracker d;
+    std::uint32_t t = 0;
+    bool was = false;
+    // Ticks of 20 ms for `ms`; the time to the first detach, or -1.
+    int run(std::uint32_t ms, std::int32_t vbus, std::int32_t raw_ma, std::int32_t cc1) {
+        for (std::uint32_t k = 20; k <= ms; k += 20) {
+            t += 20;
+            LinkInput i = inl(t, vbus, f.push(raw_ma));
+            i.cc = 1; i.cc1_mv = cc1; i.cc2_mv = 80;
+            l.update(i);
+            if (l.inline_mode() != was) { was = l.inline_mode(); d.inline_begin(); }
+            const bool here = sink_here(l.inline_mode(), l.inline_load(), cc1);
+            if (l.inline_mode() && sink_present(cc1)) d.sink_seen();
+            if (d.update(t, vbus, true, here)) return int(k);
+        }
+        return -1;
+    }
+};
+
+// OnePlus 15 on SuperVOOC, inline on an A-to-C cable (hardware 2026-12-31): CC1 fell under the band at 799, 799 and 788 mV while 9.4, 8.6 and
+// 7.1 A flowed, and each one was a detach.
+static void test_a_load_holds_the_sink_whatever_cc_reads() {
+    InlineTick s;
+    CHECK_EQ(s.run(2000, 5274, 538, 459), -1);
+    CHECK_EQ(s.run(4000, 8727, 10254, 815), -1);   // in the band: the sink was seen
+    CHECK_EQ(s.d.sink_was_seen(), true);
+    CHECK_EQ(s.run(3000, 8695, 9400, 799), -1);
+    CHECK_EQ(s.run(3000, 8647, 8636, 799), -1);
+    CHECK_EQ(s.run(2000, 8817, 8312, 813), -1);
+    CHECK_EQ(s.run(10000, 8666, 7101, 788), -1);
+    CHECK_EQ(s.l.inline_load(), true);
+    // one short pause of the draw (under the 500 ms) is no detach either
+    CHECK_EQ(s.run(300, 8800, 0, 788), -1);
+    CHECK_EQ(s.run(3000, 8666, 7101, 788), -1);
+}
+
+// A real unplug under that load, the line already under the band: 500 ms after the current is gone, plus the filter's three samples.
+static void test_an_unplug_under_load_is_seen_at_once() {
+    for (const std::int32_t vbus : {5280, 20}) {   // VBUS stays, or the port cuts it (the capture: 1.78 V in 20 ms, then the line reads 0)
+        InlineTick s;
+        s.run(2000, 8727, 10254, 815);
+        s.run(3000, 8666, 7101, 788);
+        const int at = s.run(3000, vbus, 0, vbus == 20 ? 0 : 3085);
+        CHECK_COND(at >= 500 && at <= 580);
+        CHECK_EQ(int(s.d.reason()), int(DetachReason::Sink));
+    }
+}
+
 int main() {
+    test_a_load_holds_the_sink_whatever_cc_reads();
+    test_an_unplug_under_load_is_seen_at_once();
     test_boot_attached_and_stable();
     test_vbus_detach_debounce();
     test_vbus_glitch_ignored();

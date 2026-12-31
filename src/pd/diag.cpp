@@ -155,6 +155,7 @@ void Analyzer::tick(std::uint32_t ts_us) {
     reset_session(cur_);
     cur_.open = cur_.attached = true;
     cur_.cc_seen = by_attach;
+    cur_.inl = inline_;
     cur_.start_ms = cur_.end_ms = now_ms_;
     cur_.start_us = last_us_;
     frame_open_ = 0;
@@ -220,6 +221,7 @@ void Analyzer::hand_over() {
     s.offer_top_mv = o.offer_top_mv;
     s.src_idh = o.src_idh;
     s.src_host = o.src_host;
+    s.src_heard = o.heard;   // the K2 was the sink: whoever it heard was the source
     if (!dev_req) return;
     s.rdo = o.rdo;
     s.rdo_ms = o.rdo_ms;
@@ -636,7 +638,7 @@ void Analyzer::feed_record(std::uint8_t type, std::uint32_t ts_us, std::span<con
         if (s.open) inc(s.rx_bad);
         return;
     case Type::Mark:
-        if (p.size() >= 1 && p[0] == pdtrace::kMarkBoot) { finish(); pre_have_ = false; }
+        if (p.size() >= 1 && p[0] == pdtrace::kMarkBoot) { finish(); pre_have_ = inline_ = false; }
         return;
     case Type::Sink:
         // The K2's own sink went back to idle (a re-read or a test step released its contract): the source then
@@ -649,7 +651,11 @@ void Analyzer::feed_record(std::uint8_t type, std::uint32_t ts_us, std::span<con
     case Type::Link:
         // The firmware's inline latch (pd::Link, certain evidence only) while the K2's own sink session runs: that
         // session is over and the device behind the K2 owns the bus. A passive session goes on as it is.
-        if (s.open && s.active && p.size() >= 1 && (p[0] & 1)) hand_over();
+        if (p.size() < 1) return;
+        inline_ = p[0] & 1;
+        if (!s.open || !inline_) return;
+        s.inl = true;
+        if (s.active) hand_over();
         return;
     case Type::RxRepeat:
         if (s.open && p.size() >= 2) s.caps = std::uint16_t(s.caps + rd16(&p[0]));
@@ -778,7 +784,10 @@ void Analyzer::message(bool rx, std::uint8_t token, std::uint16_t hdr, std::span
     if (!cur_.open) begin(false);
     Session& s = cur_;
     if (!rx) s.active = true;
-    else s.heard = true;
+    else {
+        s.heard = true;
+        if (sop != 0 || from_src) s.src_heard = true;
+    }
 
     if (!ext && n == 0 && type == kGoodCrc) {
         if ((frame_open_ >> sop & 1) && (frame_[sop].hdr >> 9 & 7) == id) frame_open_ &= std::uint8_t(~(1u << sop));
@@ -1021,7 +1030,10 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
     // PD seen: anything heard from the partner (a frame, a GoodCRC to the K2's), its caps, a counted Hard Reset. VBUS above 5 V is no
     // proof (QC, AFC, FCP, SCP and VOOC raise it), nor are the K2's own unanswered frames (a Get_Source_Cap, a Hard Reset into a USB-A
     // port): with nothing heard the session is no PD (coordinator decision 2026-12-13).
-    r.no_pd = !s.heard && s.caps == 0 && s.hard == 0;
+    // A Hard Reset with a sink inline and no source heard has no known sender; likely the device's (a PD sink that hears no offers sends one,
+    // a USB-A port sends no PD: OnePlus 15 on SuperVOOC, 2026-12-31). A note, and no PD link to judge.
+    const bool unnamed_hr = s.hard && s.inl && !s.src_heard && s.caps == 0;
+    r.no_pd = !s.heard && s.caps == 0 && (s.hard == 0 || unnamed_hr);
     auto at = [&](std::uint32_t ms) { return at_off(s, ms); };
 
     r.offer_mw = s.offer_mw;
@@ -1141,8 +1153,9 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
         {&Session::rx_bad, nullptr, 1, 3, Sev::Info, Sev::Warn, Group::Link, Code::RxBad},
     };
     const unsigned n0 = r.n;
+    if (unnamed_hr) add_x(r, fmeta(Sev::Info, Group::Contract, Code::HardReset), at(s.hard_ms), s.hard, 1);
     if (!r.no_pd) {   // nothing heard: the K2's own resets, re-attaches and unanswered frames say nothing about the charger's PD
-        eval_rules(r, s, kContract1, 2);
+        eval_rules(r, s, unnamed_hr ? kContract1 + 1 : kContract1, unnamed_hr ? 1 : 2);
         if (s.caps >= 3 && !s.sink_answered) add(r, fmeta(Sev::Fail, Group::Contract, Code::CapsUnanswered), 0, s.caps);
         if (s.soft) add_x(r, fmeta(s.soft > 2 ? Sev::Fail : Sev::Warn, Group::Contract, Code::SoftReset), at(s.soft_ms),
                           s.soft, s.soft_k2);
@@ -1277,7 +1290,7 @@ enum StrId : std::uint8_t {
     S_draws, S_5v_t1, S_5v_t2, S_active_t, S_active_pdo,
     S_vbus_sp, S_seen_k2, S_no_vbus_cap, S_sent_k2, S_limit_sp, S_ms_u,
     S_no_pd_kept, S_pd_around, S_above_sp, S_from_sp, S_semi_offer,
-    S_cc_kept, S_drew_sp, S_oc_sig, S_e_nak_sop, S_e_nak, S_cable_only, S_pct_c,
+    S_cc_kept, S_drew_sp, S_oc_sig, S_e_nak_sop, S_e_nak, S_cable_only, S_pct_c, S_hard_dev,
     S_count
 };
 
@@ -1320,7 +1333,7 @@ static constexpr auto kStrs = strpack::texts<
     " above ", " from ", "; offer ",
     ", CC kept attached", "; drew ", ": over-current signature",
     "Enter_Mode NAK on SOP' at ", "Enter_Mode NAK at ", "; the cable plug only, not the port",
-    " %, "
+    " %, ", "; no PD source heard, likely the device's own"
 >;
 static_assert(kStrs.size() == S_count);
 static_assert(S_count < 0xC0);
@@ -1448,7 +1461,7 @@ consteval ProgTable make_note_tbl() {
         {Code::ContractUnseen, {OP_IF_SKIP, 3, 3, S(S_vbus_sp), OP_VOLTS_A, S(S_seen_k2), OP_IF_SKIP, 4, 1, S(S_no_vbus_cap), 0}},
         {Code::NoContract, {S(S_nocontract_n), 0}},
         {Code::ActiveSink, {S(S_active_n), 0}},
-        {Code::HardReset, {S(S_first_at), OP_CLOCK, 0}},
+        {Code::HardReset, {S(S_first_at), OP_CLOCK, OP_IF_SKIP, 3, 1, S(S_hard_dev), 0}},
         {Code::SoftReset, {S(S_first_at), OP_CLOCK, OP_IF_SKIP, 3, 3, S(S_comma), OP_U_B, S(S_sent_k2), 0}},
         {Code::Reattach, {S(S_reattach_n), OP_CLOCK, 0}},
         {Code::Rejected, {S(S_first_at), OP_CLOCK, 0}},

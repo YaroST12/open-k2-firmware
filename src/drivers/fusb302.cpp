@@ -684,6 +684,7 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
     g_st.pd_traffic = true;
     g_st.pd_seen_attach = true;
+    if (sop != pd::Sop::Sop || (header & 0x100)) g_st.src_seen_attach = true;
     const std::uint32_t fresh_before = g_st.fresh_rx_ms;
     const bool first_list = g_st.new_source;
     g_st.fresh_rx_ms = systick::millis();
@@ -1427,10 +1428,11 @@ void poll() {
         if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);
         if (got) sink().on_rp(std::uint8_t(status0 & 3), systick::millis());   // SinkTxOK / SinkTxNG for the sink's own messages
         if (got && status0 != (g_st.status0_x ^ 0xFFu)) { g_st.status0_x = std::uint8_t(status0 ^ 0xFFu); pdtrace::status0(status0); }
-        const bool sink_ok = !inline_now() || pd::sink_present(g_st.cc_sink_mv.get());
+        const std::int32_t sink_mv = g_st.cc_sink_mv.get();
+        const bool sink_ok = pd::sink_here(inline_now(), g_st.inline_load, sink_mv);
         // Only a known reading inside the sink band proves a sink is on the line; the sink-left timer
         // starts after that, never for a line that has not shown a sink since inline began.
-        if (inline_now() && g_st.cc_sink_mv.get() >= 0 && sink_ok) g_st.detach.sink_seen();
+        if (inline_now() && sink_mv >= 0 && pd::sink_present(sink_mv)) g_st.detach.sink_seen();
         // Our Rd on a line a Rd-less scan picked, and no Rp answers it: try the other line before the no-Rp rule gives up.
         // pattern slow-rp-wake: while the seek dwells on a standby-signature line (a sleeping source, its Rp measured
         // 1072 ms after the Rd), the 500 ms no-Rp detach must not fire inside that window - only the CC rule is held off.
@@ -1514,7 +1516,10 @@ K2_COLD [[gnu::noinline]] static bool caps_acked_after_all() {
 // told. Out of line and cold: it runs once per Hard Reset, never on the polling path.
 K2_COLD [[gnu::noinline]] static void on_source_hard_reset() {
         pdtrace::reset(pdtrace::ResetKind::HardRx);
-        K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
+        // Inline either end may have sent it. With no source heard on this attach (a USB-A port sends no PD) it is not named the source's: a
+        // PD sink that hears no offers sends one too.
+        if (inline_now() && !g_st.src_seen_attach) K2LOG("[PD] t=%u Hard reset received, no PD source heard on this attach\n", unsigned(systick::millis()));
+        else K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
         g_st.prep.abort();
         vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
         wr(kReset, kPdReset);

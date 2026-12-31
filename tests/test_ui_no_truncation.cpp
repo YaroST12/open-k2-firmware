@@ -493,7 +493,8 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
     {
         static const char *const kDiagFixtures[] = {"tests/fixtures/bbdiag/hub_rear_60w.raw", "tests/fixtures/bbdiag/ramp_70w.raw",
                                                     "tests/fixtures/bbdiag/stress_soft_resets.raw",
-                                                    "tests/fixtures/bbdiag/splitter_rear_left.raw"};
+                                                    "tests/fixtures/bbdiag/splitter_rear_left.raw",
+                                                    "tests/fixtures/bbdiag/oneplus_usba_svooc_inline.raw"};
         const k2::pd::diag::Report saved = g_stub.diag_report;
         const uint8_t saved_state = g_stub.diag_state;
         for (const char *path : kDiagFixtures) {

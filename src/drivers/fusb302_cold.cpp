@@ -2719,7 +2719,8 @@ bool rp_on_line() {
     return seen;
 }
 
-void set_inline(bool on) {
+void set_inline(bool on, bool load) {
+    g_st.inline_load = load;
     if (on == g_st.is_inline) return;
     g_st.is_inline = on;
     if (on) { ident_wait_refuse(); emark_keep_log(g_st.emark_keep.drop_inline()); }
@@ -3303,6 +3304,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     rebase_far_sink();
     g_st.pd_traffic = false;
     g_st.pd_seen_attach = false;
+    g_st.src_seen_attach = false;
     g_st.engine.reset_sink();
     g_st.bc_max = std::uint8_t(status0 & 3);
     g_st.vbus_mv.set(-1);

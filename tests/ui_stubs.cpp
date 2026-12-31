@@ -140,7 +140,7 @@ raclass::PullDown presence_verdict() { return g_stub.presence; }
 emk_attached::ReadInfo last_cable_read() { return g_stub.cable_read; }
 void rescan() { g_stub.rescans++; }
 bool rescan_running() { return false; }
-void set_inline(bool on) { g_stub.inl = on; }
+void set_inline(bool on, bool) { g_stub.inl = on; }
 bool inline_mode() { return g_stub.inl; }
 bool sink_downstream() { return g_stub.inl || g_stub.sink_downstream; }
 void set_wait_kind(k2::raguard::WaitKind kind) {

@@ -126,7 +126,7 @@ void Link::update(const LinkInput& in) {
     }
 
     const std::int32_t mag = power::abs_sat(in.current_ma);
-    const bool loaded = in.current_known && mag > kInlineCurrentMa + (in.self_supply_ma > 0 ? in.self_supply_ma : 0);
+    const bool loaded = loaded_ = in.current_known && mag > kInlineCurrentMa + (in.self_supply_ma > 0 ? in.self_supply_ma : 0);
     const bool new_request = in.requests != requests_seen_;
     requests_seen_ = in.requests;
 

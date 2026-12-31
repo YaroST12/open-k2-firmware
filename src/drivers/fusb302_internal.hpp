@@ -294,6 +294,8 @@ struct State {
     // was lost, and the Request that followed went out on a link the source had already torn down).
     bool hr_latched = false;
     bool pd_seen_attach = false;
+    bool src_seen_attach = false;   // ... a message of a source (its own, or to the cable plug)
+    bool inline_load = false;       // the far sink draws now (set_inline)
     volatile bool irq = false;
     std::uint8_t bc_max = 0;
     bool lab_pin = false;

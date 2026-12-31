@@ -148,7 +148,8 @@ std::uint32_t pd_fresh_ms();
 // is a second sink talking out of sequence on a live wire (2026-11-10). The one exception is the hand-back's single
 // Hard Reset (k2/core/handback.hpp, sink_hard_reset(true)), once per attach when the K2 owns a contract (2026-12-13).
 // Inline does not change the chip: it is passive (Auto-CRC off) except during an active operation.
-void set_inline(bool on);
+// `load`: the sink draws now (pd::Link::inline_load); while it does, the CC level cannot end the attach.
+void set_inline(bool on, bool load = false);
 bool inline_mode();
 // The K2 presents an Rd of its own on CC (a sink operation, a run start, the Ra mode, a pinned or idle-wake Rd). A source can
 // only be feeding the K2 itself while this holds; without it any VBUS is another sink's.

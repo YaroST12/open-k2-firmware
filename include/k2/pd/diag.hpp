@@ -196,6 +196,8 @@ struct Session {
     bool cable_answered = false;
     bool have_v : 1 = false;
     bool heard : 1 = false;                // the partner said anything: a frame received, or a GoodCRC to one the K2 sent
+    bool src_heard : 1 = false;            // ... and it was a source (a message of its own, or one to the cable plug)
+    bool inl : 1 = false;                  // a sink was inline behind the K2 at some time of the session (Link record)
     bool range : 1 = false;                // a Variable or Battery contract: c_mv is the range's top
     std::uint8_t over_fault = 0;           // bit0 VBUS fell out of band or was lost after the first over-draw, bit1 hard
                                            // reset after it, bit2 a peak above the offer's own maximum current
@@ -338,6 +340,7 @@ private:
     bool plow_ = false;
     bool over_on_ = false;
     bool win_ = false;                     // this session has power windows
+    bool inline_ = false;                  // the last Link record: a sink is inline (a property of the stream, not of the session)
     bool cc_any_ = false;                  // a CC record was seen (else the trace started mid-session)
     bool have_last_ = false, have_clock_ = false, pre_have_ = false;
     std::uint16_t v_mv_ = 0;

@@ -997,6 +997,56 @@ void test_no_pd_k2_frames_into_a_silent_port() {
     CHECK_EQ(b.r.no_pd, false);
 }
 
+// OnePlus 15 on SuperVOOC inline behind a USB-A port (hardware 2026-12-31): one Hard Reset 1.1 s into the attach, no PD message before or after.
+// Its sender is not known: a note, no fault, no PD link to judge. (The re-attaches in the capture came from a detach rule fixed the same day.)
+void test_inline_hard_reset_with_no_source_heard_is_a_note() {
+    auto ss = sessions("tests/fixtures/bbdiag/oneplus_usba_svooc_inline.raw");
+    CHECK_COND(!ss.empty());
+    if (ss.empty()) return;
+    Run& run = ss.back();
+    run.dump("OnePlus 15, SuperVOOC inline");
+    CHECK_EQ(run.r.no_pd, true);
+    EXPECT_CODE(run, Code::HardReset, Sev::Info);
+    EXPECT_NO(run, Code::Reattach);
+    EXPECT_NO(run, Code::ContractUnseen);
+    CHECK_COND(run.lines[0].rfind("No PD seen, VBUS ", 0) == 0);
+    CHECK_COND(run.has_line("Hard reset 1x"));
+    CHECK_COND(run.has_line("first at 0:01; no PD source heard, likely the device's own"));
+    CHECK_EQ(run.has_line("No resets"), false);
+    for (unsigned i = 0; i < run.r.n; i++) CHECK_EQ(int(run.r.f[i].sev), int(Sev::Info));
+
+    const auto link = [](Trace& t, bool on) { t.put(pdtrace::Type::Link, {std::uint8_t(on ? 1 : 0)}); };
+    const auto judge = [](const Trace& t, Sev want) {
+        Run r;
+        r.go(t);
+        EXPECT_CODE(r, Code::HardReset, want);
+        return r.r.no_pd;
+    };
+    Trace inl;   // the latch may come after the reset
+    inl.cc(true); inl.hold(5280, 0, 600); inl.reset(0); inl.hold(5280, 600, 300); link(inl, true); inl.hold(8600, 9000, 3000);
+    CHECK_EQ(judge(inl, Sev::Info), true);
+    // a source heard, before or after: the link is PD and the reset a Fail as before
+    Trace after = inl;
+    after.contract(kHubCaps, rdo(2, 2000, 3000));
+    CHECK_EQ(judge(after, Sev::Fail), false);
+    Trace before;
+    before.cc(true); link(before, true); before.contract(kHubCaps, rdo(2, 2000, 3000)); before.hold(9000, 1000, 2000); before.reset(0); before.hold(5000, 0, 500);
+    CHECK_EQ(judge(before, Sev::Fail), false);
+    // the K2 was the sink and heard the source, then a device latched: the source is still known
+    Trace own;
+    own.cc(true);
+    own.rx(true, false, Source_Cap, kHubCaps);
+    own.tx(false, false, Request, {rdo(1, 3000, 3000)});
+    own.rx(true, false, Accept, {}); own.wait(40); own.rx(true, false, PS_RDY, {});
+    own.hold(5000, 0, 1000); link(own, true); own.hold(5000, 900, 1000); own.reset(0); own.hold(5000, 0, 500);
+    CHECK_EQ(judge(own, Sev::Fail), false);
+    // no sink inline: only the charger can have sent it
+    Trace alone;
+    alone.cc(true); link(alone, true); alone.hold(5000, 500, 500); alone.cc(false); alone.vbus(0, 0); alone.wait(5000); link(alone, false);
+    alone.cc(true); alone.hold(5000, 0, 1000); alone.reset(0); alone.hold(5000, 0, 1000);
+    CHECK_EQ(judge(alone, Sev::Fail), false);
+}
+
 void test_soft_reset_sop_only() {
     Trace t;
     t.cc(true);
@@ -1762,6 +1812,7 @@ void test_copy_counts_and_codes() {
     struct C { Code c; std::int32_t a, b; const char* label; const char* note; const char* title; const char* full; };
     const C cases[] = {
         {Code::HardReset, 3, 0, "Hard reset", "3x", "Hard reset 3x", "first at 2:07"},
+        {Code::HardReset, 1, 1, "Hard reset", "1x, no PD source heard", "Hard reset 1x", "first at 2:07; no PD source heard, likely the device's own"},
         {Code::Rejected, 1, 0, "Request rejected", "1x", "Request rejected 1x", "first at 2:07"},
         {Code::SoftReset, 2, 1, "Soft reset", "2x, 1 sent by K2", "Soft reset on SOP 2x", "first at 2:07, 1 sent by the K2"},
         {Code::Reattach, 2, 0, "Re-attached", "2x, CC bounce, VBUS kept", "Re-attached 2x, VBUS kept", "CC bounced and came back, first at 2:07"},
@@ -2133,6 +2184,7 @@ int main() {
     test_no_session();
     test_no_pd();
     test_no_pd_k2_frames_into_a_silent_port();
+    test_inline_hard_reset_with_no_source_heard_is_a_note();
     test_hard_reset_by_k2_step_is_no_finding();
     test_hard_reset_by_k2_after_missing_ps_rdy_counts();
     test_boot_mark_finishes();

@@ -371,6 +371,13 @@ static void test_diag_row() {
         CHECK_EQ(r.no_pd, true);
         CHECK_EQ(format_diag(Mode::Live, r, d), false);
     }
+    // OnePlus 15 on SuperVOOC inline behind a USB-A port (hardware 2026-12-31): one Hard Reset and no PD source heard is no fault; it showed
+    // a red "Hard reset" beside a session that ran well.
+    {
+        const pd::diag::Report r = diag_fixture::report("tests/fixtures/bbdiag/oneplus_usba_svooc_inline.raw");
+        CHECK_EQ(r.empty, false);
+        CHECK_EQ(format_diag(Mode::Live, r, d), false);
+    }
 }
 
 // The LAST snapshot keeps a reading only when it held for a window: a falling VBUS or a released contract is no snapshot.

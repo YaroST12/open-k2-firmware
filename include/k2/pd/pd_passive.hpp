@@ -36,6 +36,12 @@ constexpr bool sink_present(std::int32_t cc_mv) {
     const std::int32_t d = cc_mv - kSinkBandCenterMv;
     return (d < 0 ? -d : d) <= kSinkBandMv;
 }
+// Inline, is the far sink still there? A load only it can draw (pd::Link::inline_load) proves it whatever the line reads: on an A-to-C
+// cable the Rp hangs on VBUS, so the level follows it (0.45 V at 5.3 V, 0.80 V at 8.6 V) and crosses the band's edge at full load.
+// The band itself stays: under it is also where the line goes when the port cuts VBUS at a real unplug.
+constexpr bool sink_here(bool inline_on, bool inline_load, std::int32_t cc_mv) {
+    return !inline_on || inline_load || sink_present(cc_mv);
+}
 
 enum class DetachReason : std::uint8_t { None, Vbus, Cc, Sink };
 inline const char* detach_reason_name(DetachReason r) {
@@ -77,7 +83,7 @@ public:
     void hard_reset(std::uint32_t now) { hr_ = true; hr_at_ = now; vbus_low_ = false; }
     // `vbus_mv` < 0 means unknown (ignored). Returns true once when the partner is gone; call
     // reset() when attached again.
-    // `sink_ok` is false only while inline and no sink Rd is on the line.
+    // `sink_ok` is false only while inline and nothing shows the sink (sink_here()).
     bool update(std::uint32_t now, std::int32_t vbus_mv, bool cc_present, bool sink_ok = true) {
         if (hr_) {
             if (now - hr_at_ < kHardResetVbusMaskMs) vbus_mv = -1;

@@ -162,6 +162,12 @@ int main() {
     CHECK_EQ(int(sink_present(2201)), 0);
     CHECK_EQ(int(sink_present(3300)), 0);
     CHECK_EQ(int(sink_present(-1)), 1);         // unknown: never a reason to detach
+    // A load only the far sink can draw proves it, whatever the line reads (an A-to-C cable's Rp hangs on VBUS, 2026-12-31).
+    CHECK_EQ(int(sink_here(true, true, 788)), 1);
+    CHECK_EQ(int(sink_here(true, false, 788)), 0);
+    CHECK_EQ(int(sink_here(true, false, 815)), 1);
+    CHECK_EQ(int(sink_here(true, false, 3085)), 0);
+    CHECK_EQ(int(sink_here(false, false, 3085)), 1);   // not inline: no sink to miss
     {   // the sink unplugs while the charger stays (Pixel + charger): detach after 500 ms of no sink
         DetachTracker t;
         t.sink_seen();
