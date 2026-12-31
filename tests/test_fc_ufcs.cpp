@@ -708,7 +708,7 @@ static void missing_power_ready() {
     Engine e(c);
     CHECK(e.start(Proto::Ufcs, 9000, true) == Fail::None);
     const auto t = c.run_until(e, [&] { return e.state() == State::Failed; }, 3000);
-    CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+    CHECK(e.state() == State::Failed && e.fail() == Fail::NoReady);
     CHECK(c.resets == 1 && c.closed);
     CHECK(c.accepted && c.now - c.accept_at >= uf::kPowerSupplyMs && c.now - c.accept_at <= uf::kPowerSupplyMs + 100);
     CHECK(t < 3000);
@@ -1413,6 +1413,34 @@ static void a120m_replay() {
     }
 }
 
+// Anker A120M, 2026-12-31, run 21 of a night: its capabilities, the K2's Request for 5 V, its Accept 6 ms behind its ACK, the K2's ACK, then
+// nothing for the whole wait. The K2's frames are the recorded ones, and the same session with a Power_Ready goes out byte for byte alike. The
+// end is the K2's bus reset with the source still in UFCS mode: its hardware reset, so that is what takes VBUS away.
+static void no_power_ready_replay() {
+    const std::vector<std::vector<std::uint8_t>> k2 = {{0xAA, 0x20, 0x08, 0x00, 0x63}, {0xAA, 0x22, 0x08, 0x06, 0xD6}, {0xAA, 0x20, 0x08, 0x01, 0x4A},
+        {0xAA, 0x24, 0x09, 0x02, 0x08, 0x10, 0x00, 0x00, 0x00, 0x01, 0xF4, 0x00, 0xC8, 0xC3}, {0xAA, 0x22, 0x08, 0x01, 0x09}};
+    for (const bool silent : {true, false}) {
+        FakeUfcs c;
+        c.no_power_ready = silent;
+        c.caps = {0x18, 0x04, 0x4C, 0x01, 0xF4, 0x01, 0x2C, 0x64};
+        c.ack_ms = 3;
+        c.resp_ms = 6;
+        c.power_ms = 16;                               // the median of the night's good rows
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, true) == Fail::None);
+        c.run_until(e, [&] { return e.state() != State::Negotiating; }, 3000);
+        CHECK(c.wire.size() >= k2.size());
+        for (std::size_t i = 0; i < k2.size() && i < c.wire.size(); i++) CHECK(c.wire[i].bytes == k2[i]);
+        if (silent) {
+            CHECK(c.wire.size() == k2.size() && c.hw_resets == 1);
+            CHECK(e.state() == State::Failed && e.fail() == Fail::NoReady);
+            CHECK(c.now - c.accept_at >= uf::kPowerWaitMs && c.now - c.accept_at <= uf::kPowerWaitMs + 5);
+        } else {
+            CHECK(e.state() == State::Active && c.hw_resets == 0);
+        }
+    }
+}
+
 // A level the source refuses behind the questions is its answer to the Request, no loss: nothing is blamed on a question.
 static void refused_level_is_not_blamed_on_a_question() {
     FakeUfcs c;
@@ -1484,6 +1512,7 @@ int main() {
     a_question_in_the_air_is_cut();
     questions_in_a_live_session();
     a120m_replay();
+    no_power_ready_replay();
     std::printf("test_fc_ufcs: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -544,7 +544,8 @@ one session; and on a CUKTECH 10 charger's C1 up to 20 V at 3 A (60 W, the Reque
 UART slack so a healthy source is never reset early: ACK 20 ms (limit 10), answer after an ACK 60 ms (50),
 Power_Ready 600 ms (550), Ping every 100 ms (watchdog 1 s), retry count 3. A missing ACK that survives the retries
 escalates Soft_Reset, then the hardware reset (the bus reset) and the failure `NoResponse` (before the Accept) or
-`SourceLost` (after it). A missing Power_Ready is reported as `NoBand` (the target level was not reached);
+`SourceLost` (after it). A missing Power_Ready is reported as `NoReady`, "no ready answer". The engine does
+not ask again: the charger test does, once per row (CHARGER_TEST_FLOW); the manual trigger and the UFCS tuner end there;
 `NoVoltage` stays the "handshake ok, no level" code of the SuperVOOC rows.
 
 **Safety.** Nothing above 5 V without `confirmed`, the VBUS ceiling, the cable and inline guards, and the

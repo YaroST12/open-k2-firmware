@@ -248,6 +248,8 @@ static void test_widgets() {
     CHECK_STR(fail_long(fc::Fail::Inline), "Refused: load or PD active");
     CHECK_STR(fail_long(fc::Fail::NoVbus), "No VBUS");
     CHECK_STR(fail_short(fc::Fail::NoVbus), "no VBUS");
+    CHECK_STR(fail_long(fc::Fail::NoReady), "No ready answer");
+    CHECK_STR(fail_short(fc::Fail::NoReady), "no ready");
     CHECK_STR(fail_short(fc::Fail::NoAnswer), "no answer");
     CHECK_STR(fail_long(fc::Fail::NoAnswer), "No answer to either wake");   // the footer's 27 cells: the card adds ", unloaded"
 }

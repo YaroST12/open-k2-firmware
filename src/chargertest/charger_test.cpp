@@ -2029,8 +2029,21 @@ bool Runner::ufcs_again(const Input& in) {
     return true;
 }
 void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
-    if (top_undo(in, v, r) || cut_hold(in, v, r, detail) || (r == Reason::Request && ufcs_again(in)) || race_hold(in, v, r, detail)) return;
+    if (top_undo(in, v, r) || cut_hold(in, v, r, detail) || (r == Reason::Request && ufcs_again(in)) || race_hold(in, v, r, detail) ||
+        ready_hold(in, r, detail)) return;
     finish_row(in, v, r, detail);
+}
+// A UFCS charger that accepted the Request and never sent Power_Ready (fc::Fail::NoReady; Anker A120M 2026-12-31, 1 of 639 runs) is asked once
+// more, in a session of its own from a steady 5 V. The engine's hardware reset cuts such a charger's output, which Releasing waits out like
+// any port restart. A self-powered K2 would die in that cut with the row not yet written, and ask it again at every boot: no retry there.
+bool Runner::ready_hold(const Input& in, Reason r, uint8_t detail) {
+    auto& s = steps_[index_];
+    if (r != Reason::Request || detail != uint8_t(fc::Fail::NoReady) || s.group != Group::Ufcs || s.tries || selfpwr_ || stopping_) return false;
+    s.verdict = Verdict::Pending; s.reason = Reason::None; s.tries = 2;
+    K2LOG("[CT] UFCS retry row=%u: no ready answer, vbus=%dmV\n", unsigned(index_), int(in.vbus_mv));
+    release(in, false);
+    hot_ = true;   // 5 V stands its 500 ms: the output falls tens of ms behind the reset
+    return true;
 }
 // A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
 // is asked once more after real quiet; the row goes back to Pending and waits in Releasing (race_wait_), where a load behind the K2 still
@@ -2181,6 +2194,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     const auto family = [](Group g) { return g >= Group::Vooc && g <= Group::SuperVooc65; };
     const bool vooc_family = family(s.group);
     const bool vooc_found = vooc_family && v == Verdict::Pass && why == fc::Fail::Detected;
+    if (s.group == Group::Ufcs && s.tries && v == Verdict::Pass) K2LOG("[CT] UFCS row=%u passed on the second try\n", unsigned(index_));
     s.tries = 0;
     if (vooc_family) {
         s.tries = in.fc_tries;
@@ -3712,6 +3726,9 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 
 [[gnu::noinline]] void Runner::record_skip(Step& s, Reason r, int detail) {
     s.verdict = Verdict::Skip;
+    if (s.group == Group::Ufcs && s.tries) {   // its second try never came (ready_hold): the first one's end stands
+        s.verdict = Verdict::Fail; r = Reason::Request; detail = int(fc::Fail::NoReady); s.tries = 0;
+    }
     s.reason = r;
     if (detail >= 0 && !is_fc_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // a legacy sweep keeps its marker (no other key)
     env_.record(s);
@@ -4042,6 +4059,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         }
         if (finish_class_b(in, s, static_cast<uint8_t>(in.fc_fail))) return;
         const auto group = s.group;
+        // A UFCS charger that accepted the first try and is silent in the second: the row says what the charger did.
+        if (group == Group::Ufcs && s.tries && never_answered(group, in.fc_fail)) in.fc_fail = fc::Fail::NoReady;
         const bool unanswered = never_answered(group, in.fc_fail);
         bool heard = false;
         for (size_t n = 0; n < index_; ++n) heard |= steps_[n].group == group && steps_[n].verdict == Verdict::Pass;
