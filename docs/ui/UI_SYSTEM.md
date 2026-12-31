@@ -266,9 +266,10 @@ line is a safety line: no toast or notice is drawn over it. A grid under a statu
 (`ResultGrid::set_bottom(kPillTop)`), so the focused row is never covered; a `RowList` ends above it by its geometry.
 
 **Standing warnings** (`Ui::draw_release_notice`, one bottom line, the first that holds): the FC release (safety, red once
-unsafe), the HID-cable loop 5 V lock (amber), a PD Stress or PD Spec run's line (`kBar`), then **`K2 is hot, 76C`** (amber,
-2026-12-28; `k2/core/mcu_heat.hpp`). The heat warning is the K2's own condition, so where a page has a warning row it uses
-that instead of the line: Home's diagnosis row (solid amber) and the Graphs diagnosis word. It never covers a red alert: a red
+unsafe), the HID-cable loop 5 V lock (amber), a PD Stress or PD Spec run's line (`kBar`), then the K2's own warning (amber), one at
+a time: **`Over 10A: 10.5A`**, then **`K2 is hot, 76C`** (2026-12-28; `k2/core/mcu_heat.hpp`), then **`Over 6A: 7.1A`** (2026-12-31;
+`k2/core/current_warn.hpp`: the live current, at most one change a second, never a figure below the limit). It is the K2's own
+condition, so where a page has a warning row it uses that instead of the line: Home's diagnosis row (solid amber) and the Graphs diagnosis word. It never covers a red alert: a red
 row or word stays, and every other pill (`Pill::Status` and up) goes over the line (`Pill::Warning`), which comes back after.
 No line over the charger test, PD Spec, PD Stress, an open charger card, a twin's Details, a QR code, or a PD diagnosis that
 shows a Fail. On other list pages the line covers the bottom of the list while the warning holds. It is drawn when its figure

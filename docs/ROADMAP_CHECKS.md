@@ -800,6 +800,14 @@ Grouped by what the check needs. "Baseus 140W" since 2026-11-17 is the Baseus FH
   keeps it, 60 C clears it. On at 75 C, off below 70 C, 5 readings one second apart; both figures are provisional
   (docs/hardware/K2.md). It only warns, nothing changes on the wire.
   **Check:** a load at 5 to 6 A for 20 to 30 min to set the final limit. A really hot K2 has not been seen.
+- **"Over 10A" and "Over 6A": an amber warning on the current through the K2** (2026-12-31, k2/current-warning 7deee29f; host tests and ARM
+  build only, not verified on hardware). Above 10 A for 5 s, above 6 A for 2 minutes, in either direction; off after 5 s below 9.8 A or
+  5.8 A, or 5 s without a fresh meter reading. One line at a time: 10 A, then heat, then 6 A. A replay of the OnePlus 15 session of 2026-12-31
+  (10 A for about 3 s, 6 A for about 55 s) stays silent. It only warns, nothing changes on the wire.
+  **Check:** a load above 6 A for more than 2 minutes (a phone with a low battery on SuperVOOC): `Over 6A: 7.1A` on Home, Trends and
+  Tools, `over_6a` true in `k2_remote state --json`, one `[CUR] over 6A` line; below 5.8 A it goes after 5 s with one `[CUR] over 6A
+  clear` line. A start burst above 10 A for less than 5 s shows nothing. "Over 10A" only if a load above 10 A for more than 5 s
+  comes up by itself: do not hold one for the test.
 - **Firmware size: 10.5 KB back by structure** (k2/size-1223, 435d6991..ddf640c2; image 791788 -> 781296 B). Seen
   2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2: pages in 4 rotations, saved twins export identical after 3 reboots, card QR
   decodes; perf-check deltas accepted and baseline re-taken.
